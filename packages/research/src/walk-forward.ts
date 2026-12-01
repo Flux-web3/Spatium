@@ -96,7 +96,8 @@ export function runWalkForward(input: WalkForwardInput): WalkForwardResult {
     candidates.forEach((candidate, index) => {
       if (candidate.summary.completed < input.minimumTrainingTrades) return;
       if (input.objective === "net_expectancy" && candidate.summary.basis !== "net") return;
-      const value = candidate.summary.expectancy;
+      // Net objective uses net expectancy; gross objective uses the labelled gross expectancy.
+      const value = input.objective === "net_expectancy" ? candidate.summary.expectancy : candidate.summary.grossExpectancy;
       if (value === null) return;
       if (best === null || decCmp(value, best.value) > 0) best = { index, value };
     });

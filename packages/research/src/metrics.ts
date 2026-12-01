@@ -1,4 +1,4 @@
-import { decAdd, decCmp, decDiv, decMax, decRatio, decSub, decSum, type DecimalString } from "@vie-mavi/domain";
+import { decAdd, decCmp, decDiv, decMax, decMul, decRatio, decSub, decSum, type DecimalString } from "@vie-mavi/domain";
 import type { SimulatedTrade } from "./ledger.js";
 
 /**
@@ -13,9 +13,18 @@ import type { SimulatedTrade } from "./ledger.js";
  * - win/loss/breakeven: return > 0 / < 0 / = 0 on the stated basis.
  * - winRate = wins / completed. Breakeven trades stay in the denominator.
  * - avgWin = mean return of wins; avgLoss = mean return of losses.
- * - expectancy = mean return per completed trade.
- * - profitFactor = sum of winning returns / |sum of losing returns|; null when
- *   there are no losses (undefined, not infinite).
+ * - expectancy = mean NET return per completed trade; profitFactor = sum of
+ *   winning NET returns / |sum of losing NET returns|. Both are null unless
+ *   the basis is "net" (complete costs, and funding for perpetuals); a gross
+ *   figure is never shown as expectancy/profit factor. profitFactor is null
+ *   when there are no losses (undefined, not infinite).
+ * - grossExpectancy / grossProfitFactor: the same on gross returns, always
+ *   labelled gross.
+ * - currentStreak: signed length of the streak still running at the last
+ *   completed trade (+n wins, −n losses, 0 after breakeven).
+ * - rMultiple: (exit reference − entry reference) / (entry reference −
+ *   initial stop) on the closed quantity (gross R); averageR is its mean.
+ * - exit reasons: counts of initial/trailing stop hits, rule exits, others.
  * - equity = cumulative sum of returns in exit-time order (non-compounded);
  *   maxDrawdown = largest peak-to-trough decline of that curve (>= 0).
  * - streaks are chronological by exit time; breakeven ends a streak.
@@ -25,7 +34,7 @@ import type { SimulatedTrade } from "./ledger.js";
  *   < 100 -> "small_sample"; otherwise "research_sample". No sample size here
  *   is evidence of production readiness.
  */
-export const METRIC_DEFINITION_VERSION = "vie-metrics-v1";
+export const METRIC_DEFINITION_VERSION = "vie-metrics-v2";
 
 export interface MetricsSummary {
   readonly metricVersion: string;
@@ -42,6 +51,12 @@ export interface MetricsSummary {
   readonly avgLoss: string | null;
   readonly expectancy: string | null;
   readonly profitFactor: string | null;
+  readonly grossExpectancy: string | null;
+  readonly grossProfitFactor: string | null;
+  readonly currentStreak: number;
+  readonly averageR: string | null;
+  readonly exitReasons: { readonly initialStop: number; readonly trailingStop: number; readonly ruleExit: number; readonly other: number };
+  readonly netCompleteness: { readonly complete: number; readonly costsMissing: number; readonly fundingMissing: number };
   readonly grossReturnSum: string;
   readonly netReturnSum: string | null;
   readonly maxDrawdown: string;
@@ -76,7 +91,9 @@ export function summarizeTrades(trades: readonly SimulatedTrade[], periodStartMs
   if (periodEndMs <= periodStartMs) throw new RangeError("Empty reporting period.");
   const completed = trades.filter(trade => trade.status === "closed")
     .sort((a, b) => (a.entryAtMs! + a.holdingMs!) - (b.entryAtMs! + b.holdingMs!) || a.signalId.localeCompare(b.signalId));
-  const basis: MetricsSummary["basis"] = completed.length > 0 && completed.every(trade => trade.netReturn !== null) ? "net" : (completed.length === 0 && trades.every(t => t.costModelVersion !== null) ? "net" : "gross_only");
+  const basis: MetricsSummary["basis"] = completed.length > 0
+    ? (completed.every(trade => trade.netReturn !== null) ? "net" : "gross_only")
+    : (trades.every(t => t.netCompleteness === "complete") ? "net" : "gross_only");
   const returns = completed.map(trade => (basis === "net" ? trade.netReturn : trade.grossReturn) as string);
   const wins = returns.filter(r => decCmp(r, "0") > 0);
   const losses = returns.filter(r => decCmp(r, "0") < 0);
@@ -105,6 +122,15 @@ export function summarizeTrades(trades: readonly SimulatedTrade[], periodStartMs
   }
 
   const sumLosses = decSum(losses);
+  const grossReturns = completed.map(trade => trade.grossReturn as string);
+  const grossWins = grossReturns.filter(r => decCmp(r, "0") > 0);
+  const grossLosses = grossReturns.filter(r => decCmp(r, "0") < 0);
+  const sumGrossLosses = decSum(grossLosses);
+  const rValues = completed.map(rMultiple).filter((r): r is string => r !== null);
+  const reasonCount = (test: (reason: string) => boolean): number => completed.filter(t => test(t.exitReason ?? "")).length;
+  const initialStop = reasonCount(r => r === "initial_stop_hit");
+  const trailingStop = reasonCount(r => r === "trailing_stop_hit");
+  const ruleExit = completed.filter(t => t.lifecycleState === "exited").length;
   const sumOrNull = (field: "fees" | "spreadCost" | "slippageCost" | "fundingCost"): string | null => {
     const values = completed.map(trade => costReturn(trade, field));
     return values.length > 0 && values.every(v => v !== null) ? decSum(values as string[]) : null;
@@ -127,8 +153,18 @@ export function summarizeTrades(trades: readonly SimulatedTrade[], periodStartMs
     winRate: completed.length === 0 ? null : decRatio(String(wins.length), String(completed.length)),
     avgWin: mean(wins),
     avgLoss: mean(losses),
-    expectancy: mean(returns),
-    profitFactor: losses.length === 0 || decCmp(sumLosses, "0") === 0 ? null : decRatio(decSum(wins), decSub("0", sumLosses)),
+    expectancy: basis === "net" ? mean(returns) : null,
+    profitFactor: basis !== "net" || losses.length === 0 || decCmp(sumLosses, "0") === 0 ? null : decRatio(decSum(wins), decSub("0", sumLosses)),
+    grossExpectancy: mean(grossReturns),
+    grossProfitFactor: grossLosses.length === 0 || decCmp(sumGrossLosses, "0") === 0 ? null : decRatio(decSum(grossWins), decSub("0", sumGrossLosses)),
+    currentStreak: streakSign * streak,
+    averageR: mean(rValues),
+    exitReasons: { initialStop, trailingStop, ruleExit, other: completed.length - initialStop - trailingStop - ruleExit },
+    netCompleteness: {
+      complete: trades.filter(t => t.netCompleteness === "complete").length,
+      costsMissing: trades.filter(t => t.netCompleteness === "costs_missing").length,
+      fundingMissing: trades.filter(t => t.netCompleteness === "funding_missing").length
+    },
     grossReturnSum: decSum(completed.map(trade => trade.grossReturn as string)),
     netReturnSum: basis === "net" ? decSum(completed.map(trade => trade.netReturn as string)) : null,
     maxDrawdown,
@@ -148,6 +184,14 @@ export function summarizeTrades(trades: readonly SimulatedTrade[], periodStartMs
     periodStartMs,
     periodEndMs
   };
+}
+
+/** Gross R-multiple of a closed trade on its closed quantity; null when risk per unit is not positive. */
+export function rMultiple(trade: SimulatedTrade): string | null {
+  if (trade.status !== "closed" || trade.entryReferencePrice === null) return null;
+  const risk = decSub(trade.entryReferencePrice, trade.initialStopPrice);
+  if (decCmp(risk, "0") <= 0 || decCmp(trade.closedQuantity, "0") <= 0) return null;
+  return decRatio(trade.realizedGrossPnl, decMul(risk, trade.closedQuantity));
 }
 
 export interface GroupKey {

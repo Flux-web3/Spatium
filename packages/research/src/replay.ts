@@ -199,7 +199,9 @@ export function runS05Replay(input: ReplayInput): ReplayResult {
         const fill = simulateFill(reference, qty, "sell", costs);
         const kind = active.view.stopAdjustments.length === 0 ? "initial" : "trailing";
         if (decCmp(candle.open, stop) < 0) active.flags.add("stop_gap_fill_at_open");
-        push({ type: "stop_hit", eventId: eventId("stop_hit", i), sequence: nextSeq(), occurredAtMs: Math.max(candle.openTimeMs, active.view.lastEventAtMs), sourceCandleOpenTimeMs: candle.openTimeMs, stopKind: kind, stopPrice: stop, fillPrice: fill.fillPrice, quantity: qty });
+        // Gap through the stop: record the open as the execution reference (the stop was not achievable).
+        const gapReference = decCmp(candle.open, stop) < 0 ? { referencePrice: fill.referencePrice } : {};
+        push({ type: "stop_hit", eventId: eventId("stop_hit", i), sequence: nextSeq(), occurredAtMs: Math.max(candle.openTimeMs, active.view.lastEventAtMs), sourceCandleOpenTimeMs: candle.openTimeMs, stopKind: kind, stopPrice: stop, fillPrice: fill.fillPrice, quantity: qty, ...gapReference });
         closeActive();
       }
     }

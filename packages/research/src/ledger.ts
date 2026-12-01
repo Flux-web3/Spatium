@@ -47,6 +47,7 @@ export interface TradeLeg {
 }
 
 export type TradeStatus = "not_filled" | "open" | "closed";
+export type NetCompleteness = "complete" | "costs_missing" | "funding_missing";
 
 export interface SimulatedTrade {
   readonly signalId: string;
@@ -71,7 +72,20 @@ export interface SimulatedTrade {
   readonly entryNotional: string | null;
   readonly legs: readonly TradeLeg[];
   readonly realizedGrossPnl: string;
+  /**
+   * Net result. Present only when net is COMPLETE: costs modelled and, for
+   * perpetuals, funding available for the whole holding period. Missing
+   * funding is never treated as zero.
+   */
   readonly realizedNetPnl: string | null;
+  /** Why net is (in)complete: complete | costs_missing | funding_missing. */
+  readonly netCompleteness: NetCompleteness;
+  /**
+   * Diagnostic only: fills and fees without funding. Never a net result for a
+   * perpetual whose funding is missing; reports must not present it as net.
+   */
+  readonly realizedNetExcludingFundingPnl: string | null;
+  readonly initialStopPrice: string;
   readonly fees: string | null;
   readonly spreadCost: string | null;
   readonly slippageCost: string | null;
@@ -142,7 +156,8 @@ export function buildSimulatedTrade(input: BuildTradeInput): SimulatedTrade {
     quantity: issuance.quantity,
     fundingStatus: input.funding.status,
     costModelVersion: costs?.version ?? null,
-    fillModelVersion: input.fillModelVersion
+    fillModelVersion: input.fillModelVersion,
+    initialStopPrice: issuance.initialStopPrice
   };
 
   if (view.entry === null) {
@@ -153,6 +168,7 @@ export function buildSimulatedTrade(input: BuildTradeInput): SimulatedTrade {
       entryAtMs: null, entryReferencePrice: null, entryFillPrice: null,
       closedQuantity: "0", remainingQuantity: "0", entryNotional: null, legs: [],
       realizedGrossPnl: "0", realizedNetPnl: costs === null ? null : "0",
+      netCompleteness: costs === null ? "costs_missing" : "complete", realizedNetExcludingFundingPnl: costs === null ? null : "0",
       fees: null, spreadCost: null, slippageCost: null, fundingCost: null,
       markPrice: null, markTimeMs: null, unrealizedGrossPnl: null, unrealizedNetPnl: null,
       grossReturn: null, netReturn: null, holdingMs: null, maxFavorableExcursion: null, maxAdverseExcursion: null,
@@ -188,6 +204,7 @@ export function buildSimulatedTrade(input: BuildTradeInput): SimulatedTrade {
   const legs: TradeLeg[] = [entryLeg];
   let previousTime = view.entry.occurredAtMs;
   let fundingTotal: string | null = input.funding.status === "available" ? "0" : null;
+  const netExFundingParts: string[] = [];
   for (const exit of view.exits) {
     const fill = simulateFill(exit.referencePrice, exit.quantity, "sell", costs);
     if (decCmp(fill.fillPrice, exit.fillPrice) !== 0) {
@@ -199,9 +216,12 @@ export function buildSimulatedTrade(input: BuildTradeInput): SimulatedTrade {
     if (funding.flag !== null) flags.add(funding.flag);
     if (fundingTotal !== null) fundingTotal = funding.cost === null ? null : decAdd(fundingTotal, funding.cost);
     const gross = decMul(decSub(exit.referencePrice, entryFill.referencePrice), exit.quantity);
-    const net = costs === null || fill.fee === null || allocatedEntryFee === null
+    const netExFunding = costs === null || fill.fee === null || allocatedEntryFee === null
       ? null
-      : decSub(decSub(decSub(decMul(decSub(fill.fillPrice, entryFill.fillPrice), exit.quantity), fill.fee), allocatedEntryFee), funding.cost ?? "0");
+      : decSub(decSub(decMul(decSub(fill.fillPrice, entryFill.fillPrice), exit.quantity), fill.fee), allocatedEntryFee);
+    const fundingKnown = input.funding.status === "not_applicable" || funding.cost !== null;
+    const net = netExFunding === null || !fundingKnown ? null : decSub(netExFunding, funding.cost ?? "0");
+    if (netExFunding !== null) netExFundingParts.push(netExFunding);
     legs.push({
       kind: exit.kind === "partial_exit" ? "partial_exit" : "final_exit",
       eventId: exit.eventId,
@@ -221,7 +241,11 @@ export function buildSimulatedTrade(input: BuildTradeInput): SimulatedTrade {
 
   const exitLegs = legs.filter(leg => leg.kind !== "entry");
   const realizedGross = decSum(exitLegs.map(leg => leg.grossPnl as string));
-  const realizedNet = costs === null || exitLegs.some(leg => leg.netPnl === null) ? null : decSum(exitLegs.map(leg => leg.netPnl as string));
+  const fundingMissing = input.funding.status !== "not_applicable" && (fundingTotal === null);
+  const netCompleteness: NetCompleteness = costs === null ? "costs_missing" : fundingMissing ? "funding_missing" : "complete";
+  const realizedNet = netCompleteness !== "complete" || exitLegs.some(leg => leg.netPnl === null) ? null : decSum(exitLegs.map(leg => leg.netPnl as string));
+  const realizedNetExFunding = costs === null ? null : decSum(netExFundingParts);
+  if (netCompleteness === "funding_missing") flags.add("net_unavailable_funding_missing");
   const sumOrNull = (field: "fee" | "spreadCost" | "slippageCost"): string | null =>
     costs === null ? null : decSum(legs.map(leg => leg[field] as string));
   const closed = view.state === "stopped" || view.state === "exited";
@@ -244,8 +268,11 @@ export function buildSimulatedTrade(input: BuildTradeInput): SimulatedTrade {
         const remainingShare = decDiv(remaining, quantity, 40, "truncate");
         const funding = fundingBetween(input.funding, previousTime, mark.closeTimeMs, quantityAt, priceAt);
         if (funding.flag !== null) flags.add(funding.flag);
-        unrealizedNet = decSub(decSub(decMul(decSub(markPrice, entryFill.fillPrice), remaining), decMul(entryFill.fee, remainingShare)), funding.cost ?? "0");
-        flags.add("unrealized_net_excludes_exit_costs");
+        const fundingKnown = input.funding.status === "not_applicable" || funding.cost !== null;
+        unrealizedNet = !fundingKnown || netCompleteness !== "complete"
+          ? null
+          : decSub(decSub(decMul(decSub(markPrice, entryFill.fillPrice), remaining), decMul(entryFill.fee, remainingShare)), funding.cost ?? "0");
+        if (unrealizedNet !== null) flags.add("unrealized_net_excludes_exit_costs");
       }
     }
   }
@@ -280,6 +307,8 @@ export function buildSimulatedTrade(input: BuildTradeInput): SimulatedTrade {
     legs,
     realizedGrossPnl: realizedGross,
     realizedNetPnl: realizedNet,
+    netCompleteness,
+    realizedNetExcludingFundingPnl: realizedNetExFunding,
     fees: sumOrNull("fee"),
     spreadCost: sumOrNull("spreadCost"),
     slippageCost: sumOrNull("slippageCost"),
