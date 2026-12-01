@@ -1,28 +1,45 @@
 # Implementation status
 
-**Snapshot:** Repository foundation commit, 1 December 2026.
+**Snapshot:** 1 December 2026  
+**Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)  
+**Latest verified commit:** `48c71976e6cea5b7bb3517c75230b2992517cc0c`
 
-## Completed in this scaffold
+## Completed
 
-- Private repository and initial main-branch commit.
+- Private GitHub repository, main branch and initial project README.
 - npm workspace structure for worker and domain package.
-- Strict TypeScript base configuration.
+- Strict TypeScript 7.0.2 configuration on Node.js 26.13.1.
 - Exact decimal-string boundary types.
-- Typed market identity, product and volume-measure contracts.
-- Fail-closed data-quality predicate.
-- Seven-calendar-day baseline policy contract with explicit unresolved policy inputs.
-- Informational signal lifecycle type; no execution interface.
-- Node.js built-in tests for decimal inputs, quality gate and baseline policy validation.
-- GitHub Actions verification workflow.
-- Docker build definition for safe-mode worker.
+- Typed venue/product/instrument identity and typed volume measures.
+- Fail-closed data-quality eligibility predicate.
+- Seven-calendar-day baseline policy contract with unresolved sample/alignment choices left explicit.
+- Informational signal lifecycle type; no order execution interface.
+- Seven Node.js built-in tests covering decimal validation, fail-closed data eligibility and baseline-policy contract validation.
+- GitHub Actions CI workflow.
+- Docker multi-stage image definition (container-build verification is being added in the next CI run).
+
+## CI evidence
+
+GitHub Actions run [#3](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46613673443) for commit `48c71976e6cea5b7bb3517c75230b2992517cc0c` completed with **success**.
+
+Verified steps:
+- `npm ci --include=dev` succeeded.
+- TypeScript compiler `7.0.2` was available.
+- Domain package compiled.
+- Worker typecheck passed.
+- Build passed.
+- Node test runner: **7 passed, 0 failed**.
+- Dependency audit reported 0 vulnerabilities in the CI install.
+
+This proves the current scaffold compiles and its seven current tests pass. It does not prove exchange connectivity, strategy performance, Docker image correctness (until the new Docker CI step passes), or production readiness.
 
 ## Not implemented
 
-- Exchange connections and REST reconciliation.
-- Instrument metadata discovery and symbol-map storage.
-- Database schema, migrations and repository layer.
-- Decimal arithmetic calculations and baseline calculator.
-- Strategy S01/S02 implementation or signal generation.
+- Exchange connections, WebSocket lifecycle or REST reconciliation.
+- Instrument metadata discovery and persistent symbol mappings.
+- Database schema, migrations or repository layer.
+- Decimal arithmetic calculations or the seven-day baseline calculator.
+- VIE-S01/S02 strategy implementation or directional signal generation.
 - Telegram bot, notification outbox or delivery tracking.
 - Render resources, production secrets, backup automation or deployment.
 - Historical replay/backtest engine.
@@ -32,4 +49,9 @@
 
 The worker only logs that it has started in safe mode. It does not subscribe to market data, persist observations, generate signals or send notifications.
 
-A green CI run validates only the code and tests in this repository snapshot; it does not demonstrate exchange connectivity, strategy profitability or production readiness.
+## Release controls
+
+- Do not activate an exchange feed until exact data source, product, instrument, terms, regional reachability and data-quality behaviour have been reviewed.
+- Do not activate a directional signal until strategy rules and thresholds have a versioned specification and have passed cost-aware OOS and forward-shadow evaluation.
+- Do not add MAVI until the owner has confirmed VIE passed the documented operational-active gate.
+- Do not add live execution.
