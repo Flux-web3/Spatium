@@ -12,16 +12,16 @@ Not merged, not deployed, not run on real exchange data, not operationally verif
 
 | Area | Designed | Implemented | Tested locally | Passed CI | Merged | Verified live / real data | Approved |
 |---|---|---|---|---|---|---|---|
-| VIE-005 typed append-only lifecycle (immutable issuance, stop adjustments, typed exits, `exited`, replay, DB triggers/CHECKs) | yes | yes | yes (domain + PG 17) | see CI evidence | no | n/a | no (owner review) |
-| Public OHLCV candle store (validation, idempotency, conflicts, gaps, provenance) | yes | yes | yes (PG 17) | see CI evidence | no | **no** | n/a |
-| Rights-gated REST candle collector (Binance/Bybit), archive CSV import | yes | yes | yes (mocked HTTP) | see CI evidence | no | **no** (exchange hosts blocked; no klines entitlement) | **no** (no rights recorded) |
-| VIE-001 slot-aligned baseline + RVOL observability | yes | yes (provisional parameters) | yes | see CI evidence | no | **no** | **no** (issue #1 open) |
-| VIE-S05 Donchian ensemble (1d primary, 4h variant; BTC/ETH/SOL; long-only) | yes | yes (engineering defaults) | yes (fixtures) | see CI evidence | no | **no** (no real history evaluated) | **no** (research candidate) |
-| Deterministic replay, next-open fill model, explicit costs, funding/leverage handling | yes | yes | yes | see CI evidence | no | **no** | no |
-| Chronological split and walk-forward (train-only selection) | yes | yes | yes (fixtures + PG 17) | see CI evidence | no | **no** | no |
-| VIE-004 per-signal shadow ledger + metrics (gross/net, realized/unrealized, MFE/MAE, sample labels) | yes | yes (foundation) | yes | see CI evidence | no | **no** | no |
+| VIE-005 typed append-only lifecycle (immutable issuance, stop adjustments, typed exits, `exited`, replay, DB triggers/CHECKs) | yes | yes | yes (domain + PG 17) | yes | no | n/a | no (owner review) |
+| Public OHLCV candle store (validation, idempotency, conflicts, gaps, provenance) | yes | yes | yes (PG 17) | yes | no | **no** | n/a |
+| Rights-gated REST candle collector (Binance/Bybit), archive CSV import | yes | yes | yes (mocked HTTP) | yes | no | **no** (exchange hosts blocked; no klines entitlement) | **no** (no rights recorded) |
+| VIE-001 slot-aligned baseline + RVOL observability | yes | yes (provisional parameters) | yes | yes | no | **no** | **no** (issue #1 open) |
+| VIE-S05 Donchian ensemble (1d primary, 4h variant; BTC/ETH/SOL; long-only) | yes | yes (engineering defaults) | yes (fixtures) | yes | no | **no** (no real history evaluated) | **no** (research candidate) |
+| Deterministic replay, next-open fill model, explicit costs, funding/leverage handling | yes | yes | yes | yes | no | **no** | no |
+| Chronological split and walk-forward (train-only selection) | yes | yes | yes (fixtures + PG 17) | yes | no | **no** | no |
+| VIE-004 per-signal shadow ledger + metrics (gross/net, realized/unrealized, MFE/MAE, sample labels) | yes | yes (foundation) | yes | yes | no | **no** | no |
 | Constrained benchmark portfolio, period report snapshots, published dashboard | partly (spec) | **no** | no | no | no | no | open owner decisions |
-| Research worker mode, forward shadow, component health, operator CLI | yes | yes | yes (PG 17, fixture series) | see CI evidence | no | **no** | no |
+| Research worker mode, forward shadow, component health, operator CLI | yes | yes | yes (PG 17, fixture series) | yes | no | **no** | no |
 | S01 matched-ablation benchmark | yes (design only) | **no** | no | no | no | no | no |
 
 ### Local verification evidence (research engine)
@@ -34,6 +34,18 @@ Environment: Node.js 26.14.0, TypeScript 7.0.2, PostgreSQL 17 (Docker), Docker 2
 - Docker image built locally (with the proxy CA as a build secret); safe-mode smoke passed; the research package loads; `VIE_MODE=research` refuses to start without `DATABASE_URL`.
 - Defects found and fixed during this build's audit: the replay's per-signal data reference changed when later candles were appended; the ledger cutoff used the last candle instead of the run window; daily baselines were rejected; candle-page requests were not paced by the shared governor; walk-forward had no CLI; and the Dockerfile omitted the new research workspace (the image could not build). Each fix has a regression test or build check.
 - All research results come from **synthetic fixtures**. No statement in this repository about S05 performance on real markets exists or should be inferred.
+
+### CI evidence (research engine)
+
+GitHub Actions run [46681617430](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46681617430) on PR #10 head `d9e2c4295c1d8d75d78ad22a0711afb00c0c5af4` completed with **success**:
+- typecheck/build;
+- **135 unit tests passed, 0 failed**;
+- PostgreSQL migration smoke, including 004 up/down/up/down over data;
+- **19 PostgreSQL 17.12 integration tests passed, 0 failed**;
+- worker safe-mode smoke;
+- Docker image build and container safe-mode smoke.
+
+Later commits on the branch are documentation-only unless the PR says otherwise; check the PR's latest run.
 
 ### Open decisions blocking further verification
 
