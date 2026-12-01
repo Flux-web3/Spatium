@@ -1,21 +1,20 @@
 # VIE PostgreSQL Schema & Persistence Contract
 
-**Status:** Initial migration and migration smoke test passed in CI. Application repository layer and production database are not implemented.
+**Status:** Initial migration and RPI extension migration are under CI verification. Application repository layer and production database are not implemented.
 
 ## Scope
 
 This schema supports independent, private VIE only. MAVI remains deferred. No exchange orders, positions, account balances, withdrawals, trading keys or execution tables are included.
 
-## Migration
+## Migrations
 
-- Up: `db/migrations/001_initial.up.sql`
-- Down: `db/migrations/001_initial.down.sql`
+- Up: `db/migrations/001_initial.up.sql`, then `db/migrations/002_rpi_reporting.up.sql`
+- Down: reverse order, `002_rpi_reporting.down.sql`, then `001_initial.down.sql`
 - Smoke fixtures: `test/postgres/smoke.sql`
 - Runner: `test/postgres/validate-migrations.sh`
 - Namespace: `vie`
-- Migration version: `001_initial`
 
-The down migration drops the entire VIE schema. It is suitable for the disposable CI database only. Do not apply it to a data-bearing environment without a separately approved backup and rollback plan.
+The initial down migration drops the entire VIE schema. It is suitable for the disposable CI database only. Do not apply it to a data-bearing environment without a separately approved backup and rollback plan.
 
 ## Table model
 
@@ -26,7 +25,7 @@ The down migration drops the entire VIE schema. It is suitable for the disposabl
 | provider_entitlements | Provider, venue, product, dataset, channel, purpose and territory rights records |
 | venue_instrument_mappings | Versioned venue symbol, product, source quantity unit and contract multiplier |
 | ingestion_checkpoints | Per-mapping stream position and recovery state |
-| market_aggregates_1m | Provenance- and quality-aware one-minute market observations |
+| market_aggregates_1m | Provenance-, quality- and RPI-classification-aware one-minute market observations |
 | baseline_snapshots | Seven-calendar-day arithmetic-mean snapshots with sample count and policy version |
 | strategy_definitions | Stable strategy identity and lifecycle |
 | strategy_versions | Immutable strategy rule/parameter versions |
@@ -47,7 +46,7 @@ Financial and market quantities use PostgreSQL NUMERIC. No FLOAT, REAL or DOUBLE
 
 ### Venue and contract semantics
 
-Every mapping preserves venue, product and instrument identity. Source quantity is typed as base-asset units or contracts. A verified contracts mapping requires a positive contract-size conversion to base-asset units. No multiplier is inferred from a ticker symbol.
+Every mapping preserves venue, product and instrument identity. Source quantity is typed as base-asset units or contracts. A verified contracts mapping requires a positive contract-size conversion to base-asset units. No multiplier is inferred from a ticker symbol. For Bybit linear products, the source volume unit must be confirmed against current instrument metadata and the official kline base-volume/quote-turnover semantics before a mapping is marked verified.
 
 ### Rights gate
 
@@ -56,6 +55,16 @@ A provider entitlement marked approved must have a terms version, rights evidenc
 ### Market aggregate quality
 
 A valid aggregate must be complete, fresh, sequence-gap-free and explicitly have 100% coverage. The database distinguishes measured zero from unavailable NULL. Aggregate rows are unique per mapping and one-minute window.
+
+### RPI classification
+
+Migration 002 adds:
+- `rpi_classification_status`: `not_reported`, `partial` or `complete`.
+- `rpi_quote_turnover`: source-classified RPI quote turnover.
+- `non_rpi_quote_turnover`: source-classified non-RPI quote turnover.
+- `rpi_unclassified_quote_turnover`: quote turnover whose RPI status was unavailable.
+
+For `partial` and `complete` rows, all three values are required and their exact NUMERIC sum must equal total `quote_turnover`. A `complete` row must have zero unclassified turnover; a `partial` row must have positive unclassified turnover. `not_reported` requires all three amounts to remain NULL. Existing or candle-derived observations are not silently relabelled as zero RPI.
 
 ### Baselines
 
@@ -74,16 +83,17 @@ Signal and notification intent should be inserted in the same transaction by the
 ## CI validation
 
 GitHub Actions launches a disposable PostgreSQL 17 container and:
-1. Applies the up migration.
+1. Applies migration 001 and migration 002.
 2. Inserts valid fixture records.
 3. Tests rights-evidence and contract-size gates.
 4. Tests duplicate aggregate protection and valid-coverage requirements.
-5. Tests insufficient-sample/ready baseline invariants and zero baseline support.
-6. Tests signal/evidence/outbox relationships.
-7. Tests append-only triggers.
-8. Runs the down migration and checks that the schema is removed.
+5. Tests complete and partial RPI breakdown arithmetic and rejects inconsistent sums.
+6. Tests insufficient-sample/ready baseline invariants and zero baseline support.
+7. Tests signal/evidence/outbox relationships.
+8. Tests append-only triggers.
+9. Runs migration 002 down, then migration 001 down and checks that the schema is removed.
 
-The passing test proves the migration and listed constraints work on the CI PostgreSQL version. It does not prove production deployment, backup/restore or application transaction handling.
+A successful smoke run proves the migrations and listed constraints work on the CI PostgreSQL version. It does not prove production deployment, backup/restore or application transaction handling.
 
 ## Still outstanding
 
