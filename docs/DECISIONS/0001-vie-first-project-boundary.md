@@ -1,23 +1,18 @@
-# ADR-0001: SPATIUM VIE first; MAVI deferred
+# ADR-0001: SPATIUM VIE-first sequencing (superseded)
 
-**Status:** Accepted project boundary  
-**Date:** 2026-12-01
+**Status:** Superseded by [ADR-0004 — SPATIUM crypto-only product boundary](0004-spatium-crypto-only-boundary.md)  
+**Original date:** 2026-12-01
 
-## Context
+## Historical context
 
-SPATIUM is the canonical product and bot brand. VIE is its initial crypto intelligence engine; MAVI is a later multi-asset subsystem. The owner directed that crypto VIE be built, validated and confirmed working and active before MAVI is added. SPATIUM remains operationally independent of FortaFlow.
+This record established the initial sequence of building and validating VIE before considering any broader product expansion. It is retained to preserve the decision history, not to define current scope.
 
-## Decision
+## Current interpretation
 
-- Build VIE first, scoped to crypto Spot and linear perpetual markets.
-- MAVI is deferred and must not be implemented in parallel.
-- No exchange order-writing, position management or withdrawal capability is permitted.
-- The independent service must not depend on FortaFlow.
-- Future FortaFlow integration may reuse proven modules through stable, documented contracts.
+The later owner decision in ADR-0004 replaces the expansion option with a strict crypto-only boundary. The former multi-asset roadmap is withdrawn. No non-crypto subsystem or adapter may be inferred from this historical record.
 
-## Consequences
+## Unchanged controls
 
-- The first release and repository milestones are VIE-only.
-- MAVI may remain documented as deferred reference scope.
-- The VIE active-confirmation gate is a hard prerequisite for MAVI.
-- A new decision record is required to change this boundary.
+- No exchange order-writing, position management or withdrawal capability is permitted in the current approved service.
+- SPATIUM remains operationally independent of FortaFlow.
+- Any future FortaFlow interoperability must use stable, documented, versioned contracts and separate acceptance.
