@@ -4,7 +4,45 @@
 **Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)
 **Main before this build:** `9d3933cd050576a3575516637165d213bcf750d5` (PR #5 merged; CI run [46623498931](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46623498931) success)
 
-Status labels used: **implemented** (code exists) · **tested locally** (automated tests passed in the development environment) · **passed CI** · **verified live** (checked against real exchange endpoints) · **deployed** · **operationally active**.
+Status labels used: **designed** · **implemented** (code exists) · **tested locally** (automated tests passed in the development environment) · **passed CI** · **merged** · **verified live** (checked against real exchange endpoints or real history) · **deployed** · **operationally active** · **approved** (owner decision recorded).
+
+## VIE core research engine v1 (branch `feat/vie-core-research-engine-v1`, stacked on PR #7)
+
+Not merged, not deployed, not run on real exchange data, not operationally verified, not approved. Details: [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md), [ADR-0005](DECISIONS/0005-typed-signal-lifecycle.md), [ADR-0006](DECISIONS/0006-slot-aligned-volume-baseline.md).
+
+| Area | Designed | Implemented | Tested locally | Passed CI | Merged | Verified live / real data | Approved |
+|---|---|---|---|---|---|---|---|
+| VIE-005 typed append-only lifecycle (immutable issuance, stop adjustments, typed exits, `exited`, replay, DB triggers/CHECKs) | yes | yes | yes (domain + PG 17) | see CI evidence | no | n/a | no (owner review) |
+| Public OHLCV candle store (validation, idempotency, conflicts, gaps, provenance) | yes | yes | yes (PG 17) | see CI evidence | no | **no** | n/a |
+| Rights-gated REST candle collector (Binance/Bybit), archive CSV import | yes | yes | yes (mocked HTTP) | see CI evidence | no | **no** (exchange hosts blocked; no klines entitlement) | **no** (no rights recorded) |
+| VIE-001 slot-aligned baseline + RVOL observability | yes | yes (provisional parameters) | yes | see CI evidence | no | **no** | **no** (issue #1 open) |
+| VIE-S05 Donchian ensemble (1d primary, 4h variant; BTC/ETH/SOL; long-only) | yes | yes (engineering defaults) | yes (fixtures) | see CI evidence | no | **no** (no real history evaluated) | **no** (research candidate) |
+| Deterministic replay, next-open fill model, explicit costs, funding/leverage handling | yes | yes | yes | see CI evidence | no | **no** | no |
+| Chronological split and walk-forward (train-only selection) | yes | yes | yes (fixtures + PG 17) | see CI evidence | no | **no** | no |
+| VIE-004 per-signal shadow ledger + metrics (gross/net, realized/unrealized, MFE/MAE, sample labels) | yes | yes (foundation) | yes | see CI evidence | no | **no** | no |
+| Constrained benchmark portfolio, period report snapshots, published dashboard | partly (spec) | **no** | no | no | no | no | open owner decisions |
+| Research worker mode, forward shadow, component health, operator CLI | yes | yes | yes (PG 17, fixture series) | see CI evidence | no | **no** | no |
+| S01 matched-ablation benchmark | yes (design only) | **no** | no | no | no | no | no |
+
+### Local verification evidence (research engine)
+
+Environment: Node.js 26.14.0, TypeScript 7.0.2, PostgreSQL 17 (Docker), Docker 29.9.3.
+
+- `npm run verify`: typecheck/build of all six workspaces; **135 unit tests passed, 0 failed**.
+- `bash test/postgres/validate-migrations.sh`: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, **004 up over data → down → up → down**, 003 down/up/down, 002 down, 001 down — passed.
+- `bash test/postgres/run-integration.sh`: **19 PostgreSQL integration tests passed, 0 failed** (ingestion, research persistence, forward shadow, research CLI).
+- Docker image built locally (with the proxy CA as a build secret); safe-mode smoke passed; the research package loads; `VIE_MODE=research` refuses to start without `DATABASE_URL`.
+- Defects found and fixed during this build's audit: the replay's per-signal data reference changed when later candles were appended; the ledger cutoff used the last candle instead of the run window; daily baselines were rejected; candle-page requests were not paced by the shared governor; walk-forward had no CLI; and the Dockerfile omitted the new research workspace (the image could not build). Each fix has a regression test or build check.
+- All research results come from **synthetic fixtures**. No statement in this repository about S05 performance on real markets exists or should be inferred.
+
+### Open decisions blocking further verification
+
+1. A klines data-rights review and entitlement for each venue/product (required before any exchange collection).
+2. VIE-001 baseline parameters (minimum sample count, outlier, floor, staleness), currently provisional.
+3. S05 threshold, stop and exit choices, to be selected on training data only once real history is available.
+4. Benchmark capital, sizing profile and publication policy for the VIE-004 portfolio and reports.
+5. Cost assumptions per venue/product (fee tier, spread and slippage evidence).
+6. A source and rights for perpetual funding history, and venue margin tiers for a liquidation check.
 
 ## Read-only ingestion build (branch `ccr-ede86787-r7nszy`)
 
@@ -63,8 +101,9 @@ Domain contracts and exact decimals; Binance/Bybit trade parsers including RPI a
 
 | Area | Status |
 |---|---|
-| Seven-day baseline calculator / RVOL | Not implemented — policy decisions open ([issue #1](https://github.com/Flux-web3/VIE-MAVI/issues/1)) |
-| Strategy candidates S01–S04, M01; signal generation | Not implemented — research candidates only |
+| Seven-day baseline / RVOL | Slot-aligned implementation with provisional parameters (research engine above); owner policy decisions still open ([issue #1](https://github.com/Flux-web3/VIE-MAVI/issues/1)) |
+| Strategy candidates S01–S04, M01 | Not implemented; S05 is implemented as a research candidate only |
+| S08, R01, C01 and other deferred candidates | Not implemented; kept in the research register |
 | Telegram delivery / outbox worker | Not implemented |
 | MAVI | Deferred until VIE passes its operational acceptance gate |
 | Live order execution, private APIs, keys | Excluded |

@@ -5,6 +5,7 @@
 ## Safety defaults
 
 - `VIE_MODE` defaults to `safe`: no exchange connection, no database write. The Docker image also sets `VIE_MODE=safe`.
+- `VIE_MODE=research` requires `DATABASE_URL`, an explicit `VIE_DATABASE_SSL_MODE` and a valid schema. It contacts a provider only for candle series that the operator has enabled with an approved `klines` entitlement (none by default). It produces **SHADOW / SIMULATED** research records only.
 - `VIE_MODE=ingest` additionally requires `DATABASE_URL`, an explicit `VIE_DATABASE_SSL_MODE`, a valid schema, the ingestion lease, and at least one mapping that the operator has individually moved to `active`.
 - No exchange API keys exist or are accepted. All endpoints are public GET or public WebSocket. Non-official hosts are rejected unless `VIE_ALLOW_NON_OFFICIAL_ENDPOINTS=true`, which is refused in production ingestion.
 
@@ -12,7 +13,7 @@
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
-| `VIE_MODE` | no | `safe` | `safe` or `ingest` |
+| `VIE_MODE` | no | `safe` | `safe`, `ingest` or `research` |
 | `DATABASE_URL` | ingest/admin | — | PostgreSQL URL (**secret**; inject at runtime) |
 | `VIE_DATABASE_SSL_MODE` | with `DATABASE_URL` | — (must be explicit) | `verify-full` (recommended), `require` (encrypts without verifying the certificate), `disable` (local only) |
 | `VIE_DATABASE_SSL_ROOT_CERT_PATH` | no | — | CA bundle for `verify-full` |
@@ -34,6 +35,44 @@
 | `VIE_*_REST_URL`, `VIE_*_WS_URL` | no | official endpoints | Overrides (validated) |
 | `VIE_MIGRATIONS_DIR` | no | `db/migrations` | Migration location |
 | `VIE_LIVE_VERIFICATION` | verify-live only | — | Must be `1` to run the live check |
+| `VIE_CANDLE_POLL_INTERVAL_MS` | research | 60000 | Research cycle cadence (10 s – 1 h) |
+| `VIE_FRESHNESS_GRACE_MS` | research | 120000 | A series whose newest stored candle is older than the last closed candle by more than this is `stale` |
+| `VIE_S05_FORWARD_START` | research forward shadow | — (forward shadow off) | ISO-8601 start of forward-shadow evaluation; no signals are issued before it |
+| `VIE_S05_CONFIG_PATH` | no | built-in `s05-v1` | JSON file of S05 configuration overrides (validated and hashed) |
+| `VIE_FILL_LATENCY_MS` | no | 60000 | Decision-to-observable latency in the fill model |
+| `VIE_COST_FEE_BPS`, `VIE_COST_HALF_SPREAD_BPS`, `VIE_COST_SLIPPAGE_BPS` | no (all or none) | — | Explicit cost assumptions. Without them, ledgers are gross-only (net = null), never zero-cost |
+| `VIE_COST_LABEL` | no | `operator-declared assumption` | Cost source label stored with every simulation |
+
+## Research mode (public OHLCV, S05 research, forward shadow)
+
+Design and definitions: [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md). Everything here is research or SHADOW / SIMULATED. Nothing places orders.
+
+### Candle series
+
+1. `candles:series --venue binance --product spot --symbol BTCUSDT --timeframe 1d`. This creates a disabled `exchange_rest` series. Use `--source local_import` for archive files, or `--source fixture` for tests.
+2. To collect from the exchange, first record a **klines** entitlement after reviewing the provider's terms for the intended purpose and territory:
+   `record-entitlement --venue binance --product spot --dataset klines --channel public_rest --terms-version <t> --status approved --territory <CC> --evidence-uri <rights record>`
+3. `candles:enable --series-id <id> --entitlement-id <id> [--forward true]`. The database refuses unless the entitlement is approved, current, for the same venue/product and dataset `klines`. `--forward true` also enables S05 forward-shadow evaluation for the series.
+4. `candles:collect --series-id <id> [--from <iso>] [--until <iso>]` runs a bounded backfill (page budget per run; re-run to continue). The research worker collects incrementally afterwards.
+5. `candles:import --series-id <id> --file <kline.csv>` loads a Binance archive CSV into a `local_import` or `fixture` series. Confirm the archive's licence covers your use first.
+6. `candles:status [--series-id <id>]` shows candle count, first/last candle, missing-candle gaps, conflicts and the last collection outcome.
+7. `candles:disable --series-id <id>` stops collection and forward evaluation immediately (next cycle).
+
+### Research commands
+
+- `baseline:compute --series-id <id> --at <iso> [--persist true]`: VIE-001 slot-aligned baseline for the candle opening at `--at`.
+- `research:s05 --series-id <id> --from <iso> --to <iso> (--fee-bps n --half-spread-bps n --slippage-bps n [--cost-label t] | --no-costs true) [--config <json>] [--split 0.6,0.2]`: persisted replay with a manifest and per-signal ledger. With `--split`, summaries are reported for the chronological train/validation/out-of-sample windows. `--no-costs true` produces gross-only results labelled as such.
+- `research:walk-forward --series-id <id> --from <iso> --to <iso> --grid '<json array of config overrides>' --train-days n --test-days n [--min-train-trades 5] --fee-bps n --half-spread-bps n --slippage-bps n`: selection on each training window only, then evaluation on the next test window. Costs are mandatory.
+- `research:report --run-key <key>`: manifest, summary and reconciled ledger totals for a stored run.
+- `forward:run [--series-id <id>]`: one forward-shadow evaluation pass (the worker does this every cycle).
+
+Every result carries its sample-size label. Fewer than 30 completed trades is `statistically_insufficient`; treat it as descriptive only.
+
+### Worker
+
+`VIE_MODE=research` runs non-overlapping cycles: incremental collection for enabled series → baseline observation → S05 forward shadow (only with `VIE_S05_FORWARD_START`). Health components `candles:*`, `baseline:*`, `strategy:*`, `signals:*`, `ledger:*` and `research_cycle` appear in `health_snapshot` and `/status`. They distinguish data unavailable, stale, invalid, not ready, no signal and signal issued.
+
+Alert on: `candles:*` failing or stale, rising missing-candle or conflict counts, `signals:*` processing failures (e.g. a refused conflicting replay after a historical backfill), and `research_cycle` failures.
 
 ## Database provisioning (when approved)
 
@@ -47,6 +86,7 @@ Down migrations are lossy and intended for disposable databases only.
 
 ## Backup and restoration requirements
 
+- **Research records:** `market_candles`, `candle_conflicts`, `research_runs`, `strategy_evaluations`, `signals`/`signal_events` and `signal_simulation_*` are append-only evidence. Losing forward-shadow records loses the forward track record, which cannot be regenerated after the fact without look-ahead.
 - **What matters:** `vie.venue_instrument_mappings`, `provider_entitlements`, `instrument_metadata_snapshots` and `audit_events` (governance evidence); `market_aggregates_1m`, `ingestion_gaps` and `ingestion_checkpoints` (market history and its coverage). Losing aggregates loses history that public REST can only partially rebuild: Binance USDⓈ-M aggTrades covers 48 h, and Bybit recent-trade only the latest trades.
 - **Minimum:** daily automated backups retained ≥ 7 days; point-in-time recovery where available.
 - **Restore procedure:** stop the worker (or scale to 0). Restore into a new database and run `schema-status`. Point `DATABASE_URL` at it and start the worker. Windows after the restored checkpoint are re-derived where the source allows (Binance within `VIE_MAX_RECOVERY_AGE_MS`); the rest are recorded as unrecoverable downtime gaps, never as zero activity.

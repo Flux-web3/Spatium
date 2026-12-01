@@ -1,6 +1,6 @@
 # VIE PostgreSQL Schema & Persistence Contract
 
-**Status:** Migrations 001–003 and the TypeScript repository layer are implemented and tested on PostgreSQL 17 (migration smoke + integration tests). No production database exists.
+**Status:** Migrations 001–003 are merged-pending (PR #7) and migration 004 is on the stacked research-engine PR. All four, and the TypeScript repository layer, are implemented and tested on PostgreSQL 17 (migration smoke + integration tests). No production database exists.
 
 ## Scope
 
@@ -8,11 +8,11 @@ This schema supports independent, private VIE only. MAVI remains deferred. No ex
 
 ## Migrations
 
-- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime` (`db/migrations/*.up.sql`)
+- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine` (`db/migrations/*.up.sql`)
 - Down: reverse order (lossy; disposable databases only)
 - Application runner: `node apps/worker/dist/admin.js migrate` (advisory lock, one transaction per migration, SHA-256 checksums recorded and verified); the worker validates versions/checksums at startup and never migrates implicitly
 - Smoke fixtures: `test/postgres/smoke.sql`, `test/postgres/smoke_003.sql`; runner `test/postgres/validate-migrations.sh`
-- Integration tests: `test/integration/postgres.integration.mjs` via `test/postgres/run-integration.sh`
+- Integration tests: `test/integration/*.integration.mjs` (ingestion, research, forward shadow, research CLI) via `test/postgres/run-integration.sh`
 - Namespace: `vie`
 
 The initial down migration drops the entire VIE schema. It is suitable for the disposable CI database only. Do not apply it to a data-bearing environment without a separately approved backup and rollback plan.
@@ -105,10 +105,30 @@ A successful smoke run proves the migrations and listed constraints work on the 
 - `market_aggregates_1m`: `coverage_state` (`complete` ⇔ `valid`), `covered_duration_ms`, first/last source event IDs and min event time, adapter version list, block-trade classification (same sum rules as RPI), late-event count. `unavailable` rows must have NULL trade count, prices and volumes; `trade_count` may be NULL only when unavailable; taker buy + sell must equal total quote turnover. A trigger rejects trade-derived aggregates for mappings never approved or with a different mapping version.
 - `ingestion_gaps`: append-only recovered/unrecoverable gap records (idempotent unique key).
 
+## Migration 004: research engine (VIE-005, VIE-001, VIE-004)
+
+Simulation and research records only. No orders, accounts, balances or keys. Design rationale: [ADR-0005](DECISIONS/0005-typed-signal-lifecycle.md), [ADR-0006](DECISIONS/0006-slot-aligned-volume-baseline.md), [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md).
+
+| Object | Role and enforced invariants |
+|---|---|
+| `candle_series` | One series per venue × product × symbol × timeframe × source kind (`exchange_rest`, `fixture`, `local_import`). `collection_enabled` requires `exchange_rest` and an entitlement; trigger `candle_series_rights_gate` requires that entitlement to be approved, current, same venue/product and dataset `klines`. `forward_evaluation_enabled` requires collection. Disabled by default. |
+| `timeframe_interval()` | Immutable timeframe → interval helper. |
+| `market_candles` | Final OHLCV candles. Trigger validates UTC-grid alignment, `close_time = open_time + timeframe` and `close_time ≤ fetched_at` (no incomplete candles); CHECKs enforce positive prices, OHLC ordering and non-negative volumes. Append-only (no UPDATE/DELETE). Unique per series and open time. |
+| `candle_conflicts` | Append-only evidence of a provider value that differs from the stored candle; the stored candle is never overwritten. |
+| `volume_baseline_observations` | VIE-001 slot-aligned observations: raw volume, baseline mean, sample count, required samples, RVOL, robust median/MAD, outlier/excluded slots, status and policy version. CHECKs: RVOL is present only for `ready` rows, and `warmup`/`insufficient_sample` rows have no mean and fewer than the required samples. The zero-baseline guard is in the calculator (`zero_baseline` status). |
+| `research_runs` | Run manifest: engine/lifecycle versions, strategy version, config hash, data snapshot, cost/fill models, funding status, window, manifest hash. |
+| `strategy_evaluations` | Append-only per-candle evaluation (status, score, components, decision). A CHECK ties decisions to the evaluation status: a skipped evaluation (stale, unavailable, invalid, not ready) can carry only a non-decision outcome such as `data_stale`, never `no_signal` or `enter`; `enter` requires an `evaluated` row with a `signal_id`. Unique per run, series, config hash and source candle. |
+| `signals` (extended) | New state `exited`; `mapping_id` nullable (a signal references a mapping or a candle series); `record_class` `forward_shadow`/`backtest` (backtest ⇔ `research_run_id`); issuance fields (source candle, config hash, data snapshot, quantity, entry deadline, lifecycle version) and projection fields (current stop, closed/remaining quantity, last sequence, terminal reason). Trigger `signals_protect_issuance` rejects issuance changes and DELETE, allows projection changes only together with sequence + 1, and freezes terminal rows. |
+| `signal_events` (extended) | `sequence_no`, `event_key` (both unique per signal), typed payload CHECK per event type and to-state; trigger `signal_events_sequence_gate` requires sequence = last + 1 and rejects events after a terminal state. Still append-only. |
+| `signal_effective_stop` (view) | Current stop derived from the initial stop and `stop_adjusted` events. |
+| `signal_simulation_runs` / `signal_simulation_legs` | Append-only per-signal shadow ledger revisions and legs (entry, partial, final). CHECKs: quantity conservation per status; Spot funding must be `not_applicable` with no funding amount and no leverage; funding amounts only when funding is `available`; net figures and fees require a cost model; MFE ≥ 0 and MAE ≤ 0. |
+
+**Down migration (lossy):** drops the new tables, view and functions, deletes typed and non-mapping signals and their events, and restores the 003 signal constraints. It is validated by `validate-migrations.sh` (004 up over 001–003 data → down → up → down). Do not apply it to a data-bearing database without an approved backup.
+
 ## Still outstanding
 
 - Outbox claim/send/retry worker (no notifications are sent).
-- Baseline snapshot calculator (policy open: issue #1).
+- VIE-001 owner decision on baseline parameters (implementation uses provisional, versioned values; issue #1). The legacy `baseline_snapshots` table is unused by the slot-aligned implementation.
 - Retention policy for aggregates, gaps and audit history.
 - Backup/restore automation and a recorded restore test.
 - Production database provisioning and private network/security verification.
