@@ -6,3 +6,9 @@ export { PostgresAggregateSink, AggregateConflictError, CheckpointRegressionErro
 export { RegistryRepository, RegistryError, streamKindFor, streamNameFor } from "./registry-repository.js";
 export type { MappingRecord } from "./registry-repository.js";
 export { IngestionLease, INGESTION_LEASE_KEY } from "./ingestion-lease.js";
+export { CandleRepository, sameCandleValues } from "./candle-repository.js";
+export type { CandleSeriesRecord, CandleSourceKind, InsertCandlesResult, SeriesStatus } from "./candle-repository.js";
+export { SignalLifecycleRepository, SignalConflictError, eventPayload, eventFromRow } from "./signal-repository.js";
+export type { IssueSignalInput } from "./signal-repository.js";
+export { ResearchRepository, ResearchRunConflictError, SIMULATION_VERSION, ensureS05StrategyVersion, insertEvaluations, insertBlockedEvaluation, insertSimulation, s05RuleSpecification, saveBaselineObservation } from "./research-repository.js";
+export type { RunKind, EvaluationContext } from "./research-repository.js";
