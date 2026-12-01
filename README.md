@@ -1,32 +1,38 @@
-# VIE-MAVI
+# SPATIUM
 
-Private, crypto-first Volume Intelligence Engine (VIE), with Multi-Asset Volume Intelligence (MAVI) explicitly deferred until VIE has been validated and is operationally active.
+SPATIUM is an independent, crypto-only market-intelligence and trading-signal bot/platform. Its VIE (Volume Intelligence Engine) processes qualified crypto Spot and linear-perpetual market data to identify, explain and track research-backed signals.
+
+**Asset boundary:** crypto Spot and linear perpetual markets only. FX, metals, commodities, equities, indices, prediction markets, broker CFDs and other non-crypto asset classes are out of scope. SPATIUM has no multi-asset subsystem.
+
+SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-validation and trading-research platform; any future connection is optional and must use a documented, versioned, read-only interface.
 
 ## Current project boundary
 
-- **VIE only:** crypto Spot and linear perpetual market data.
+- **Engine:** VIE — crypto Spot and linear perpetual market data.
 - **Proposed venues:** Binance and Bybit, subject to product, feed, regional and data-rights qualification.
 - **Proposed initial instruments:** BTCUSDT, ETHUSDT and SOLUSDT, subject to exact venue metadata verification.
 - **Notifications:** Telegram first; WhatsApp later.
 - **Hosting direction:** one cloud background worker plus managed PostgreSQL, subject to connectivity and cost approval.
 - **Execution:** read-only. No order placement, private trading API keys, withdrawals or position management.
-- **MAVI:** blocked until VIE is independently validated, operationally active and explicitly confirmed working.
+- **Asset scope:** crypto only; no non-crypto adapters or expansion.
 
 ## Documentation
 
-- [Independent VIE/MAVI product and technical specification](https://app.notion.com/p/4281ae148ede8146981bdce2f204536b)
-- [VIE strategy research and candidate rules](https://app.notion.com/p/4291ae148ede8176854cd0b98d9c30fe)
-- [VIE exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
-- [VIE cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
+- [SPATIUM product and technical specification](https://app.notion.com/p/4281ae148ede8146981bdce2f204536b)
+- [SPATIUM VIE strategy research and candidate rules](https://app.notion.com/p/4291ae148ede8176854cd0b98d9c30fe)
+- [SPATIUM exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
+- [SPATIUM cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
+- [SPATIUM growth strategy and FortaFlow boundary](https://app.notion.com/p/4291ae148ede8116a9a5dd9673b8f1e9)
+- [Crypto-only product-boundary decision (ADR-004)](docs/DECISIONS/0004-spatium-crypto-only-boundary.md)
 - [Exchange trade normalisation contract](docs/EXCHANGE-TRADE-NORMALISATION.md)
 - [PostgreSQL schema and persistence contract](docs/DATABASE-SCHEMA.md)
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
-- [Read-only ingestion pipeline](docs/INGESTION-PIPELINE.md)
+- [Read-only ingestion pipeline](docs/INGESTION-PIPELINE.md) and [ingestion runtime decision (ADR-0005)](docs/DECISIONS/0005-ingestion-runtime-and-durability.md)
 - [Operations runbook](docs/OPERATIONS.md)
 
 ## Current implementation
 
-The repository contains a complete **read-only ingestion vertical slice**:
+This branch (unmerged PR #7, not yet on `main`) contains a complete **read-only ingestion vertical slice**:
 
 - strict TypeScript domain contracts and exact decimal arithmetic (no floating point for financial values);
 - Binance aggregate-trade and Bybit V5 public-trade parsers (WebSocket and REST), RPI and block-trade classification;
@@ -59,5 +65,5 @@ npm start                              # safe mode (default): no exchange or dat
 4. Convert contract quantities only with a verified contract-size mapping.
 5. Use deterministic, versioned calculations and immutable signal lifecycle events.
 6. Never promote a research candidate to a production signal without cost-aware out-of-sample and shadow validation.
-7. Do not add MAVI implementation before the VIE exit gate.
+7. Do not add non-crypto market adapters or asset classes.
 8. Do not add live execution functionality.

@@ -1,4 +1,6 @@
-# Exchange trade normalisation contract
+# SPATIUM — Exchange Trade Normalisation Contract
+
+**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 **Status:** Parsers are integrated into the ingestion runtime ([pipeline](INGESTION-PIPELINE.md)). REST parsers for gap recovery (`parseBinanceRestAggregateTrades`, `parseBybitRecentTrades`) share the same field semantics and carry distinct adapter versions (`binance-aggtrade-rest-v1`, `bybit-v5-recenttrade-rest-v1`). Live-feed behaviour is not yet verified.
 

@@ -1,10 +1,13 @@
-# VIE PostgreSQL Schema & Persistence Contract
+# SPATIUM — VIE PostgreSQL Schema & Persistence Contract
+
+**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
+
 
 **Status:** Migrations 001–003 and the TypeScript repository layer are implemented and tested on PostgreSQL 17 (migration smoke + integration tests). No production database exists.
 
 ## Scope
 
-This schema supports independent, private VIE only. MAVI remains deferred. No exchange orders, positions, account balances, withdrawals, trading keys or execution tables are included.
+This schema supports SPATIUM's independent, private crypto VIE only. No non-crypto instrument adapters, exchange orders, positions, account balances, withdrawals, trading keys or execution tables are included.
 
 ## Migrations
 

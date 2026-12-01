@@ -1,4 +1,12 @@
-# Implementation status
+# SPATIUM implementation status
+
+**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow. The repository name and technical identifiers (`VIE-MAVI`, `@vie-mavi/*`, schema `vie`) are kept for compatibility only.
+
+**Merged vs unmerged:** everything on `main` up to `65d56e599aeeebf5c36510dfeb5ab26af681fe45` is merged. The ingestion build below lives on the unmerged PR #7 branch (`ccr-ede86787-r7nszy`) and is **not** on `main`.
+
+## Documentation boundary on main
+
+The product boundary is crypto Spot and linear perpetual markets only ([ADR-0004](DECISIONS/0004-spatium-crypto-only-boundary.md)). PR [#12](https://github.com/Flux-web3/VIE-MAVI/pull/12) established it (merged at `72c164130549de5493b8d980f6aad7ddb5d8a94b`, Actions run [46695660811](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46695660811) passed); PR #13 removed stale multi-asset status (`65d56e5`).
 
 **Snapshot:** 1 December 2026
 **Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)
@@ -6,7 +14,7 @@
 
 Status labels used: **implemented** (code exists) · **tested locally** (automated tests passed in the development environment) · **passed CI** · **verified live** (checked against real exchange endpoints) · **deployed** · **operationally active**.
 
-## Read-only ingestion build (branch `ccr-ede86787-r7nszy`)
+## Read-only ingestion build (unmerged PR #7, branch `ccr-ede86787-r7nszy`)
 
 | Area | Implemented | Tested locally | Passed CI | Verified live | Deployed / active |
 |---|---|---|---|---|---|
@@ -66,12 +74,11 @@ Domain contracts and exact decimals; Binance/Bybit trade parsers including RPI a
 | Seven-day baseline calculator / RVOL | Not implemented — policy decisions open ([issue #1](https://github.com/Flux-web3/VIE-MAVI/issues/1)) |
 | Strategy candidates S01–S04, M01; signal generation | Not implemented — research candidates only |
 | Telegram delivery / outbox worker | Not implemented |
-| MAVI | Deferred until VIE passes its operational acceptance gate |
 | Live order execution, private APIs, keys | Excluded |
 
 ## Release controls
 
 - Do not activate a mapping until exact data-use rights, product eligibility, regional reachability, quantity-unit evidence and live data-quality behaviour are accepted.
 - Do not enable directional signals until strategy rules and thresholds are versioned and pass cost-aware out-of-sample and forward-shadow evaluation.
-- Do not add MAVI until the owner confirms VIE passed the documented operational-active gate.
+- Keep SPATIUM crypto-only: do not add FX, metals, commodities, equities, broker-CFD or other non-crypto market adapters or asset classes.
 - Do not add live execution.
