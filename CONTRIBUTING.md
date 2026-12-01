@@ -1,5 +1,11 @@
 # Contributing
 
+## Product identity and scope
+
+**Product:** SPATIUM, the independent trading-intelligence bot/platform. **Initial engine:** VIE (crypto Spot and linear perpetuals). **MAVI:** deferred until VIE passes its documented validation and operational-active gate. SPATIUM is separate from FortaFlow; future integration requires a separately approved, versioned interface.
+
+Keep **VIE** and **MAVI** as subsystem names. Do not rename package identifiers, database schema names, migration files, issue IDs or repository paths as part of a brand-label change.
+
 This is a private, single-owner project. Changes still follow explicit engineering controls.
 
 ## Required workflow
