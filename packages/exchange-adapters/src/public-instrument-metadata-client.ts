@@ -1,8 +1,5 @@
 import type { InstrumentMetadataCandidate } from "./metadata/types.js";
-import {
-  parseBinanceSpotInstrument,
-  parseBinanceUsdMPerpetualInstrument
-} from "./index.js";
+import { parseBinanceSpotInstrument, parseBinanceUsdMPerpetualInstrument } from "./binance/instruments.js";
 import { parseBybitInstrument } from "./bybit/instruments.js";
 import { PublicJsonHttpClient } from "./public-json-http-client.js";
 
@@ -41,9 +38,8 @@ export class PublicInstrumentMetadataClient {
   }
 
   /**
-   * Binance USDⓈ-M exchangeInfo currently has no symbol query parameter.
-   * The response contains a symbols array; the parser selects exactly one
-   * matching symbol from the returned catalog.
+   * Binance USDⓈ-M exchangeInfo has no symbol query parameter. The response
+   * contains a symbols array; the parser selects exactly one requested symbol.
    */
   public async getBinanceUsdMPerpetualCandidate(symbol: string): Promise<InstrumentMetadataCandidate> {
     const payload = await this.http.getJson(
