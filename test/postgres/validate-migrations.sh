@@ -33,6 +33,8 @@ fi
 
 docker cp db/migrations/001_initial.up.sql "${CONTAINER_NAME}:/tmp/001_initial.up.sql"
 docker cp db/migrations/001_initial.down.sql "${CONTAINER_NAME}:/tmp/001_initial.down.sql"
+docker cp db/migrations/002_rpi_reporting.up.sql "${CONTAINER_NAME}:/tmp/002_rpi_reporting.up.sql"
+docker cp db/migrations/002_rpi_reporting.down.sql "${CONTAINER_NAME}:/tmp/002_rpi_reporting.down.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 
 docker exec "${CONTAINER_NAME}" psql \
@@ -41,7 +43,15 @@ docker exec "${CONTAINER_NAME}" psql \
 
 docker exec "${CONTAINER_NAME}" psql \
   --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
+  --file /tmp/002_rpi_reporting.up.sql
+
+docker exec "${CONTAINER_NAME}" psql \
+  --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
   --file /tmp/smoke.sql
+
+docker exec "${CONTAINER_NAME}" psql \
+  --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
+  --file /tmp/002_rpi_reporting.down.sql
 
 docker exec "${CONTAINER_NAME}" psql \
   --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
@@ -54,8 +64,8 @@ schema_count="$(
 )"
 
 if [[ "${schema_count}" != "0" ]]; then
-  echo "Down migration did not remove the VIE schema." >&2
+  echo "Down migrations did not remove the VIE schema." >&2
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: up, constraints, fixtures, append-only checks and down."
+echo "PostgreSQL migration smoke test passed: 001 up, 002 up, constraints, fixtures, 002 down, 001 down."
