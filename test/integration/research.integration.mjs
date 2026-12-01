@@ -1,3 +1,4 @@
+import { approvedEntitlement, ensureOperatingProfile } from "./rights-fixtures.mjs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
@@ -57,11 +58,11 @@ async function issueOne(signals, record, overrides = {}) {
 const entry = { type: "entry_filled", eventId: "e1", sequence: 1, occurredAtMs: T0 + DAY + 60_000, sourceCandleOpenTimeMs: T0 + DAY, referencePrice: "101", fillPrice: "101" };
 const adjust = (seq, prev, next, day) => ({ type: "stop_adjusted", eventId: "a" + seq, sequence: seq, occurredAtMs: T0 + (day + 1) * DAY + 60_000, sourceCandleOpenTimeMs: T0 + day * DAY, previousStop: prev, newStop: next, reason: "trail", rule: "s05-v1:stop", referencePrice: "120" });
 
-test("migrations 001-005 apply through the runner and validate", async () => {
+test("migrations 001-006 apply through the runner and validate", async () => {
   await fresh();
   const status = await validateSchema(db, await loadMigrationFiles(MIGRATIONS));
   assert.equal(status.status, "ok");
-  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting"]);
+  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification"]);
 });
 
 test("issuance (including the initial stop) is immutable in the database; signals are never deleted", async () => {
@@ -149,21 +150,23 @@ test("candles: idempotent ingestion, conflicts kept as evidence, invalid and inc
   assert.equal(status.conflicts, 1);
 });
 
-test("live collection cannot be enabled without an approved klines entitlement", async () => {
+test("live collection cannot be enabled without an approved klines entitlement for the series' purpose", async () => {
   await fresh();
   const repo = new CandleRepository(db);
-  const exchange = await repo.ensureSeries(series(), "exchange_rest", "binance", "https://api.binance.com/api/v3/klines");
-  await assert.rejects(() => repo.setCollection(exchange.seriesId, true, null), /check constraint|klines entitlement/);
-  const ent = async (status, dataset) => (await db.query(
-    `INSERT INTO vie.provider_entitlements (provider, venue, product_type, dataset, access_channel, purpose, territory_code, terms_version, rights_status, evidence_uri, reviewed_at)
-     VALUES ('binance', 'binance', 'spot', $1, 'public_rest', 'private_research', 'ZZ', $2, $3, $4, $5) RETURNING entitlement_id`,
-    [dataset, dataset + status, status, status === "approved" ? "https://example.invalid/r" : null, status === "approved" ? new Date() : null])).rows[0].entitlement_id;
-  const pending = await ent("pending", "klines");
-  const tradesOnly = await ent("approved", "trades");
-  await assert.rejects(() => repo.setCollection(exchange.seriesId, true, pending), /approved, current klines entitlement/);
-  await assert.rejects(() => repo.setCollection(exchange.seriesId, true, tradesOnly), /klines entitlement/);
-  const enabled = await repo.setCollection(exchange.seriesId, true, await ent("approved", "klines"), true);
+  const exchange = await repo.ensureSeries(series(), "exchange_rest", "binance", "https://api.binance.com/api/v3/klines", "private_historical_research");
+  await assert.rejects(() => repo.setCollection(exchange.seriesId, true, null), /no_entitlement/);
+  await ensureOperatingProfile(db);
+  const pending = (await db.query(
+    `INSERT INTO vie.provider_entitlements (provider, venue, product_type, dataset, access_channel, purpose, territory_code, terms_version, rights_status)
+     VALUES ('binance', 'binance', 'spot', 'klines', 'public_rest', 'private_historical_research', 'ZZ', 'pending-1', 'pending') RETURNING entitlement_id`)).rows[0].entitlement_id;
+  const tradesOnly = await approvedEntitlement(db, { dataset: "trades", purpose: "private_historical_research", terms: "trades-1" });
+  const forwardOnly = await approvedEntitlement(db, { dataset: "klines", purpose: "private_forward_research", terms: "forward-1" });
+  await assert.rejects(() => repo.setCollection(exchange.seriesId, true, pending), /entitlement_pending/);
+  await assert.rejects(() => repo.setCollection(exchange.seriesId, true, tradesOnly), /dataset_mismatch/);
+  await assert.rejects(() => repo.setCollection(exchange.seriesId, true, forwardOnly), /purpose_mismatch/, "a forward approval does not cover a historical series");
+  const enabled = await repo.setCollection(exchange.seriesId, true, await approvedEntitlement(db, { purpose: "private_historical_research", terms: "hist-1" }), false);
   assert.equal(enabled.collectionEnabled, true);
+  await assert.rejects(() => repo.setCollection(exchange.seriesId, true, enabled.entitlementId, true), /forward_evaluation_purpose/, "no forward shadow on a historical series");
   const fixture = await repo.ensureSeries(series(), "fixture", "fixture", null);
   await assert.rejects(() => repo.setCollection(fixture.seriesId, true, enabled.entitlementId), /check constraint|klines entitlement/, "fixture series can never be live-collected");
 });

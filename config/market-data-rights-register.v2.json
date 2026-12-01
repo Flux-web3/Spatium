@@ -1,0 +1,941 @@
+{
+  "registerVersion": "spatium-rights-register-v2",
+  "product": "SPATIUM (VIE engine) — crypto Spot and linear perpetuals only",
+  "preparedAt": "2026-12-01",
+  "preparedBy": "engineering (draft for owner review; not legal advice)",
+  "intendedUseAssumption": {
+    "description": "Private, owner-only research: historical retrieval, storage and backtesting, and private forward-shadow observation. No resale, redistribution, customer dashboard, paid signals or commercial use.",
+    "purposesRequested": [
+      "private_historical_research",
+      "private_forward_research"
+    ],
+    "notRequested": [
+      "internal_derivation",
+      "internal_display",
+      "third_party_display",
+      "commercial_use"
+    ]
+  },
+  "permissionStates": [
+    "unknown",
+    "pending_terms_review",
+    "pending_written_clarification",
+    "owner_acceptance_required",
+    "approved_private_historical_research",
+    "approved_private_forward_research",
+    "approved_internal_derivation",
+    "approved_internal_display",
+    "approved_third_party_display",
+    "approved_commercial_use",
+    "restricted",
+    "revoked",
+    "expired"
+  ],
+  "permissionValues": [
+    "permitted",
+    "not_permitted",
+    "pending_terms_review",
+    "pending_written_clarification",
+    "owner_acceptance_required",
+    "not_assessed"
+  ],
+  "operatingTerritory": "owner_to_confirm",
+  "evidenceLimitations": [
+    "On 2026-12-01 the build environment's network policy blocked www.binance.com, developers.binance.com, data.binance.vision, www.bybit.com and bybit-exchange.github.io (DNS refused for the page-reading tool; HTTP proxy refusal for curl). The owner declined a network change for this session.",
+    "Only the Binance Vision Dataset Terms were retrieved (from github.com/binance/binance-public-data). Every other source's terms are unread and their permissions are not assessed.",
+    "No status below is an approval. An HTTP 200 from an endpoint is never a licence.",
+    "Bybit API Terms clauses 6.6, 6.7 and 6.9 are recorded from the owner's brief, not from a copy read by engineering.",
+    "No source is approved. Every collection, stream and assessment command refuses until a matching approved entitlement is recorded by the owner."
+  ],
+  "documents": [
+    {
+      "documentId": "binance-terms-of-use",
+      "title": "Binance Terms of Use",
+      "url": "https://www.binance.com/en/terms",
+      "status": "not_retrieved",
+      "retrievalAttempt": "2026-12-01: host blocked by build-environment network policy"
+    },
+    {
+      "documentId": "binance-api-terms",
+      "title": "Binance API terms / market-data terms (exact title to be confirmed)",
+      "url": "https://www.binance.com/en/terms-api (candidate; unverified)",
+      "status": "not_retrieved",
+      "retrievalAttempt": "2026-12-01: host blocked by build-environment network policy"
+    },
+    {
+      "documentId": "binance-spot-api-docs",
+      "title": "Binance Spot API documentation (incl. data-api.binance.vision market-data-only domain)",
+      "url": "https://developers.binance.com/docs/binance-spot-api-docs",
+      "status": "not_retrieved",
+      "retrievalAttempt": "2026-12-01: host blocked by build-environment network policy"
+    },
+    {
+      "documentId": "binance-vision-dataset-terms",
+      "title": "BINANCE VISION DATASET TERMS",
+      "version": "1.0",
+      "lastUpdated": "2026-08-26",
+      "url": "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md",
+      "retrievedAt": "2026-12-01",
+      "status": "retrieved",
+      "operator": "NEST EXCHANGE LIMITED (ADGM), referred to as Binance",
+      "supplements": "Binance Terms of Use (https://www.binance.com/en/about-legal/terms) — not retrieved",
+      "keyClauses": {
+        "3.1": "Datasets licensed under Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International",
+        "3.2": "Bound by CC BY-NC-SA 4.0 upon downloading, caching, querying or otherwise utilizing the Datasets",
+        "3.4": "Commercial licensing strictly excluded; commercial utilization requires a separate written enterprise data licence with Binance",
+        "4.1": "Permitted non-commercial uses include academic research, non-monetized open educational projects, algorithmic historical backtesting for purely personal non-production research, non-commercial open-source data-science evaluations",
+        "4.2": "No live proprietary trading execution, automated commercial order generation, or signal distribution to third parties for compensation",
+        "4.3": "No licensing, sub-licensing, selling, renting, leasing, hosting or commercially exploiting the Datasets (incl. derivative real-time or historical feeds)",
+        "4.4": "No integration into commercial financial products, commercial trading bots, paid newsletters or hedge-fund tools",
+        "4.5": "Redistributed derivative works need attribution to Binance Vision and must stay under CC BY-NC-SA 4.0",
+        "6.1": "Provided exclusively for computational, educational and research purposes",
+        "7.1-7.3": "Abide by posted rate limits and download protocols; no scraping or circumvention; IP bans possible",
+        "8.2-8.3": "No implied endorsement; no use of the Binance/Binance Vision names to market commercial applications or signals",
+        "10.1-10.3": "As-is, no warranty of accuracy, completeness or timeliness",
+        "1.4": "Amendments are prospective; datasets already downloaded remain under the terms in force at download"
+      },
+      "observations": [
+        "The repository README states 'MIT' for the repository; the Dataset Terms license the Datasets under CC BY-NC-SA 4.0. Treated as: code MIT, datasets CC BY-NC-SA 4.0. To be confirmed in writing (see inquiry INQ-BINANCE-VISION-001).",
+        "No explicit storage or retention limit; caching is an act that binds the user to CC BY-NC-SA 4.0 (cl. 3.2).",
+        "README documents Spot kline paths and .CHECKSUM files; it does not document the USDⓈ-M futures kline archive path."
+      ],
+      "documentHash": null,
+      "documentHashNote": "Not recorded at retrieval; the owner records the SHA-256 of the exact copy accepted (rights:decide --document-hash)."
+    },
+    {
+      "documentId": "bybit-terms-of-service",
+      "title": "Bybit Terms of Service",
+      "url": "https://www.bybit.com/en/terms-service/",
+      "status": "not_retrieved",
+      "retrievalAttempt": "2026-12-01: host blocked by build-environment network policy"
+    },
+    {
+      "documentId": "bybit-api-terms",
+      "title": "Bybit API Terms and Conditions",
+      "url": "https://www.bybit.com/common-static/compliance/legal/BYBIT/df1923006718fbba8ba70d7d762b9866.pdf",
+      "status": "owner_supplied_excerpt_only",
+      "retrievalAttempt": "2026-12-01: not retrievable from the build environment (host blocked by network policy; owner declined a network change).",
+      "keyClausesAsSuppliedByOwner": {
+        "6.6": "Restricts using or accessing the API or Service Data to monitor API/service availability, performance or functionality, or for similar benchmarking.",
+        "6.7": "Restricts repackaging and resale of the API or Service Data.",
+        "6.9": "Restricts commercial exploitation of the APIs."
+      },
+      "excerptProvenance": "Paraphrase from the owner's SPATIUM Phase 3 brief (2026-12-01). Engineering has not read the PDF; verbatim text, version, effective date and legal entity are unconfirmed.",
+      "documentHash": null
+    },
+    {
+      "documentId": "bybit-v5-api-docs",
+      "title": "Bybit V5 API documentation",
+      "url": "https://bybit-exchange.github.io/docs/v5/intro",
+      "status": "not_retrieved",
+      "retrievalAttempt": "2026-12-01: host blocked by build-environment network policy"
+    },
+    {
+      "documentId": "binance-usdm-market-data-docs",
+      "title": "Binance USDⓈ-M Futures market-data REST API",
+      "url": "https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api",
+      "status": "not_retrieved",
+      "retrievalAttempt": "2026-12-01: host blocked by build-environment network policy"
+    },
+    {
+      "documentId": "binance-spot-market-data-only",
+      "title": "Binance Spot — Market Data Only (data-api.binance.vision)",
+      "url": "https://developers.binance.com/docs/binance-spot-api-docs/faqs/market_data_only",
+      "status": "not_retrieved",
+      "retrievalAttempt": "2026-12-01: host blocked by build-environment network policy"
+    },
+    {
+      "documentId": "bybit-risk-limit-docs",
+      "title": "Bybit V5 Get Risk Limit",
+      "url": "https://bybit-exchange.github.io/docs/v5/market/risk-limit",
+      "status": "not_retrieved",
+      "retrievalAttempt": "2026-12-01: host blocked by build-environment network policy",
+      "fieldsAsSuppliedByOwner": [
+        "id (risk ID)",
+        "symbol",
+        "riskLimitValue",
+        "initialMargin",
+        "maintenanceMargin",
+        "maxLeverage",
+        "mmDeduction"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Binance Terms of Use/API terms are read; HTTP 451/403 regional refusals are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Collector implemented (PublicCandleClient + CandleCollector); collection refused until an approved entitlement exists.",
+      "restrictions": [
+        "The Binance Vision Dataset Terms do not govern this API; it needs its own review."
+      ],
+      "sourceId": "B1-binance-spot-klines-rest",
+      "provider": "binance",
+      "venue": "binance",
+      "productType": "spot",
+      "dataset": "klines",
+      "dataType": "completed OHLCV klines (1d primary, 4h research)",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.binance.com/api/v3/klines",
+        "GET https://data-api.binance.vision/api/v3/klines (market-data-only host per Binance docs; unverified here)"
+      ],
+      "termsDocuments": [
+        "binance-terms-of-use",
+        "binance-api-terms",
+        "binance-spot-api-docs",
+        "binance-spot-market-data-only"
+      ],
+      "intendedPurposes": [
+        "private_historical_research",
+        "private_forward_research"
+      ],
+      "permissionState": "pending_terms_review",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BINANCE-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Binance Terms of Use/API terms are read; HTTP 451/403 regional refusals are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "REST recovery client implemented (PR #7); used only behind an approved mapping.",
+      "restrictions": [],
+      "sourceId": "B2-binance-spot-trade-history-rest",
+      "provider": "binance",
+      "venue": "binance",
+      "productType": "spot",
+      "dataset": "trades",
+      "dataType": "public aggregate-trade history (gap recovery / research)",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.binance.com/api/v3/aggTrades"
+      ],
+      "termsDocuments": [
+        "binance-terms-of-use",
+        "binance-api-terms",
+        "binance-spot-api-docs"
+      ],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
+      "permissionState": "pending_terms_review",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BINANCE-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Binance Terms of Use/API terms are read; HTTP 451/403 regional refusals are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Stream client implemented (PR #7); stream stays disabled (no approved mapping).",
+      "restrictions": [],
+      "sourceId": "B3-binance-spot-aggtrade-ws",
+      "provider": "binance",
+      "venue": "binance",
+      "productType": "spot",
+      "dataset": "trades",
+      "dataType": "live public aggregate trades + REST fromId recovery",
+      "accessChannel": "public_websocket_and_rest",
+      "endpoints": [
+        "wss://stream.binance.com:9443/ws/<symbol>@aggTrade",
+        "GET https://api.binance.com/api/v3/aggTrades (recovery)"
+      ],
+      "termsDocuments": [
+        "binance-terms-of-use",
+        "binance-api-terms",
+        "binance-spot-api-docs"
+      ],
+      "intendedPurposes": [
+        "private_forward_research"
+      ],
+      "permissionState": "pending_terms_review",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BINANCE-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Binance Terms of Use/API terms are read; HTTP 451/403 regional refusals are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Collector implemented; refused until approved. Separate host, API and series from Spot.",
+      "restrictions": [],
+      "sourceId": "B4-binance-usdm-klines-rest",
+      "provider": "binance",
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "dataset": "klines",
+      "dataType": "completed OHLCV klines (1d, 4h)",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://fapi.binance.com/fapi/v1/klines"
+      ],
+      "termsDocuments": [
+        "binance-terms-of-use",
+        "binance-api-terms",
+        "binance-usdm-market-data-docs"
+      ],
+      "intendedPurposes": [
+        "private_historical_research",
+        "private_forward_research"
+      ],
+      "permissionState": "pending_terms_review",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BINANCE-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Binance Terms of Use/API terms are read; HTTP 451/403 regional refusals are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Stream client implemented (PR #7); disabled.",
+      "restrictions": [],
+      "sourceId": "B5-binance-usdm-aggtrade-ws",
+      "provider": "binance",
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "dataset": "trades",
+      "dataType": "live public aggregate trades (q/nq RPI split) + REST recovery",
+      "accessChannel": "public_websocket_and_rest",
+      "endpoints": [
+        "wss://fstream.binance.com/ws/<symbol>@aggTrade",
+        "GET https://fapi.binance.com/fapi/v1/aggTrades (recovery)"
+      ],
+      "termsDocuments": [
+        "binance-terms-of-use",
+        "binance-api-terms",
+        "binance-usdm-market-data-docs"
+      ],
+      "intendedPurposes": [
+        "private_forward_research"
+      ],
+      "permissionState": "pending_terms_review",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BINANCE-API-001"
+    },
+    {
+      "legalEntity": "NEST EXCHANGE LIMITED (ADGM), referred to as Binance (Vision Dataset Terms v1.0)",
+      "geographicRestrictions": "Governed by the Binance Terms of Use (not retrieved).",
+      "attributionObligations": "Clause 4.5: redistributed derivative works must attribute Binance Vision and stay CC BY-NC-SA 4.0 (SPATIUM does not redistribute).",
+      "clarificationRequired": "INQ-BINANCE-VISION-001 (whether internal research signals derived from archive backtests count as non-production).",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json#documents/binance-vision-dataset-terms",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Archive CSV import implemented (local_import series); requires an approved archive entitlement.",
+      "restrictions": [
+        "Personal, non-production historical backtesting only (cl. 4.1).",
+        "Never live/forward ingestion, forward production signals, customer-facing publication, commercial services, paid signals or third-party redistribution (cl. 3.4, 4.2-4.4).",
+        "Enforced in PostgreSQL: provider_entitlements_vision_scope, series_publication_refusal (archive and Vision provenance never publishable)."
+      ],
+      "sourceId": "B6-binance-vision-spot-klines-archive",
+      "provider": "binance-vision",
+      "venue": "binance",
+      "productType": "spot",
+      "dataset": "klines",
+      "dataType": "historical Spot kline archives (zip + .CHECKSUM)",
+      "accessChannel": "archive_download",
+      "endpoints": [
+        "https://data.binance.vision/data/spot/{daily|monthly}/klines/{SYMBOL}/{interval}/"
+      ],
+      "termsDocuments": [
+        "binance-vision-dataset-terms",
+        "binance-terms-of-use"
+      ],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
+      "permissionState": "owner_acceptance_required",
+      "permissions": {
+        "storage": "permitted",
+        "retention": "permitted",
+        "historicalBacktesting": "permitted",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "not_permitted",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BINANCE-VISION-001"
+    },
+    {
+      "legalEntity": "NEST EXCHANGE LIMITED (ADGM), referred to as Binance (Vision Dataset Terms v1.0)",
+      "geographicRestrictions": "Governed by the Binance Terms of Use (not retrieved).",
+      "attributionObligations": "As B6.",
+      "clarificationRequired": "As B6.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "As B6 (separate series from Spot).",
+      "restrictions": [
+        "As B6."
+      ],
+      "sourceId": "B7-binance-vision-futures-klines-archive",
+      "provider": "binance-vision",
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "dataset": "klines",
+      "dataType": "historical USDⓈ-M kline archives",
+      "accessChannel": "archive_download",
+      "endpoints": [
+        "https://data.binance.vision/data/futures/um/{daily|monthly}/klines/{SYMBOL}/{interval}/"
+      ],
+      "termsDocuments": [
+        "binance-vision-dataset-terms",
+        "binance-terms-of-use"
+      ],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
+      "permissionState": "owner_acceptance_required",
+      "permissions": {
+        "storage": "permitted",
+        "retention": "permitted",
+        "historicalBacktesting": "permitted",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "not_permitted",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BINANCE-VISION-001"
+    },
+    {
+      "legalEntity": "As B6",
+      "geographicRestrictions": null,
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Not implemented (no trade-archive importer). Listed for a later research phase; no entitlement rows are created.",
+      "restrictions": [
+        "As B6."
+      ],
+      "sourceId": "B8-binance-vision-trade-archives",
+      "provider": "binance-vision",
+      "venue": "binance",
+      "productType": "spot",
+      "dataset": "trades",
+      "dataType": "historical aggTrades archives (Spot and USDⓈ-M; later research only)",
+      "accessChannel": "archive_download",
+      "endpoints": [
+        "https://data.binance.vision/data/spot/daily/aggTrades/{SYMBOL}/",
+        "https://data.binance.vision/data/futures/um/daily/aggTrades/{SYMBOL}/"
+      ],
+      "termsDocuments": [
+        "binance-vision-dataset-terms",
+        "binance-terms-of-use"
+      ],
+      "intendedPurposes": [],
+      "permissionState": "owner_acceptance_required",
+      "permissions": {
+        "storage": "permitted",
+        "retention": "permitted",
+        "historicalBacktesting": "permitted",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "not_permitted",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BINANCE-VISION-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": null,
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "EXCLUDED. Signed USER_DATA endpoint; SPATIUM uses no API keys or signatures. The HTTP client refuses this path. Binance perpetual portfolio eligibility stays blocked without an alternative approved public/licensed margin source.",
+      "restrictions": [
+        "Never implemented or called."
+      ],
+      "sourceId": "B9-binance-usdm-leverage-bracket",
+      "provider": "binance",
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "dataset": "risk_limits",
+      "dataType": "notional/leverage brackets",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://fapi.binance.com/fapi/v1/leverageBracket (USER_DATA, signed, API key)"
+      ],
+      "termsDocuments": [
+        "binance-terms-of-use",
+        "binance-api-terms",
+        "binance-usdm-market-data-docs"
+      ],
+      "intendedPurposes": [],
+      "permissionState": "restricted",
+      "permissions": {
+        "storage": "not_permitted",
+        "retention": "not_permitted",
+        "historicalBacktesting": "not_permitted",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "not_permitted",
+        "derivedData": "not_permitted",
+        "internalDisplay": "not_permitted",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "not_permitted",
+        "serviceMonitoring": "not_permitted"
+      }
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": null,
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Not implemented. Perpetual net results stay unavailable (fail closed) without a qualified funding source.",
+      "restrictions": [],
+      "sourceId": "B10-binance-usdm-funding-history",
+      "provider": "binance",
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "dataset": "funding_history",
+      "dataType": "historical funding rates",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://fapi.binance.com/fapi/v1/fundingRate"
+      ],
+      "termsDocuments": [
+        "binance-terms-of-use",
+        "binance-api-terms",
+        "binance-usdm-market-data-docs"
+      ],
+      "intendedPurposes": [],
+      "permissionState": "pending_terms_review",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BINANCE-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Bybit Terms of Service/API terms are read; regional refusals (403) are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001 questions 1-9 (historical storage, backtesting, forward shadow, data-integrity processing, derived signals, feature retention, internal display, third-party access, commercial use) and whether connectivity/data-integrity observation falls under clause 6.6.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Collector implemented; real collection disabled pending written clarification.",
+      "restrictions": [
+        "No API availability/latency/performance monitoring or benchmarking without written permission (API Terms 6.6 as supplied).",
+        "No repackaging/resale (6.7) or commercial exploitation (6.9)."
+      ],
+      "sourceId": "Y1-bybit-spot-klines-rest",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "spot",
+      "dataset": "klines",
+      "dataType": "completed OHLCV klines (volume = base coin, turnover = quote coin)",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.bybit.com/v5/market/kline?category=spot"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs"
+      ],
+      "intendedPurposes": [
+        "private_historical_research",
+        "private_forward_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "pending_written_clarification",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "pending_written_clarification",
+        "redistribution": "pending_written_clarification",
+        "commercialUse": "pending_written_clarification",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Bybit Terms of Service/API terms are read; regional refusals (403) are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001 questions 1-9 (historical storage, backtesting, forward shadow, data-integrity processing, derived signals, feature retention, internal display, third-party access, commercial use) and whether connectivity/data-integrity observation falls under clause 6.6.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "As Y1.",
+      "restrictions": [
+        "As Y1."
+      ],
+      "sourceId": "Y2-bybit-linear-klines-rest",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "dataset": "klines",
+      "dataType": "completed OHLCV klines (USDT linear: volume = base coin, turnover = quote)",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.bybit.com/v5/market/kline?category=linear"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs"
+      ],
+      "intendedPurposes": [
+        "private_historical_research",
+        "private_forward_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "pending_written_clarification",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "pending_written_clarification",
+        "redistribution": "pending_written_clarification",
+        "commercialUse": "pending_written_clarification",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Bybit Terms of Service/API terms are read; regional refusals (403) are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001 questions 1-9 (historical storage, backtesting, forward shadow, data-integrity processing, derived signals, feature retention, internal display, third-party access, commercial use) and whether connectivity/data-integrity observation falls under clause 6.6.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Stream client implemented (PR #7); stream disabled.",
+      "restrictions": [
+        "As Y1."
+      ],
+      "sourceId": "Y3-bybit-spot-publictrade-ws",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "spot",
+      "dataset": "trades",
+      "dataType": "live public trades (multiple trades per message; taker side; RPI/block flags) + recent-trade recovery",
+      "accessChannel": "public_websocket_and_rest",
+      "endpoints": [
+        "wss://stream.bybit.com/v5/public/spot publicTrade.<SYMBOL>",
+        "GET https://api.bybit.com/v5/market/recent-trade?category=spot (recovery)"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs"
+      ],
+      "intendedPurposes": [
+        "private_forward_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "pending_written_clarification",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "pending_written_clarification",
+        "redistribution": "pending_written_clarification",
+        "commercialUse": "pending_written_clarification",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Bybit Terms of Service/API terms are read; regional refusals (403) are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001 questions 1-9 (historical storage, backtesting, forward shadow, data-integrity processing, derived signals, feature retention, internal display, third-party access, commercial use) and whether connectivity/data-integrity observation falls under clause 6.6.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "As Y3.",
+      "restrictions": [
+        "As Y1."
+      ],
+      "sourceId": "Y4-bybit-linear-publictrade-ws",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "dataset": "trades",
+      "dataType": "live public trades + recent-trade recovery",
+      "accessChannel": "public_websocket_and_rest",
+      "endpoints": [
+        "wss://stream.bybit.com/v5/public/linear publicTrade.<SYMBOL>",
+        "GET https://api.bybit.com/v5/market/recent-trade?category=linear (recovery)"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs"
+      ],
+      "intendedPurposes": [
+        "private_forward_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "pending_written_clarification",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "pending_written_clarification",
+        "redistribution": "pending_written_clarification",
+        "commercialUse": "pending_written_clarification",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": null,
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001 questions 1-9 (historical storage, backtesting, forward shadow, data-integrity processing, derived signals, feature retention, internal display, third-party access, commercial use) and whether connectivity/data-integrity observation falls under clause 6.6.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Offline payload validator implemented (parseBybitRiskLimits) with synthetic fixtures; no network fetch. Liquidation semantics unverified, so perpetual portfolio eligibility stays off.",
+      "restrictions": [
+        "As Y1."
+      ],
+      "sourceId": "Y5-bybit-linear-risk-limit",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "dataset": "risk_limits",
+      "dataType": "risk-limit tiers (IMR, MMR, max leverage, MM deduction)",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.bybit.com/v5/market/risk-limit?category=linear"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs",
+        "bybit-risk-limit-docs"
+      ],
+      "intendedPurposes": [],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "pending_written_clarification",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "pending_written_clarification",
+        "redistribution": "pending_written_clarification",
+        "commercialUse": "pending_written_clarification",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": null,
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001 questions 1-9 (historical storage, backtesting, forward shadow, data-integrity processing, derived signals, feature retention, internal display, third-party access, commercial use) and whether connectivity/data-integrity observation falls under clause 6.6.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Not implemented.",
+      "restrictions": [
+        "As Y1."
+      ],
+      "sourceId": "Y6-bybit-linear-funding-history",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "dataset": "funding_history",
+      "dataType": "historical funding rates",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.bybit.com/v5/market/funding/history?category=linear"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs"
+      ],
+      "intendedPurposes": [],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "pending_written_clarification",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "pending_written_clarification",
+        "redistribution": "pending_written_clarification",
+        "commercialUse": "pending_written_clarification",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    }
+  ]
+}

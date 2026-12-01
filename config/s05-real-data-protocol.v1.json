@@ -1,0 +1,148 @@
+{
+  "schema": "vie-s05-protocol-v1",
+  "protocolId": "s05-real-data-v1",
+  "status": "frozen",
+  "frozenAt": "2026-12-01",
+  "timeframe": "1d",
+  "researchOnlyTimeframes": [
+    "4h"
+  ],
+  "instruments": [
+    "BTCUSDT",
+    "ETHUSDT",
+    "SOLUSDT"
+  ],
+  "baseConfig": {
+    "strategyId": "VIE-S05",
+    "version": "s05-v1",
+    "timeframe": "1d",
+    "lookbacks": [
+      5,
+      10,
+      20,
+      30,
+      60,
+      90,
+      150,
+      250,
+      360
+    ],
+    "channelSource": "close",
+    "breakout": "gt",
+    "componentExit": "midline_trailing",
+    "entryScoreThreshold": "0.5",
+    "exitScoreThreshold": "0",
+    "stop": {
+      "source": "low",
+      "lookback": 20,
+      "trailing": true
+    },
+    "maxHoldingCandles": null,
+    "partialExits": [],
+    "direction": "long_only"
+  },
+  "grid": [
+    {},
+    {
+      "entryScoreThreshold": "0.75"
+    },
+    {
+      "entryScoreThreshold": "1"
+    },
+    {
+      "exitScoreThreshold": "0.25"
+    },
+    {
+      "stop": {
+        "source": "low",
+        "lookback": 60,
+        "trailing": true
+      }
+    },
+    {
+      "entryScoreThreshold": "0.75",
+      "stop": {
+        "source": "low",
+        "lookback": 60,
+        "trailing": true
+      }
+    }
+  ],
+  "windows": {
+    "warmupCandles": 360,
+    "trainEnd": "2022-12-31",
+    "validationStart": "2023-01-01",
+    "validationEnd": "2023-12-31",
+    "oosStart": "2024-01-01",
+    "oosEnd": "2026-11-30"
+  },
+  "minimums": {
+    "trainCandlesAfterWarmup": 365,
+    "validationCandles": 330,
+    "oosCandles": 700
+  },
+  "selection": {
+    "method": "walk_forward_train_only",
+    "objective": "net_expectancy",
+    "costScenario": "stress-25bps-round-trip",
+    "trainDays": 730,
+    "testDays": 182,
+    "minimumTrainingTrades": 5,
+    "tieBreak": "lowest_grid_index"
+  },
+  "fill": {
+    "model": "next-open-v1",
+    "latencyMs": 60000
+  },
+  "costs": {
+    "primary": "owner_approved_venue_fee_schedule_required (not yet available: net results are labelled scenario-based)",
+    "scenarios": [
+      {
+        "label": "stress-10bps-round-trip",
+        "feeBpsPerSide": "4",
+        "halfSpreadBps": "0.5",
+        "slippageBpsPerSide": "0.5",
+        "basis": "sensitivity assumption"
+      },
+      {
+        "label": "stress-25bps-round-trip",
+        "feeBpsPerSide": "10",
+        "halfSpreadBps": "1",
+        "slippageBpsPerSide": "1.5",
+        "basis": "sensitivity assumption"
+      },
+      {
+        "label": "stress-50bps-round-trip",
+        "feeBpsPerSide": "20",
+        "halfSpreadBps": "2",
+        "slippageBpsPerSide": "3",
+        "basis": "sensitivity assumption"
+      }
+    ]
+  },
+  "metrics": {
+    "definitionVersion": "vie-metrics-v2",
+    "reported": [
+      "completed",
+      "winRate",
+      "expectancy(net)",
+      "profitFactor(net)",
+      "grossExpectancy",
+      "maxDrawdown",
+      "streaks",
+      "averageR",
+      "exitReasons",
+      "costs",
+      "sampleAdequacy"
+    ]
+  },
+  "dataRequirements": {
+    "coverageIntegrity": "pass",
+    "allowedDataClasses": [
+      "exchange",
+      "local_import"
+    ]
+  },
+  "independence": "Each venue × product × symbol is evaluated separately; cross-venue comparison only after all independent results exist; no pooling.",
+  "rvol": "S05 is price-only; VIE-001 RVOL parameters are unresolved and are not used."
+}

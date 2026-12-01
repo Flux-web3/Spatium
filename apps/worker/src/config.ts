@@ -46,6 +46,8 @@ export interface ResearchConfig {
   readonly fillLatencyMs: number;
   /** VIE-004: run a durable report-scheduler pass each research cycle (default off). */
   readonly reportsEnabled: boolean;
+  /** Minimum spacing between candle requests to one origin, shared by every collector in the process. */
+  readonly collectorMinIntervalMs: number;
 }
 
 function bps(env: Env, name: string): string | null {
@@ -74,7 +76,8 @@ function loadResearchConfig(env: Env): ResearchConfig {
     s05ConfigPath: env.VIE_S05_CONFIG_PATH === undefined || env.VIE_S05_CONFIG_PATH === "" ? null : env.VIE_S05_CONFIG_PATH,
     costs: given === 3 ? { feeBpsPerSide: fee as string, halfSpreadBps: spread as string, slippageBpsPerSide: slip as string, label: env.VIE_COST_LABEL ?? "operator-declared assumption" } : null,
     fillLatencyMs: integer(env, "VIE_FILL_LATENCY_MS", 60_000, 0, 3_600_000),
-    reportsEnabled: env.VIE_REPORTS_ENABLED === "true"
+    reportsEnabled: env.VIE_REPORTS_ENABLED === "true",
+    collectorMinIntervalMs: integer(env, "VIE_COLLECTOR_MIN_INTERVAL_MS", 1_000, 100, 60_000)
   };
 }
 

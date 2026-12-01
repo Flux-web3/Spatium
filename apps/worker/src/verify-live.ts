@@ -10,14 +10,15 @@ import {
 import {
   HealthRegistry,
   IngestionRuntime,
+  activityRefusal,
   systemClock,
   type AggregateSink,
   type WindowCommit
 } from "@vie-mavi/ingestion";
-import { streamKindFor } from "@vie-mavi/persistence";
+import { RightsRepository, streamKindFor } from "@vie-mavi/persistence";
 import { loadConfig } from "./config.js";
 import { JsonLogger, wsFactory } from "./runtime-support.js";
-import { createPublicDataClients } from "./services.js";
+import { createDatabase, createPublicDataClients } from "./services.js";
 
 /**
  * OPT-IN, NON-PRODUCTION live verification. It connects to the real public
@@ -53,6 +54,24 @@ async function main(): Promise<void> {
   if (venue !== "binance" && venue !== "bybit") throw new Error("--venue must be binance or bybit.");
   if (productType !== "spot" && productType !== "linear_perpetual") throw new Error("--product must be spot or linear_perpetual.");
   if (!Number.isInteger(durationSeconds) || durationSeconds < 90 || durationSeconds > 3_600) throw new Error("--duration-seconds must be 90..3600.");
+
+  // Rights gate before any connection: a live public stream is forward data. It needs a current, approved
+  // private_forward_research trades entitlement for this venue/product (and, for Bybit, the API-terms
+  // written permission for data-integrity observation). A reachable endpoint is never a licence.
+  if (process.env.DATABASE_URL === undefined || process.env.DATABASE_URL === "") {
+    throw new Error("Refusing to run: DATABASE_URL is required to check the rights register before contacting the exchange.");
+  }
+  const rightsConfig = loadConfig({ ...process.env, VIE_MODE: "safe" });
+  const rightsDb = createDatabase(rightsConfig, new JsonLogger(rightsConfig.logLevel, { service: "vie-verify-live" }));
+  try {
+    const snapshots = await new RightsRepository(rightsDb).sourceSnapshots();
+    for (const activity of ["trade_stream_validation", "feed_quality_observation"] as const) {
+      const refusal = activityRefusal({ activity, provider: venue, venue, productType, atMs: Date.now() }, snapshots);
+      if (refusal !== null) throw new Error("Refusing to run (" + activity + "): " + refusal + ". No connection was opened.");
+    }
+  } finally {
+    await rightsDb.close();
+  }
 
   const config = loadConfig({ ...process.env, VIE_MODE: "safe", DATABASE_URL: "" });
   const logger = new JsonLogger(config.logLevel, { service: "vie-verify-live" });

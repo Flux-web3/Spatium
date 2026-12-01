@@ -1,3 +1,4 @@
+import { approvedEntitlement } from "./rights-fixtures.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { writeFileSync, mkdtempSync } from "node:fs";
@@ -53,11 +54,9 @@ async function pipeline() {
   await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
   const repo = new CandleRepository(db);
-  const entitlement = (await db.query(
-    `INSERT INTO vie.provider_entitlements (provider, venue, product_type, dataset, access_channel, purpose, territory_code, terms_version, rights_status, evidence_uri, reviewed_at)
-     VALUES ('binance', 'binance', 'spot', 'klines', 'public_rest', 'private_research_test_fixture', 'ZZ', 't1', 'approved', 'https://example.invalid/r', now() - interval '1 day') RETURNING entitlement_id`)).rows[0].entitlement_id;
+  const entitlement = await approvedEntitlement(db, { purpose: "private_forward_research", terms: "t1" });
   for (const symbol of SYMBOLS) {
-    const record = await repo.ensureSeries(series({ symbol }), "exchange_rest", "binance", "https://api.binance.com/api/v3/klines");
+    const record = await repo.ensureSeries(series({ symbol }), "exchange_rest", "binance", "https://api.binance.com/api/v3/klines", "private_forward_research");
     const enabled = await repo.setCollection(record.seriesId, true, entitlement, true);
     await repo.insertCandles(enabled, candlesBySymbol[symbol], "test", LAST_CLOSE);
   }
@@ -217,7 +216,7 @@ test("publication role reads only the sanitized views and can never write or rea
   await runReportSchedulerPass(testCtx(), { asOfMs: LAST_CLOSE, owner: "pub", kinds: ["month"] });
   const published = await buildPublication(testCtx(), "test_demo", LAST_CLOSE, "test");
   assert.equal(published.status, "created");
-  await assert.rejects(() => buildPublication(testCtx(), "production", LAST_CLOSE, "test"), /refuses synthetic/);
+  await assert.rejects(() => buildPublication(testCtx(), "production", LAST_CLOSE, "test"), /refuses synthetic|Production publication refused for series [0-9a-f-]+: entitlement_purpose_private_forward_research/);
   const reader = await readerDatabase();
   try {
     assert.ok(Number((await reader.query("SELECT count(*) FROM vie_pub.v_signals")).rows[0].count) > 0);
@@ -345,7 +344,7 @@ test("operator CLI: policy draft, report scheduling, publication and viewer gran
   assert.ok(published.signalCount > 0 && published.snapshotCount > 0);
   const refused = spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), "publication:build", "--mode", "production", "--as-of", asOf], { env, encoding: "utf8" });
   assert.notEqual(refused.status, 0);
-  assert.match(refused.stderr, /refuses synthetic/);
+  assert.match(refused.stderr, /refuses synthetic|Production publication refused for series [0-9a-f-]+: entitlement_purpose_private_forward_research/);
   const prodTest = spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), "reports:schedule", "--test-policy-file", policyFile], { env: { ...env, VIE_ENVIRONMENT: "production" }, encoding: "utf8" });
   assert.notEqual(prodTest.status, 0);
   assert.match(prodTest.stderr, /refused in production/);

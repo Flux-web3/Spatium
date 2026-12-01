@@ -1,3 +1,5 @@
+import type { CollectionMode } from "./qualification-repository.js";
+import { QualificationRepository, RightsRepository, type FetchEvidence } from "./qualification-repository.js";
 import {
   TIMEFRAME_MS,
   dec,
@@ -14,6 +16,8 @@ import type { Database, Queryable } from "./database.js";
 
 export type CandleSourceKind = "exchange_rest" | "fixture" | "local_import";
 
+export type SeriesPurpose = "private_historical_research" | "private_forward_research";
+
 export interface CandleSeriesRecord {
   readonly seriesId: string;
   readonly key: CandleSeriesKey;
@@ -21,6 +25,7 @@ export interface CandleSeriesRecord {
   readonly provider: string;
   readonly sourceEndpoint: string | null;
   readonly entitlementId: string | null;
+  readonly purpose: SeriesPurpose;
   readonly collectionEnabled: boolean;
   readonly forwardEvaluationEnabled: boolean;
   readonly lastSuccessAtMs: number | null;
@@ -30,6 +35,7 @@ export interface CandleSeriesRecord {
 
 interface SeriesRow {
   series_id: string;
+  purpose: SeriesPurpose;
   venue: Venue;
   product_type: ProductType;
   symbol: string;
@@ -53,12 +59,25 @@ function toSeries(row: SeriesRow): CandleSeriesRecord {
     provider: row.provider,
     sourceEndpoint: row.source_endpoint,
     entitlementId: row.entitlement_id,
+    purpose: row.purpose,
     collectionEnabled: row.collection_enabled,
     forwardEvaluationEnabled: row.forward_evaluation_enabled,
     lastSuccessAtMs: row.last_success_at?.getTime() ?? null,
     lastError: row.last_error,
     lastErrorAtMs: row.last_error_at?.getTime() ?? null
   };
+}
+
+export interface BackfillCheckpointRecord {
+  readonly seriesId: string;
+  readonly runKey: string;
+  readonly mode: CollectionMode;
+  readonly fromMs: number;
+  readonly untilMs: number;
+  readonly cursorMs: number;
+  readonly pages: number;
+  readonly status: "in_progress" | "completed" | "failed" | "blocked";
+  readonly lastError: string | null;
 }
 
 export interface InsertCandlesResult {
@@ -89,16 +108,17 @@ export class CandleRepository {
     this.db = db;
   }
 
-  public async ensureSeries(key: CandleSeriesKey, sourceKind: CandleSourceKind, provider: string, sourceEndpoint: string | null): Promise<CandleSeriesRecord> {
+  public async ensureSeries(key: CandleSeriesKey, sourceKind: CandleSourceKind, provider: string, sourceEndpoint: string | null,
+    purpose: SeriesPurpose = "private_historical_research"): Promise<CandleSeriesRecord> {
     await this.db.query(
-      `INSERT INTO vie.candle_series (venue, product_type, symbol, timeframe, source_kind, provider, source_endpoint)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (venue, product_type, symbol, timeframe, source_kind) DO NOTHING`,
-      [key.venue, key.productType, key.symbol, key.timeframe, sourceKind, provider, sourceEndpoint]
+      `INSERT INTO vie.candle_series (venue, product_type, symbol, timeframe, source_kind, provider, source_endpoint, purpose)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (venue, product_type, symbol, timeframe, source_kind, purpose) DO NOTHING`,
+      [key.venue, key.productType, key.symbol, key.timeframe, sourceKind, provider, sourceEndpoint, purpose]
     );
     const result = await this.db.query<SeriesRow>(
-      `SELECT * FROM vie.candle_series WHERE venue = $1 AND product_type = $2 AND symbol = $3 AND timeframe = $4 AND source_kind = $5`,
-      [key.venue, key.productType, key.symbol, key.timeframe, sourceKind]
+      `SELECT * FROM vie.candle_series WHERE venue = $1 AND product_type = $2 AND symbol = $3 AND timeframe = $4 AND source_kind = $5 AND purpose = $6`,
+      [key.venue, key.productType, key.symbol, key.timeframe, sourceKind, purpose]
     );
     const row = result.rows[0];
     if (row === undefined) throw new Error("Series row missing after upsert.");
@@ -119,6 +139,48 @@ export class CandleRepository {
   }
 
   /** Enable live collection; the database trigger re-checks the klines entitlement. */
+  /** Attach an archive-download entitlement to a local_import series (the database checks it matches). */
+  public async setImportEntitlement(seriesId: string, entitlementId: string): Promise<CandleSeriesRecord> {
+    await this.db.query("UPDATE vie.candle_series SET entitlement_id = $2 WHERE series_id = $1 AND source_kind = 'local_import'", [seriesId, entitlementId]);
+    return this.getSeries(seriesId);
+  }
+
+  /** Rights re-check at collection time (NULL = permitted). Expiry, revocation or a lapsed review stops collection. */
+  public async collectionRefusal(series: { readonly seriesId: string }, mode: CollectionMode, atMs: number): Promise<string | null> {
+    return new RightsRepository(this.db).seriesCollectionRefusal(series.seriesId, mode, atMs);
+  }
+
+  public async loadCheckpoint(seriesId: string, runKey: string): Promise<BackfillCheckpointRecord | null> {
+    const row = (await this.db.query<{ mode: CollectionMode; from_time: Date; until_time: Date; cursor_time: Date; pages: number; status: BackfillCheckpointRecord["status"]; last_error: string | null }>(
+      "SELECT mode, from_time, until_time, cursor_time, pages, status, last_error FROM vie.candle_backfill_checkpoints WHERE series_id = $1 AND run_key = $2",
+      [seriesId, runKey]
+    )).rows[0];
+    if (row === undefined) return null;
+    return { seriesId, runKey, mode: row.mode, fromMs: row.from_time.getTime(), untilMs: row.until_time.getTime(), cursorMs: row.cursor_time.getTime(), pages: row.pages, status: row.status, lastError: row.last_error };
+  }
+
+  public async saveCheckpoint(c: BackfillCheckpointRecord): Promise<void> {
+    await this.db.query(
+      `INSERT INTO vie.candle_backfill_checkpoints (series_id, run_key, mode, from_time, until_time, cursor_time, pages, status, last_error)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (series_id, run_key) DO UPDATE SET cursor_time = EXCLUDED.cursor_time, pages = EXCLUDED.pages, status = EXCLUDED.status,
+         last_error = EXCLUDED.last_error, updated_at = now()`,
+      [c.seriesId, c.runKey, c.mode, new Date(c.fromMs), new Date(c.untilMs), new Date(c.cursorMs), c.pages, c.status, c.lastError === null ? null : c.lastError.slice(0, 2000)]
+    );
+  }
+
+  public async endpointBlockReason(origin: string): Promise<string | null> {
+    return new QualificationRepository(this.db).endpointBlockReason(origin);
+  }
+
+  public async recordEndpointBlock(origin: string, httpStatus: number | null, reason: string): Promise<void> {
+    await new QualificationRepository(this.db).recordEndpointEvent({ origin, event: "blocked", httpStatus, reason, locationLabel: null, recordedBy: "candle_collector" });
+  }
+
+  public async recordFetch(evidence: FetchEvidence): Promise<void> {
+    await new QualificationRepository(this.db).recordFetch(evidence);
+  }
+
   public async setCollection(seriesId: string, enabled: boolean, entitlementId: string | null, forwardEvaluation = false): Promise<CandleSeriesRecord> {
     await this.db.query(
       `UPDATE vie.candle_series SET collection_enabled = $2, entitlement_id = COALESCE($3, entitlement_id),

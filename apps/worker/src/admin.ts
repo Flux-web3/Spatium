@@ -10,12 +10,15 @@ import {
 import { readFileSync } from "node:fs";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
 import { parseBinanceKlineCsv } from "@vie-mavi/exchange-adapters";
-import { CandleCollector, HealthRegistry, systemClock } from "@vie-mavi/ingestion";
+import { HealthRegistry } from "@vie-mavi/ingestion";
+import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
 import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
 import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
+import { QUALIFICATION_USAGE, runQualificationCommand, s05RealDataGate } from "./qualification-cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
+import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
 import { CANONICAL_BENCHMARK_POLICY_DRAFT, PERIOD_KINDS, parsePeriod, validateBenchmarkPolicy, type BenchmarkPolicy, type PeriodKind } from "@vie-mavi/performance";
 import {
@@ -39,9 +42,9 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   discover --venue <binance|bybit> --product <spot|linear_perpetual> --symbol <SYM> --mapping-version <ver>
   verify-unit --mapping-id <id> --unit <base_asset|contracts> [--contract-size <dec>]
               --evidence-kind <official_documentation|trade_kline_reconciliation> --evidence-uri <uri>
-  record-entitlement --venue <v> --product <p> --terms-version <t> --status <pending|approved|rejected>
+  record-entitlement --venue <v> --product <p> --terms-version <t> --status <pending|rejected>
               --territory <CC> [--evidence-uri <uri>] [--dataset trades] [--channel public_websocket_and_rest]
-              [--purpose private_research] [--expires-at <iso>] [--notes <text>]
+              [--purpose private_forward_research] [--expires-at <iso>] [--notes <text>]   (approvals: rights:decide)
   review-rights --mapping-id <id> --entitlement-id <id>
   approve --mapping-id <id>
   refresh-metadata [--mapping-id <id>]
@@ -53,17 +56,17 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   aggregates --mapping-id <id> [--limit 10]
 
   Candles / research (public OHLCV only; collection requires an approved klines entitlement):
-  candles:series --venue <v> --product <p> --symbol <SYM> --timeframe <1m|5m|15m|1h|4h|1d> [--source exchange_rest|fixture|local_import]
+  candles:series --venue <v> --product <p> --symbol <SYM> --timeframe <1m|5m|15m|1h|4h|1d> [--source exchange_rest|fixture|local_import] [--purpose historical|forward]
   candles:enable --series-id <id> --entitlement-id <id> [--forward true]
   candles:disable --series-id <id>
-  candles:collect --series-id <id> [--from <iso>] [--until <iso>]
   candles:import --series-id <id> --file <binance-kline.csv>      (local_import/fixture series only)
   candles:status [--series-id <id>]
   baseline:compute --series-id <id> --at <iso> [--persist true]
-  research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2]
+  research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2] [--protocol <frozen.json> [--final-oos true]]
               (--fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--cost-label <text>] | --no-costs true)
   research:walk-forward --series-id <id> --from <iso> --to <iso> --grid <json-array-of-config-overrides>
-              --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n>
+              --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--protocol <frozen.json>]
+              (real-data series: --protocol is required; windows ending after the protocol's validation end are refused)
   research:report --run-key <key>
   forward:run [--series-id <id>]
 
@@ -80,7 +83,8 @@ VIE-004 performance (SHADOW / SIMULATED; nothing is published or scheduled unles
   viewer:grant --label <text> --days <1-365>      Prints the token ONCE
   viewer:revoke --grant-id <id> --reason <text>
   viewer:list
-`;
+
+${QUALIFICATION_USAGE}`;
 
 function parseArgs(argv: readonly string[]): { command: string; flags: Map<string, string> } {
   const [command = "help", ...rest] = argv;
@@ -183,7 +187,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     }
     case "record-entitlement": {
       const status = required(flags, "status");
-      if (status !== "pending" && status !== "approved" && status !== "rejected") throw new Error("Invalid --status.");
+      if (status !== "pending" && status !== "rejected") throw new Error("--status must be pending or rejected; approvals are recorded with rights:decide and full evidence.");
       const expires = flags.get("expires-at");
       print({
         entitlementId: await registry.recordEntitlement({
@@ -192,7 +196,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
           productType: productOf(required(flags, "product")),
           dataset: flags.get("dataset") ?? "trades",
           accessChannel: flags.get("channel") ?? "public_websocket_and_rest",
-          purpose: flags.get("purpose") ?? "private_research",
+          purpose: flags.get("purpose") ?? "private_forward_research",
           territoryCode: required(flags, "territory"),
           termsVersion: required(flags, "terms-version"),
           rightsStatus: status,
@@ -259,7 +263,11 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const venue = venueOf(required(flags, "venue"));
       const key = { venue, productType: productOf(required(flags, "product")), symbol: required(flags, "symbol"), timeframe: timeframe as CandleTimeframe };
       const endpoint = source === "exchange_rest" ? createCandleClient(config, createPublicDataClients(config, logger)).endpointFor(key) : null;
-      print(await new CandleRepository(db).ensureSeries(key, source, source === "exchange_rest" ? venue : source, endpoint));
+      const purposeFlag = flags.get("purpose") ?? "historical";
+      if (purposeFlag !== "historical" && purposeFlag !== "forward") throw new Error("--purpose must be historical or forward.");
+      if (purposeFlag === "forward" && source !== "exchange_rest") throw new Error("Only exchange_rest series can be forward series (archives are historical only).");
+      print(await new CandleRepository(db).ensureSeries(key, source, source === "exchange_rest" ? venue : source, endpoint,
+        purposeFlag === "forward" ? "private_forward_research" : "private_historical_research"));
       return;
     }
     case "candles:enable":
@@ -268,18 +276,6 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     case "candles:disable":
       print(await new CandleRepository(db).setCollection(required(flags, "series-id"), false, null, false));
       return;
-    case "candles:collect": {
-      const repo = new CandleRepository(db);
-      const series = await repo.getSeries(required(flags, "series-id"));
-      const collector = new CandleCollector({ source: createCandleClient(config, createPublicDataClients(config, logger)), store: repo, clock: systemClock, logger });
-      const from = flags.get("from");
-      const until = flags.get("until");
-      print(await collector.collect(series, {
-        ...(from === undefined ? {} : { fromMs: isoMs(from, "--from") }),
-        ...(until === undefined ? {} : { untilMs: isoMs(until, "--until") })
-      }));
-      return;
-    }
     case "candles:import": {
       const repo = new CandleRepository(db);
       const series = await repo.getSeries(required(flags, "series-id"));
@@ -316,13 +312,23 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const costs = noCosts ? null : costModelFrom({ feeBpsPerSide: costFlags[0]!, halfSpreadBps: costFlags[1]!, slippageBpsPerSide: costFlags[2]!, label: flags.get("cost-label") ?? "operator-declared assumption" });
       const split = flags.get("split");
       const fractions = split === undefined ? null : split.split(",").map(Number);
+      const fromMs = isoMs(required(flags, "from"), "--from");
+      const toMs = isoMs(required(flags, "to"), "--to");
+      const finalOos = flags.get("final-oos") === "true";
+      const protocol = await s05RealDataGate(db, series, { protocolPath: flags.get("protocol"), fromMs, toMs, finalOos, phase: finalOos ? "final_oos" : "validation" });
+      if (protocol !== null && split !== undefined) throw new Error("--split is not used with a frozen protocol: its windows are fixed.");
+      if (protocol !== null && flags.has("config")) throw new Error("Real-data runs use the protocol's configuration, not --config.");
+      if (finalOos) {
+        await new QualificationRepository(db).claimOutOfSample({ protocolHash: protocolHash(protocol!), seriesId: series.seriesId,
+          runKey: "s05:" + series.seriesId + ":final_oos", configHash: s05ConfigHash(protocol!.baseConfig), evaluatedBy: actor });
+      }
       print(await runPersistedBacktest(db, {
         series,
-        config: resolveS05Config(flags.get("config") ?? null, timeframe),
+        config: protocol === null ? resolveS05Config(flags.get("config") ?? null, timeframe) : protocol.baseConfig,
         costs,
         fill: fillModelFrom(config),
-        fromMs: isoMs(required(flags, "from"), "--from"),
-        toMs: isoMs(required(flags, "to"), "--to"),
+        fromMs,
+        toMs,
         split: fractions === null ? null : { trainFraction: fractions[0] ?? NaN, validationFraction: fractions[1] ?? NaN },
         runKeyPrefix: "s05:" + series.seriesId
       }));
@@ -332,16 +338,27 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const series = await new CandleRepository(db).getSeries(required(flags, "series-id"));
       const timeframe = series.key.timeframe;
       if (timeframe !== "1d" && timeframe !== "4h") throw new Error("S05 research runs on 1d or 4h series.");
-      const overrides = JSON.parse(readFileSync(required(flags, "grid"), "utf8")) as unknown[];
+      const wfFrom = isoMs(required(flags, "from"), "--from");
+      const wfTo = isoMs(required(flags, "to"), "--to");
+      // Selection never sees the out-of-sample period.
+      const wfProtocol = await s05RealDataGate(db, series, { protocolPath: flags.get("protocol"), fromMs: wfFrom, toMs: wfTo, finalOos: false, phase: "selection" });
+      const overrides = (wfProtocol === null ? JSON.parse(readFileSync(required(flags, "grid"), "utf8")) : wfProtocol.grid) as unknown[];
       if (!Array.isArray(overrides) || overrides.length === 0) throw new Error("--grid must be a non-empty JSON array.");
-      const base = resolveS05Config(null, timeframe);
+      const base = wfProtocol === null ? resolveS05Config(null, timeframe) : wfProtocol.baseConfig;
       const grid = overrides.map(override => resolveS05ConfigObject(base, override));
-      const costs = costModelFrom({ feeBpsPerSide: required(flags, "fee-bps"), halfSpreadBps: required(flags, "half-spread-bps"), slippageBpsPerSide: required(flags, "slippage-bps"), label: flags.get("cost-label") ?? "operator-declared assumption" });
+      const scenario = wfProtocol?.costs.scenarios.find(c => c.label === wfProtocol.selection.costScenario);
+      if (wfProtocol !== null && (flags.has("fee-bps") || flags.has("train-days") || flags.has("grid"))) {
+        throw new Error("With --protocol, the grid, fold lengths and selection cost scenario come from the frozen protocol; do not pass --grid/--train-days/--fee-bps.");
+      }
+      const costs = scenario !== undefined
+        ? costModelFrom({ feeBpsPerSide: scenario.feeBpsPerSide, halfSpreadBps: scenario.halfSpreadBps, slippageBpsPerSide: scenario.slippageBpsPerSide, label: scenario.label + " (" + scenario.basis + ")" })
+        : costModelFrom({ feeBpsPerSide: required(flags, "fee-bps"), halfSpreadBps: required(flags, "half-spread-bps"), slippageBpsPerSide: required(flags, "slippage-bps"), label: flags.get("cost-label") ?? "operator-declared assumption" });
       print(await runPersistedWalkForward(db, {
         series, grid, costs: costs!, fill: fillModelFrom(config),
-        fromMs: isoMs(required(flags, "from"), "--from"), toMs: isoMs(required(flags, "to"), "--to"),
-        trainMs: Number(required(flags, "train-days")) * 86_400_000, testMs: Number(required(flags, "test-days")) * 86_400_000,
-        minimumTrainingTrades: Number(flags.get("min-train-trades") ?? "5"),
+        fromMs: wfFrom, toMs: wfTo,
+        trainMs: (wfProtocol?.selection.trainDays ?? Number(required(flags, "train-days"))) * 86_400_000,
+        testMs: (wfProtocol?.selection.testDays ?? Number(required(flags, "test-days"))) * 86_400_000,
+        minimumTrainingTrades: wfProtocol?.selection.minimumTrainingTrades ?? Number(flags.get("min-train-trades") ?? "5"),
         runKeyPrefix: "wf:" + series.seriesId + ":" + Date.now()
       }));
       return;
@@ -436,6 +453,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       print({ grants: await new ViewerAccessRepository(db).list() });
       return;
     default:
+      if (await runQualificationCommand(config, db, logger, command, flags, { required, isoMs, print, actor, now })) return;
       process.stdout.write(USAGE);
       if (command !== "help") process.exitCode = 2;
   }

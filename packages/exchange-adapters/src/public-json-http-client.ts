@@ -1,4 +1,5 @@
 import { PublicRestError } from "./public-rest-error.js";
+import { assertPublicMarketDataRequest } from "./public-endpoint-guard.js";
 
 export interface PublicHttpResponseInfo {
   readonly origin: string;
@@ -128,7 +129,8 @@ export class PublicJsonHttpClient {
     this.baseRetryDelayMs = nonNegativeInteger(options.baseRetryDelayMs ?? 250, "baseRetryDelayMs");
     this.maxRetryAfterMs = nonNegativeInteger(options.maxRetryAfterMs ?? 15_000, "maxRetryAfterMs");
     this.maxResponseBytes = positiveInteger(options.maxResponseBytes ?? 16 * 1024 * 1024, "maxResponseBytes");
-    this.banStatusCodes = new Set(options.banStatusCodes ?? [418, 403]);
+    // 451: restricted location. Like a ban, it is never retried and the origin enters a cooldown.
+    this.banStatusCodes = new Set(options.banStatusCodes ?? [418, 403, 451]);
     this.banCooldownMs = positiveInteger(options.banCooldownMs ?? 30 * 60_000, "banCooldownMs");
     this.onResponse = options.onResponse;
   }
@@ -159,6 +161,7 @@ export class PublicJsonHttpClient {
     for (const [key, value] of Object.entries(query)) {
       url.searchParams.set(key, value);
     }
+    assertPublicMarketDataRequest(url);
 
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
       const bannedFor = this.banRemainingMs(origin);
