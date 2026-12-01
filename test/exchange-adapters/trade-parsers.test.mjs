@@ -96,3 +96,32 @@ test("parsers reject symbol mismatches and malformed aggressor fields", () => {
     data: [{ T: 1672304486865, s: "BTCUSDT", S: "Unknown", v: "1", p: "100", i: "bad-side", seq: 1783284617 }]
   }, { identity: identity({ venue: "bybit" }), receivedAtMs: 1672304486900 }), TradePayloadError);
 });
+
+test("contract quantities convert only with an explicit base-asset contract size", () => {
+  const trade = parseBybitPublicTrade({
+    topic: "publicTrade.BTCUSDT",
+    type: "snapshot",
+    ts: 1672304486868,
+    data: [{
+      T: 1672304486865,
+      s: "BTCUSDT",
+      S: "Buy",
+      v: "2",
+      p: "100",
+      i: "contract-trade-2",
+      seq: 1783284618
+    }]
+  }, {
+    identity: identity({
+      venue: "bybit",
+      productType: "linear_perpetual",
+      sourceQuantityUnit: "contracts",
+      contractSizeInBaseAsset: "0.001"
+    }),
+    receivedAtMs: 1672304486900
+  })[0];
+
+  assert.equal(trade?.sourceQuantity, "2");
+  assert.equal(trade?.baseQuantity, "0.002");
+  assert.equal(trade?.quoteTurnover, "0.2");
+});
