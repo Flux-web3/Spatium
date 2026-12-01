@@ -20,6 +20,7 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 - [SPATIUM VIE strategy research and candidate rules](https://app.notion.com/p/4291ae148ede8176854cd0b98d9c30fe)
 - [SPATIUM exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
 - [SPATIUM cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
+- [SPATIUM growth strategy and FortaFlow boundary](https://app.notion.com/p/4291ae148ede8116a9a5dd9673b8f1e9)
 - [Exchange trade normalisation contract](docs/EXCHANGE-TRADE-NORMALISATION.md)
 - [PostgreSQL schema and persistence contract](docs/DATABASE-SCHEMA.md)
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
