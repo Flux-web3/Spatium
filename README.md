@@ -1,18 +1,20 @@
 # SPATIUM
 
-SPATIUM is an independent, crypto-first trading-intelligence bot/platform. VIE (Volume Intelligence Engine) is its initial engine. MAVI (Multi-Asset Volume Intelligence) is a deferred subsystem and will not be implemented until VIE has been validated and is operationally active.
+SPATIUM is an independent, crypto-only market-intelligence and trading-signal bot/platform. Its VIE (Volume Intelligence Engine) processes qualified crypto Spot and linear-perpetual market data to identify, explain and track research-backed signals.
 
-SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-validation and trading-research platform; any future connection is optional and must use a documented, versioned interface.
+**Asset boundary:** crypto Spot and linear perpetual markets only. FX, metals, commodities, equities, indices, prediction markets, broker CFDs and other non-crypto asset classes are out of scope. SPATIUM has no multi-asset subsystem.
+
+SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-validation and trading-research platform; any future connection is optional and must use a documented, versioned, read-only interface.
 
 ## Current project boundary
 
-- **VIE only:** crypto Spot and linear perpetual market data.
+- **Engine:** VIE — crypto Spot and linear perpetual market data.
 - **Proposed venues:** Binance and Bybit, subject to product, feed, regional and data-rights qualification.
 - **Proposed initial instruments:** BTCUSDT, ETHUSDT and SOLUSDT, subject to exact venue metadata verification.
 - **Notifications:** Telegram first; WhatsApp later.
 - **Hosting direction:** one cloud background worker plus managed PostgreSQL, subject to connectivity and cost approval.
 - **Execution:** read-only. No order placement, private trading API keys, withdrawals or position management.
-- **MAVI:** blocked until VIE is independently validated, operationally active and explicitly confirmed working.
+- **Asset scope:** crypto only; no non-crypto adapters or expansion.
 
 ## Documentation
 
@@ -21,6 +23,7 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 - [SPATIUM exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
 - [SPATIUM cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
 - [SPATIUM growth strategy and FortaFlow boundary](https://app.notion.com/p/4291ae148ede8116a9a5dd9673b8f1e9)
+- [Crypto-only product-boundary decision (ADR-004)](docs/DECISIONS/0004-spatium-crypto-only-boundary.md)
 - [Exchange trade normalisation contract](docs/EXCHANGE-TRADE-NORMALISATION.md)
 - [PostgreSQL schema and persistence contract](docs/DATABASE-SCHEMA.md)
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
@@ -59,5 +62,5 @@ The current `npm start` path is a safe-mode scaffold. It intentionally does not 
 4. Convert contract quantities only with a verified contract-size mapping.
 5. Use deterministic, versioned calculations and immutable signal lifecycle events.
 6. Never promote a research candidate to a production signal without cost-aware out-of-sample and shadow validation.
-7. Do not add MAVI implementation before the VIE exit gate.
+7. Do not add non-crypto market adapters or asset classes.
 8. Do not add live execution functionality.

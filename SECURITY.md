@@ -2,7 +2,7 @@
 
 This repository is private and SPATIUM's initial service is read-only.
 
-**Product:** SPATIUM, the independent trading-intelligence bot/platform. **Initial engine:** VIE (crypto Spot and linear perpetuals). **MAVI:** deferred until VIE passes its documented validation and operational-active gate. SPATIUM is separate from FortaFlow; future integration requires a separately approved, versioned interface.
+**Product:** SPATIUM, an independent crypto-only market-intelligence and signal product. **Engine:** VIE (Volume Intelligence Engine). **Asset scope:** crypto Spot and linear perpetual markets only. No FX, metals, commodities, equities or other non-crypto asset classes are in scope. SPATIUM is separate from FortaFlow; any optional interoperability requires a separately approved, versioned, read-only contract.
 
 ## Scope
 
