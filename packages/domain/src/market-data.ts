@@ -5,6 +5,7 @@ import type {
 
 export type Venue = "binance" | "bybit";
 export type ProductType = "spot" | "linear_perpetual";
+export type SourceQuantityUnit = "base_asset" | "contracts";
 
 export interface VenueInstrumentIdentity {
   readonly venue: Venue;
@@ -14,7 +15,9 @@ export interface VenueInstrumentIdentity {
   readonly baseAsset: string;
   readonly quoteAsset: string;
   readonly settlementAsset: string | null;
-  readonly contractMultiplier: NonNegativeDecimalString | null;
+  readonly sourceQuantityUnit: SourceQuantityUnit;
+  /** Base-asset units represented by one contract; required for conversion. */
+  readonly contractSizeInBaseAsset: NonNegativeDecimalString | null;
   readonly mappingVersion: string;
 }
 
@@ -34,11 +37,15 @@ export interface TradeObservation {
   readonly identity: VenueInstrumentIdentity;
   readonly sourceEventId: string;
   readonly eventTimeMs: number;
+  readonly exchangeEventTimeMs: number | null;
   readonly receivedAtMs: number;
+  readonly sourceQuantity: NonNegativeDecimalString;
+  readonly sourceQuantityUnit: SourceQuantityUnit;
+  readonly baseQuantity: NonNegativeDecimalString | null;
   readonly price: NonNegativeDecimalString;
-  readonly baseQuantity: NonNegativeDecimalString;
   readonly quoteTurnover: NonNegativeDecimalString | null;
   readonly aggressor: AggressorSideObservation;
+  readonly sourceSequence: string | null;
   readonly rawPayloadHash: string | null;
   readonly adapterVersion: string;
 }
