@@ -1,4 +1,5 @@
-import type { InstrumentMetadataCandidate, ProductType } from "../metadata/types.js";
+import type { ProductType } from "@vie-mavi/domain";
+import type { InstrumentMetadataCandidate } from "../metadata/types.js";
 import { InstrumentMetadataError } from "../metadata/instrument-metadata-error.js";
 import {
   metadataArray,
