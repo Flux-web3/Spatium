@@ -29,8 +29,11 @@ jobs:
           node-version: 26
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install development and runtime dependencies
+        run: npm ci --include=dev
+
+      - name: Confirm TypeScript compiler
+        run: npm exec -- tsc --version
 
       - name: Verify
         run: npm run verify
