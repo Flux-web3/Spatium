@@ -21,32 +21,35 @@ Private, crypto-first Volume Intelligence Engine (VIE), with Multi-Asset Volume 
 - [Exchange trade normalisation contract](docs/EXCHANGE-TRADE-NORMALISATION.md)
 - [PostgreSQL schema and persistence contract](docs/DATABASE-SCHEMA.md)
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
+- [Read-only ingestion pipeline](docs/INGESTION-PIPELINE.md)
+- [Operations runbook](docs/OPERATIONS.md)
 
 ## Current implementation
 
-The repository currently contains:
-- strict TypeScript domain contracts;
-- exact decimal-string input validation and exact non-negative decimal multiplication;
-- venue/product/instrument identity and typed quantity-unit semantics;
-- fail-closed data-quality eligibility;
-- Binance aggregate-trade and Bybit V5 public-trade payload parsers;
-- deterministic parser/decimal/data-quality/baseline-contract tests;
-- a safe-mode worker scaffold;
-- GitHub Actions typecheck/test and Docker image-build verification.
+The repository contains a complete **read-only ingestion vertical slice**:
 
-The exchange parsers only normalize supplied payloads. They do not open WebSocket connections, fetch instrument metadata, persist events, reconcile gaps, calculate the approved seven-day baseline, generate signals or send notifications. The worker currently starts in safe mode and exits; it is not a production background process.
+- strict TypeScript domain contracts and exact decimal arithmetic (no floating point for financial values);
+- Binance aggregate-trade and Bybit V5 public-trade parsers (WebSocket and REST), RPI and block-trade classification;
+- public, GET-only REST clients for instrument metadata, trade history (gap recovery) and klines, with size caps, jittered bounded retry and ban circuit-breaking;
+- an instrument registry with an evidence-gated lifecycle (discovered → metadata validated → quantity unit verified → rights reviewed → approved → active; suspended/retired), enforced in code and in PostgreSQL;
+- public WebSocket connection management for Binance Spot, Binance USDⓈ-M, Bybit Spot and Bybit linear;
+- source-aware continuity and gap recovery, deterministic one-minute aggregation with explicit coverage states;
+- transactional PostgreSQL persistence (aggregate + gap records + checkpoint per commit), migration runner and startup schema validation;
+- health reporting, structured logs, an operator CLI and an opt-in live verification command.
+
+It has been tested with mocked exchange data and PostgreSQL 17 integration tests. It has **not** been verified against live exchange connectivity, deployed, or operated. No baseline calculator, strategy, signal generation or notification delivery exists. See [Implementation status](docs/IMPLEMENTATION-STATUS.md), [Ingestion pipeline](docs/INGESTION-PIPELINE.md) and the [Operations runbook](docs/OPERATIONS.md).
 
 ## Local development
 
-Requirements: Node.js 26 LTS and npm.
+Requirements: Node.js 26 and npm; Docker for PostgreSQL tests.
 
 ```bash
 npm ci
-npm run verify
-npm start
+npm run verify                         # typecheck + unit tests
+bash test/postgres/validate-migrations.sh
+bash test/postgres/run-integration.sh  # PostgreSQL 17 integration tests
+npm start                              # safe mode (default): no exchange or database writes
 ```
-
-The current `npm start` path is a safe-mode scaffold. It intentionally does not connect to an exchange, database or Telegram.
 
 ## Project principles
 

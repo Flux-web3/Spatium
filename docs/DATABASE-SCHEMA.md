@@ -1,6 +1,6 @@
 # VIE PostgreSQL Schema & Persistence Contract
 
-**Status:** Initial migration and RPI extension migration are under CI verification. Application repository layer and production database are not implemented.
+**Status:** Migrations 001–003 and the TypeScript repository layer are implemented and tested on PostgreSQL 17 (migration smoke + integration tests). No production database exists.
 
 ## Scope
 
@@ -8,10 +8,11 @@ This schema supports independent, private VIE only. MAVI remains deferred. No ex
 
 ## Migrations
 
-- Up: `db/migrations/001_initial.up.sql`, then `db/migrations/002_rpi_reporting.up.sql`
-- Down: reverse order, `002_rpi_reporting.down.sql`, then `001_initial.down.sql`
-- Smoke fixtures: `test/postgres/smoke.sql`
-- Runner: `test/postgres/validate-migrations.sh`
+- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime` (`db/migrations/*.up.sql`)
+- Down: reverse order (lossy; disposable databases only)
+- Application runner: `node apps/worker/dist/admin.js migrate` (advisory lock, one transaction per migration, SHA-256 checksums recorded and verified); the worker validates versions/checksums at startup and never migrates implicitly
+- Smoke fixtures: `test/postgres/smoke.sql`, `test/postgres/smoke_003.sql`; runner `test/postgres/validate-migrations.sh`
+- Integration tests: `test/integration/postgres.integration.mjs` via `test/postgres/run-integration.sh`
 - Namespace: `vie`
 
 The initial down migration drops the entire VIE schema. It is suitable for the disposable CI database only. Do not apply it to a data-bearing environment without a separately approved backup and rollback plan.
@@ -95,14 +96,21 @@ GitHub Actions launches a disposable PostgreSQL 17 container and:
 
 A successful smoke run proves the migrations and listed constraints work on the CI PostgreSQL version. It does not prove production deployment, backup/restore or application transaction handling.
 
+## Migration 003: ingestion runtime
+
+- `schema_migrations.checksum` (SHA-256 of the applied file).
+- `instrument_metadata_snapshots`: append-only exchange metadata (candidate JSON with exact decimal strings, fingerprint, status, endpoint, fetch time).
+- `venue_instrument_mappings`: `lifecycle_state` (8 states) consistent with legacy `mapping_status`; retained tick size, quantity step/min/max/max-market, minimum notional/order amount, base/quote precision, contract type, exchange status; quantity-unit evidence; entitlement link and review time; approval/activation/suspension records; metadata check time and drift flag. `source_quantity_unit` is NULL until verified. Constraints require the evidence for each state; a trigger requires an approved, current, matching entitlement for `rights_reviewed`/`approved`/`active`. Legacy rows are demoted to `discovered` (never assumed approved).
+- `ingestion_checkpoints`: `last_finalized_window_end` (minute-aligned) and `commit_count`.
+- `market_aggregates_1m`: `coverage_state` (`complete` ⇔ `valid`), `covered_duration_ms`, first/last source event IDs and min event time, adapter version list, block-trade classification (same sum rules as RPI), late-event count. `unavailable` rows must have NULL trade count, prices and volumes; `trade_count` may be NULL only when unavailable; taker buy + sell must equal total quote turnover. A trigger rejects trade-derived aggregates for mappings never approved or with a different mapping version.
+- `ingestion_gaps`: append-only recovered/unrecoverable gap records (idempotent unique key).
+
 ## Still outstanding
 
-- TypeScript PostgreSQL client and repository interfaces.
-- Application migration runner and startup checks.
-- Repository integration tests, including transaction rollback.
-- Outbox claim/send/retry worker.
-- Ingestion checkpoint persistence and aggregate upsert path.
-- Backup/restore automation, retention and storage sizing.
+- Outbox claim/send/retry worker (no notifications are sent).
+- Baseline snapshot calculator (policy open: issue #1).
+- Retention policy for aggregates, gaps and audit history.
+- Backup/restore automation and a recorded restore test.
 - Production database provisioning and private network/security verification.
 
-See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2) for the remaining implementation and acceptance work.
+See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).
