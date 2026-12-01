@@ -8,6 +8,7 @@ export type SignalState =
   | "active"
   | "target_reached"
   | "stopped"
+  | "exited"
   | "invalidated"
   | "expired"
   | "cancelled"
