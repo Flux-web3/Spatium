@@ -107,6 +107,14 @@ Configuration is versioned (`s05-v1`) and SHA-256 hashed; every parameter below 
 
 ## 6. Shadow ledger and metrics (VIE-004 foundation)
 
+> **Superseded in part by [VIE-004-PORTFOLIO-REPORTING.md](VIE-004-PORTFOLIO-REPORTING.md)** (stacked branch `feat/vie-v004-portfolio-reporting-v1`). That build fixes four defects in this layer:
+> - perpetual net with missing funding (now `null`, `funding_missing`);
+> - gap-through-stop execution reference;
+> - profit factor and expectancy are net-only;
+> - walk-forward's gross objective.
+>
+> It also adds the constrained benchmark portfolio, UTC period reports and read-only publication. The metric version is now `vie-metrics-v2` and the simulation version `vie-shadow-sim-v2`.
+
 - One simulation per signal (`vie.signal_simulation_runs`, append-only revisions keyed by lifecycle sequence and cutoff), with legs for entry, partial and final exits.
 - **Gross** uses reference prices. **Net** = fills − fees − funding, with entry costs allocated pro rata.
 - **Realized vs unrealized:** realized covers the closed quantity. Unrealized covers the open remainder marked at the cutoff close, and its net figure excludes not-yet-incurred exit costs.
