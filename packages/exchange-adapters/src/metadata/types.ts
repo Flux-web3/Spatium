@@ -6,9 +6,7 @@ import type {
   VenueInstrumentIdentity
 } from "@vie-mavi/domain";
 
-export type QuantityUnitAssessment =
-  | "documented_base_asset"
-  | "cross_check_required";
+export type QuantityUnitAssessment = "documented_base_asset" | "cross_check_required";
 
 export interface InstrumentMetadataCandidate {
   readonly venue: Venue;
@@ -22,9 +20,15 @@ export interface InstrumentMetadataCandidate {
   readonly isTrading: boolean;
   readonly contractType: string | null;
   readonly priceTickSize: NonNegativeDecimalString;
-  readonly quantityStep: NonNegativeDecimalString;
-  readonly minSourceQuantity: NonNegativeDecimalString;
+  /** Null when the venue exposes precision instead of a discrete quantity step. */
+  readonly quantityStep: NonNegativeDecimalString | null;
+  /** Null when the exchange has deprecated or does not publish a quantity minimum. */
+  readonly minSourceQuantity: NonNegativeDecimalString | null;
   readonly maxSourceQuantity: NonNegativeDecimalString | null;
+  readonly maxMarketSourceQuantity: NonNegativeDecimalString | null;
+  readonly minQuoteOrderAmount: NonNegativeDecimalString | null;
+  readonly basePrecision: NonNegativeDecimalString | null;
+  readonly quotePrecision: NonNegativeDecimalString | null;
   readonly quantityUnitAssessment: QuantityUnitAssessment;
   readonly quantityUnitEvidence: string;
 }
