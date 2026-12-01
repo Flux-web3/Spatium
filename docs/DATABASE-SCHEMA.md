@@ -7,7 +7,7 @@
 
 ## Scope
 
-This schema supports independent, private VIE only. MAVI remains deferred. No exchange orders, positions, account balances, withdrawals, trading keys or execution tables are included.
+This schema supports SPATIUM's independent, private crypto VIE only. No non-crypto instrument adapters, exchange orders, positions, account balances, withdrawals, trading keys or execution tables are included.
 
 ## Migrations
 

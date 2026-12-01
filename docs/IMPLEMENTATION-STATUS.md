@@ -24,7 +24,11 @@
 - SQL fixtures for rights gates, contract conversion, duplicate aggregates, quality coverage, baseline sufficiency/zero, complete and partial RPI accounting, immutability and rollback.
 - GitHub Actions CI with pinned action revisions and Docker multi-stage worker image.
 
-## Latest CI evidence
+## Documentation boundary and latest documentation CI
+
+The current product boundary is crypto Spot and linear perpetual markets only. The former multi-asset/non-crypto expansion is removed; this status page contains no non-crypto delivery workstream. GitHub documentation PR [#12](https://github.com/Flux-web3/VIE-MAVI/pull/12) established this boundary and was merged at commit `72c164130549de5493b8d980f6aad7ddb5d8a94b`. Its GitHub Actions run [#60](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46695660811) passed.
+
+## Latest code CI evidence
 
 GitHub Actions run [#35](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46620463692) for commit `873e12c2be07c62bea5926d21bbba3c70a1fb951` completed with **success**.
 
@@ -56,7 +60,6 @@ This proves the current parser/domain code, SQL migrations and container image b
 | Historical replay/backtesting | Not implemented |
 | Telegram bot and durable outbox worker | Not implemented |
 | Render resources, production secrets, backups and deployment | Not implemented |
-| MAVI | Deferred; blocked by VIE active-confirmation gate |
 | Live order execution | Excluded |
 
 ## Safe-mode behaviour
@@ -67,5 +70,5 @@ The worker only logs that it has started in safe mode and exits. It does not sub
 
 - Do not activate an exchange feed until exact data-use rights, product/instrument eligibility, regional reachability, rate limits and data-quality behaviour are accepted.
 - Do not enable directional signals until strategy rules and thresholds are versioned and pass cost-aware out-of-sample and forward-shadow evaluation.
-- Do not add MAVI until the owner confirms VIE passed the documented operational-active gate.
+- Keep SPATIUM crypto-only: do not add FX, metals, commodities, equities, broker-CFD or other non-crypto market adapters or asset classes. Additional coverage must be crypto-only and must pass the relevant rights, data-quality, quantitative and operational gates.
 - Do not add live execution.
