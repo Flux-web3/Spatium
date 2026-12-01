@@ -10,3 +10,10 @@ export { approveInstrumentMapping } from "./metadata/approve-instrument-mapping.
 export { InstrumentMetadataError } from "./metadata/instrument-metadata-error.js";
 export type { InstrumentMetadataCandidate, QuantityUnitApproval, ApprovedInstrumentMapping, QuantityUnitAssessment } from "./metadata/types.js";
 export type { BybitInstrumentCategory } from "./bybit/instruments.js";
+
+export { PublicJsonHttpClient, validatePublicHttpsBaseUrl } from "./public-json-http-client.js";
+export type { PublicJsonHttpClientOptions } from "./public-json-http-client.js";
+export { PublicRestError } from "./public-rest-error.js";
+export type { PublicRestErrorKind } from "./public-rest-error.js";
+export { PublicInstrumentMetadataClient } from "./public-instrument-metadata-client.js";
+export type { PublicInstrumentMetadataClientOptions } from "./public-instrument-metadata-client.js";
