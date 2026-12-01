@@ -123,3 +123,41 @@ export async function refreshMappingMetadata(
   }
   return outcome;
 }
+
+import { readFileSync } from "node:fs";
+import { PublicCandleClient } from "@vie-mavi/exchange-adapters";
+import { defaultS05Config, validateS05Config, type CostModel, type FillModel, type S05Config } from "@vie-mavi/research";
+
+/** Public kline client sharing the weight-governed, ban-aware HTTP client. */
+export function createCandleClient(config: WorkerConfig, clients: PublicDataClients): PublicCandleClient {
+  return new PublicCandleClient({
+    httpClient: clients.http,
+    binanceSpotBaseUrl: config.rest.binanceSpot,
+    binanceUsdMBaseUrl: config.rest.binanceUsdM,
+    bybitBaseUrl: config.rest.bybit
+  });
+}
+
+/** Default S05 configuration, optionally overridden by a JSON file; always validated and hashed. */
+export function resolveS05Config(path: string | null, timeframe: "1d" | "4h" = "1d"): S05Config {
+  const base = defaultS05Config(timeframe);
+  if (path === null) return base;
+  const override = JSON.parse(readFileSync(path, "utf8")) as Partial<S05Config>;
+  return validateS05Config({ ...base, ...override, strategyId: base.strategyId } as S05Config);
+}
+
+export function costModelFrom(costs: WorkerConfig["research"]["costs"]): CostModel | null {
+  if (costs === null) return null;
+  return {
+    version: "operator-bps:" + costs.feeBpsPerSide + "/" + costs.halfSpreadBps + "/" + costs.slippageBpsPerSide,
+    source: "assumption",
+    label: costs.label,
+    feeBpsPerSide: costs.feeBpsPerSide,
+    halfSpreadBps: costs.halfSpreadBps,
+    slippageBpsPerSide: costs.slippageBpsPerSide
+  };
+}
+
+export function fillModelFrom(config: WorkerConfig): FillModel {
+  return { version: "next-open-v1", latencyMs: config.research.fillLatencyMs };
+}

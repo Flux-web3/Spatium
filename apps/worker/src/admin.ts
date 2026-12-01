@@ -7,9 +7,25 @@ import {
   validateSchema,
   type Database
 } from "@vie-mavi/persistence";
+import { readFileSync } from "node:fs";
+import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
+import { parseBinanceKlineCsv } from "@vie-mavi/exchange-adapters";
+import { CandleCollector, HealthRegistry, systemClock } from "@vie-mavi/ingestion";
+import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
+import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
-import { createDatabase, createPublicDataClients, metadataEndpoint, migrationsDirectory, refreshMappingMetadata } from "./services.js";
+import {
+  costModelFrom,
+  createCandleClient,
+  createDatabase,
+  createPublicDataClients,
+  fillModelFrom,
+  metadataEndpoint,
+  migrationsDirectory,
+  refreshMappingMetadata,
+  resolveS05Config
+} from "./services.js";
 
 const USAGE = `VIE operator CLI (read-only exchange access; writes only to the VIE database)
 
@@ -31,6 +47,19 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   retire --mapping-id <id>
   gaps --mapping-id <id> [--limit 20]
   aggregates --mapping-id <id> [--limit 10]
+
+  Candles / research (public OHLCV only; collection requires an approved klines entitlement):
+  candles:series --venue <v> --product <p> --symbol <SYM> --timeframe <1m|5m|15m|1h|4h|1d> [--source exchange_rest|fixture|local_import]
+  candles:enable --series-id <id> --entitlement-id <id> [--forward true]
+  candles:disable --series-id <id>
+  candles:collect --series-id <id> [--from <iso>] [--until <iso>]
+  candles:import --series-id <id> --file <binance-kline.csv>      (local_import/fixture series only)
+  candles:status [--series-id <id>]
+  baseline:compute --series-id <id> --at <iso> [--persist true]
+  research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2]
+              (--fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--cost-label <text>] | --no-costs true)
+  research:report --run-key <key>
+  forward:run [--series-id <id>]
 `;
 
 function parseArgs(argv: readonly string[]): { command: string; flags: Map<string, string> } {
@@ -200,6 +229,107 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         [required(flags, "mapping-id"), Number(flags.get("limit") ?? "10")]
       );
       print(result.rows);
+      return;
+    }
+    case "candles:series": {
+      const timeframe = required(flags, "timeframe");
+      if (!isCandleTimeframe(timeframe)) throw new Error("--timeframe must be one of 1m, 5m, 15m, 1h, 4h, 1d.");
+      const source = (flags.get("source") ?? "exchange_rest") as CandleSourceKind;
+      if (!["exchange_rest", "fixture", "local_import"].includes(source)) throw new Error("Invalid --source.");
+      const venue = venueOf(required(flags, "venue"));
+      const key = { venue, productType: productOf(required(flags, "product")), symbol: required(flags, "symbol"), timeframe: timeframe as CandleTimeframe };
+      const endpoint = source === "exchange_rest" ? createCandleClient(config, createPublicDataClients(config, logger)).endpointFor(key) : null;
+      print(await new CandleRepository(db).ensureSeries(key, source, source === "exchange_rest" ? venue : source, endpoint));
+      return;
+    }
+    case "candles:enable":
+      print(await new CandleRepository(db).setCollection(required(flags, "series-id"), true, required(flags, "entitlement-id"), flags.get("forward") === "true"));
+      return;
+    case "candles:disable":
+      print(await new CandleRepository(db).setCollection(required(flags, "series-id"), false, null, false));
+      return;
+    case "candles:collect": {
+      const repo = new CandleRepository(db);
+      const series = await repo.getSeries(required(flags, "series-id"));
+      const collector = new CandleCollector({ source: createCandleClient(config, createPublicDataClients(config, logger)), store: repo, clock: systemClock, logger });
+      const from = flags.get("from");
+      const until = flags.get("until");
+      print(await collector.collect(series, {
+        ...(from === undefined ? {} : { fromMs: isoMs(from, "--from") }),
+        ...(until === undefined ? {} : { untilMs: isoMs(until, "--until") })
+      }));
+      return;
+    }
+    case "candles:import": {
+      const repo = new CandleRepository(db);
+      const series = await repo.getSeries(required(flags, "series-id"));
+      if (series.sourceKind === "exchange_rest") throw new Error("Imports go to a local_import or fixture series, never into an exchange series.");
+      if (series.key.venue !== "binance") throw new Error("Only Binance kline CSV archives are supported by this importer.");
+      const file = required(flags, "file");
+      const page = parseBinanceKlineCsv(readFileSync(file, "utf8"), series.key, now, "file:" + file);
+      const result = await repo.insertCandles(series, page.closed, "file:" + file, now);
+      print({ parsed: page.closed.length, invalid: page.invalid.length, openSkipped: page.openCandlesSkipped, ...result, rejected: result.rejected.length,
+        note: "Operator is responsible for the archive's licence terms (Binance public data: personal non-commercial backtesting)." });
+      return;
+    }
+    case "candles:status": {
+      const repo = new CandleRepository(db);
+      const id = flags.get("series-id");
+      const list = id === undefined ? await repo.listSeries() : [await repo.getSeries(id)];
+      const out = [];
+      for (const series of list) out.push({ label: seriesLabel(series), series, status: await repo.seriesStatus(series) });
+      print(out);
+      return;
+    }
+    case "baseline:compute": {
+      const series = await new CandleRepository(db).getSeries(required(flags, "series-id"));
+      print(await computeAndStoreBaseline(db, series, isoMs(required(flags, "at"), "--at"), undefined, flags.get("persist") === "true"));
+      return;
+    }
+    case "research:s05": {
+      const series = await new CandleRepository(db).getSeries(required(flags, "series-id"));
+      const timeframe = series.key.timeframe;
+      if (timeframe !== "1d" && timeframe !== "4h") throw new Error("S05 research runs on 1d (primary) or 4h (research variant) series.");
+      const noCosts = flags.get("no-costs") === "true";
+      const costFlags = ["fee-bps", "half-spread-bps", "slippage-bps"].map(name => flags.get(name));
+      if (!noCosts && costFlags.some(value => value === undefined)) throw new Error("Provide --fee-bps, --half-spread-bps and --slippage-bps, or --no-costs true (gross-only, labelled).");
+      const costs = noCosts ? null : costModelFrom({ feeBpsPerSide: costFlags[0]!, halfSpreadBps: costFlags[1]!, slippageBpsPerSide: costFlags[2]!, label: flags.get("cost-label") ?? "operator-declared assumption" });
+      const split = flags.get("split");
+      const fractions = split === undefined ? null : split.split(",").map(Number);
+      print(await runPersistedBacktest(db, {
+        series,
+        config: resolveS05Config(flags.get("config") ?? null, timeframe),
+        costs,
+        fill: fillModelFrom(config),
+        fromMs: isoMs(required(flags, "from"), "--from"),
+        toMs: isoMs(required(flags, "to"), "--to"),
+        split: fractions === null ? null : { trainFraction: fractions[0] ?? NaN, validationFraction: fractions[1] ?? NaN },
+        runKeyPrefix: "s05:" + series.seriesId
+      }));
+      return;
+    }
+    case "research:report": {
+      const runKey = required(flags, "run-key");
+      const run = await db.query("SELECT run_key, run_kind, window_label, window_start, window_end, config_hash, manifest_hash, cost_model, funding_status, summary FROM vie.research_runs WHERE run_key = $1", [runKey]);
+      print({ run: run.rows[0] ?? null, ledgerTotals: await new ResearchRepository(db).ledgerTotals(runKey), label: "RESEARCH BACKTEST — SIMULATED, NOT VALIDATED" });
+      return;
+    }
+    case "forward:run": {
+      if (config.research.forwardStartMs === null) throw new Error("Set VIE_S05_FORWARD_START to run forward shadow evaluation.");
+      const repo = new CandleRepository(db);
+      const id = flags.get("series-id");
+      const list = id === undefined ? (await repo.listSeries()).filter(series => series.forwardEvaluationEnabled) : [await repo.getSeries(id)];
+      const health = new HealthRegistry(now);
+      const out = [];
+      for (const series of list) {
+        const runner = new ForwardS05Runner(db, {
+          config: resolveS05Config(config.research.s05ConfigPath, series.key.timeframe === "4h" ? "4h" : "1d"),
+          costs: costModelFrom(config.research.costs), fill: fillModelFrom(config), forwardStartMs: config.research.forwardStartMs,
+          freshnessGraceMs: config.research.freshnessGraceMs, now: Date.now, health, logger
+        });
+        out.push({ series: seriesLabel(series), outcome: await runner.runOnce(series) });
+      }
+      print({ results: out, health: health.snapshot(Date.now()).components });
       return;
     }
     default:
