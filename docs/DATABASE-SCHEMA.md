@@ -1,10 +1,13 @@
-# VIE PostgreSQL Schema & Persistence Contract
+# SPATIUM — VIE PostgreSQL Schema & Persistence Contract
+
+**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
+
 
 **Status:** Migrations 001–003 are merged-pending (PR #7) and migration 004 is on the stacked research-engine PR. All four, and the TypeScript repository layer, are implemented and tested on PostgreSQL 17 (migration smoke + integration tests). No production database exists.
 
 ## Scope
 
-This schema supports independent, private VIE only. MAVI remains deferred. No exchange orders, positions, account balances, withdrawals, trading keys or execution tables are included.
+This schema supports SPATIUM's independent, private crypto VIE only. No non-crypto instrument adapters, exchange orders, positions, account balances, withdrawals, trading keys or execution tables are included.
 
 ## Migrations
 
@@ -107,7 +110,7 @@ A successful smoke run proves the migrations and listed constraints work on the 
 
 ## Migration 004: research engine (VIE-005, VIE-001, VIE-004)
 
-Simulation and research records only. No orders, accounts, balances or keys. Design rationale: [ADR-0005](DECISIONS/0005-typed-signal-lifecycle.md), [ADR-0006](DECISIONS/0006-slot-aligned-volume-baseline.md), [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md).
+Simulation and research records only. No orders, accounts, balances or keys. Design rationale: [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md), [ADR-0007](DECISIONS/0007-slot-aligned-volume-baseline.md), [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md).
 
 | Object | Role and enforced invariants |
 |---|---|

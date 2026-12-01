@@ -1,4 +1,12 @@
-# Implementation status
+# SPATIUM implementation status
+
+**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow. The repository name and technical identifiers (`VIE-MAVI`, `@vie-mavi/*`, schema `vie`) are kept for compatibility only.
+
+**Merged vs unmerged:** everything on `main` up to `65d56e599aeeebf5c36510dfeb5ab26af681fe45` is merged. The ingestion build below lives on the unmerged PR #7 branch (`ccr-ede86787-r7nszy`) and is **not** on `main`.
+
+## Documentation boundary on main
+
+The product boundary is crypto Spot and linear perpetual markets only ([ADR-0004](DECISIONS/0004-spatium-crypto-only-boundary.md)). PR [#12](https://github.com/Flux-web3/VIE-MAVI/pull/12) established it (merged at `72c164130549de5493b8d980f6aad7ddb5d8a94b`, Actions run [46695660811](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46695660811) passed); PR #13 removed stale multi-asset status (`65d56e5`).
 
 **Snapshot:** 1 December 2026
 **Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)
@@ -8,7 +16,7 @@ Status labels used: **designed** · **implemented** (code exists) · **tested lo
 
 ## VIE core research engine v1 (branch `feat/vie-core-research-engine-v1`, stacked on PR #7)
 
-Not merged, not deployed, not run on real exchange data, not operationally verified, not approved. Details: [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md), [ADR-0005](DECISIONS/0005-typed-signal-lifecycle.md), [ADR-0006](DECISIONS/0006-slot-aligned-volume-baseline.md).
+Not merged, not deployed, not run on real exchange data, not operationally verified, not approved. Details: [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md), [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md), [ADR-0007](DECISIONS/0007-slot-aligned-volume-baseline.md).
 
 | Area | Designed | Implemented | Tested locally | Passed CI | Merged | Verified live / real data | Approved |
 |---|---|---|---|---|---|---|---|
@@ -56,7 +64,7 @@ Later commits on the branch are documentation-only unless the PR says otherwise;
 5. Cost assumptions per venue/product (fee tier, spread and slippage evidence).
 6. A source and rights for perpetual funding history, and venue margin tiers for a liquidation check.
 
-## Read-only ingestion build (branch `ccr-ede86787-r7nszy`)
+## Read-only ingestion build (unmerged PR #7, branch `ccr-ede86787-r7nszy`)
 
 | Area | Implemented | Tested locally | Passed CI | Verified live | Deployed / active |
 |---|---|---|---|---|---|
@@ -117,12 +125,11 @@ Domain contracts and exact decimals; Binance/Bybit trade parsers including RPI a
 | Strategy candidates S01–S04, M01 | Not implemented; S05 is implemented as a research candidate only |
 | S08, R01, C01 and other deferred candidates | Not implemented; kept in the research register |
 | Telegram delivery / outbox worker | Not implemented |
-| MAVI | Deferred until VIE passes its operational acceptance gate |
 | Live order execution, private APIs, keys | Excluded |
 
 ## Release controls
 
 - Do not activate a mapping until exact data-use rights, product eligibility, regional reachability, quantity-unit evidence and live data-quality behaviour are accepted.
 - Do not enable directional signals until strategy rules and thresholds are versioned and pass cost-aware out-of-sample and forward-shadow evaluation.
-- Do not add MAVI until the owner confirms VIE passed the documented operational-active gate.
+- Keep SPATIUM crypto-only: do not add FX, metals, commodities, equities, broker-CFD or other non-crypto market adapters or asset classes.
 - Do not add live execution.

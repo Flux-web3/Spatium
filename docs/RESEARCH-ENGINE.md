@@ -25,7 +25,7 @@ public klines (REST, rights-gated) ─▶ validated final candles (one series pe
 
 ## 1. Signal lifecycle (VIE-005)
 
-See [ADR-0005](DECISIONS/0005-typed-signal-lifecycle.md). In summary:
+See [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md). In summary:
 
 - **Issuance is immutable:** strategy/version/config hash, venue, product, symbol, timeframe, direction, observable time, source candle, entry reference, initial stop, quantity, entry deadline and data reference. This is enforced by the domain (frozen) and the database (`signals_protect_issuance` trigger).
 - **Typed append-only events:** `entry_filled`, `stop_adjusted`, `partial_exit`, `stop_hit`, `rule_exit`, `expired`, `invalidated`, `cancelled`. Each has a strictly increasing sequence and a unique event key.
@@ -52,7 +52,7 @@ See [ADR-0005](DECISIONS/0005-typed-signal-lifecycle.md). In summary:
 
 ## 3. VIE-001 volume baseline
 
-See [ADR-0006](DECISIONS/0006-slot-aligned-volume-baseline.md).
+See [ADR-0007](DECISIONS/0007-slot-aligned-volume-baseline.md).
 
 - **Primary statistic (unchanged):** the arithmetic mean of eligible, completed observations from the preceding seven calendar days.
 - **Alignment (new):** only the same UTC time-of-day slot is compared (t − k·24h, k = 1..7).

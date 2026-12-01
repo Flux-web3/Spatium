@@ -1,4 +1,6 @@
-# ADR-0003: PostgreSQL persistence and one-minute aggregate storage
+# ADR-0003: SPATIUM PostgreSQL persistence and one-minute aggregate storage
+
+**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 **Status:** Accepted for initial VIE schema  
 **Date:** 2026-12-01
