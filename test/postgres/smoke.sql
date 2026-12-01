@@ -303,3 +303,67 @@ BEGIN
   END IF;
 END;
 $block$;
+
+-- Complete RPI breakdown: all components sum exactly to total quote turnover.
+INSERT INTO vie.market_aggregates_1m (
+  mapping_id, window_start, window_end, open_price, high_price, low_price,
+  close_price, base_quantity, quote_turnover, trade_count, quote_asset,
+  provenance, quality_status, is_complete, is_fresh, has_sequence_gap,
+  event_coverage_ratio, source_event_time_max, last_received_at,
+  mapping_version, adapter_version, aggregation_version,
+  rpi_classification_status, rpi_quote_turnover,
+  non_rpi_quote_turnover, rpi_unclassified_quote_turnover
+)
+SELECT
+  mapping_id, '2026-12-01 09:07:00+00', '2026-12-01 09:08:00+00',
+  100, 101, 99, 100.5, 0.01, 1.005, 3, 'USDT',
+  'trade_derived', 'valid', true, true, false, 1,
+  '2026-12-01 09:07:59+00', '2026-12-01 09:08:01+00',
+  'binance-spot-v1', 'bybit-v5-publictrade-v2', 'agg-1m-v1',
+  'complete', 0.1, 0.905, 0
+FROM vie.venue_instrument_mappings
+WHERE venue = 'binance' AND venue_instrument_id = 'BTCUSDT';
+
+-- Partial flag coverage preserves unknown notional instead of allocating it.
+INSERT INTO vie.market_aggregates_1m (
+  mapping_id, window_start, window_end, open_price, high_price, low_price,
+  close_price, base_quantity, quote_turnover, trade_count, quote_asset,
+  provenance, quality_status, is_complete, is_fresh, has_sequence_gap,
+  event_coverage_ratio, source_event_time_max, last_received_at,
+  mapping_version, adapter_version, aggregation_version,
+  rpi_classification_status, rpi_quote_turnover,
+  non_rpi_quote_turnover, rpi_unclassified_quote_turnover
+)
+SELECT
+  mapping_id, '2026-12-01 09:08:00+00', '2026-12-01 09:09:00+00',
+  100, 101, 99, 100.5, 0.01, 1.005, 3, 'USDT',
+  'trade_derived', 'valid', true, true, false, 1,
+  '2026-12-01 09:08:59+00', '2026-12-01 09:09:01+00',
+  'binance-spot-v1', 'bybit-v5-publictrade-v2', 'agg-1m-v1',
+  'partial', 0.1, 0.5, 0.405
+FROM vie.venue_instrument_mappings
+WHERE venue = 'binance' AND venue_instrument_id = 'BTCUSDT';
+
+DO $block$
+BEGIN
+  BEGIN
+    INSERT INTO vie.market_aggregates_1m (
+      mapping_id, window_start, window_end, quote_asset,
+      provenance, quality_status, is_complete, is_fresh, has_sequence_gap,
+      event_coverage_ratio, mapping_version, adapter_version, aggregation_version,
+      rpi_classification_status, rpi_quote_turnover,
+      non_rpi_quote_turnover, rpi_unclassified_quote_turnover
+    )
+    SELECT
+      mapping_id, '2026-12-01 09:09:00+00', '2026-12-01 09:10:00+00', 'USDT',
+      'trade_derived', 'degraded', false, true, false, 0.8,
+      'binance-spot-v1', 'fixture', 'fixture',
+      'complete', 1, 1, 0
+    FROM vie.venue_instrument_mappings
+    WHERE venue = 'binance' AND venue_instrument_id = 'BTCUSDT';
+    RAISE EXCEPTION 'Expected inconsistent RPI sum to fail';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END;
+$block$;
