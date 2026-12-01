@@ -3,7 +3,8 @@ import test from "node:test";
 
 import {
   asDecimalString,
-  asNonNegativeDecimalString
+  asNonNegativeDecimalString,
+  multiplyNonNegativeDecimalStrings
 } from "../../packages/domain/dist/decimal-string.js";
 
 test("accepts plain decimal strings without floating-point conversion", () => {
@@ -24,4 +25,18 @@ test("rejects exponent notation and non-decimal values", () => {
 test("non-negative decimal values reject negative inputs", () => {
   assert.equal(asNonNegativeDecimalString("0.0001"), "0.0001");
   assert.throws(() => asNonNegativeDecimalString("-0.0001"), RangeError);
+});
+
+test("multiplies decimal strings exactly without Number conversion", () => {
+  assert.equal(
+    multiplyNonNegativeDecimalStrings(asNonNegativeDecimalString("16578.50"), asNonNegativeDecimalString("0.001")),
+    "16.5785"
+  );
+  assert.equal(
+    multiplyNonNegativeDecimalStrings(
+      asNonNegativeDecimalString("12345678901234567890.123"),
+      asNonNegativeDecimalString("0.000000001")
+    ),
+    "12.345678901234567890123"
+  );
 });
