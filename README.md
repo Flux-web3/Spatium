@@ -1,6 +1,8 @@
-# VIE-MAVI
+# SPATIUM
 
-Private, crypto-first Volume Intelligence Engine (VIE), with Multi-Asset Volume Intelligence (MAVI) explicitly deferred until VIE has been validated and is operationally active.
+SPATIUM is an independent, crypto-first trading-intelligence bot/platform. VIE (Volume Intelligence Engine) is its initial engine. MAVI (Multi-Asset Volume Intelligence) is a deferred subsystem and will not be implemented until VIE has been validated and is operationally active.
+
+SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-validation and trading-research platform; any future connection is optional and must use a documented, versioned interface.
 
 ## Current project boundary
 
@@ -14,10 +16,10 @@ Private, crypto-first Volume Intelligence Engine (VIE), with Multi-Asset Volume 
 
 ## Documentation
 
-- [Independent VIE/MAVI product and technical specification](https://app.notion.com/p/4281ae148ede8146981bdce2f204536b)
-- [VIE strategy research and candidate rules](https://app.notion.com/p/4291ae148ede8176854cd0b98d9c30fe)
-- [VIE exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
-- [VIE cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
+- [SPATIUM product and technical specification](https://app.notion.com/p/4281ae148ede8146981bdce2f204536b)
+- [SPATIUM VIE strategy research and candidate rules](https://app.notion.com/p/4291ae148ede8176854cd0b98d9c30fe)
+- [SPATIUM exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
+- [SPATIUM cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
 - [Exchange trade normalisation contract](docs/EXCHANGE-TRADE-NORMALISATION.md)
 - [PostgreSQL schema and persistence contract](docs/DATABASE-SCHEMA.md)
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
