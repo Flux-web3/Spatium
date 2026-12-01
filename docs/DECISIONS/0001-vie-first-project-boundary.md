@@ -1,11 +1,11 @@
-# ADR-0001: VIE first; MAVI deferred
+# ADR-0001: SPATIUM VIE first; MAVI deferred
 
 **Status:** Accepted project boundary  
 **Date:** 2026-12-01
 
 ## Context
 
-The overall project contains VIE and MAVI concepts, but the owner explicitly directed that crypto VIE be built, validated and confirmed working and active before MAVI is added.
+SPATIUM is the canonical product and bot brand. VIE is its initial crypto intelligence engine; MAVI is a later multi-asset subsystem. The owner directed that crypto VIE be built, validated and confirmed working and active before MAVI is added. SPATIUM remains operationally independent of FortaFlow.
 
 ## Decision
 
