@@ -29,32 +29,62 @@ export function asSafeInteger(source: "binance" | "bybit", value: unknown, field
   return value;
 }
 
+export function asNonNegativeDecimal(
+  source: "binance" | "bybit",
+  value: unknown,
+  field: string
+): NonNegativeDecimalString {
+  try {
+    if (typeof value !== "string") throw new TypeError("Expected decimal text.");
+    return asNonNegativeDecimalString(value);
+  } catch (error) {
+    throw new TradePayloadError(
+      source,
+      field,
+      error instanceof Error ? error.message : "Invalid decimal."
+    );
+  }
+}
+
 export function asPositiveDecimal(
   source: "binance" | "bybit",
   value: unknown,
   field: string
 ): NonNegativeDecimalString {
-  let parsed: NonNegativeDecimalString;
-  try {
-    if (typeof value !== "string") throw new TypeError("Expected decimal text.");
-    parsed = asNonNegativeDecimalString(value);
-  } catch (error) {
-    throw new TradePayloadError(source, field, error instanceof Error ? error.message : "Invalid decimal.");
-  }
+  const parsed = asNonNegativeDecimal(source, value, field);
   if (/^0(?:\.0*)?$/u.test(parsed)) {
     throw new TradePayloadError(source, field, "Trade price/quantity must be greater than zero.");
   }
   return parsed;
 }
 
+export function asOptionalBoolean(
+  source: "binance" | "bybit",
+  record: JsonRecord,
+  key: string
+): boolean | null {
+  if (record[key] === undefined) return null;
+  if (typeof record[key] !== "boolean") {
+    throw new TradePayloadError(source, key, "Expected a boolean when the field is present.");
+  }
+  return record[key];
+}
+
 export function normaliseSourceQuantity(
   identity: VenueInstrumentIdentity,
   price: NonNegativeDecimalString,
   sourceQuantity: NonNegativeDecimalString
-): { baseQuantity: NonNegativeDecimalString | null; quoteTurnover: NonNegativeDecimalString | null } {
+): {
+  baseQuantity: NonNegativeDecimalString | null;
+  quoteTurnover: NonNegativeDecimalString | null;
+} {
   if (identity.sourceQuantityUnit === "base_asset") {
     if (identity.contractSizeInBaseAsset !== null) {
-      throw new TradePayloadError(identity.venue, "instrumentMapping.contractSizeInBaseAsset", "Must be null when quantity is already in base-asset units.");
+      throw new TradePayloadError(
+        identity.venue,
+        "instrumentMapping.contractSizeInBaseAsset",
+        "Must be null when quantity is already in base-asset units."
+      );
     }
     return {
       baseQuantity: sourceQuantity,
@@ -62,12 +92,21 @@ export function normaliseSourceQuantity(
     };
   }
 
-  if (identity.contractSizeInBaseAsset === null) return { baseQuantity: null, quoteTurnover: null };
+  if (identity.contractSizeInBaseAsset === null) {
+    return { baseQuantity: null, quoteTurnover: null };
+  }
   if (/^0(?:\.0*)?$/u.test(identity.contractSizeInBaseAsset)) {
-    throw new TradePayloadError(identity.venue, "instrumentMapping.contractSizeInBaseAsset", "Contract size must be greater than zero.");
+    throw new TradePayloadError(
+      identity.venue,
+      "instrumentMapping.contractSizeInBaseAsset",
+      "Contract size must be greater than zero."
+    );
   }
 
-  const baseQuantity = multiplyNonNegativeDecimalStrings(sourceQuantity, identity.contractSizeInBaseAsset);
+  const baseQuantity = multiplyNonNegativeDecimalStrings(
+    sourceQuantity,
+    identity.contractSizeInBaseAsset
+  );
   return {
     baseQuantity,
     quoteTurnover: multiplyNonNegativeDecimalStrings(price, baseQuantity)
@@ -80,7 +119,11 @@ export function assertIdentity(
   expectedVenueInstrumentId: string
 ): void {
   if (identity.venue !== source) {
-    throw new TradePayloadError(source, "instrumentMapping.venue", "Expected " + source + ", received " + identity.venue + ".");
+    throw new TradePayloadError(
+      source,
+      "instrumentMapping.venue",
+      "Expected " + source + ", received " + identity.venue + "."
+    );
   }
   if (identity.venueInstrumentId !== expectedVenueInstrumentId) {
     throw new TradePayloadError(source, "instrumentMapping.venueInstrumentId", "Instrument mapping mismatch.");
@@ -99,6 +142,8 @@ export function buildObservation(input: {
   sourceQuantity: NonNegativeDecimalString;
   price: NonNegativeDecimalString;
   aggressor: TradeObservation["aggressor"];
+  rpiClassification: TradeObservation["rpiClassification"];
+  isBlockTrade: boolean | null;
   sourceSequence: string | null;
   adapterVersion: string;
 }): TradeObservation {
@@ -119,6 +164,8 @@ export function buildObservation(input: {
     price: input.price,
     quoteTurnover: normalised.quoteTurnover,
     aggressor: input.aggressor,
+    rpiClassification: input.rpiClassification,
+    isBlockTrade: input.isBlockTrade,
     sourceSequence: input.sourceSequence,
     rawPayloadHash: null,
     adapterVersion: input.adapterVersion
