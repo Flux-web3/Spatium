@@ -3,11 +3,28 @@ set -Eeuo pipefail
 
 CONTAINER_NAME="vie-mavi-postgres-test-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 POSTGRES_IMAGE="${POSTGRES_TEST_IMAGE:-postgres:17-alpine}"
+SUCCESS=0
 
 cleanup() {
+  local exit_code=$?
+  if [[ "${exit_code}" -ne 0 ]]; then
+    echo "PostgreSQL migration smoke failed (exit ${exit_code}); preserving diagnostic logs:" >&2
+    docker logs "${CONTAINER_NAME}" >&2 || true
+  fi
   docker rm --force "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+  return "${exit_code}"
 }
 trap cleanup EXIT
+
+run_psql() {
+  local label="$1"
+  local file="$2"
+  echo "==> PostgreSQL: ${label}"
+  docker exec "${CONTAINER_NAME}" psql \
+    --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
+    --file "${file}"
+  echo "<== PostgreSQL completed: ${label}"
+}
 
 docker run --detach --rm \
   --name "${CONTAINER_NAME}" \
@@ -17,8 +34,9 @@ docker run --detach --rm \
   "${POSTGRES_IMAGE}" >/dev/null
 
 ready=0
-for attempt in $(seq 1 40); do
-  if docker exec "${CONTAINER_NAME}" pg_isready --username vie_test --dbname vie_test >/dev/null 2>&1; then
+for attempt in $(seq 1 60); do
+  if docker exec "${CONTAINER_NAME}" pg_isready --username vie_test --dbname vie_test >/dev/null 2>&1 \
+    && docker exec "${CONTAINER_NAME}" psql --username vie_test --dbname vie_test --tuples-only --no-align --command "SELECT 1" >/dev/null 2>&1; then
     ready=1
     break
   fi
@@ -26,8 +44,7 @@ for attempt in $(seq 1 40); do
 done
 
 if [[ "${ready}" -ne 1 ]]; then
-  echo "PostgreSQL did not become ready within 40 seconds." >&2
-  docker logs "${CONTAINER_NAME}" >&2 || true
+  echo "PostgreSQL did not pass a live SELECT readiness check within 60 seconds." >&2
   exit 1
 fi
 
@@ -37,25 +54,11 @@ docker cp db/migrations/002_rpi_reporting.up.sql "${CONTAINER_NAME}:/tmp/002_rpi
 docker cp db/migrations/002_rpi_reporting.down.sql "${CONTAINER_NAME}:/tmp/002_rpi_reporting.down.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 
-docker exec "${CONTAINER_NAME}" psql \
-  --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
-  --file /tmp/001_initial.up.sql
-
-docker exec "${CONTAINER_NAME}" psql \
-  --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
-  --file /tmp/002_rpi_reporting.up.sql
-
-docker exec "${CONTAINER_NAME}" psql \
-  --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
-  --file /tmp/smoke.sql
-
-docker exec "${CONTAINER_NAME}" psql \
-  --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
-  --file /tmp/002_rpi_reporting.down.sql
-
-docker exec "${CONTAINER_NAME}" psql \
-  --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
-  --file /tmp/001_initial.down.sql
+run_psql "migration 001 up" "/tmp/001_initial.up.sql"
+run_psql "migration 002 up" "/tmp/002_rpi_reporting.up.sql"
+run_psql "schema and constraint smoke fixtures" "/tmp/smoke.sql"
+run_psql "migration 002 down" "/tmp/002_rpi_reporting.down.sql"
+run_psql "migration 001 down" "/tmp/001_initial.down.sql"
 
 schema_count="$(
   docker exec "${CONTAINER_NAME}" psql \
