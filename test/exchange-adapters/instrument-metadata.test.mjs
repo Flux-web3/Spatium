@@ -16,10 +16,31 @@ function binanceFilters() {
   ];
 }
 
-function bybitFilters() {
+function bybitLinearFilters() {
   return {
     priceFilter: { minPrice: "0.01", maxPrice: "1000000", tickSize: "0.1" },
-    lotSizeFilter: { minOrderQty: "0.001", maxOrderQty: "100", qtyStep: "0.001" }
+    lotSizeFilter: {
+      minOrderQty: "0.001",
+      maxOrderQty: "100",
+      maxMktOrderQty: "50",
+      qtyStep: "0.001",
+      minNotionalValue: "5"
+    }
+  };
+}
+
+function bybitSpotFilters() {
+  return {
+    priceFilter: { tickSize: "0.1" },
+    lotSizeFilter: {
+      basePrecision: "0.000001",
+      quotePrecision: "0.0000001",
+      minOrderQty: "0.000011",
+      maxOrderQty: "83",
+      minOrderAmt: "5",
+      maxLimitOrderQty: "83",
+      maxMarketOrderQty: "41.5"
+    }
   };
 }
 
@@ -130,7 +151,7 @@ test("Bybit linear metadata preserves settlement and requires quantity reconcili
         baseCoin: "BTC",
         quoteCoin: "USDT",
         settleCoin: "USDT",
-        ...bybitFilters()
+        ...bybitLinearFilters()
       }]
     }
   }, "linear", "BTCUSDT");
@@ -149,7 +170,7 @@ test("Bybit linear metadata preserves settlement and requires quantity reconcili
   assert.equal(identity.contractSizeInBaseAsset, null);
 });
 
-test("Bybit Spot metadata is parsed separately from linear products", () => {
+test("Bybit Spot metadata uses precision and amount limits, not deprecated quantity fields", () => {
   const candidate = parseBybitInstrument({
     retCode: 0,
     retMsg: "OK",
@@ -160,7 +181,7 @@ test("Bybit Spot metadata is parsed separately from linear products", () => {
         status: "Trading",
         baseCoin: "ETH",
         quoteCoin: "USDT",
-        ...bybitFilters()
+        ...bybitSpotFilters()
       }]
     }
   }, "spot", "ETHUSDT");
@@ -168,6 +189,13 @@ test("Bybit Spot metadata is parsed separately from linear products", () => {
   assert.equal(candidate.productType, "spot");
   assert.equal(candidate.settlementAsset, null);
   assert.equal(candidate.canonicalInstrumentId, "ETH/USDT");
+  assert.equal(candidate.quantityStep, null);
+  assert.equal(candidate.minSourceQuantity, null);
+  assert.equal(candidate.maxSourceQuantity, "83");
+  assert.equal(candidate.maxMarketSourceQuantity, "41.5");
+  assert.equal(candidate.basePrecision, "0.000001");
+  assert.equal(candidate.quotePrecision, "0.0000001");
+  assert.equal(candidate.minQuoteOrderAmount, "5");
 });
 
 test("Bybit rejects category mismatches, inverse contracts and API errors", () => {
@@ -183,7 +211,7 @@ test("Bybit rejects category mismatches, inverse contracts and API errors", () =
         baseCoin: "BTC",
         quoteCoin: "USDT",
         settleCoin: "BTC",
-        ...bybitFilters()
+        ...bybitLinearFilters()
       }]
     }
   };
@@ -264,7 +292,11 @@ test("metadata parsers reject missing filters and zero step/tick sizes", () => {
         baseCoin: "BTC",
         quoteCoin: "USDT",
         priceFilter: { tickSize: "0" },
-        lotSizeFilter: { minOrderQty: "0.001", qtyStep: "0.001" }
+        lotSizeFilter: {
+          basePrecision: "0.000001",
+          quotePrecision: "0.0000001",
+          minOrderAmt: "5"
+        }
       }]
     }
   }, "spot", "BTCUSDT"), InstrumentMetadataError);
@@ -283,7 +315,7 @@ test("contract-count approval requires a positive conversion multiplier", () => 
         baseCoin: "BTC",
         quoteCoin: "USDT",
         settleCoin: "USDT",
-        ...bybitFilters()
+        ...bybitLinearFilters()
       }]
     }
   }, "linear", "BTCUSDT");
