@@ -3,10 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "dependencies": { "@vie-mavi/domain": "0.1.0" },
+  "dependencies": {
+    "@vie-mavi/domain": "0.1.0",
+    "@vie-mavi/exchange-adapters": "0.1.0",
+    "@vie-mavi/ingestion": "0.1.0",
+    "@vie-mavi/persistence": "0.1.0",
+    "ws": "8.23.1"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "admin": "node dist/admin.js",
+    "verify-live": "node dist/verify-live.js"
   }
 }
