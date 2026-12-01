@@ -104,6 +104,28 @@ export class Database {
     }
   }
 
+  /** Run fn on one dedicated pooled connection (session-scoped state such as advisory locks), outside a transaction. */
+  public async withSessionClient<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    let client: pg.PoolClient;
+    try {
+      client = await this.pool.connect();
+    } catch (error) {
+      throw new DatabaseUnavailableError(
+        "Could not acquire a database connection: " + redactConnectionSecrets(error instanceof Error ? error.message : String(error)),
+        { cause: error }
+      );
+    }
+    let broken = false;
+    try {
+      return await fn(client);
+    } catch (error) {
+      broken = true; // never return a connection with unknown session state (e.g. a held lock) to the pool
+      throw error;
+    } finally {
+      client.release(broken);
+    }
+  }
+
   public async close(): Promise<void> {
     await this.pool.end();
   }

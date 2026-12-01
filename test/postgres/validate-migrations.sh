@@ -56,6 +56,9 @@ docker cp db/migrations/003_ingestion_runtime.up.sql "${CONTAINER_NAME}:/tmp/003
 docker cp db/migrations/003_ingestion_runtime.down.sql "${CONTAINER_NAME}:/tmp/003_ingestion_runtime.down.sql"
 docker cp db/migrations/004_research_engine.up.sql "${CONTAINER_NAME}:/tmp/004_research_engine.up.sql"
 docker cp db/migrations/004_research_engine.down.sql "${CONTAINER_NAME}:/tmp/004_research_engine.down.sql"
+docker cp db/migrations/005_portfolio_reporting.up.sql "${CONTAINER_NAME}:/tmp/005_portfolio_reporting.up.sql"
+docker cp db/migrations/005_portfolio_reporting.down.sql "${CONTAINER_NAME}:/tmp/005_portfolio_reporting.down.sql"
+docker cp test/postgres/smoke_005.sql "${CONTAINER_NAME}:/tmp/smoke_005.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
 
@@ -65,6 +68,11 @@ run_psql "schema and constraint smoke fixtures" "/tmp/smoke.sql"
 run_psql "migration 003 up over existing data" "/tmp/003_ingestion_runtime.up.sql"
 run_psql "migration 003 constraint smoke fixtures" "/tmp/smoke_003.sql"
 run_psql "migration 004 up over existing data" "/tmp/004_research_engine.up.sql"
+run_psql "migration 005 up over existing data" "/tmp/005_portfolio_reporting.up.sql"
+run_psql "migration 005 constraint smoke fixtures" "/tmp/smoke_005.sql"
+run_psql "migration 005 down (with data)" "/tmp/005_portfolio_reporting.down.sql"
+run_psql "migration 005 re-apply" "/tmp/005_portfolio_reporting.up.sql"
+run_psql "migration 005 down (final)" "/tmp/005_portfolio_reporting.down.sql"
 run_psql "migration 004 down" "/tmp/004_research_engine.down.sql"
 run_psql "migration 004 re-apply" "/tmp/004_research_engine.up.sql"
 run_psql "migration 004 down (final)" "/tmp/004_research_engine.down.sql"
@@ -85,4 +93,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, 004 up/down/up/down over data, 003 down/up/down, 002 down, 001 down."
+echo "PostgreSQL migration smoke test passed: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, 004 up, 005 up over data, 005 fixtures, 005 down/up/down, 004 down/up/down, 003 down/up/down, 002 down, 001 down."

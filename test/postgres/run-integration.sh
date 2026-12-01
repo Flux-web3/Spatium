@@ -31,4 +31,4 @@ done
 PORT="$(docker port "${CONTAINER_NAME}" 5432/tcp | head -n1 | awk -F: '{print $NF}')"
 echo "PostgreSQL $(docker exec "${CONTAINER_NAME}" psql --username vie_it --dbname vie_it --tuples-only --no-align --command 'SHOW server_version') on port ${PORT}"
 export VIE_TEST_DATABASE_URL="postgres://vie_it:vie_it_password@127.0.0.1:${PORT}/vie_it"
-node --test --test-concurrency=1 "test/integration/**/*.integration.mjs"
+node --test --test-concurrency=1 ${VIE_INTEGRATION_FILES:-"test/integration/**/*.integration.mjs"}
