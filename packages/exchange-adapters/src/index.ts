@@ -56,3 +56,5 @@ export type {
   OutboundSubscribeMessage,
   InboundStreamMessage
 } from "./stream/protocols.js";
+export { PublicCandleClient, CANDLE_PAGE_LIMIT, parseBinanceCandlePage, parseBybitCandlePage, parseBinanceKlineCsv } from "./candles.js";
+export type { CandlePage, CandleClientOptions } from "./candles.js";

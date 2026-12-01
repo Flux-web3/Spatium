@@ -37,7 +37,7 @@ export type {
   InstrumentMetadataServiceOptions
 } from "./metadata/metadata-service.js";
 export { HealthRegistry } from "./health/health-registry.js";
-export type { HealthSnapshot, MappingHealth } from "./health/health-registry.js";
+export type { HealthSnapshot, MappingHealth, ComponentHealth, ComponentStatus } from "./health/health-registry.js";
 export { MappingPipeline } from "./pipeline/mapping-pipeline.js";
 export type { MappingPipelineDeps } from "./pipeline/mapping-pipeline.js";
 export { IngestionRuntime } from "./pipeline/ingestion-runtime.js";
@@ -56,3 +56,14 @@ export type {
   TradeHistorySource,
   WindowCommit
 } from "./pipeline/types.js";
+export { CandleCollector, assessCandleFreshness, lastClosedOpenTime } from "./candles/collector.js";
+export type {
+  CandlePageSource,
+  CandleStore,
+  CandleStoreInsertResult,
+  CollectableSeries,
+  CollectionReport,
+  CollectionStatus,
+  CandleCollectorOptions,
+  FreshnessState
+} from "./candles/collector.js";
