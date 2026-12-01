@@ -1,4 +1,6 @@
-# Public Exchange Instrument Metadata REST Client
+# SPATIUM — Public Exchange Instrument Metadata REST Client
+
+**Product:** SPATIUM, the independent trading-intelligence bot/platform. **Initial engine:** VIE (crypto Spot and linear perpetuals). **MAVI:** deferred until VIE passes its documented validation and operational-active gate. SPATIUM is separate from FortaFlow; future integration requires a separately approved, versioned interface.
 
 **Status:** Implemented as a read-only public REST client on a feature branch. No live market-data subscriptions or automatic mapping approval are enabled.
 
