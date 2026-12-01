@@ -125,6 +125,7 @@ export class PublicJsonHttpClient {
         response = await this.fetchImpl(url, {
           method: "GET",
           headers: { accept: "application/json" },
+          redirect: "error",
           signal: AbortSignal.timeout(this.timeoutMs)
         });
       } catch (error) {
