@@ -1,0 +1,16 @@
+{
+  "name": "vie-mavi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=26.0.0 <27.0.0" },
+  "workspaces": ["apps/worker", "packages/domain"],
+  "scripts": {
+    "build": "npm run build --workspace @vie-mavi/domain && npm run build --workspace @vie-mavi/worker",
+    "typecheck": "npm run build --workspace @vie-mavi/domain && npm run typecheck --workspace @vie-mavi/worker",
+    "test": "npm run build && node --test",
+    "verify": "npm run typecheck && npm test",
+    "start": "npm run start --workspace @vie-mavi/worker"
+  },
+  "devDependencies": { "typescript": "7.0.2" }
+}
