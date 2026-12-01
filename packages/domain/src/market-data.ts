@@ -32,6 +32,31 @@ export type AggressorSideObservation =
       readonly reason: "field_unavailable" | "semantics_unverified";
     };
 
+/**
+ * RPI is retail-price-improvement execution. Some feeds expose a per-trade
+ * boolean; Binance USDⓈ-M exposes an aggregate quantity excluding RPI trades.
+ * A missing field is not equivalent to false or zero.
+ */
+export type RpiClassification =
+  | {
+      readonly status: "per_trade_flag";
+      readonly isRpi: boolean;
+    }
+  | {
+      readonly status: "aggregate_quantity_breakdown";
+      readonly sourceField: "nq";
+      readonly sourceQuantityExcludingRpi: NonNegativeDecimalString;
+      readonly rpiSourceQuantity: NonNegativeDecimalString;
+      readonly baseQuantityExcludingRpi: NonNegativeDecimalString | null;
+      readonly rpiBaseQuantity: NonNegativeDecimalString | null;
+      readonly quoteTurnoverExcludingRpi: NonNegativeDecimalString | null;
+      readonly rpiQuoteTurnover: NonNegativeDecimalString | null;
+    }
+  | {
+      readonly status: "not_reported";
+      readonly reason: "field_unavailable";
+    };
+
 export interface TradeObservation {
   readonly schemaVersion: 1;
   readonly identity: VenueInstrumentIdentity;
@@ -45,6 +70,9 @@ export interface TradeObservation {
   readonly price: NonNegativeDecimalString;
   readonly quoteTurnover: NonNegativeDecimalString | null;
   readonly aggressor: AggressorSideObservation;
+  readonly rpiClassification: RpiClassification;
+  /** Bybit BT block-trade flag; null means this source did not report it. */
+  readonly isBlockTrade: boolean | null;
   readonly sourceSequence: string | null;
   readonly rawPayloadHash: string | null;
   readonly adapterVersion: string;
