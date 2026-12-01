@@ -2,7 +2,7 @@
 
 **Snapshot:** 1 December 2026  
 **Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)  
-**Latest verified commit:** `48c71976e6cea5b7bb3517c75230b2992517cc0c`
+**Latest verified commit:** `291100f84529dfbac19e38278a1adbf0f296269a`
 
 ## Completed
 
@@ -20,7 +20,7 @@
 
 ## CI evidence
 
-GitHub Actions run [#3](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46613673443) for commit `48c71976e6cea5b7bb3517c75230b2992517cc0c` completed with **success**.
+GitHub Actions run [#4](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46613956506) for commit `291100f84529dfbac19e38278a1adbf0f296269a` completed with **success**.
 
 Verified steps:
 - `npm ci --include=dev` succeeded.
@@ -29,9 +29,10 @@ Verified steps:
 - Worker typecheck passed.
 - Build passed.
 - Node test runner: **7 passed, 0 failed**.
+- Docker multi-stage worker image built successfully.
 - Dependency audit reported 0 vulnerabilities in the CI install.
 
-This proves the current scaffold compiles and its seven current tests pass. It does not prove exchange connectivity, strategy performance, Docker image correctness (until the new Docker CI step passes), or production readiness.
+This proves the current scaffold compiles, its seven current tests pass and the Docker image builds. It does not prove exchange connectivity, strategy performance or production readiness.
 
 ## Not implemented
 
