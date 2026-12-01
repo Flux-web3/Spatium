@@ -26,7 +26,7 @@
 
 ## Documentation boundary and latest documentation CI
 
-The current product boundary is crypto Spot and linear perpetual markets only. The former MAVI/non-crypto expansion is removed; this status page contains no non-crypto delivery workstream. GitHub documentation PR [#12](https://github.com/Flux-web3/VIE-MAVI/pull/12) established this boundary and was merged at commit `72c164130549de5493b8d980f6aad7ddb5d8a94b`. Its GitHub Actions run [#60](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46695660811) passed.
+The current product boundary is crypto Spot and linear perpetual markets only. The former multi-asset/non-crypto expansion is removed; this status page contains no non-crypto delivery workstream. GitHub documentation PR [#12](https://github.com/Flux-web3/VIE-MAVI/pull/12) established this boundary and was merged at commit `72c164130549de5493b8d980f6aad7ddb5d8a94b`. Its GitHub Actions run [#60](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46695660811) passed.
 
 ## Latest code CI evidence
 
