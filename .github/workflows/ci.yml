@@ -16,9 +16,9 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck, tests and container build
+    name: Typecheck, tests, PostgreSQL migrations and container build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +37,9 @@ jobs:
 
       - name: Verify
         run: npm run verify
+
+      - name: Validate PostgreSQL migrations
+        run: bash test/postgres/validate-migrations.sh
 
       - name: Build worker container
         run: docker build --tag vie-mavi:ci .
