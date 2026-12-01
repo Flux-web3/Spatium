@@ -49,6 +49,28 @@ export class PublicInstrumentMetadataClient {
     return parseBinanceUsdMPerpetualInstrument(payload, symbol);
   }
 
+  /**
+   * Fetch the full public USDⓈ-M catalogue once. Callers (the metadata cache)
+   * parse several symbols from one response instead of re-fetching per symbol.
+   */
+  public async getBinanceUsdMCatalogue(): Promise<unknown> {
+    return this.http.getJson(this.binanceUsdMBaseUrl, "/fapi/v1/exchangeInfo");
+  }
+
+  /**
+   * Binance Spot exchangeInfo accepts a JSON-array "symbols" parameter, so one
+   * request covers every requested Spot symbol.
+   */
+  public async getBinanceSpotSymbols(symbols: readonly string[]): Promise<unknown> {
+    if (symbols.length === 0) throw new RangeError("At least one symbol is required.");
+    for (const symbol of symbols) {
+      if (!/^[A-Z0-9]{2,30}$/u.test(symbol)) throw new TypeError("Unexpected Binance symbol format: " + symbol);
+    }
+    return this.http.getJson(this.binanceSpotBaseUrl, "/api/v3/exchangeInfo", {
+      symbols: JSON.stringify([...new Set(symbols)].sort())
+    });
+  }
+
   public async getBybitSpotCandidate(symbol: string): Promise<InstrumentMetadataCandidate> {
     const payload = await this.http.getJson(
       this.bybitBaseUrl,

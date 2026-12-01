@@ -1,6 +1,16 @@
-export { parseBinanceAggregateTrade } from "./binance/aggregate-trade.js";
+export {
+  parseBinanceAggregateTrade,
+  parseBinanceRestAggregateTrades,
+  BINANCE_AGGTRADE_REST_ADAPTER_VERSION,
+  BINANCE_AGGTRADE_WS_ADAPTER_VERSION
+} from "./binance/aggregate-trade.js";
 export type { BinanceAggregateTradeParseContext } from "./binance/aggregate-trade.js";
-export { parseBybitPublicTrade } from "./bybit/public-trade.js";
+export {
+  parseBybitPublicTrade,
+  parseBybitRecentTrades,
+  BYBIT_PUBLIC_TRADE_WS_ADAPTER_VERSION,
+  BYBIT_RECENT_TRADE_REST_ADAPTER_VERSION
+} from "./bybit/public-trade.js";
 export type { BybitPublicTradeParseContext } from "./bybit/public-trade.js";
 export { TradePayloadError } from "./trade-payload-error.js";
 
@@ -12,8 +22,37 @@ export type { InstrumentMetadataCandidate, QuantityUnitApproval, ApprovedInstrum
 export type { BybitInstrumentCategory } from "./bybit/instruments.js";
 
 export { PublicJsonHttpClient, validatePublicHttpsBaseUrl } from "./public-json-http-client.js";
-export type { PublicJsonHttpClientOptions } from "./public-json-http-client.js";
+export type { PublicJsonHttpClientOptions, PublicHttpResponseInfo } from "./public-json-http-client.js";
+export { retryAfterMilliseconds } from "./public-json-http-client.js";
 export { PublicRestError } from "./public-rest-error.js";
 export type { PublicRestErrorKind } from "./public-rest-error.js";
 export { PublicInstrumentMetadataClient } from "./public-instrument-metadata-client.js";
 export type { PublicInstrumentMetadataClientOptions } from "./public-instrument-metadata-client.js";
+
+export {
+  PublicTradeHistoryClient,
+  BINANCE_AGGTRADES_MAX_LIMIT,
+  BYBIT_RECENT_TRADE_MAX_LIMIT
+} from "./public-trade-history-client.js";
+export type { PublicTradeHistoryClientOptions } from "./public-trade-history-client.js";
+export { parseBinanceKlines, parseBybitKlines } from "./klines.js";
+export type { ExchangeKline } from "./klines.js";
+export {
+  DEFAULT_STREAM_ENDPOINTS,
+  BYBIT_MAX_ARGS_PER_SUBSCRIBE,
+  BINANCE_MAX_STREAMS_PER_CONNECTION,
+  buildStreamUrl,
+  buildSubscribeMessages,
+  buildApplicationPing,
+  classifyInboundMessage,
+  binanceStreamName,
+  bybitTradeTopic,
+  validateWssUrl,
+  venueOfStream
+} from "./stream/protocols.js";
+export type {
+  StreamKind,
+  StreamEndpointConfig,
+  OutboundSubscribeMessage,
+  InboundStreamMessage
+} from "./stream/protocols.js";
