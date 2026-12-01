@@ -19,6 +19,7 @@ Private, crypto-first Volume Intelligence Engine (VIE), with Multi-Asset Volume 
 - [VIE exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
 - [VIE cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
 - [Exchange trade normalisation contract](docs/EXCHANGE-TRADE-NORMALISATION.md)
+- [PostgreSQL schema and persistence contract](docs/DATABASE-SCHEMA.md)
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
 
 ## Current implementation
