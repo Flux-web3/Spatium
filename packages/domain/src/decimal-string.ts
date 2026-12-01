@@ -95,3 +95,63 @@ export function subtractNonNegativeDecimalStrings(
 
   return fromCoefficientAndScale(leftCoefficient - rightCoefficient, scale);
 }
+
+/** Exact non-negative addition. */
+export function addNonNegativeDecimalStrings(
+  left: NonNegativeDecimalString,
+  right: NonNegativeDecimalString
+): NonNegativeDecimalString {
+  const a = toCoefficientAndScale(left);
+  const b = toCoefficientAndScale(right);
+  const scale = Math.max(a.scale, b.scale);
+  return fromCoefficientAndScale(
+    scaleCoefficient(a.coefficient, a.scale, scale) +
+      scaleCoefficient(b.coefficient, b.scale, scale),
+    scale
+  );
+}
+
+/** Exact comparison: -1 if left < right, 0 if equal, 1 if left > right. */
+export function compareNonNegativeDecimalStrings(
+  left: NonNegativeDecimalString,
+  right: NonNegativeDecimalString
+): -1 | 0 | 1 {
+  const a = toCoefficientAndScale(left);
+  const b = toCoefficientAndScale(right);
+  const scale = Math.max(a.scale, b.scale);
+  const l = scaleCoefficient(a.coefficient, a.scale, scale);
+  const r = scaleCoefficient(b.coefficient, b.scale, scale);
+  return l < r ? -1 : l > r ? 1 : 0;
+}
+
+export function isZeroDecimalString(value: NonNegativeDecimalString): boolean {
+  return toCoefficientAndScale(value).coefficient === 0n;
+}
+
+/** Canonical form: no trailing fractional zeros, no superfluous leading zeros. */
+export function canonicalNonNegativeDecimalString(
+  value: NonNegativeDecimalString
+): NonNegativeDecimalString {
+  const parsed = toCoefficientAndScale(value);
+  return fromCoefficientAndScale(parsed.coefficient, parsed.scale);
+}
+
+export const ZERO_DECIMAL = "0" as NonNegativeDecimalString;
+
+/**
+ * Exact floor of numerator/denominator at a fixed number of fractional digits.
+ * Used only for non-financial quality ratios (e.g. coverage); it never rounds up.
+ */
+export function floorRatioDecimalString(
+  numerator: bigint,
+  denominator: bigint,
+  scale: number
+): NonNegativeDecimalString {
+  if (numerator < 0n || denominator <= 0n) {
+    throw new RangeError("Ratio requires a non-negative numerator and positive denominator.");
+  }
+  if (!Number.isSafeInteger(scale) || scale < 0 || scale > 18) {
+    throw new RangeError("Scale must be an integer between 0 and 18.");
+  }
+  return fromCoefficientAndScale((numerator * 10n ** BigInt(scale)) / denominator, scale);
+}
