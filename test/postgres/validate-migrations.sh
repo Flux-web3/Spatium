@@ -52,11 +52,19 @@ docker cp db/migrations/001_initial.up.sql "${CONTAINER_NAME}:/tmp/001_initial.u
 docker cp db/migrations/001_initial.down.sql "${CONTAINER_NAME}:/tmp/001_initial.down.sql"
 docker cp db/migrations/002_rpi_reporting.up.sql "${CONTAINER_NAME}:/tmp/002_rpi_reporting.up.sql"
 docker cp db/migrations/002_rpi_reporting.down.sql "${CONTAINER_NAME}:/tmp/002_rpi_reporting.down.sql"
+docker cp db/migrations/003_ingestion_runtime.up.sql "${CONTAINER_NAME}:/tmp/003_ingestion_runtime.up.sql"
+docker cp db/migrations/003_ingestion_runtime.down.sql "${CONTAINER_NAME}:/tmp/003_ingestion_runtime.down.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
+docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
 
 run_psql "migration 001 up" "/tmp/001_initial.up.sql"
 run_psql "migration 002 up" "/tmp/002_rpi_reporting.up.sql"
 run_psql "schema and constraint smoke fixtures" "/tmp/smoke.sql"
+run_psql "migration 003 up over existing data" "/tmp/003_ingestion_runtime.up.sql"
+run_psql "migration 003 constraint smoke fixtures" "/tmp/smoke_003.sql"
+run_psql "migration 003 down" "/tmp/003_ingestion_runtime.down.sql"
+run_psql "migration 003 re-apply" "/tmp/003_ingestion_runtime.up.sql"
+run_psql "migration 003 down (final)" "/tmp/003_ingestion_runtime.down.sql"
 run_psql "migration 002 down" "/tmp/002_rpi_reporting.down.sql"
 run_psql "migration 001 down" "/tmp/001_initial.down.sql"
 
@@ -71,4 +79,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: 001 up, 002 up, constraints, fixtures, 002 down, 001 down."
+echo "PostgreSQL migration smoke test passed: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, 003 down/up/down, 002 down, 001 down."
