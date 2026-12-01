@@ -21,6 +21,8 @@ import {
   PROVISIONAL_BASELINE_POLICY,
   chronologicalSplit,
   computeSlotBaseline,
+  rollingFolds,
+  runWalkForward,
   runS05Replay,
   s05ConfigHash,
   summarizeTrades,
@@ -247,4 +249,55 @@ export async function computeAndStoreBaseline(
   });
   if (persist) await saveBaselineObservation(db, series.seriesId, observation);
   return observation;
+}
+
+export interface WalkForwardRequest {
+  readonly series: CandleSeriesRecord;
+  readonly grid: readonly S05Config[];
+  readonly costs: CostModel;
+  readonly fill: FillModel;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly trainMs: number;
+  readonly testMs: number;
+  readonly minimumTrainingTrades: number;
+  readonly runKeyPrefix: string;
+}
+
+/**
+ * Chronological walk-forward: parameters are chosen on each training window
+ * (net expectancy, minimum trade count, ties -> lowest grid index) and only
+ * the chosen configuration is run on the following test window. Test folds
+ * are persisted as walk_forward_test runs; training candidates are reported
+ * but never persisted as evidence.
+ */
+export async function runPersistedWalkForward(db: Database, request: WalkForwardRequest): Promise<unknown> {
+  const repo = new CandleRepository(db);
+  const research = new ResearchRepository(db);
+  const candles = await repo.loadCandles(request.series, undefined, request.toMs);
+  const folds = rollingFolds(request.fromMs, request.toMs, request.trainMs, request.testMs);
+  if (folds.length === 0) throw new Error("Period too short for one train+test fold.");
+  const result = runWalkForward({
+    runId: request.runKeyPrefix, candles, grid: request.grid, folds, costs: request.costs, fill: request.fill,
+    funding: fundingFor(request.series), objective: "net_expectancy", minimumTrainingTrades: request.minimumTrainingTrades
+  });
+  const out = [];
+  for (const fold of result.folds) {
+    let persisted: string | null = null;
+    let testSummary: MetricsSummary | null = null;
+    if (fold.test !== null) {
+      testSummary = summarizeTrades(fold.test.trades, fold.fold.test.startMs, fold.fold.test.endMs);
+      persisted = (await research.persistReplay({ result: fold.test, series: request.series, runKind: "walk_forward_test", codeVersion: CODE_VERSION, summary: testSummary })).status;
+    }
+    out.push({
+      train: { start: new Date(fold.fold.train.startMs).toISOString(), end: new Date(fold.fold.train.endMs).toISOString() },
+      test: { start: new Date(fold.fold.test.startMs).toISOString(), end: new Date(fold.fold.test.endMs).toISOString() },
+      selectedConfigHash: fold.selectedConfigHash,
+      selectionReason: fold.selectionReason,
+      trainingCandidates: fold.candidates.map(c => ({ configHash: c.configHash, completed: c.summary.completed, expectancy: c.summary.expectancy })),
+      testSummary,
+      persisted
+    });
+  }
+  return { gridHash: result.gridHash, objective: result.objective, folds: out, label: "RESEARCH WALK-FORWARD — SIMULATED, NOT VALIDATED" };
 }

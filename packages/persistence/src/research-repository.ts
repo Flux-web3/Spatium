@@ -195,7 +195,8 @@ export class ResearchRepository {
       const runId = run.rows[0]!.run_id;
 
       const uuidBySource = new Map<number, string>();
-      const cutoff = result.trades.length > 0 ? Math.max(...result.trades.map(t => t.markTimeMs ?? 0), manifest.window.startMs) : manifest.window.endMs;
+      // Valuation cutoff: the mark time for open trades, otherwise the run window end.
+      const cutoff = manifest.window.endMs;
       for (const [index, signal] of result.signals.entries()) {
         const issued = await this.signals.issue({
           issuance: signal.view.issuance,

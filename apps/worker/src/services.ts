@@ -130,12 +130,24 @@ import { defaultS05Config, validateS05Config, type CostModel, type FillModel, ty
 
 /** Public kline client sharing the weight-governed, ban-aware HTTP client. */
 export function createCandleClient(config: WorkerConfig, clients: PublicDataClients): PublicCandleClient {
-  return new PublicCandleClient({
+  const client = new PublicCandleClient({
     httpClient: clients.http,
     binanceSpotBaseUrl: config.rest.binanceSpot,
     binanceUsdMBaseUrl: config.rest.binanceUsdM,
     bybitBaseUrl: config.rest.bybit
   });
+  // Respect Binance used-weight headers before each page (Bybit relies on
+  // bounded retries, the 403 cooldown, page budgets and the poll interval).
+  const fetchPage = client.fetchPage.bind(client);
+  client.fetchPage = async (series, startMs, limit) => {
+    if (series.venue === "binance") {
+      const origin = series.productType === "spot" ? config.rest.binanceSpot : config.rest.binanceUsdM;
+      const delay = clients.governor.delayMs(origin, Date.now());
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+    }
+    return fetchPage(series, startMs, limit);
+  };
+  return client;
 }
 
 /** Default S05 configuration, optionally overridden by a JSON file; always validated and hashed. */
@@ -144,6 +156,11 @@ export function resolveS05Config(path: string | null, timeframe: "1d" | "4h" = "
   if (path === null) return base;
   const override = JSON.parse(readFileSync(path, "utf8")) as Partial<S05Config>;
   return validateS05Config({ ...base, ...override, strategyId: base.strategyId } as S05Config);
+}
+
+export function resolveS05ConfigObject(base: S05Config, override: unknown): S05Config {
+  if (typeof override !== "object" || override === null || Array.isArray(override)) throw new Error("Each grid entry must be an object.");
+  return validateS05Config({ ...base, ...(override as Partial<S05Config>), strategyId: base.strategyId, timeframe: base.timeframe } as S05Config);
 }
 
 export function costModelFrom(costs: WorkerConfig["research"]["costs"]): CostModel | null {

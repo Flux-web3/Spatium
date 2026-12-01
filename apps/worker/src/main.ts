@@ -191,11 +191,11 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
           conflicts: status.conflicts,
           inserted: report.inserted
         }, Date.now());
-        if (latest !== null && series.key.timeframe !== "1d") {
+        if (latest !== null) {
           const baseline = await computeAndStoreBaseline(db, series, latest, undefined, true);
           health.setComponent("baseline:" + label, baseline.status === "ready" ? "ok" : "not_ready", {
             status: baseline.status, sampleCount: baseline.sampleCount, requiredSamples: baseline.requiredSamples,
-            policyVersion: baseline.policyVersion, provisional: baseline.provisional
+            policyVersion: baseline.policyVersion, provisional: baseline.provisional, thinDailySample: baseline.thinDailySample
           }, Date.now());
         }
       } else {

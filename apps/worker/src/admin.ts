@@ -13,7 +13,7 @@ import { parseBinanceKlineCsv } from "@vie-mavi/exchange-adapters";
 import { CandleCollector, HealthRegistry, systemClock } from "@vie-mavi/ingestion";
 import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
-import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, seriesLabel } from "./research-service.js";
+import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
 import {
   costModelFrom,
@@ -24,7 +24,8 @@ import {
   metadataEndpoint,
   migrationsDirectory,
   refreshMappingMetadata,
-  resolveS05Config
+  resolveS05Config,
+  resolveS05ConfigObject
 } from "./services.js";
 
 const USAGE = `VIE operator CLI (read-only exchange access; writes only to the VIE database)
@@ -58,6 +59,8 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   baseline:compute --series-id <id> --at <iso> [--persist true]
   research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2]
               (--fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--cost-label <text>] | --no-costs true)
+  research:walk-forward --series-id <id> --from <iso> --to <iso> --grid <json-array-of-config-overrides>
+              --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n>
   research:report --run-key <key>
   forward:run [--series-id <id>]
 `;
@@ -305,6 +308,24 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         toMs: isoMs(required(flags, "to"), "--to"),
         split: fractions === null ? null : { trainFraction: fractions[0] ?? NaN, validationFraction: fractions[1] ?? NaN },
         runKeyPrefix: "s05:" + series.seriesId
+      }));
+      return;
+    }
+    case "research:walk-forward": {
+      const series = await new CandleRepository(db).getSeries(required(flags, "series-id"));
+      const timeframe = series.key.timeframe;
+      if (timeframe !== "1d" && timeframe !== "4h") throw new Error("S05 research runs on 1d or 4h series.");
+      const overrides = JSON.parse(readFileSync(required(flags, "grid"), "utf8")) as unknown[];
+      if (!Array.isArray(overrides) || overrides.length === 0) throw new Error("--grid must be a non-empty JSON array.");
+      const base = resolveS05Config(null, timeframe);
+      const grid = overrides.map(override => resolveS05ConfigObject(base, override));
+      const costs = costModelFrom({ feeBpsPerSide: required(flags, "fee-bps"), halfSpreadBps: required(flags, "half-spread-bps"), slippageBpsPerSide: required(flags, "slippage-bps"), label: flags.get("cost-label") ?? "operator-declared assumption" });
+      print(await runPersistedWalkForward(db, {
+        series, grid, costs: costs!, fill: fillModelFrom(config),
+        fromMs: isoMs(required(flags, "from"), "--from"), toMs: isoMs(required(flags, "to"), "--to"),
+        trainMs: Number(required(flags, "train-days")) * 86_400_000, testMs: Number(required(flags, "test-days")) * 86_400_000,
+        minimumTrainingTrades: Number(flags.get("min-train-trades") ?? "5"),
+        runKeyPrefix: "wf:" + series.seriesId + ":" + Date.now()
       }));
       return;
     }

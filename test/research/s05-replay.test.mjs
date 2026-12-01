@@ -181,3 +181,10 @@ test("aggregate metrics reconcile with the underlying trades and never pool seri
     assert.equal(group.summary.sampleAdequacy, "statistically_insufficient");
   }
 });
+
+test("S05 refuses mixed series input (no cross-exchange or cross-product blending)", () => {
+  const mixed = candles.map((c, i) => (i === 200 ? { ...c, series: series({ venue: "bybit" }) } : c));
+  assert.throws(() => evaluateS05(mixed, defaultS05Config("1d")), /exactly one series/);
+  const product = candles.map((c, i) => (i === 200 ? { ...c, series: series({ productType: "linear_perpetual" }) } : c));
+  assert.throws(() => evaluateS05(product, defaultS05Config("1d")), /exactly one series/);
+});
