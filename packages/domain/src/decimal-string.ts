@@ -9,7 +9,7 @@ export type NonNegativeDecimalString = DecimalString & {
   readonly [nonNegativeDecimalStringBrand]: "NonNegativeDecimalString";
 };
 
-const DECIMAL_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
+const DECIMAL_PATTERN = /^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$/u;
 
 /** Preserve exact decimal input as text; never route through JavaScript Number. */
 export function asDecimalString(value: string): DecimalString {
@@ -28,4 +28,63 @@ export function asNonNegativeDecimalString(value: string): NonNegativeDecimalStr
   }
 
   return decimal as NonNegativeDecimalString;
+}
+
+function toCoefficientAndScale(value: NonNegativeDecimalString): {
+  coefficient: bigint;
+  scale: number;
+} {
+  const [whole, fraction = ""] = value.split(".");
+  const digits = `${whole}${fraction}`;
+
+  return {
+    coefficient: BigInt(digits),
+    scale: fraction.length
+  };
+}
+
+function fromCoefficientAndScale(
+  coefficient: bigint,
+  scale: number
+): NonNegativeDecimalString {
+  if (coefficient < 0n) {
+    throw new RangeError("Expected a non-negative coefficient.");
+  }
+
+  if (!Number.isSafeInteger(scale) || scale < 0) {
+    throw new RangeError("Scale must be a non-negative safe integer.");
+  }
+
+  let digits = coefficient.toString();
+
+  if (scale === 0) {
+    return asNonNegativeDecimalString(digits);
+  }
+
+  digits = digits.padStart(scale + 1, "0");
+  const splitAt = digits.length - scale;
+  const whole = digits.slice(0, splitAt);
+  const fraction = digits.slice(splitAt).replace(/0+$/u, "");
+
+  return asNonNegativeDecimalString(
+    fraction.length === 0 ? whole : `${whole}.${fraction}`
+  );
+}
+
+/**
+ * Exact multiplication for non-negative plain decimal strings.
+ * This is used for source price × base quantity / contract conversion only.
+ * Division and averages require a separately approved rounding policy.
+ */
+export function multiplyNonNegativeDecimalStrings(
+  left: NonNegativeDecimalString,
+  right: NonNegativeDecimalString
+): NonNegativeDecimalString {
+  const a = toCoefficientAndScale(left);
+  const b = toCoefficientAndScale(right);
+
+  return fromCoefficientAndScale(
+    a.coefficient * b.coefficient,
+    a.scale + b.scale
+  );
 }
