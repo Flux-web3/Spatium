@@ -1,4 +1,6 @@
-# Exchange Instrument Metadata & Mapping Approval
+# SPATIUM — Exchange Instrument Metadata & Mapping Approval
+
+**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 **Status:** Parsers and approval gate (merged in PR #4) are now integrated with the persistent instrument registry, metadata cache and refresh ([pipeline](INGESTION-PIPELINE.md), [operations](OPERATIONS.md)). No mapping has been approved or activated against live data.
 

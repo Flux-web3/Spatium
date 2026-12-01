@@ -1,4 +1,4 @@
-# ADR-0008: Read-only performance publication layer
+# ADR-0009: Read-only performance publication layer
 
 **Status:** Implemented and tested locally. **Not deployed.** The hosting, viewer-access and public-URL decision is still with the owner.
 **Date:** 2026-12-01

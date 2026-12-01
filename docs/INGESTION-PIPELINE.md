@@ -114,7 +114,7 @@ A measured zero (`trade_count = 0`, turnover `0`) exists only for a `complete` w
 
 Raw-trade retention is **not required for correctness** under this design. Binance replay comes from the exchange's own `fromId` history, and Bybit gaps are labelled honestly rather than reconstructed. The extra durability raw retention would buy is limited to Bybit windows open at crash time.
 
-Illustrative cost (arithmetic, not measured exchange rates): at an assumed 200 bytes per row including index, every 1,000 trades/minute retained costs about 288 MB/day for one mapping. Twelve mappings at that rate would be about 3.5 GB/day, plus write amplification and vacuum load. Actual trade rates must be measured, for example with `verify:live`, before revisiting this decision ([ADR-0004](DECISIONS/0004-ingestion-runtime-and-durability.md)).
+Illustrative cost (arithmetic, not measured exchange rates): at an assumed 200 bytes per row including index, every 1,000 trades/minute retained costs about 288 MB/day for one mapping. Twelve mappings at that rate would be about 3.5 GB/day, plus write amplification and vacuum load. Actual trade rates must be measured, for example with `verify:live`, before revisiting this decision ([ADR-0005](DECISIONS/0005-ingestion-runtime-and-durability.md)).
 
 ### Backpressure and database failure
 

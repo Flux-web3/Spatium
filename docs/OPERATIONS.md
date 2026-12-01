@@ -116,7 +116,7 @@ Alert on `reports` degraded, any `failed` job, or reconciliation failures.
    GRANT EXECUTE ON FUNCTION vie_pub.viewer_token_valid(TEXT) TO vie_publication_reader;
    CREATE ROLE vie_publication_login LOGIN PASSWORD '<secret from the secret store>' IN ROLE vie_publication_reader;
    ```
-4. Publication service (`node apps/publication/dist/main.js`). **Not deployed; enable only after the ADR-0008 decisions.**
+4. Publication service (`node apps/publication/dist/main.js`). **Not deployed; enable only after the ADR-0009 decisions.**
 
 | Variable | Default | Purpose |
 |---|---|---|

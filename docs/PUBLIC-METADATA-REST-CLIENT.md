@@ -1,4 +1,6 @@
-# Public Exchange Instrument Metadata REST Client
+# SPATIUM — Public Exchange Instrument Metadata REST Client
+
+**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 **Status:** Merged in PR #5 and extended in the ingestion build: response-size cap, typed body-read failures, full-jitter backoff, ban/access-block cooldown, rate-limit header observation, catalogue caching, trade-history and kline endpoints. Not verified against live exchange endpoints (unreachable from the build environment).
 

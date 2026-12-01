@@ -2,7 +2,7 @@
 
 **Status (1 December 2026):** implemented and tested locally on branch `feat/vie-v004-portfolio-reporting-v1` (stacked on PR #10, itself stacked on PR #7). **Not merged, not deployed, not run on real market data, no owner-approved benchmark policy, publication service disabled.** Every result in this repository comes from deterministic synthetic fixtures. Nothing here is a track record, a validated strategy or a live service.
 
-Decision records: [ADR-0007 benchmark portfolio](DECISIONS/0007-constrained-benchmark-portfolio.md), [ADR-0008 publication layer](DECISIONS/0008-read-only-publication-layer.md). Upstream: [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md).
+Decision records: [ADR-0008 benchmark portfolio](DECISIONS/0008-constrained-benchmark-portfolio.md), [ADR-0009 publication layer](DECISIONS/0009-read-only-publication-layer.md). Upstream: [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md).
 
 ```
 forward-shadow signals (typed lifecycle) ─┬─▶ per-signal independent ledger (vie-shadow-sim-v2)          ─┐
@@ -93,7 +93,7 @@ Defects fixed from PR #10 (each with a regression test):
 - **API (`apps/publication`):** GET/HEAD only; `/api/v1/{overview, reports, reports/:kind/:label, signals, signals/:id, methodology, data-quality, health}`; strict parameter allowlists and patterns, page size ≤ 100, keyset cursors, rate limit per client, CSP and other security headers, generic errors, no CORS. Every other path is 404 and every other method 405.
 - **Authentication:** viewer grants (`vie.viewer_access_grants`) store only SHA-256 token hashes, expire, and are revocable once (never deleted or edited). A missing authenticator denies everything. The static test token is refused in production.
 - **Dashboard:** static, framework-free, read-only; prominent "SHADOW / SIMULATED — NOT LIVE TRADING PERFORMANCE" banner; overview, reports (period bars, equity curve, funnel, both views, versions, limitations), signals (filters, pagination), data quality, methodology. Gross-only, not-configured, insufficient-sample, partial and test/synthetic states are labelled. Values are rendered with DOM text APIs only.
-- **Disabled by default:** the service refuses to start without `VIE_PUBLICATION_ENABLED=true`; production requires `verify-full` TLS to the database. No service is deployed (ADR-0008).
+- **Disabled by default:** the service refuses to start without `VIE_PUBLICATION_ENABLED=true`; production requires `verify-full` TLS to the database. No service is deployed (ADR-0009).
 
 ## 7. VIE-004 acceptance checklist (signal-performance spec §8)
 
@@ -110,7 +110,7 @@ Defects fixed from PR #10 (each with a regression test):
 | 9 | Risk, margin, exposure, liquidation checks before admission; unsupported semantics fail closed | **Partial**: implemented and fail-closed; **blocked** on authoritative venue tiers, so perpetuals are ineligible |
 | 10 | Daily/weekly/monthly/quarterly/yearly reports reconcile; realized vs unrealized | **Complete** (synthetic data) |
 | 11 | Deterministic metric definitions, denominators, samples | **Complete** |
-| 12 | Shared read-only dashboard with every eligible signal, SHADOW / SIMULATED | **Implemented, not deployed**; hosting/access decision pending (ADR-0008) |
+| 12 | Shared read-only dashboard with every eligible signal, SHADOW / SIMULATED | **Implemented, not deployed**; hosting/access decision pending (ADR-0009) |
 | 13 | No user data in the shared dashboard | **Complete** (allowlists, reader role, negative tests); privacy review of a deployed instance pending |
 | 14 | No trading credential, private endpoint, order path | **Complete** |
 | 15 | Corrections append-only with versions preserved | **Complete** |

@@ -1,4 +1,4 @@
-# ADR-0005: Typed, append-only signal lifecycle (VIE-005)
+# ADR-0006: Typed, append-only signal lifecycle (VIE-005)
 
 **Status:** Implemented on branch `feat/vie-core-research-engine-v1` (stacked PR); awaiting owner review and merge
 **Date:** 2026-12-01

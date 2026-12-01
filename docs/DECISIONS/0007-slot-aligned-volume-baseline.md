@@ -1,4 +1,4 @@
-# ADR-0006: Time-slot-aligned volume baseline implementation (VIE-001)
+# ADR-0007: Time-slot-aligned volume baseline implementation (VIE-001)
 
 **Status:** Implemented with **provisional** parameters; the VIE-001 owner decision remains open
 **Date:** 2026-12-01

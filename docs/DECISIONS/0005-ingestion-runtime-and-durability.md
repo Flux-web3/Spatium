@@ -1,4 +1,4 @@
-# ADR-0004: Read-only ingestion runtime, source-aware continuity and window-level durability
+# ADR-0005: Read-only ingestion runtime, source-aware continuity and window-level durability
 
 **Status:** Accepted for implementation; live verification pending
 **Date:** 2026-12-01

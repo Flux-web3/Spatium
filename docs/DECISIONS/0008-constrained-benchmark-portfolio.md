@@ -1,4 +1,4 @@
-# ADR-0007: Constrained benchmark portfolio and period reports (VIE-004)
+# ADR-0008: Constrained benchmark portfolio and period reports (VIE-004)
 
 **Status:** Implemented on `feat/vie-v004-portfolio-reporting-v1` (stacked on PR #10); awaiting owner review. The canonical benchmark profile is **not approved** (all owner values pending).
 **Date:** 2026-12-01
