@@ -2,44 +2,47 @@
 
 **Snapshot:** 1 December 2026  
 **Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)  
-**Latest verified commit:** `5b3c5a0d628d012045ba2230af178855f50ab51d`
+**Latest fully verified code commit:** `873e12c2be07c62bea5926d21bbba3c70a1fb951`
 
 ## Completed foundation
 
 - Private repository, main branch, README and engineering conventions.
 - npm workspaces for worker, domain and exchange-adapters packages.
 - Node.js 26.13.1 and TypeScript 7.0.2 strict configuration.
-- Exact decimal-string validation and BigInt coefficient/scale multiplication.
+- Exact decimal-string validation, BigInt multiplication and exact non-negative subtraction.
 - Typed venue/product/instrument identity with explicit source quantity unit and optional verified contract-size conversion.
 - Fail-closed data-quality eligibility contract.
 - Seven-calendar-day baseline policy contract; minimum sample/alignment/partial-window choices remain open.
-- Binance aggregate-trade and Bybit V5 public-trade parsers.
+- Binance aggregate-trade parser, including buyer-is-maker semantics, USDⓈ-M `q`/`nq` RPI breakdown and UM/CM symbol-type guard.
+- Bybit V5 public-trade parser, including taker side, optional RPI and block-trade flags, trade IDs and sequence metadata.
 - Exchange trade-normalisation documentation.
-- PostgreSQL migration 001_initial, down migration and migration smoke runner.
+- PostgreSQL migration 001 plus migration 002 for RPI volume classification, each with down migrations.
 - PostgreSQL schema for entitlements, mappings, checkpoints, 1m aggregates, baseline snapshots, strategy versions, evidence, signals/events, notification outbox/attempts, watchlists/preferences and audit.
-- SQL fixtures for rights gates, contract conversion, duplicate aggregate, quality coverage, baseline sufficiency/zero, immutability and rollback.
-- GitHub Actions CI, pinned action revisions and Docker multi-stage worker image.
+- SQL fixtures for rights gates, contract conversion, duplicate aggregates, quality coverage, baseline sufficiency/zero, complete and partial RPI accounting, immutability and rollback.
+- GitHub Actions CI with pinned action revisions and Docker multi-stage worker image.
 
 ## Latest CI evidence
 
-GitHub Actions run [#20](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46617334881) for commit `5b3c5a0d628d012045ba2230af178855f50ab51d` completed successfully.
+GitHub Actions run [#35](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46620463692) for commit `873e12c2be07c62bea5926d21bbba3c70a1fb951` completed with **success**.
 
 Verified steps:
 - npm dependency install and TypeScript compiler availability.
-- Typecheck/build and Node test suite: **14 passed, 0 failed**.
-- Real PostgreSQL 17 up migration, constraints/relationship/append-only smoke fixtures, down migration and schema-removal check.
+- Typecheck/build.
+- Node test suite: **17 passed, 0 failed**.
+- PostgreSQL 17: migration 001 up, migration 002 up, SQL constraints and smoke fixtures, migration 002 down, migration 001 down, and schema-removal check.
 - Docker multi-stage worker image build.
 
-The PostgreSQL smoke test validates the SQL migration and listed constraints. It does not validate TypeScript database repositories, service startup migrations, transaction behaviour in the application, production database, backups or restore.
+This proves the current parser/domain code, SQL migrations and container image build pass CI. It does not validate a live WebSocket connection, application database repository, baseline/strategy correctness or production deployment.
 
 ## Current implementation status
 
 | Area | Status |
 |---|---|
-| Domain contracts and decimal multiplication | Implemented and tested |
+| Domain contracts and exact decimal operations | Implemented and tested |
 | Binance aggregate-trade parser | Implemented and fixture-tested |
 | Bybit V5 public-trade parser | Implemented and fixture-tested |
-| PostgreSQL schema and migration | Implemented; migration smoke-tested |
+| RPI and block-trade source metadata | Parser support implemented; RPI aggregate storage migration tested |
+| PostgreSQL schema and migrations | Implemented; PostgreSQL smoke-tested |
 | TypeScript database repository/client | Not implemented |
 | Service migration runner/startup checks | Not implemented |
 | Exchange WebSocket connection manager | Not implemented |
@@ -59,7 +62,7 @@ The worker only logs that it has started in safe mode and exits. It does not sub
 
 ## Release controls
 
-- Do not activate an exchange feed until exact data-use rights, product/instrument eligibility, regional reachability, rate limits and quality behaviour are accepted.
+- Do not activate an exchange feed until exact data-use rights, product/instrument eligibility, regional reachability, rate limits and data-quality behaviour are accepted.
 - Do not enable directional signals until strategy rules and thresholds are versioned and pass cost-aware out-of-sample and forward-shadow evaluation.
 - Do not add MAVI until the owner confirms VIE passed the documented operational-active gate.
 - Do not add live execution.
