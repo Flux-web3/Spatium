@@ -113,7 +113,7 @@ $$;
 
 
 -- A valid aggregate must explicitly provide complete 100% coverage; CHECK NULL is not sufficient.
-DO $
+DO $block$
 BEGIN
   BEGIN
     INSERT INTO vie.market_aggregates_1m (
@@ -132,7 +132,7 @@ BEGIN
     NULL;
   END;
 END;
-$;
+$block$;
 
 -- Insufficient baseline samples must be representable and cannot contain a mean.
 INSERT INTO vie.baseline_snapshots (
@@ -262,7 +262,7 @@ INSERT INTO vie.audit_events (event_type, entity_type, entity_id, event_payload)
 VALUES ('schema_smoke_test', 'database', 'vie', '{"ok":true}'::jsonb);
 
 
-DO $
+DO $block$
 BEGIN
   BEGIN
     UPDATE vie.baseline_snapshots SET calculation_version = 'mutated'
@@ -288,9 +288,9 @@ BEGIN
     NULL;
   END;
 END;
-$;
+$block$;
 
-DO $
+DO $block$
 DECLARE
   table_count INTEGER;
 BEGIN
