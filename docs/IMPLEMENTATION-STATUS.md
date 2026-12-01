@@ -10,20 +10,20 @@ Status labels used: **implemented** (code exists) · **tested locally** (automat
 
 | Area | Implemented | Tested locally | Passed CI | Verified live | Deployed / active |
 |---|---|---|---|---|---|
-| PR #5 REST client review fixes (size cap, typed body errors, jitter, 418/403 cooldown, weight headers) | yes | yes | pending PR CI | **no** | no |
-| Metadata cache, batching, single-flight, refresh, change detection | yes | yes | pending | **no** | no |
-| Instrument registry lifecycle + DB gates + audit | yes | yes (PG 17) | pending | n/a | no |
-| Binance Spot / USDⓈ-M aggTrade WebSocket clients | yes | yes (mocked sockets) | pending | **no** | no |
-| Bybit Spot / linear publicTrade WebSocket clients | yes | yes (mocked sockets) | pending | **no** | no |
-| Reconnect, heartbeat, generation guard, single-consumer lease | yes | yes (+ real `ws` against blocked hosts; 2-process lease check) | pending | **no** | no |
-| Binance ID-chain continuity + REST `fromId` recovery | yes | yes (mocked REST) | pending | **no** | no |
-| Bybit liveness continuity + `recent-trade` recovery | yes | yes (mocked REST) | pending | **no** (clock/grace assumptions unvalidated) | no |
-| Deterministic 1m aggregation with coverage states | yes | yes (fixtures, permutations) | pending | **no** | no |
-| PostgreSQL persistence: migration runner, schema validation, sink, checkpoints, gaps | yes | yes (PG 17 integration) | pending | n/a | no |
-| Health registry, read-only health endpoint, structured redacted logs | yes | yes | pending | n/a | no |
-| Operator CLI (migrate, discover, verify-unit, entitlements, approve, activate, suspend…) | yes | partially (migrate/schema-status/error paths run against PG 17; discover blocked by network) | pending | **no** | no |
+| PR #5 REST client review fixes (size cap, typed body errors, jitter, 418/403 cooldown, weight headers) | yes | yes | yes | **no** | no |
+| Metadata cache, batching, single-flight, refresh, change detection | yes | yes | yes | **no** | no |
+| Instrument registry lifecycle + DB gates + audit | yes | yes (PG 17) | yes | n/a | no |
+| Binance Spot / USDⓈ-M aggTrade WebSocket clients | yes | yes (mocked sockets) | yes | **no** | no |
+| Bybit Spot / linear publicTrade WebSocket clients | yes | yes (mocked sockets) | yes | **no** | no |
+| Reconnect, heartbeat, generation guard, single-consumer lease | yes | yes (+ real `ws` against blocked hosts; 2-process lease check) | yes | **no** | no |
+| Binance ID-chain continuity + REST `fromId` recovery | yes | yes (mocked REST) | yes | **no** | no |
+| Bybit liveness continuity + `recent-trade` recovery | yes | yes (mocked REST) | yes | **no** (clock/grace assumptions unvalidated) | no |
+| Deterministic 1m aggregation with coverage states | yes | yes (fixtures, permutations) | yes | **no** | no |
+| PostgreSQL persistence: migration runner, schema validation, sink, checkpoints, gaps | yes | yes (PG 17 integration) | yes | n/a | no |
+| Health registry, read-only health endpoint, structured redacted logs | yes | yes | yes | n/a | no |
+| Operator CLI (migrate, discover, verify-unit, entitlements, approve, activate, suspend…) | yes | partially (migrate/schema-status/error paths run against PG 17; discover blocked by network) | yes | **no** | no |
 | Opt-in live verification command (`npm run verify:live`) | yes | compiles; not run (exchanges unreachable from this environment) | no | **no** | no |
-| Docker image (safe mode default, migrations included, non-root) | yes | yes (built locally with proxy CA secret; safe-mode smoke) | pending | n/a | no |
+| Docker image (safe mode default, migrations included, non-root) | yes | yes (built locally with proxy CA secret; safe-mode smoke) | yes | n/a | no |
 
 ## Local verification evidence (this build)
 
@@ -36,7 +36,16 @@ Environment: Node.js 26.14.0, TypeScript 7.0.2, PostgreSQL 17.12 (Docker), Docke
 - Worker in `ingest` mode against local PostgreSQL with one locally seeded **fixture** mapping (not live evidence): schema validated, lease acquired, metadata refresh failed explicitly (network blocked), WebSocket connections failed and reconnected with backoff, `feed_stale` reported, graceful SIGTERM shutdown. A second worker stayed in standby on the lease.
 - Two defects were found by these runs and fixed with regression tests: double failure handling when a socket emits both `error` and `close`; a missing gap record for completed restart catch-ups.
 
-CI evidence for the pull request is recorded in the PR once the run completes.
+## CI evidence
+
+GitHub Actions run [46633089933](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46633089933) on PR #7 head `8a289c24f7d429007467c2ff2f3516f14bc8d207` completed with **success**:
+- install, TypeScript 7.0.2 typecheck/build;
+- unit tests: **94 passed, 0 failed**;
+- PostgreSQL migration smoke (001, 002, fixtures, 003 over existing data, 003 fixtures, 003 down/up/down, 002 down, 001 down);
+- PostgreSQL 17.12 integration tests: **8 passed, 0 failed**;
+- worker safe-mode smoke, Docker image build and container safe-mode smoke.
+
+CI uses mocked exchange data only; it does not contact Binance or Bybit.
 
 ## What remains blocked or unverified
 
