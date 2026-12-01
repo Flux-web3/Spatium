@@ -45,7 +45,8 @@ Decimals remain exact strings. The metadata parser does not convert exchange val
 - Spot and linear are parsed separately.
 - Linear parser accepts `contractType=LinearPerpetual` only; inverse products are excluded.
 - Settlement asset is `settleCoin` for linear; Spot has no settlement asset.
-- Tick/quantity constraints are read from `priceFilter.tickSize` and `lotSizeFilter.qtyStep/minOrderQty/maxOrderQty`.
+- Linear tick/quantity constraints are read from `priceFilter.tickSize` and `lotSizeFilter.qtyStep/minOrderQty/maxOrderQty/maxMktOrderQty`; `minNotionalValue` is retained as a notional constraint.
+- Spot uses a different schema: `lotSizeFilter.basePrecision`, `quotePrecision`, `minOrderAmt`, `maxLimitOrderQty` and `maxMarketOrderQty`. Its `minOrderQty/maxOrderQty` fields are deprecated. The Spot candidate records precision and minimum quote amount, leaves a discrete `quantityStep` and quantity minimum null, and does not pretend Spot follows the linear lot-size schema.
 - Quantity-unit assessment remains `cross_check_required`. The trade stream calls `v` “trade size”; before promotion, compare same-product trade-derived quantity against closed kline volume and quote turnover with complete time-window coverage.
 
 ## Mapping approval gate
