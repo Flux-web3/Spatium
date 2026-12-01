@@ -21,7 +21,7 @@ const closes = [...trendCloses(380, 60, 60), ...choppyDeclineCloses().slice(380)
 const candles = candlesFromCloses(closes);
 
 async function fresh() {
-  await db.query("DROP SCHEMA IF EXISTS vie CASCADE");
+  await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(path.join(ROOT, "db/migrations")));
 }
 

@@ -52,3 +52,13 @@ jobs:
 
       - name: Container safe-mode smoke
         run: docker run --rm vie-mavi:ci node apps/worker/dist/main.js --once
+
+      - name: Publication service stays disabled by default (container)
+        run: |
+          set +e
+          out="$(docker run --rm vie-mavi:ci node apps/publication/dist/main.js 2>&1)"
+          code=$?
+          set -e
+          echo "$out"
+          test "$code" -ne 0
+          echo "$out" | grep -q "publication service is disabled"

@@ -17,6 +17,7 @@ import { ConfigError, describeConfig, loadConfig, type WorkerConfig } from "./co
 import { JsonLogger, startHealthServer, wsFactory } from "./runtime-support.js";
 import { CandleCollector, assessCandleFreshness } from "@vie-mavi/ingestion";
 import { CandleRepository } from "@vie-mavi/persistence";
+import { runReportSchedulerPass } from "./performance-service.js";
 import { ForwardS05Runner, computeAndStoreBaseline, seriesLabel } from "./research-service.js";
 import {
   costModelFrom,
@@ -218,6 +219,16 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
         });
         await runner.runOnce(series);
       }
+    }
+    if (config.research.reportsEnabled && !stopped) {
+      // Durable, lease-protected and idempotent: a restart or a second worker never duplicates a report.
+      const pass = await runReportSchedulerPass({
+        db, costs: costModelFrom(config.research.costs), fillModelVersion: fillModelFrom(config).version,
+        policy: { mode: "official", policyId: process.env.VIE_BENCHMARK_POLICY_ID ?? "vie-benchmark" }
+      }, { asOfMs: Date.now(), owner: "worker:" + process.pid });
+      health.setComponent("reports", pass.failed.length > 0 ? "degraded" : "ok", {
+        pass: pass.status, jobsCreated: pass.jobsCreated, completed: pass.completed.length, failed: pass.failed.map(f => f.jobKey)
+      }, Date.now());
     }
   };
 
