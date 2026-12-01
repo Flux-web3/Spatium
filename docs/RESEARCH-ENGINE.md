@@ -2,7 +2,7 @@
 
 **Status (1 December 2026):** Implemented and tested with deterministic fixtures and PostgreSQL 17. **Not merged, not deployed, not run on real exchange history, not operationally verified, not approved for production.** S05 is a research candidate only; no result in this repository is evidence of profitability.
 
-Scope: read-only, public OHLCV research and **SHADOW / SIMULATED** informational signals. There are no orders, accounts, balances, keys or MAVI components.
+Scope: read-only, public OHLCV research and **SHADOW / SIMULATED** informational signals. There are no orders, accounts, balances, keys or non-crypto market components.
 
 ```
 public klines (REST, rights-gated) ─▶ validated final candles (one series per venue/product/symbol/timeframe/source)
