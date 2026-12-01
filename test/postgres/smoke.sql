@@ -302,4 +302,4 @@ BEGIN
     RAISE EXCEPTION 'Expected at least 15 VIE tables; found %', table_count;
   END IF;
 END;
-$$;
+$block$;
