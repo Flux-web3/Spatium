@@ -16,6 +16,8 @@ Private, crypto-first Volume Intelligence Engine (VIE), with Multi-Asset Volume 
 
 - [Independent VIE/MAVI product and technical specification](https://app.notion.com/p/4281ae148ede8146981bdce2f204536b)
 - [VIE strategy research and candidate rules](https://app.notion.com/p/4291ae148ede8176854cd0b98d9c30fe)
+- [VIE additional strategy and signal candidates — independently audited extended evidence review](https://app.notion.com/p/4291ae148ede81b89563ddadf337f3ca) (research only; nothing approved or implemented)
+- [VIE signal monitoring, trade simulation and performance analytics](https://app.notion.com/p/4291ae148ede815a9bdad22311eb8a02) (target design; not implemented)
 - [VIE exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
 - [VIE cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
 - [Exchange trade normalisation contract](docs/EXCHANGE-TRADE-NORMALISATION.md)
@@ -30,11 +32,14 @@ The repository currently contains:
 - venue/product/instrument identity and typed quantity-unit semantics;
 - fail-closed data-quality eligibility;
 - Binance aggregate-trade and Bybit V5 public-trade payload parsers;
+- instrument metadata parsers and a candidate-mapping approval contract;
+- a bounded GET-only public REST metadata client for Binance Spot, Binance USDⓈ-M and Bybit V5 Spot/linear endpoints, with HTTPS/origin checks, redirect rejection, timeout and bounded retry handling;
+- PostgreSQL migrations 001/002, including the RPI turnover extension;
 - deterministic parser/decimal/data-quality/baseline-contract tests;
 - a safe-mode worker scaffold;
-- GitHub Actions typecheck/test and Docker image-build verification.
+- GitHub Actions typecheck/test and Docker image-build verification (see the separately dated CI evidence in the implementation status).
 
-The exchange parsers only normalize supplied payloads. They do not open WebSocket connections, fetch instrument metadata, persist events, reconcile gaps, calculate the approved seven-day baseline, generate signals or send notifications. The worker currently starts in safe mode and exits; it is not a production background process.
+The metadata client fetches public instrument metadata only. It does not itself approve data rights or instrument mappings, continuously refresh/cache metadata, open market-data WebSockets, persist trade events, recover sequence gaps, calculate the approved seven-day baseline, generate signals, simulate trade outcomes or send notifications. The worker currently starts in safe mode and exits; it is not a production background process.
 
 ## Local development
 
@@ -46,7 +51,7 @@ npm run verify
 npm start
 ```
 
-The current `npm start` path is a safe-mode scaffold. It intentionally does not connect to an exchange, database or Telegram.
+The current `npm start` path is a safe-mode scaffold. It intentionally does not connect to an exchange market-data stream, database or Telegram.
 
 ## Project principles
 
@@ -56,5 +61,6 @@ The current `npm start` path is a safe-mode scaffold. It intentionally does not 
 4. Convert contract quantities only with a verified contract-size mapping.
 5. Use deterministic, versioned calculations and immutable signal lifecycle events.
 6. Never promote a research candidate to a production signal without cost-aware out-of-sample and shadow validation.
-7. Do not add MAVI implementation before the VIE exit gate.
-8. Do not add live execution functionality.
+7. Keep bot-generated shadow results separate from user paper activity and any future live results.
+8. Do not add MAVI implementation before the VIE exit gate.
+9. Do not add live execution functionality.
