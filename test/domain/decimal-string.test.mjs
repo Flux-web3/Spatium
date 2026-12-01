@@ -39,7 +39,7 @@ test("multiplies decimal strings exactly without Number conversion", () => {
   assert.equal(
     multiplyNonNegativeDecimalStrings(
       asNonNegativeDecimalString("12345678901234567890.123"),
-      asNonNegativeDecimalString("0.000000001")
+      asNonNegativeDecimalString("0.000000000000000001")
     ),
     "12.345678901234567890123"
   );
