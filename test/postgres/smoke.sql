@@ -111,6 +111,29 @@ BEGIN
 END;
 $$;
 
+
+-- A valid aggregate must explicitly provide complete 100% coverage; CHECK NULL is not sufficient.
+DO $
+BEGIN
+  BEGIN
+    INSERT INTO vie.market_aggregates_1m (
+      mapping_id, window_start, window_end, quote_asset,
+      provenance, quality_status, is_complete, is_fresh, has_sequence_gap,
+      event_coverage_ratio, mapping_version, adapter_version, aggregation_version
+    )
+    SELECT
+      mapping_id, '2026-12-01 09:05:00+00', '2026-12-01 09:06:00+00', 'USDT',
+      'trade_derived', 'valid', true, true, false, NULL,
+      'binance-spot-v1', 'fixture', 'fixture'
+    FROM vie.venue_instrument_mappings
+    WHERE venue = 'binance' AND venue_instrument_id = 'BTCUSDT';
+    RAISE EXCEPTION 'Expected valid aggregate with NULL coverage to fail';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END;
+$;
+
 -- Insufficient baseline samples must be representable and cannot contain a mean.
 INSERT INTO vie.baseline_snapshots (
   mapping_id, observation_window_start, observation_window_end,
@@ -238,7 +261,36 @@ VALUES ('notifications', '{"telegram":true}'::jsonb);
 INSERT INTO vie.audit_events (event_type, entity_type, entity_id, event_payload)
 VALUES ('schema_smoke_test', 'database', 'vie', '{"ok":true}'::jsonb);
 
-DO $$
+
+DO $
+BEGIN
+  BEGIN
+    UPDATE vie.baseline_snapshots SET calculation_version = 'mutated'
+    WHERE calculation_version = 'baseline-v1';
+    RAISE EXCEPTION 'Expected baseline snapshot update to fail';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+
+  BEGIN
+    UPDATE vie.evidence_snapshots SET evidence_type = 'mutated'
+    WHERE evidence_type = 'fixture';
+    RAISE EXCEPTION 'Expected evidence snapshot update to fail';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+
+  BEGIN
+    UPDATE vie.audit_events SET event_type = 'mutated'
+    WHERE event_type = 'schema_smoke_test';
+    RAISE EXCEPTION 'Expected audit event update to fail';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
+  END;
+END;
+$;
+
+DO $
 DECLARE
   table_count INTEGER;
 BEGIN

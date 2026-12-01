@@ -155,7 +155,13 @@ CREATE TABLE vie.market_aggregates_1m (
   CHECK (jsonb_typeof(quality_reasons) = 'array'),
   CHECK (
     quality_status <> 'valid'
-    OR (is_complete AND is_fresh AND NOT has_sequence_gap AND event_coverage_ratio = 1)
+    OR (
+      is_complete
+      AND is_fresh
+      AND NOT has_sequence_gap
+      AND event_coverage_ratio IS NOT NULL
+      AND event_coverage_ratio = 1
+    )
   ),
   UNIQUE (mapping_id, window_start)
 );
@@ -401,6 +407,18 @@ CREATE TRIGGER signal_events_append_only
 
 CREATE TRIGGER notification_attempts_append_only
   BEFORE UPDATE OR DELETE ON vie.notification_attempts
+  FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+
+CREATE TRIGGER baseline_snapshots_append_only
+  BEFORE UPDATE OR DELETE ON vie.baseline_snapshots
+  FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+
+CREATE TRIGGER evidence_snapshots_append_only
+  BEFORE UPDATE OR DELETE ON vie.evidence_snapshots
+  FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+
+CREATE TRIGGER audit_events_append_only
+  BEFORE UPDATE OR DELETE ON vie.audit_events
   FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
 
 INSERT INTO vie.schema_migrations (version) VALUES ('001_initial');
