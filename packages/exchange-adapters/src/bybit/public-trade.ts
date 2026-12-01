@@ -1,7 +1,16 @@
-import type { TradeObservation, VenueInstrumentIdentity } from "@vie-mavi/domain";
+import type {
+  RpiClassification,
+  TradeObservation,
+  VenueInstrumentIdentity
+} from "@vie-mavi/domain";
 import {
-  asRecord, asSafeInteger, asString, asPositiveDecimal,
-  assertIdentity, buildObservation
+  asOptionalBoolean,
+  asPositiveDecimal,
+  asRecord,
+  asSafeInteger,
+  asString,
+  assertIdentity,
+  buildObservation
 } from "../parser-utils.js";
 import { TradePayloadError } from "../trade-payload-error.js";
 
@@ -11,9 +20,9 @@ export interface BybitPublicTradeParseContext {
 }
 
 /**
- * A Bybit message can contain multiple trades. Emit each data[] item.
- * S is the exchange-reported taker side. seq is metadata, not a trade ID:
- * multiple messages may share the same seq value.
+ * A Bybit message can contain multiple trades. S is the exchange-reported
+ * taker side, RPI is an optional per-trade retail-price-improvement flag,
+ * and BT is an optional block-trade flag. Missing optional flags remain null.
  */
 export function parseBybitPublicTrade(
   payload: unknown,
@@ -23,7 +32,9 @@ export function parseBybitPublicTrade(
   if (typeof envelope.topic !== "string" || !envelope.topic.startsWith("publicTrade.")) {
     throw new TradePayloadError("bybit", "topic", "Expected publicTrade.{symbol} topic.");
   }
-  if (envelope.type !== "snapshot") throw new TradePayloadError("bybit", "type", "Expected snapshot trade message.");
+  if (envelope.type !== "snapshot") {
+    throw new TradePayloadError("bybit", "type", "Expected snapshot trade message.");
+  }
 
   const topicSymbol = envelope.topic.slice("publicTrade.".length);
   assertIdentity("bybit", context.identity, topicSymbol);
@@ -52,6 +63,12 @@ export function parseBybitPublicTrade(
       throw new TradePayloadError("bybit", prefix + ".S", "Expected Buy or Sell taker side.");
     }
     const sequence = asSafeInteger("bybit", trade.seq, prefix + ".seq");
+    const rpi = asOptionalBoolean("bybit", trade, "RPI");
+    const blockTrade = asOptionalBoolean("bybit", trade, "BT");
+
+    const rpiClassification: RpiClassification = rpi === null
+      ? { status: "not_reported", reason: "field_unavailable" }
+      : { status: "per_trade_flag", isRpi: rpi };
 
     return buildObservation({
       identity: context.identity,
@@ -66,8 +83,10 @@ export function parseBybitPublicTrade(
         side: trade.S === "Buy" ? "buyer" : "seller",
         source: "exchange_reported"
       },
+      rpiClassification,
+      isBlockTrade: blockTrade,
       sourceSequence: String(sequence),
-      adapterVersion: "bybit-v5-publictrade-v1"
+      adapterVersion: "bybit-v5-publictrade-v2"
     });
   });
 }
