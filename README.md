@@ -2,24 +2,38 @@
 
 Private, crypto-first Volume Intelligence Engine (VIE), with Multi-Asset Volume Intelligence (MAVI) explicitly deferred until VIE has been validated and is operationally active.
 
-## Current project status
+## Current project boundary
 
-This repository has just been initialized. It is a **foundation scaffold**, not a running market-data or trading-signal service.
+- **VIE only:** crypto Spot and linear perpetual market data.
+- **Proposed venues:** Binance and Bybit, subject to product, feed, regional and data-rights qualification.
+- **Proposed initial instruments:** BTCUSDT, ETHUSDT and SOLUSDT, subject to exact venue metadata verification.
+- **Notifications:** Telegram first; WhatsApp later.
+- **Hosting direction:** one cloud background worker plus managed PostgreSQL, subject to connectivity and cost approval.
+- **Execution:** read-only. No order placement, private trading API keys, withdrawals or position management.
+- **MAVI:** blocked until VIE is independently validated, operationally active and explicitly confirmed working.
 
-- VIE only: crypto Spot and linear perpetual market data.
-- Proposed first venues: Binance and Bybit, subject to feed, regional and rights qualification.
-- Proposed initial instruments: BTCUSDT, ETHUSDT and SOLUSDT, subject to exact venue metadata verification.
-- Notifications: Telegram first; WhatsApp later.
-- Hosting recommendation: one cloud background worker plus managed PostgreSQL, subject to connectivity and cost approval.
-- Execution: read-only. No order placement, private trading API keys, withdrawals or position management.
-- MAVI: blocked until the VIE active-confirmation gate is passed.
-
-## Canonical project documentation
+## Documentation
 
 - [Independent VIE/MAVI product and technical specification](https://app.notion.com/p/4281ae148ede8146981bdce2f204536b)
 - [VIE strategy research and candidate rules](https://app.notion.com/p/4291ae148ede8176854cd0b98d9c30fe)
 - [VIE exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
 - [VIE cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
+- [Exchange trade normalisation contract](docs/EXCHANGE-TRADE-NORMALISATION.md)
+- [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
+
+## Current implementation
+
+The repository currently contains:
+- strict TypeScript domain contracts;
+- exact decimal-string input validation and exact non-negative decimal multiplication;
+- venue/product/instrument identity and typed quantity-unit semantics;
+- fail-closed data-quality eligibility;
+- Binance aggregate-trade and Bybit V5 public-trade payload parsers;
+- deterministic parser/decimal/data-quality/baseline-contract tests;
+- a safe-mode worker scaffold;
+- GitHub Actions typecheck/test and Docker image-build verification.
+
+The exchange parsers only normalize supplied payloads. They do not open WebSocket connections, fetch instrument metadata, persist events, reconcile gaps, calculate the approved seven-day baseline, generate signals or send notifications. The worker currently starts in safe mode and exits; it is not a production background process.
 
 ## Local development
 
@@ -31,14 +45,15 @@ npm run verify
 npm start
 ```
 
-The initial worker starts in safe mode and does not connect to an exchange, database or Telegram. Those integrations must be implemented and separately tested before activation.
+The current `npm start` path is a safe-mode scaffold. It intentionally does not connect to an exchange, database or Telegram.
 
 ## Project principles
 
-1. Preserve source semantics, units, event timestamps and receive timestamps.
+1. Preserve source semantics, units, event timestamps, exchange message timestamps and local receive timestamps.
 2. Missing data is not zero; stale or invalid inputs suppress dependent conclusions.
 3. Keep every venue/product/instrument series separate.
-4. Use deterministic, versioned calculations and immutable signal lifecycle events.
-5. Never promote a research candidate to a production signal without cost-aware out-of-sample and shadow validation.
-6. Do not add MAVI implementation before the VIE exit gate.
-7. Do not add live execution functionality.
+4. Convert contract quantities only with a verified contract-size mapping.
+5. Use deterministic, versioned calculations and immutable signal lifecycle events.
+6. Never promote a research candidate to a production signal without cost-aware out-of-sample and shadow validation.
+7. Do not add MAVI implementation before the VIE exit gate.
+8. Do not add live execution functionality.
