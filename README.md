@@ -16,6 +16,7 @@ Private, crypto-first Volume Intelligence Engine (VIE), with Multi-Asset Volume 
 
 - [Independent VIE/MAVI product and technical specification](https://app.notion.com/p/4281ae148ede8146981bdce2f204536b)
 - [VIE strategy research and candidate rules](https://app.notion.com/p/4291ae148ede8176854cd0b98d9c30fe)
+- [VIE additional strategy and signal candidates — extended evidence review](https://app.notion.com/p/4291ae148ede81b89563ddadf337f3ca) (research proposal; nothing approved or implemented)
 - [VIE exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
 - [VIE cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
 - [Exchange trade normalisation contract](docs/EXCHANGE-TRADE-NORMALISATION.md)
