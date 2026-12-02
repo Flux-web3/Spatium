@@ -39,7 +39,7 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 
 ## Current implementation
 
-The functional stack (#7 ingestion → #10 research engine → #11 portfolio/reports/publication → #14 real-data qualification → #15 VIE-002 operational durability) was merged into `main` on 2 December 2026. It is **not deployed or operationally active**, and **no real market data has been collected** (no data source is rights-approved yet). See [implementation status](docs/IMPLEMENTATION-STATUS.md). The stack contains a complete **read-only ingestion vertical slice**:
+The functional stack (#7 ingestion → #10 research engine → #11 portfolio/reports/publication → #14 real-data qualification → #15 VIE-002 operational durability → #16 VIE-005 lifecycle integrity → #17 VIE-001 policy framework and S05 research readiness) was integrated into `main` on 2 December 2026. Integrated-main CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) passed. The system is **not deployed or operationally active**, and **no qualified real market data has been collected** (no provider source is approved for the intended use). See [implementation status](docs/IMPLEMENTATION-STATUS.md). The implementation includes a complete **read-only ingestion vertical slice**:
 
 - strict TypeScript domain contracts and exact decimal arithmetic (no floating point for financial values);
 - Binance aggregate-trade and Bybit V5 public-trade parsers (WebSocket and REST), RPI and block-trade classification;
