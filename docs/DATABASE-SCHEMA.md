@@ -11,10 +11,10 @@ This schema supports SPATIUM's independent, private crypto VIE only. No non-cryp
 
 ## Migrations
 
-- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting`, `006_market_data_qualification` (`db/migrations/*.up.sql`)
+- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting`, `006_market_data_qualification`, `007_operational_durability` (`db/migrations/*.up.sql`)
 - Down: reverse order (lossy; disposable databases only)
 - Application runner: `node apps/worker/dist/admin.js migrate` (advisory lock, one transaction per migration, SHA-256 checksums recorded and verified); the worker validates versions/checksums at startup and never migrates implicitly
-- Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`; runner `test/postgres/validate-migrations.sh`
+- Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`, `smoke_007.sql`; runner `test/postgres/validate-migrations.sh`
 - Integration tests: `test/integration/*.integration.mjs` (ingestion, research, forward shadow, research CLI) via `test/postgres/run-integration.sh`
 - Namespace: `vie`
 
@@ -179,12 +179,31 @@ Unmerged branch `feat/spatium-real-data-qualification-v1`. Design: [ADR-0010](DE
 
 **Down migration (lossy):** drops the evidence tables, history and new columns, restores the 003/004 gate functions, maps new statuses to the nearest old status, removes empty forward-duplicate series and fails loudly if a forward series holding candles would collide with the old identity.
 
+## Migration 007: VIE-002 operational durability
+
+Unmerged branch `feat/spatium-vie002-operational-durability-v1`. Design: [VIE-002-OPERATIONAL-DURABILITY.md](VIE-002-OPERATIONAL-DURABILITY.md), [ADR-0011](DECISIONS/0011-transactional-outbox-and-telegram-delivery.md), [ADR-0012](DECISIONS/0012-retention-backup-encryption-and-restore-verification.md).
+
+| Object | Purpose |
+|---|---|
+| `notification_outbox` (extended) | Typed states (pending … cancelled), source kind (signal event/issuance, system alert, test), strategy, record class, data quality/class, provenance, policy version, rendered text + SHA-256, payload SHA-256, lease owner, suppression/failure/uncertainty/resolution fields. Checks: lease consistency, production never non-exchange data, suppressed needs a reason. Intent immutable after enqueue; deletes only inside an authorised retention run. |
+| `notification_transitions` | Allowed transitions (append-only), enforced by `guard_notification_outbox` |
+| `notification_state_events` | Append-only history of every state change (actor, reason, lease) |
+| `notification_attempts` (extended) | Attempt sequence (unique), worker, lease token/expiry, start/end, HTTP status, safe error class, retry-after, `delivery_uncertain`, adapter |
+| `operational_alert_state` / `operational_alert_events` | Durable alert deduplication; transition / emitted / suppressed / recovery events (append-only) |
+| `retention_policies`, `retention_holds`, `retention_runs`, `retention_actions` | Versioned immutable policies, holds, plan/dry-run/apply runs (apply needs authorization), append-only actions |
+| `reject_mutation_unless_retention()` | Governed tables (health samples, fetch log, endpoint qualifications, notification attempts/state history) allow DELETE only inside an applying run whose plan lists the table |
+| `entitlement_refusal` (replaced) | Also refuses collection when `retention_permission` is not `permitted` (`retention_basis_not_established`) |
+| `backup_jobs` | Durable backup jobs; partial unique index allows one running job |
+| `backup_manifests`, `restore_tests` | Append-only manifests (key reference only) and restore-test reports |
+
+**Down migration (lossy):** restores the 006 rights function and 001 outbox shape; drops alert, retention, backup and restore tables; maps new states back; removes outbox rows 001 cannot represent (system alerts/tests).
+
 ## Still outstanding
 
 - Outbox claim/send/retry worker (no notifications are sent).
 - VIE-001 owner decision on baseline parameters (implementation uses provisional, versioned values; issue #1). The legacy `baseline_snapshots` table is unused by the slot-aligned implementation.
-- Retention policy for aggregates, gaps and audit history.
-- Backup/restore automation and a recorded restore test.
+- Approved retention periods (the engine and a draft policy exist; every period is an open owner/provider decision).
+- A production backup destination, KMS and backup image; a managed-provider restore test (local restore tests pass).
 - Production database provisioning and private network/security verification.
 
 See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).

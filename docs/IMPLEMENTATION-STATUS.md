@@ -11,12 +11,26 @@
 | #7 | `ccr-ede86787-r7nszy` → `main` | Read-only ingestion pipeline | `dae146e` (merge of main `65d56e5`) | run [46742542727](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46742542727) success — 94 unit, 8 integration |
 | #10 | `feat/vie-core-research-engine-v1` → #7 | Core research engine | `8054769` | run [46742983637](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46742983637) success — 135 unit, 19 integration |
 | #11 | `feat/vie-v004-portfolio-reporting-v1` → #10 | Constrained portfolio, reports, publication | `363a98f` | run [46742991975](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46742991975) success — 178 unit, 27 integration |
-| new | `feat/spatium-real-data-qualification-v1` → #11 | Market-data rights, real-data qualification framework | see its PR | see its PR |
+| #14 | `feat/spatium-real-data-qualification-v1` → #11 | Market-data rights, real-data qualification framework | `0127be4` | run [46748073812](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46748073812) success — 196 unit, 27 integration |
+| new | `feat/spatium-vie002-operational-durability-v1` → #14 | VIE-002 outbox, Telegram (disabled), retention, backups, restore verification | see its PR | see its PR |
 | #9 | docs → `main` | Older documentation audit | not reconciled (stale; see below) | — |
 
 Reconciliation used normal merge commits only (no force-push, no history rewrite, `main` untouched). Decision records were renumbered because `main` added ADR-0004 (crypto-only boundary): ingestion runtime → ADR-0005, typed lifecycle → ADR-0006, slot baseline → ADR-0007, benchmark portfolio → ADR-0008, publication layer → ADR-0009; real-data qualification is ADR-0010.
 
 **PR #9** (documentation-only) predates the stack and still describes MAVI gating and "not implemented" states that the stack supersedes. Its unique, still-current content is ported here: the [extended strategy-candidate evidence register](https://app.notion.com/p/4291ae148ede81b89563ddadf337f3ca) (research only; nothing approved), the [signal monitoring, simulation and performance-analytics design](https://app.notion.com/p/4291ae148ede815a9bdad22311eb8a02), the principle that bot-generated shadow results stay separate from any user paper activity and any future live results, and the PR #4 CI evidence (run [46622716604](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46622716604) success on the PR #4 merge). PR #9 is left open for the owner to close or update.
+
+## VIE-002 operational durability (branch `feat/spatium-vie002-operational-durability-v1`)
+
+Details: [VIE-002-OPERATIONAL-DURABILITY.md](VIE-002-OPERATIONAL-DURABILITY.md), [ADR-0011](DECISIONS/0011-transactional-outbox-and-telegram-delivery.md), [ADR-0012](DECISIONS/0012-retention-backup-encryption-and-restore-verification.md).
+
+| Area | Implemented | Tested locally | Owner-approved / configured | Operationally verified |
+|---|---|---|---|---|
+| Transactional outbox (atomic with signal events), typed lifecycle, leases, retries, dead-letter, `delivery_unknown` resolution | yes | yes (PG 17; concurrency, restart, mock delivery) | n/a | **no** (not deployed) |
+| Telegram send-only adapter + templates | yes | yes (mocked HTTP; no network) | **no** — no token/recipient; real delivery disabled | **no** (no message sent) |
+| Durable alert deduplication + subsystem readiness | yes | yes | thresholds not approved | no |
+| Rights-aware retention (classes, policies, holds, plan, dry-run, authorised archive-then-delete, reconcile) | yes | yes | **no** — every period is an open decision (draft policy) | no |
+| Encrypted backups (AES-256-GCM, manifests, durable single job, schedule disabled by default) | yes | yes (local destination, ephemeral keys) | **no** — no destination/KMS/provider; production refused | **no** |
+| Restore verification into a fresh database (full reconciliation) | yes | yes (local; 1,640-row fixture: backup 480 ms, restore+verify 777 ms; repeated after restart) | RPO/RTO proposed only | **no** managed-provider verification |
 
 ## Real-data qualification (branch `feat/spatium-real-data-qualification-v1`)
 
