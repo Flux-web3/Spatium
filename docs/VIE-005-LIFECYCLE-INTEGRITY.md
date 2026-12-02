@@ -1,6 +1,6 @@
 # VIE-005 signal lifecycle integrity, idempotency and database enforcement
 
-**Status (2 December 2026):** Implemented and tested locally (unit + PostgreSQL 17 integration + migration smoke) on branch `feat/spatium-vie005-lifecycle-integrity-v1` (PR #16, base `main`). **Not merged, not deployed, not operationally verified, not owner-approved.** All lifecycle records remain hypothetical SHADOW / SIMULATED signal records; none is a trade.
+**Status (2 December 2026):** Implemented, tested (unit + PostgreSQL 17 integration + migration smoke; PR CI run 46835617968 passed) and merged into `main` via PR #16 (`0b42d32`) on 2 December 2026. **Not deployed, not operationally verified; owner review of issue #8 remains open.** All lifecycle records remain hypothetical SHADOW / SIMULATED signal records; none is a trade.
 
 Related: [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md) (amended), [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md#migration-008-vie-005-signal-lifecycle-integrity), [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md#1-signal-lifecycle-vie-005), issue [#8](https://github.com/Flux-web3/VIE-MAVI/issues/8).
 

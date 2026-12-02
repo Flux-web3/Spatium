@@ -3,7 +3,7 @@
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 
-**Status (2 December 2026):** Migrations 001–007 and the associated TypeScript repository layers are integrated into `main` through PRs #7, #10, #11, #14 and #15. Their PR CI runs passed; the final integrated-main CI run is tracked separately. Migration 008 (VIE-005 lifecycle integrity) is on PR #16, and migrations 009 (VIE-001 baseline policy) and 010 (S05 experiment registry) are on PR #17; none of them is merged. No production database exists and nothing is deployed.
+**Status (2 December 2026):** Migrations 001–007 and the associated TypeScript repository layers are integrated into `main` through PRs #7, #10, #11, #14 and #15. Their PR CI runs passed; the final integrated-main CI run is tracked separately. Migration 008 (VIE-005 lifecycle integrity) was merged via PR #16 (`0b42d32`); migrations 009 (VIE-001 baseline policy) and 010 (S05 experiment registry) are on PR #17 and not merged. No production database exists and nothing is deployed.
 
 ## Scope
 
@@ -200,7 +200,7 @@ Merged into `main` via PR #15 on 2 December 2026; not deployed. Design: [VIE-002
 
 ## Migration 008: VIE-005 signal lifecycle integrity
 
-Branch `feat/spatium-vie005-lifecycle-integrity-v1` (PR #16); **not merged**. Design: [VIE-005-LIFECYCLE-INTEGRITY.md](VIE-005-LIFECYCLE-INTEGRITY.md), [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md) (amendment).
+Merged into `main` via PR #16 (`0b42d32`) on 2 December 2026; not deployed. Design: [VIE-005-LIFECYCLE-INTEGRITY.md](VIE-005-LIFECYCLE-INTEGRITY.md), [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md) (amendment).
 
 | Object | Purpose |
 |---|---|

@@ -38,7 +38,7 @@ See [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md). In summary:
   - Partial exits record quantity, remaining quantity, reference and fill price.
   - Total closed quantity can never exceed the issued quantity; the final exit must close exactly the remainder.
 - **Replay** of the same issuance and events always produces the same state, stop, exits and quantities.
-- **Integrity (VIE-005 follow-up, migration 008, PR #16 — not merged):** see [VIE-005-LIFECYCLE-INTEGRITY.md](VIE-005-LIFECYCLE-INTEGRITY.md).
+- **Integrity (VIE-005 follow-up, migration 008, merged via PR #16):** see [VIE-005-LIFECYCLE-INTEGRITY.md](VIE-005-LIFECYCLE-INTEGRITY.md).
   - Issuance is idempotent on a complete SHA-256 fingerprint of every issuance field plus persistence context (series, record class, run, evidence, source references). An exact replay returns the existing signal and writes nothing; any change is a typed `issuance_conflict`.
   - The candle series must carry the issuance's venue, product, symbol and timeframe (`series_identity_mismatch` otherwise), checked before anything is written. Issuance is serialised per signal key with a transaction-scoped advisory lock.
   - The database validates every typed event against the state rebuilt from the event history (from-state, transition, timestamps, deadlines, stop rules, quantities, stop price/kind) and reconciles the projection with the history at commit, so writes that bypass the repository are rejected too.

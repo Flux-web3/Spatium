@@ -1,6 +1,6 @@
 # S05 controlled research readiness
 
-**Status (2 December 2026):** implemented and tested locally on branch `feat/spatium-vie001-s05-research-readiness-v1` (PR #17, stacked on PR #16). Not merged.
+**Status (2 December 2026):** implemented and tested locally on branch `feat/spatium-vie001-s05-research-readiness-v1` (PR #17, base `main` after PR #16 merged). Not merged.
 
 **S05 remains a research candidate. It is not validated, not approved and not profitable.**
 
