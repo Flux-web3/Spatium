@@ -292,8 +292,10 @@ test("restart from a checkpoint replays via REST and reproduces identical aggreg
   await restarted.runtime.drainQueue();
   await restarted.runtime.stop();
 
+  // Capture statistics (receive time, adapter set, duplicates discarded) legitimately differ between the
+  // live capture and the REST replay; the aggregate's content must not. The sink excludes them from replay identity.
   const strip = aggregate => {
-    const { lastReceivedAtMs, adapterVersions, ...rest } = aggregate;
+    const { lastReceivedAtMs, adapterVersions, duplicateEventCount, ...rest } = aggregate;
     return rest;
   };
   for (const window of [W0 + 2 * MIN, W0 + 3 * MIN]) {

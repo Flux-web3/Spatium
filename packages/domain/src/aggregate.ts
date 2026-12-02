@@ -59,8 +59,25 @@ export interface OneMinuteAggregate {
   readonly quoteTurnover: NonNegativeDecimalString | null;
   /** Null when the window is unavailable (no observation could be made). */
   readonly tradeCount: number | null;
+  /** Complete-only (legacy semantics): null when any trade's aggressor side is unknown. */
   readonly takerBuyQuoteTurnover: NonNegativeDecimalString | null;
   readonly takerSellQuoteTurnover: NonNegativeDecimalString | null;
+  /**
+   * Aggressor breakdown that keeps the known part when some trades are
+   * unclassified: buy + sell + unknown = quoteTurnover. Unknown turnover is
+   * never allocated to either side. not_reported when quote turnover is
+   * unknown or the window is unavailable; an empty covered window is a
+   * measured zero ("complete", all zero).
+   */
+  readonly aggressorClassificationStatus: ClassificationStatus;
+  readonly aggressorBuyQuoteTurnover: NonNegativeDecimalString | null;
+  readonly aggressorSellQuoteTurnover: NonNegativeDecimalString | null;
+  readonly aggressorUnknownQuoteTurnover: NonNegativeDecimalString | null;
+  readonly aggressorBuyTradeCount: number | null;
+  readonly aggressorSellTradeCount: number | null;
+  readonly aggressorUnknownTradeCount: number | null;
+  /** Duplicate source events discarded inside this window (capture statistic; not part of replay identity). */
+  readonly duplicateEventCount: number;
   readonly rpiClassificationStatus: ClassificationStatus;
   readonly rpiQuoteTurnover: NonNegativeDecimalString | null;
   readonly nonRpiQuoteTurnover: NonNegativeDecimalString | null;

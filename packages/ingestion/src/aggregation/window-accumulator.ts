@@ -58,6 +58,14 @@ export interface WindowSummary {
   readonly quoteTurnover: NonNegativeDecimalString | null;
   readonly takerBuyQuoteTurnover: NonNegativeDecimalString | null;
   readonly takerSellQuoteTurnover: NonNegativeDecimalString | null;
+  readonly aggressorClassificationStatus: ClassificationStatus;
+  readonly aggressorBuyQuoteTurnover: NonNegativeDecimalString | null;
+  readonly aggressorSellQuoteTurnover: NonNegativeDecimalString | null;
+  readonly aggressorUnknownQuoteTurnover: NonNegativeDecimalString | null;
+  readonly aggressorBuyTradeCount: number | null;
+  readonly aggressorSellTradeCount: number | null;
+  readonly aggressorUnknownTradeCount: number | null;
+  readonly duplicateEventCount: number;
   readonly rpiClassificationStatus: ClassificationStatus;
   readonly rpiQuoteTurnover: NonNegativeDecimalString | null;
   readonly nonRpiQuoteTurnover: NonNegativeDecimalString | null;
@@ -95,6 +103,9 @@ export class WindowAccumulator {
   private takerBuy: NonNegativeDecimalString | null = null;
   private takerSell: NonNegativeDecimalString | null = null;
   private aggressorUnknown = false;
+  private aggressorUnknownTurnover: NonNegativeDecimalString | null = null;
+  private readonly sideCounts = { buy: 0, sell: 0, unknown: 0 };
+  private duplicates = 0;
   private readonly rpi = emptyBuckets();
   private readonly block = emptyBuckets();
   private minEventTime: number | null = null;
@@ -124,13 +135,19 @@ export class WindowAccumulator {
     if (trade.eventTimeMs < this.windowStartMs || trade.eventTimeMs >= this.windowEndMs) {
       throw new RangeError("Trade event time is outside this window.");
     }
-    if (this.eventIds.has(trade.sourceEventId)) return false;
+    if (this.eventIds.has(trade.sourceEventId)) {
+      this.duplicates += 1;
+      return false;
+    }
     this.eventIds.add(trade.sourceEventId);
 
     if (this.openTrade === null || compareTradeOrder(trade, this.openTrade) < 0) this.openTrade = trade;
     if (this.closeTrade === null || compareTradeOrder(trade, this.closeTrade) > 0) this.closeTrade = trade;
     if (this.high === null || compareNonNegativeDecimalStrings(trade.price, this.high) > 0) this.high = trade.price;
     if (this.low === null || compareNonNegativeDecimalStrings(trade.price, this.low) < 0) this.low = trade.price;
+
+    if (trade.aggressor.status === "known") this.sideCounts[trade.aggressor.side === "buyer" ? "buy" : "sell"] += 1;
+    else this.sideCounts.unknown += 1;
 
     if (trade.baseQuantity === null) this.baseUnknown = true;
     else this.baseQuantity = add(this.baseQuantity, trade.baseQuantity);
@@ -145,6 +162,7 @@ export class WindowAccumulator {
         else this.takerSell = add(this.takerSell, quote);
       } else {
         this.aggressorUnknown = true;
+        this.aggressorUnknownTurnover = add(this.aggressorUnknownTurnover, quote);
       }
       this.classifyRpi(trade, quote);
       if (trade.isBlockTrade === null) {
@@ -196,6 +214,8 @@ export class WindowAccumulator {
     const rpiSummary = classification(this.rpi, quote, count);
     const blockSummary = classification(this.block, quote, count);
     const sideKnown = quote !== null && !this.aggressorUnknown;
+    // Breakdown keeps the known part; reported only when total quote turnover is known.
+    const breakdown = quote !== null;
 
     return {
       tradeCount: count,
@@ -207,6 +227,14 @@ export class WindowAccumulator {
       quoteTurnover: quote,
       takerBuyQuoteTurnover: sideKnown ? (this.takerBuy ?? zero) : null,
       takerSellQuoteTurnover: sideKnown ? (this.takerSell ?? zero) : null,
+      aggressorClassificationStatus: !breakdown ? "not_reported" : (this.aggressorUnknown ? "partial" : "complete"),
+      aggressorBuyQuoteTurnover: breakdown ? (this.takerBuy ?? zero) : null,
+      aggressorSellQuoteTurnover: breakdown ? (this.takerSell ?? zero) : null,
+      aggressorUnknownQuoteTurnover: breakdown ? (this.aggressorUnknownTurnover ?? zero) : null,
+      aggressorBuyTradeCount: breakdown ? this.sideCounts.buy : null,
+      aggressorSellTradeCount: breakdown ? this.sideCounts.sell : null,
+      aggressorUnknownTradeCount: breakdown ? this.sideCounts.unknown : null,
+      duplicateEventCount: this.duplicates,
       rpiClassificationStatus: rpiSummary.status,
       rpiQuoteTurnover: rpiSummary.positive,
       nonRpiQuoteTurnover: rpiSummary.negative,

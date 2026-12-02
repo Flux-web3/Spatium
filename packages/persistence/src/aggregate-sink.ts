@@ -88,25 +88,51 @@ function valueParameters(aggregate: OneMinuteAggregate): unknown[] {
   ];
 }
 
+/**
+ * Migration 011 aggressor breakdown. Compared on replay only when the stored
+ * row recorded it (status NOT NULL): rows written before 011 carry NULL, and a
+ * replay of such a window is not a conflict. The duplicate-event count is a
+ * capture statistic and never part of replay identity.
+ */
+const BREAKDOWN_COLUMNS = [
+  ["aggressor_classification_status", "text"], ["aggressor_buy_quote_turnover", "numeric"], ["aggressor_sell_quote_turnover", "numeric"],
+  ["aggressor_unknown_quote_turnover", "numeric"], ["aggressor_buy_trade_count", "bigint"], ["aggressor_sell_trade_count", "bigint"],
+  ["aggressor_unknown_trade_count", "bigint"]
+] as const;
+
+function breakdownParameters(a: OneMinuteAggregate): unknown[] {
+  return [a.aggressorClassificationStatus, a.aggressorBuyQuoteTurnover, a.aggressorSellQuoteTurnover, a.aggressorUnknownQuoteTurnover,
+    a.aggressorBuyTradeCount, a.aggressorSellTradeCount, a.aggressorUnknownTradeCount];
+}
+
+const N = VALUE_COLUMNS.length;
+const B = BREAKDOWN_COLUMNS.length;
+const param = (index: number, type: string): string => "$" + String(index) + "::" + type;
+
 const INSERT_SQL = `INSERT INTO vie.market_aggregates_1m (
   mapping_id, window_start, window_end, quote_asset, provenance, mapping_version,
-  ${VALUE_COLUMNS.map(([name]) => name).join(", ")}
+  ${VALUE_COLUMNS.map(([name]) => name).join(", ")},
+  ${BREAKDOWN_COLUMNS.map(([name]) => name).join(", ")}, duplicate_event_count
 ) VALUES (
   $1, $2, $3, $4, 'trade_derived', $5,
-  ${VALUE_COLUMNS.map(([, type], index) => "$" + (index + 6) + "::" + type).join(", ")}
+  ${VALUE_COLUMNS.map(([, type], index) => param(index + 6, type)).join(", ")},
+  ${BREAKDOWN_COLUMNS.map(([, type], index) => param(index + 6 + N, type)).join(", ")}, ${param(6 + N + B, "integer")}
 )
 ON CONFLICT (mapping_id, window_start) DO NOTHING
 RETURNING aggregate_id`;
 
 /** Exact comparison in SQL (NUMERIC equality, not text). */
 const COMPARE_SQL = `SELECT aggregate_id, coverage_state, mapping_version,
-  (${VALUE_COLUMNS.map(([name, type], index) => name + " IS NOT DISTINCT FROM $" + (index + 3) + "::" + type).join(" AND ")}) AS identical
+  (${VALUE_COLUMNS.map(([name, type], index) => name + " IS NOT DISTINCT FROM " + param(index + 3, type)).join(" AND ")}
+   AND (aggressor_classification_status IS NULL OR (${BREAKDOWN_COLUMNS.map(([name, type], index) => name + " IS NOT DISTINCT FROM " + param(index + 3 + N, type)).join(" AND ")}))) AS identical
 FROM vie.market_aggregates_1m
 WHERE mapping_id = $1 AND window_start = $2
 FOR UPDATE`;
 
 const UPGRADE_SQL = `UPDATE vie.market_aggregates_1m SET
-  ${VALUE_COLUMNS.map(([name, type], index) => name + " = $" + (index + 2) + "::" + type).join(",\n  ")},
+  ${VALUE_COLUMNS.map(([name, type], index) => name + " = " + param(index + 2, type)).join(",\n  ")},
+  ${BREAKDOWN_COLUMNS.map(([name, type], index) => name + " = " + param(index + 2 + N, type)).join(",\n  ")},
+  duplicate_event_count = ${param(2 + N + B, "integer")},
   updated_at = now()
 WHERE aggregate_id = $1`;
 
@@ -135,18 +161,19 @@ export class PostgresAggregateSink implements AggregateSink {
     return this.db.withTransaction(async client => {
       const checkpoint = await this.lockCheckpoint(client, commit);
       const values = valueParameters(aggregate);
+      const breakdown = breakdownParameters(aggregate);
       const start = new Date(aggregate.windowStartMs);
 
       let outcome: "inserted" | "identical_replay" | "upgraded";
       const inserted = await client.query(INSERT_SQL, [
         commit.mappingId, start, new Date(aggregate.windowEndMs), aggregate.series.quoteAsset,
-        aggregate.series.mappingVersion, ...values
+        aggregate.series.mappingVersion, ...values, ...breakdown, aggregate.duplicateEventCount
       ]);
       if ((inserted.rowCount ?? 0) === 1) {
         outcome = "inserted";
       } else {
         const existing = await client.query<{ aggregate_id: string; coverage_state: string; mapping_version: string; identical: boolean }>(
-          COMPARE_SQL, [commit.mappingId, start, ...values]
+          COMPARE_SQL, [commit.mappingId, start, ...values, ...breakdown]
         );
         const row = existing.rows[0];
         if (row === undefined) throw new Error("Aggregate conflict row disappeared under lock.");
@@ -156,7 +183,7 @@ export class PostgresAggregateSink implements AggregateSink {
         if (row.identical) {
           outcome = "identical_replay";
         } else if (row.coverage_state !== "complete" && aggregate.coverageState === "complete") {
-          await client.query(UPGRADE_SQL, [row.aggregate_id, ...values]);
+          await client.query(UPGRADE_SQL, [row.aggregate_id, ...values, ...breakdown, aggregate.duplicateEventCount]);
           outcome = "upgraded";
         } else {
           throw new AggregateConflictError(commit.mappingId, aggregate.windowStartMs,

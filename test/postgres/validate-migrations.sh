@@ -69,7 +69,7 @@ docker cp db/migrations/008_signal_lifecycle_integrity.up.sql "${CONTAINER_NAME}
 docker cp db/migrations/008_signal_lifecycle_integrity.down.sql "${CONTAINER_NAME}:/tmp/008_signal_lifecycle_integrity.down.sql"
 docker cp test/postgres/smoke_008_seed.sql "${CONTAINER_NAME}:/tmp/smoke_008_seed.sql"
 docker cp test/postgres/smoke_008.sql "${CONTAINER_NAME}:/tmp/smoke_008.sql"
-for f in 009_baseline_policy_framework 010_s05_research_experiments; do
+for f in 009_baseline_policy_framework 010_s05_research_experiments 011_trade_flow_breakdown; do
   docker cp "db/migrations/${f}.up.sql" "${CONTAINER_NAME}:/tmp/${f}.up.sql"
   docker cp "db/migrations/${f}.down.sql" "${CONTAINER_NAME}:/tmp/${f}.down.sql"
 done
@@ -109,6 +109,10 @@ run_psql "migration 010 up over existing data" "/tmp/010_s05_research_experiment
 run_psql "migration 010 experiment registry smoke" "/tmp/smoke_010.sql"
 run_psql "migration 010 down (with data)" "/tmp/010_s05_research_experiments.down.sql"
 run_psql "migration 010 re-apply" "/tmp/010_s05_research_experiments.up.sql"
+run_psql "migration 011 up over existing aggregates" "/tmp/011_trade_flow_breakdown.up.sql"
+run_psql "migration 011 down (with data)" "/tmp/011_trade_flow_breakdown.down.sql"
+run_psql "migration 011 re-apply" "/tmp/011_trade_flow_breakdown.up.sql"
+run_psql "migration 011 down (final)" "/tmp/011_trade_flow_breakdown.down.sql"
 run_psql "migration 010 down (final)" "/tmp/010_s05_research_experiments.down.sql"
 run_psql "migration 009 down (final)" "/tmp/009_baseline_policy_framework.down.sql"
 run_psql "migration 008 down (final)" "/tmp/008_signal_lifecycle_integrity.down.sql"
@@ -137,4 +141,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, 004 up, 005 up over data, 005 fixtures, 006 up over data, 006 fixtures, 006 down/up, 007 up over data, 007 fixtures, 007 down/up, 008 seed, 008 up over data, 008 enforcement fixtures, 008 down/up, 009 legacy seed, 009 up over data, 009 fixtures, 009 down/up, 010 up, 010 fixtures, 010 down/up/down, 009 down, 008 down, 007 down, 006 down, 005 down/up/down, 004 down/up/down, 003 down/up/down, 002 down, 001 down."
+echo "PostgreSQL migration smoke test passed: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, 004 up, 005 up over data, 005 fixtures, 006 up over data, 006 fixtures, 006 down/up, 007 up over data, 007 fixtures, 007 down/up, 008 seed, 008 up over data, 008 enforcement fixtures, 008 down/up, 009 legacy seed, 009 up over data, 009 fixtures, 009 down/up, 010 up, 010 fixtures, 010 down/up, 011 up over aggregates, 011 down/up/down, 010 down, 009 down, 008 down, 007 down, 006 down, 005 down/up/down, 004 down/up/down, 003 down/up/down, 002 down, 001 down."
