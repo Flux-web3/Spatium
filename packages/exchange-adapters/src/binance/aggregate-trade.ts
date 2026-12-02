@@ -63,6 +63,53 @@ function parseRpiBreakdown(
   };
 }
 
+export const BINANCE_AGGTRADE_WS_ADAPTER_VERSION = "binance-aggtrade-v2";
+export const BINANCE_AGGTRADE_REST_ADAPTER_VERSION = "binance-aggtrade-rest-v1";
+
+function parseAggregateTradeFields(
+  record: Record<string, unknown>,
+  identity: VenueInstrumentIdentity,
+  receivedAtMs: number,
+  exchangeEventTimeMs: number | null,
+  adapterVersion: string
+): TradeObservation {
+  const aggregateTradeId = asSafeInteger("binance", record.a, "a");
+  const eventTimeMs = asSafeInteger("binance", record.T, "T");
+  const price = asPositiveDecimal("binance", record.p, "p");
+  const quantity = asPositiveDecimal("binance", record.q, "q");
+
+  if (typeof record.m !== "boolean") {
+    throw new TradePayloadError("binance", "m", "Expected buyer-is-maker boolean.");
+  }
+
+  const firstTradeId = asSafeInteger("binance", record.f, "f");
+  const lastTradeId = asSafeInteger("binance", record.l, "l");
+  if (firstTradeId > lastTradeId) {
+    throw new TradePayloadError("binance", "f/l", "First trade ID cannot exceed last trade ID.");
+  }
+
+  const rpiClassification = parseRpiBreakdown(record, identity, price, quantity);
+
+  return buildObservation({
+    identity,
+    sourceEventId: String(aggregateTradeId),
+    eventTimeMs,
+    exchangeEventTimeMs,
+    receivedAtMs,
+    sourceQuantity: quantity,
+    price,
+    aggressor: {
+      status: "known",
+      side: record.m ? "seller" : "buyer",
+      source: "reconstructed_from_buyer_is_maker"
+    },
+    rpiClassification,
+    isBlockTrade: null,
+    sourceSequence: null,
+    adapterVersion
+  });
+}
+
 /**
  * Binance "m" is buyer-is-maker: true means seller aggression.
  * USDⓈ-M "q" includes RPI quantity; "nq" excludes it. Spot does not
@@ -91,40 +138,45 @@ export function parseBinanceAggregateTrade(
     }
   }
 
-  const aggregateTradeId = asSafeInteger("binance", record.a, "a");
-  const eventTimeMs = asSafeInteger("binance", record.T, "T");
   const exchangeEventTimeMs = asSafeInteger("binance", record.E, "E");
-  const price = asPositiveDecimal("binance", record.p, "p");
-  const quantity = asPositiveDecimal("binance", record.q, "q");
-
-  if (typeof record.m !== "boolean") {
-    throw new TradePayloadError("binance", "m", "Expected buyer-is-maker boolean.");
-  }
-
-  const firstTradeId = asSafeInteger("binance", record.f, "f");
-  const lastTradeId = asSafeInteger("binance", record.l, "l");
-  if (firstTradeId > lastTradeId) {
-    throw new TradePayloadError("binance", "f/l", "First trade ID cannot exceed last trade ID.");
-  }
-
-  const rpiClassification = parseRpiBreakdown(record, context.identity, price, quantity);
-
-  return buildObservation({
-    identity: context.identity,
-    sourceEventId: String(aggregateTradeId),
-    eventTimeMs,
+  return parseAggregateTradeFields(
+    record,
+    context.identity,
+    context.receivedAtMs,
     exchangeEventTimeMs,
-    receivedAtMs: context.receivedAtMs,
-    sourceQuantity: quantity,
-    price,
-    aggressor: {
-      status: "known",
-      side: record.m ? "seller" : "buyer",
-      source: "reconstructed_from_buyer_is_maker"
-    },
-    rpiClassification,
-    isBlockTrade: null,
-    sourceSequence: null,
-    adapterVersion: "binance-aggtrade-v2"
+    BINANCE_AGGTRADE_WS_ADAPTER_VERSION
+  );
+}
+
+/**
+ * Parse GET /api/v3/aggTrades (Spot) or GET /fapi/v1/aggTrades (USDⓈ-M).
+ * REST rows carry no symbol or event time, so the caller's requested symbol
+ * must equal the mapping, and exchangeEventTimeMs is null. Rows must be in
+ * strictly increasing aggregate-trade ID order.
+ */
+export function parseBinanceRestAggregateTrades(
+  payload: unknown,
+  context: BinanceAggregateTradeParseContext & { readonly requestedSymbol: string }
+): readonly TradeObservation[] {
+  assertIdentity("binance", context.identity, context.requestedSymbol);
+  if (!Array.isArray(payload)) {
+    throw new TradePayloadError("binance", "aggTrades", "Expected a JSON array of aggregate trades.");
+  }
+  let previousId = -1;
+  return payload.map((row, index) => {
+    const record = asRecord("binance", row, "aggTrades[" + index + "]");
+    const observation = parseAggregateTradeFields(
+      record,
+      context.identity,
+      context.receivedAtMs,
+      null,
+      BINANCE_AGGTRADE_REST_ADAPTER_VERSION
+    );
+    const id = Number(observation.sourceEventId);
+    if (id <= previousId) {
+      throw new TradePayloadError("binance", "aggTrades[" + index + "].a", "Aggregate trade IDs must be strictly increasing.");
+    }
+    previousId = id;
+    return observation;
   });
 }

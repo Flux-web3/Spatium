@@ -2,7 +2,10 @@ export type PublicRestErrorKind =
   | "invalid_base_url"
   | "network"
   | "http_status"
-  | "invalid_json";
+  | "invalid_json"
+  | "response_too_large"
+  | "access_blocked"
+  | "circuit_open";
 
 export class PublicRestError extends Error {
   public readonly kind: PublicRestErrorKind;

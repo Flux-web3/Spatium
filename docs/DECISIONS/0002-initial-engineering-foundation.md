@@ -13,7 +13,7 @@
 - Node.js built-in test runner for the small dependency-free initial domain tests.
 - GitHub Actions for typecheck/build/test verification.
 - Docker multi-stage image for the worker.
-- No runtime dependencies in the first safe-mode scaffold.
+- No runtime dependencies in the first safe-mode scaffold. (Superseded by ADR-0005: `ws` 8.23.1 and `pg` 8.23.1 were added with the ingestion build; Zod, decimal.js and Pino were not needed — validation is hand-written, decimals use the existing BigInt implementation and logging is a small JSON-lines logger.)
 
 The researched production technology choices (PostgreSQL, ws, Zod, decimal.js, Pino and grammY) are to be introduced with the corresponding implementation milestone, exact versions and lockfile updates. This avoids shipping unused dependencies before their interfaces are implemented.
 

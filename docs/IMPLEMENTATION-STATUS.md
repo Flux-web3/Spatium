@@ -1,74 +1,84 @@
 # SPATIUM implementation status
 
-**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
+**Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow. The repository name and technical identifiers (`VIE-MAVI`, `@vie-mavi/*`, schema `vie`) are kept for compatibility only.
 
+**Merged vs unmerged:** everything on `main` up to `65d56e599aeeebf5c36510dfeb5ab26af681fe45` is merged. The ingestion build below lives on the unmerged PR #7 branch (`ccr-ede86787-r7nszy`) and is **not** on `main`.
 
-**Snapshot:** 1 December 2026  
-**Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)  
-**Latest fully verified code commit:** `873e12c2be07c62bea5926d21bbba3c70a1fb951`
+## Documentation boundary on main
 
-## Completed foundation
+The product boundary is crypto Spot and linear perpetual markets only ([ADR-0004](DECISIONS/0004-spatium-crypto-only-boundary.md)). PR [#12](https://github.com/Flux-web3/VIE-MAVI/pull/12) established it (merged at `72c164130549de5493b8d980f6aad7ddb5d8a94b`, Actions run [46695660811](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46695660811) passed); PR #13 removed stale multi-asset status (`65d56e5`).
 
-- Private repository, main branch, README and engineering conventions.
-- npm workspaces for worker, domain and exchange-adapters packages.
-- Node.js 26.13.1 and TypeScript 7.0.2 strict configuration.
-- Exact decimal-string validation, BigInt multiplication and exact non-negative subtraction.
-- Typed venue/product/instrument identity with explicit source quantity unit and optional verified contract-size conversion.
-- Fail-closed data-quality eligibility contract.
-- Seven-calendar-day baseline policy contract; minimum sample/alignment/partial-window choices remain open.
-- Binance aggregate-trade parser, including buyer-is-maker semantics, USDⓈ-M `q`/`nq` RPI breakdown and UM/CM symbol-type guard.
-- Bybit V5 public-trade parser, including taker side, optional RPI and block-trade flags, trade IDs and sequence metadata.
-- Exchange trade-normalisation documentation.
-- PostgreSQL migration 001 plus migration 002 for RPI volume classification, each with down migrations.
-- PostgreSQL schema for entitlements, mappings, checkpoints, 1m aggregates, baseline snapshots, strategy versions, evidence, signals/events, notification outbox/attempts, watchlists/preferences and audit.
-- SQL fixtures for rights gates, contract conversion, duplicate aggregates, quality coverage, baseline sufficiency/zero, complete and partial RPI accounting, immutability and rollback.
-- GitHub Actions CI with pinned action revisions and Docker multi-stage worker image.
+**Snapshot:** 1 December 2026
+**Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)
+**Main before this build:** `9d3933cd050576a3575516637165d213bcf750d5` (PR #5 merged; CI run [46623498931](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46623498931) success)
 
-## Documentation boundary and latest documentation CI
+Status labels used: **implemented** (code exists) · **tested locally** (automated tests passed in the development environment) · **passed CI** · **verified live** (checked against real exchange endpoints) · **deployed** · **operationally active**.
 
-The current product boundary is crypto Spot and linear perpetual markets only. The former multi-asset/non-crypto expansion is removed; this status page contains no non-crypto delivery workstream. GitHub documentation PR [#12](https://github.com/Flux-web3/VIE-MAVI/pull/12) established this boundary and was merged at commit `72c164130549de5493b8d980f6aad7ddb5d8a94b`. Its GitHub Actions run [#60](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46695660811) passed.
+## Read-only ingestion build (unmerged PR #7, branch `ccr-ede86787-r7nszy`)
 
-## Latest code CI evidence
+| Area | Implemented | Tested locally | Passed CI | Verified live | Deployed / active |
+|---|---|---|---|---|---|
+| PR #5 REST client review fixes (size cap, typed body errors, jitter, 418/403 cooldown, weight headers) | yes | yes | yes | **no** | no |
+| Metadata cache, batching, single-flight, refresh, change detection | yes | yes | yes | **no** | no |
+| Instrument registry lifecycle + DB gates + audit | yes | yes (PG 17) | yes | n/a | no |
+| Binance Spot / USDⓈ-M aggTrade WebSocket clients | yes | yes (mocked sockets) | yes | **no** | no |
+| Bybit Spot / linear publicTrade WebSocket clients | yes | yes (mocked sockets) | yes | **no** | no |
+| Reconnect, heartbeat, generation guard, single-consumer lease | yes | yes (+ real `ws` against blocked hosts; 2-process lease check) | yes | **no** | no |
+| Binance ID-chain continuity + REST `fromId` recovery | yes | yes (mocked REST) | yes | **no** | no |
+| Bybit liveness continuity + `recent-trade` recovery | yes | yes (mocked REST) | yes | **no** (clock/grace assumptions unvalidated) | no |
+| Deterministic 1m aggregation with coverage states | yes | yes (fixtures, permutations) | yes | **no** | no |
+| PostgreSQL persistence: migration runner, schema validation, sink, checkpoints, gaps | yes | yes (PG 17 integration) | yes | n/a | no |
+| Health registry, read-only health endpoint, structured redacted logs | yes | yes | yes | n/a | no |
+| Operator CLI (migrate, discover, verify-unit, entitlements, approve, activate, suspend…) | yes | partially (migrate/schema-status/error paths run against PG 17; discover blocked by network) | yes | **no** | no |
+| Opt-in live verification command (`npm run verify:live`) | yes | compiles; not run (exchanges unreachable from this environment) | no | **no** | no |
+| Docker image (safe mode default, migrations included, non-root) | yes | yes (built locally with proxy CA secret; safe-mode smoke) | yes | n/a | no |
 
-GitHub Actions run [#35](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46620463692) for commit `873e12c2be07c62bea5926d21bbba3c70a1fb951` completed with **success**.
+## Local verification evidence (this build)
 
-Verified steps:
-- npm dependency install and TypeScript compiler availability.
-- Typecheck/build.
-- Node test suite: **17 passed, 0 failed**.
-- PostgreSQL 17: migration 001 up, migration 002 up, SQL constraints and smoke fixtures, migration 002 down, migration 001 down, and schema-removal check.
-- Docker multi-stage worker image build.
+Environment: Node.js 26.14.0, TypeScript 7.0.2, PostgreSQL 17.12 (Docker), Docker 29.9.3.
 
-This proves the current parser/domain code, SQL migrations and container image build pass CI. It does not validate a live WebSocket connection, application database repository, baseline/strategy correctness or production deployment.
+- `npm run verify`: typecheck/build of all five workspaces; **94 unit tests passed, 0 failed**.
+- `bash test/postgres/validate-migrations.sh`: 001 up, 002 up, fixtures, **003 up over existing data**, 003 fixtures, 003 down/up/down, 002 down, 001 down — passed.
+- `bash test/postgres/run-integration.sh`: **8 PostgreSQL integration tests passed, 0 failed**.
+- `node apps/worker/dist/main.js --once`: safe-mode start and health snapshot.
+- Worker in `ingest` mode against local PostgreSQL with one locally seeded **fixture** mapping (not live evidence): schema validated, lease acquired, metadata refresh failed explicitly (network blocked), WebSocket connections failed and reconnected with backoff, `feed_stale` reported, graceful SIGTERM shutdown. A second worker stayed in standby on the lease.
+- Two defects were found by these runs and fixed with regression tests: double failure handling when a socket emits both `error` and `close`; a missing gap record for completed restart catch-ups.
 
-## Current implementation status
+## CI evidence
+
+GitHub Actions run [46633089933](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46633089933) on PR #7 head `8a289c24f7d429007467c2ff2f3516f14bc8d207` completed with **success**:
+- install, TypeScript 7.0.2 typecheck/build;
+- unit tests: **94 passed, 0 failed**;
+- PostgreSQL migration smoke (001, 002, fixtures, 003 over existing data, 003 fixtures, 003 down/up/down, 002 down, 001 down);
+- PostgreSQL 17.12 integration tests: **8 passed, 0 failed**;
+- worker safe-mode smoke, Docker image build and container safe-mode smoke.
+
+CI uses mocked exchange data only; it does not contact Binance or Bybit.
+
+## What remains blocked or unverified
+
+- **Live exchange connectivity is unverified.** The build environment's network policy blocks `api.binance.com`, `fapi.binance.com`, `api.bybit.com`, their WebSocket hosts and their documentation sites. Exchange facts were taken from official GitHub repositories (see [INGESTION-PIPELINE.md](INGESTION-PIPELINE.md#exchange-facts-used-and-their-sources)).
+- **No mapping is approved.** Quantity-unit evidence for Binance USDⓈ-M and both Bybit products requires live trade-to-kline reconciliation (`npm run verify:live`). Data-rights review for the intended purpose and territory has not been recorded.
+- **Not deployed.** No Render service or managed database exists; no charges were incurred.
+- Bybit continuity relies on host clock synchronisation and a 2 s delivery-grace assumption that must be validated live.
+- Message rates, memory use and database write volume under real load are unmeasured.
+
+## Previously completed foundation (unchanged)
+
+Domain contracts and exact decimals; Binance/Bybit trade parsers including RPI and block-trade metadata; PostgreSQL migrations 001/002 with smoke fixtures; instrument metadata parsers and approval gate (PR #4); public metadata REST client (PR #5); CI with pinned actions and Docker build.
+
+## Not implemented (by design at this stage)
 
 | Area | Status |
 |---|---|
-| Domain contracts and exact decimal operations | Implemented and tested |
-| Binance aggregate-trade parser | Implemented and fixture-tested |
-| Bybit V5 public-trade parser | Implemented and fixture-tested |
-| RPI and block-trade source metadata | Parser support implemented; RPI aggregate storage migration tested |
-| PostgreSQL schema and migrations | Implemented; PostgreSQL smoke-tested |
-| TypeScript database repository/client | Not implemented |
-| Service migration runner/startup checks | Not implemented |
-| Exchange WebSocket connection manager | Not implemented |
-| REST metadata discovery/versioned mapping repository | Not implemented |
-| Sequence-gap recovery and REST reconciliation | Not implemented |
-| Seven-day baseline calculator | Not implemented; policy decisions remain open |
-| VIE-S01/S02 strategy rules and signal generation | Not implemented |
-| Historical replay/backtesting | Not implemented |
-| Telegram bot and durable outbox worker | Not implemented |
-| Render resources, production secrets, backups and deployment | Not implemented |
-| Live order execution | Excluded |
-
-## Safe-mode behaviour
-
-The worker only logs that it has started in safe mode and exits. It does not subscribe to market data, connect to PostgreSQL, generate signals or send notifications. It is not yet a continuous production worker.
+| Seven-day baseline calculator / RVOL | Not implemented — policy decisions open ([issue #1](https://github.com/Flux-web3/VIE-MAVI/issues/1)) |
+| Strategy candidates S01–S04, M01; signal generation | Not implemented — research candidates only |
+| Telegram delivery / outbox worker | Not implemented |
+| Live order execution, private APIs, keys | Excluded |
 
 ## Release controls
 
-- Do not activate an exchange feed until exact data-use rights, product/instrument eligibility, regional reachability, rate limits and data-quality behaviour are accepted.
+- Do not activate a mapping until exact data-use rights, product eligibility, regional reachability, quantity-unit evidence and live data-quality behaviour are accepted.
 - Do not enable directional signals until strategy rules and thresholds are versioned and pass cost-aware out-of-sample and forward-shadow evaluation.
-- Keep SPATIUM crypto-only: do not add FX, metals, commodities, equities, broker-CFD or other non-crypto market adapters or asset classes. Additional coverage must be crypto-only and must pass the relevant rights, data-quality, quantitative and operational gates.
+- Keep SPATIUM crypto-only: do not add FX, metals, commodities, equities, broker-CFD or other non-crypto market adapters or asset classes.
 - Do not add live execution.

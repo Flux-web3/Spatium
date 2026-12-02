@@ -2,7 +2,7 @@
 
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
-**Status:** Parser implementation and deterministic fixture tests. WebSocket subscriptions and runtime connection management are not implemented yet.
+**Status:** Parsers are integrated into the ingestion runtime ([pipeline](INGESTION-PIPELINE.md)). REST parsers for gap recovery (`parseBinanceRestAggregateTrades`, `parseBybitRecentTrades`) share the same field semantics and carry distinct adapter versions (`binance-aggtrade-rest-v1`, `bybit-v5-recenttrade-rest-v1`). Live-feed behaviour is not yet verified.
 
 ## Scope
 
@@ -10,7 +10,7 @@ This module parses:
 - Binance Spot / USDⓈ-M aggregate-trade event payloads (`<symbol>@aggTrade`).
 - Bybit V5 public-trade payloads (`publicTrade.{symbol}`).
 
-It does not open sockets, subscribe to symbols, fetch instruments, persist messages, reconcile sequence gaps, or emit signals.
+The parsers themselves do not open sockets or persist data; connection management, continuity, aggregation and persistence live in `packages/ingestion` and `packages/persistence`. No signals are emitted.
 
 ## Binance aggregate trade
 
@@ -101,4 +101,6 @@ An unknown contract multiplier does not invalidate the source trade; it simply l
 - [Bybit V5 Public Trade Stream](https://bybit-exchange.github.io/docs/v5/websocket/public/trade)
 - [Bybit V5 Kline API](https://bybit-exchange.github.io/docs/v5/market/kline)
 
-Before live subscription work, verify exact endpoint, route, heartbeat, update cadence, subscription and rate-limit requirements for each product.
+Endpoint, heartbeat and subscription facts used by the runtime, with their sources, are listed in [INGESTION-PIPELINE.md](INGESTION-PIPELINE.md#exchange-facts-used-and-their-sources); they must be re-confirmed with the opt-in live verification command.
+
+Bybit `recent-trade` REST rows expose `isRPITrade` (optional) and `isBlockTrade`; when absent they remain unclassified, exactly like the WebSocket `RPI`/`BT` fields.

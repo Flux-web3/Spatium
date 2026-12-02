@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck, tests, PostgreSQL migrations and container build
+    name: Typecheck, tests, PostgreSQL migrations/integration and container build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -41,5 +41,14 @@ jobs:
       - name: Validate PostgreSQL migrations
         run: bash test/postgres/validate-migrations.sh
 
+      - name: PostgreSQL 17 repository, transaction and restart integration tests
+        run: bash test/postgres/run-integration.sh
+
+      - name: Worker safe-mode smoke (no exchange or database connections)
+        run: node apps/worker/dist/main.js --once
+
       - name: Build worker container
         run: docker build --tag vie-mavi:ci .
+
+      - name: Container safe-mode smoke
+        run: docker run --rm vie-mavi:ci node apps/worker/dist/main.js --once

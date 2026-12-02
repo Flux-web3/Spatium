@@ -2,7 +2,7 @@
 
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
-**Status:** Implemented as a read-only public REST client on a feature branch. No live market-data subscriptions or automatic mapping approval are enabled.
+**Status:** Merged in PR #5 and extended in the ingestion build: response-size cap, typed body-read failures, full-jitter backoff, ban/access-block cooldown, rate-limit header observation, catalogue caching, trade-history and kline endpoints. Not verified against live exchange endpoints (unreachable from the build environment).
 
 ## Scope
 
@@ -28,17 +28,25 @@ The client returns `InstrumentMetadataCandidate` objects only. The owner-reviewe
 - HTTP 418 is not retried; the client does not repeatedly hit a venue IP-ban response.
 - Invalid JSON, permanent HTTP failures and exhausted network retries are surfaced as typed errors.
 
-This is bounded retry behaviour, not a replacement for a shared venue rate limiter. Automatic refresh cadence, concurrency limits and caching remain future work.
+Additional safeguards added after review of PR #5:
+
+- Response bodies are streamed with a hard cap (default 16 MiB; declared `content-length` above the cap is rejected without reading).
+- A failure while reading the body (including a timeout after headers) is a typed `network` error and is retried within budget; previously it escaped as an untyped exception.
+- Backoff uses full jitter (`uniform[0, min(cap, base·2^(n-1))]`).
+- HTTP 418 (Binance IP ban) and 403 (Bybit IP ban / access denied) are `access_blocked`, are never retried, and place the origin in a cooldown (max of `Retry-After` and 30 min) during which requests fail fast with `circuit_open` without contacting the venue.
+- An `onResponse` hook exposes status and headers so the worker can track `X-MBX-USED-WEIGHT-1M`.
+
+Refresh cadence, caching and bounded concurrency are implemented by `InstrumentMetadataService` (see [INSTRUMENT-METADATA.md](INSTRUMENT-METADATA.md#metadata-refresh-implemented)).
 
 ## Endpoint-specific details
 
 ### Binance Spot
 
-The official endpoint supports the `symbol` parameter and returns current symbol rules. The REST client requests only the named symbol. Exchange-info weight is relatively high, so a future refresh scheduler should cache results and refresh only when the mapping version/status needs to be revalidated.
+The official endpoint supports `symbol` and `symbols` (JSON array) parameters; weight is 20. The metadata service requests all Spot symbols of a refresh in one `symbols=[...]` call and caches the results.
 
 ### Binance USDⓈ-M
 
-The official exchange information endpoint has no symbol parameter in its documented request shape. The client fetches the public catalogue once per method call and the parser selects exactly one requested symbol. The endpoint has a low documented request weight, but the full catalogue should still be cached by a future scheduler rather than fetched repeatedly per tick.
+The official exchange information endpoint has no symbol parameter in its documented request shape. The client fetches the public catalogue once per method call and the parser selects exactly one requested symbol. The endpoint weight is 1 (connector documentation); the catalogue is still fetched once per refresh and cached, then parsed per symbol.
 
 The parser accepts `contractType=PERPETUAL` only for VIE's initial linear-perpetual mapping. Dated futures and CM contracts remain outside scope.
 
@@ -52,14 +60,16 @@ Bybit periodically adjusts certain order size limits. The candidate stores the o
 
 - Network/timeout failures retry only within the configured attempt budget.
 - Rate-limit responses respect Retry-After where it fits the safety cap.
-- 418/IP-ban and permanent 4xx failures surface immediately.
+- 418/403 bans and permanent 4xx failures surface immediately; bans open a cooldown.
 - Non-JSON success payloads fail explicitly.
 - A successful HTTP response with an exchange error body is still passed to the venue-specific parser, which validates the exchange-level return code.
 - No candidate becomes approved automatically after a successful fetch.
 
 ## Verification
 
-Unit tests use injected fetch/sleep functions; they do not call live exchange endpoints. They validate URL paths/query parameters, returned candidate types, bounded retry, Retry-After, non-retry of 418, HTTPS/credential/cross-origin rejection, and invalid JSON errors.
+Unit tests use injected fetch/sleep/clock functions; they do not call live exchange endpoints. They validate URL paths/query parameters, returned candidate types, bounded jittered retry, Retry-After, non-retry and cooldown for 418/403, size caps, body-read failures, HTTPS/credential/cross-origin rejection, and invalid JSON errors.
+
+Trade-history endpoints (gap recovery): Binance `GET /api/v3/aggTrades` and `GET /fapi/v1/aggTrades` with `fromId` only (USDⓈ-M serves 48 h; combining `fromId` with a time range may time out per connector docs), and Bybit `GET /v5/market/recent-trade` (Spot ≤ 60, linear ≤ 1000, no cursor). Kline endpoints (`/api/v3/klines`, `/fapi/v1/klines`, `/v5/market/kline`) are used only by the opt-in verification command.
 
 ## Official references
 

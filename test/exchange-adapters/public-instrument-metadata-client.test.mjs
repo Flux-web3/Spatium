@@ -157,6 +157,7 @@ test("HTTP 503 is retried with bounded backoff and then succeeds", async () => {
   const http = new PublicJsonHttpClient({
     maxAttempts: 3,
     baseRetryDelayMs: 100,
+    random: () => 0.999999,
     sleep: async ms => { delays.push(ms); },
     fetchImpl: async () => {
       calls += 1;
@@ -194,7 +195,7 @@ test("HTTP 429 respects Retry-After within the configured safety cap", async () 
   assert.deepEqual(delays, [1_000]);
 });
 
-test("HTTP 418 is not retried and permanent 4xx failures are surfaced", async () => {
+test("HTTP 418 is not retried, opens a ban cooldown and blocks further requests", async () => {
   let calls = 0;
   const http = new PublicJsonHttpClient({
     maxAttempts: 4,
@@ -206,9 +207,14 @@ test("HTTP 418 is not retried and permanent 4xx failures are surfaced", async ()
 
   await assert.rejects(
     () => http.getJson("https://example.exchange", "/public/info"),
-    error => error instanceof PublicRestError && error.kind === "http_status" && error.status === 418
+    error => error instanceof PublicRestError && error.kind === "access_blocked" && error.status === 418
   );
   assert.equal(calls, 1);
+  await assert.rejects(
+    () => http.getJson("https://example.exchange", "/public/info"),
+    error => error instanceof PublicRestError && error.kind === "circuit_open"
+  );
+  assert.equal(calls, 1, "no request may be sent during the ban cooldown");
 });
 
 test("client rejects insecure, credential-bearing and cross-origin request URLs", async () => {
