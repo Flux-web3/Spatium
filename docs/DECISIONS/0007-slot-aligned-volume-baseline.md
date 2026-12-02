@@ -26,7 +26,7 @@ The approved primary statistic is the arithmetic mean of eligible, completed quo
 - Tests prove that a recurring 14:00 UTC session spike has RVOL 1 against aligned slots but more than 3 against the unaligned seven-day control.
 - No RVOL threshold, S01 rule or anomaly alert is implemented. Issue #1 remains open for the minimum sample count, partial-window policy, maintenance-window handling and launch timeframes.
 
-## Amendment (2 December 2026): policy framework `vie-baseline-policy-v2` (PR #17, not merged)
+## Amendment (2 December 2026): policy framework `vie-baseline-policy-v2` (PR #17, merged as `ab740a0`)
 
 Details: [VIE-001-BASELINE-POLICY.md](../VIE-001-BASELINE-POLICY.md).
 
