@@ -1,6 +1,6 @@
 # ADR-0006: Typed, append-only signal lifecycle (VIE-005)
 
-**Status:** Implemented, tested and merged into `main` via PR #10 on 2 December 2026; owner review and lifecycle-integrity follow-up remain open
+**Status:** Implemented, tested and merged into `main` via PR #10 on 2 December 2026. The lifecycle-integrity amendment below is implemented and tested locally on PR #16 (not merged); owner review remains open
 **Date:** 2026-12-01
 **Issue:** [VIE-005 #8](https://github.com/Flux-web3/VIE-MAVI/issues/8)
 
@@ -32,3 +32,14 @@ Trend strategies need trailing stops, rule-based exits and optional partial exit
 - Initial and trailing stop hits, rule exits, expiries and partial exits are separately countable, so stop-loss statistics are no longer polluted by rule exits.
 - Corrections must be new signals or new events; history is never rewritten. A replay that would produce different past events (e.g. after a historical candle backfill) is refused and surfaced as a processing failure.
 - Migration 004's down script is lossy: it deletes typed and non-mapping signals.
+
+## Amendment (2 December 2026): VIE-005 integrity — migration 008, PR #16 (not merged)
+
+Details: [VIE-005-LIFECYCLE-INTEGRITY.md](../VIE-005-LIFECYCLE-INTEGRITY.md).
+
+The audit confirmed the domain reducer. It found that issuance replay compared only part of the issuance, that series identity was not checked, that concurrent issuance raced, and that the database enforced only payload shape, sequence and terminal state. Decisions:
+
+8. **Issuance identity is a complete fingerprint.** SHA-256 over canonical JSON of every domain issuance field (exact decimals) and the persistence context (series, record class, research run, evidence, source references), stored once in `signals.issuance_fingerprint`. Replay with the same fingerprint returns the existing signal and writes nothing; any difference is a typed conflict (`issuance_conflict`). The declared venue, product, symbol and timeframe must equal the referenced candle series before anything is written (`series_identity_mismatch`). Issuance is serialised per key with a transaction-scoped advisory lock. Pre-008 rows get a fingerprint only after a replay is proven equivalent to the reconstructed stored issuance; nothing is backfilled or invented.
+9. **The database enforces the lifecycle contract, not just its shape.** Each typed event is validated against the state rebuilt from the append-only history (not against the mutable projection), with the same rules as the reducer (table in the integrity document). The projection is reconciled with the history by deferred constraint triggers at COMMIT, so the event-plus-projection transaction of the repository is unchanged while direct SQL writes that desynchronise them fail.
+10. **No history is rewritten.** Migration 008 refuses to install if existing history violates the contract, rather than correcting it.
+
