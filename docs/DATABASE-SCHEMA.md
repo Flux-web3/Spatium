@@ -240,10 +240,10 @@ Merged into `main` via PR #17 (`ab740a0`) on 2 December 2026; not deployed. Desi
 
 ## Still outstanding
 
-- Outbox claim/send/retry worker (no notifications are sent).
-- VIE-001 owner decision on baseline parameters (implementation uses provisional, versioned values; issue #1). The legacy `baseline_snapshots` table is unused by the slot-aligned implementation.
+- VIE-001 owner decision on baseline parameters (implementation uses provisional, versioned values; issue #1). The legacy `baseline_snapshots` table is unused by the current slot-aligned implementation.
 - Approved retention periods (the engine and a draft policy exist; every period is an open owner/provider decision).
-- A production backup destination, KMS and backup image; a managed-provider restore test (local restore tests pass).
+- A production backup destination, KMS and production backup image; a managed-provider restore test (local restore tests pass).
 - Production database provisioning and private network/security verification.
+- Telegram activation: the outbox claim/send/retry service and typed send-only adapter are implemented and tested, but delivery is disabled; no token/recipient is configured and no message has been sent.
 
 See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).
