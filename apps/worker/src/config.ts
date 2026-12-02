@@ -44,6 +44,8 @@ export interface ResearchConfig {
   readonly s05ConfigPath: string | null;
   readonly costs: { readonly feeBpsPerSide: string; readonly halfSpreadBps: string; readonly slippageBpsPerSide: string; readonly label: string } | null;
   readonly fillLatencyMs: number;
+  /** VIE-004: run a durable report-scheduler pass each research cycle (default off). */
+  readonly reportsEnabled: boolean;
 }
 
 function bps(env: Env, name: string): string | null {
@@ -71,7 +73,8 @@ function loadResearchConfig(env: Env): ResearchConfig {
     forwardStartMs,
     s05ConfigPath: env.VIE_S05_CONFIG_PATH === undefined || env.VIE_S05_CONFIG_PATH === "" ? null : env.VIE_S05_CONFIG_PATH,
     costs: given === 3 ? { feeBpsPerSide: fee as string, halfSpreadBps: spread as string, slippageBpsPerSide: slip as string, label: env.VIE_COST_LABEL ?? "operator-declared assumption" } : null,
-    fillLatencyMs: integer(env, "VIE_FILL_LATENCY_MS", 60_000, 0, 3_600_000)
+    fillLatencyMs: integer(env, "VIE_FILL_LATENCY_MS", 60_000, 0, 3_600_000),
+    reportsEnabled: env.VIE_REPORTS_ENABLED === "true"
   };
 }
 

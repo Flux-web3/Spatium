@@ -97,6 +97,13 @@ export type SignalEvent =
       readonly stopPrice: string;
       readonly fillPrice: string;
       readonly quantity: string;
+      /**
+       * Execution reference when it differs from the stop: a candle that
+       * gaps through the stop executes from its (lower) open. Present only
+       * in that case (then strictly below the stop); absent means the
+       * reference is the stop price itself.
+       */
+      readonly referencePrice?: string;
     })
   | (EventBase & {
       readonly type: "rule_exit";
@@ -344,8 +351,17 @@ export function applySignalEvent(view: SignalLifecycleView, event: SignalEvent):
       if (decCmp(event.fillPrice, event.stopPrice) > 0) {
         throw new SignalLifecycleError("invalid_fill", "A long stop fill cannot be better than the stop price.");
       }
+      if (event.referencePrice !== undefined) {
+        positive(event.referencePrice, "referencePrice");
+        if (decCmp(event.referencePrice, event.stopPrice) >= 0) {
+          throw new SignalLifecycleError("invalid_fill", "A gap reference must be strictly below the stop; omit it otherwise.");
+        }
+        if (decCmp(event.fillPrice, event.referencePrice) > 0) {
+          throw new SignalLifecycleError("invalid_fill", "A long stop fill cannot be better than its execution reference.");
+        }
+      }
       assertFinalQuantity(view, event.quantity);
-      return terminalExit(base, view, event, "stopped", event.stopKind + "_stop_hit", event.stopPrice);
+      return terminalExit(base, view, event, "stopped", event.stopKind + "_stop_hit", event.referencePrice ?? event.stopPrice);
     }
     case "rule_exit": {
       requireState(view, ["active"], event.type);

@@ -1,10 +1,22 @@
-import type { BaselineObservation, SimulatedTrade, ReplayResult, MetricsSummary, S05Config } from "@vie-mavi/research";
+import { hashObject, type BaselineObservation, type SimulatedTrade, type ReplayResult, type MetricsSummary, type S05Config } from "@vie-mavi/research";
 import type pg from "pg";
 import type { CandleSeriesRecord } from "./candle-repository.js";
 import { fromMs, type Database } from "./database.js";
 import { SignalLifecycleRepository } from "./signal-repository.js";
 
-export const SIMULATION_VERSION = "vie-shadow-sim-v1";
+/**
+ * vie-shadow-sim-v2: net results only when complete (perpetual funding
+ * required), gap-through-stop execution reference, content-hash conflict
+ * detection. v1 rows remain as stored.
+ */
+export const SIMULATION_VERSION = "vie-shadow-sim-v2";
+
+export class SimulationConflictError extends Error {
+  public constructor(message: string) {
+    super(message);
+    this.name = "SimulationConflictError";
+  }
+}
 
 export type RunKind = "backtest" | "walk_forward_test" | "walk_forward_train" | "forward_shadow";
 
@@ -37,15 +49,17 @@ export async function ensureS05StrategyVersion(signals: SignalLifecycleRepositor
 }
 
 export async function insertSimulation(client: pg.PoolClient, trade: SimulatedTrade, signalUuid: string, researchRunId: string | null, lifecycleSequence: number, cutoffMs: number): Promise<"inserted" | "identical"> {
+  const contentHash = hashObject(trade);
   const result = await client.query<{ simulation_id: string }>(
     `INSERT INTO vie.signal_simulation_runs (
        signal_id, research_run_id, simulation_version, lifecycle_sequence, cutoff_at, status, lifecycle_state, exit_reason,
        product_type, quantity, closed_quantity, remaining_quantity, entry_at, entry_reference_price, entry_fill_price,
        entry_notional, realized_gross_pnl, realized_net_pnl, fees, spread_cost, slippage_cost, funding_status, funding_cost,
        mark_price, mark_at, unrealized_gross_pnl, unrealized_net_pnl, gross_return, net_return, holding_ms,
-       max_favorable_excursion, max_adverse_excursion, leverage, cost_model_version, fill_model_version, flags
+       max_favorable_excursion, max_adverse_excursion, leverage, cost_model_version, fill_model_version, flags,
+       content_hash, net_completeness
      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-       $24, $25, $26, $27, $28, $29, $30, $31, $32, $33::jsonb, $34, $35, $36::jsonb)
+       $24, $25, $26, $27, $28, $29, $30, $31, $32, $33::jsonb, $34, $35, $36::jsonb, $37, $38)
      ON CONFLICT (signal_id, simulation_version, lifecycle_sequence, cutoff_at) DO NOTHING
      RETURNING simulation_id`,
     [signalUuid, researchRunId, SIMULATION_VERSION, lifecycleSequence, new Date(cutoffMs), trade.status, trade.lifecycleState,
@@ -54,10 +68,21 @@ export async function insertSimulation(client: pg.PoolClient, trade: SimulatedTr
       trade.spreadCost, trade.slippageCost, trade.fundingStatus, trade.fundingCost, trade.markPrice, fromMs(trade.markTimeMs),
       trade.unrealizedGrossPnl, trade.unrealizedNetPnl, trade.grossReturn, trade.netReturn, trade.holdingMs,
       trade.maxFavorableExcursion, trade.maxAdverseExcursion, trade.leverage === null ? null : JSON.stringify(trade.leverage),
-      trade.costModelVersion, trade.fillModelVersion, JSON.stringify(trade.flags)]
+      trade.costModelVersion, trade.fillModelVersion, JSON.stringify(trade.flags), contentHash, trade.netCompleteness]
   );
   const simulationId = result.rows[0]?.simulation_id;
-  if (simulationId === undefined) return "identical";
+  if (simulationId === undefined) {
+    // Same key already stored: it must be the same simulation, never a silently ignored different one.
+    const stored = await client.query<{ content_hash: string | null }>(
+      `SELECT content_hash FROM vie.signal_simulation_runs
+        WHERE signal_id = $1 AND simulation_version = $2 AND lifecycle_sequence = $3 AND cutoff_at = $4`,
+      [signalUuid, SIMULATION_VERSION, lifecycleSequence, new Date(cutoffMs)]
+    );
+    if (stored.rows[0]?.content_hash !== contentHash) {
+      throw new SimulationConflictError("A different simulation is already stored for " + trade.signalId + " at sequence " + lifecycleSequence + ".");
+    }
+    return "identical";
+  }
   for (const [index, leg] of trade.legs.entries()) {
     await client.query(
       `INSERT INTO vie.signal_simulation_legs (simulation_id, leg_no, kind, event_key, occurred_at, quantity, reference_price,

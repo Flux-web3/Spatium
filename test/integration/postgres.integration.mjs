@@ -45,7 +45,7 @@ const db = new Database({ connectionString: url, sslMode: "disable", maxConnecti
 test.after(async () => { await db.close(); });
 
 async function freshSchema() {
-  await db.query("DROP SCHEMA IF EXISTS vie CASCADE");
+  await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   return applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
 }
 
@@ -81,7 +81,7 @@ async function activeSpotMapping(registry, { symbol = "BTCUSDT", now = Date.now(
 }
 
 test("migration runner applies all migrations, is idempotent and detects edited migrations", async () => {
-  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine"];
+  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting"];
   const report = await freshSchema();
   assert.deepEqual(report.applied, all);
   const again = await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));

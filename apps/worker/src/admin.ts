@@ -15,6 +15,9 @@ import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vi
 import { loadConfig, type WorkerConfig } from "./config.js";
 import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
+import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
+import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
+import { CANONICAL_BENCHMARK_POLICY_DRAFT, PERIOD_KINDS, parsePeriod, validateBenchmarkPolicy, type BenchmarkPolicy, type PeriodKind } from "@vie-mavi/performance";
 import {
   costModelFrom,
   createCandleClient,
@@ -63,6 +66,20 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
               --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n>
   research:report --run-key <key>
   forward:run [--series-id <id>]
+
+VIE-004 performance (SHADOW / SIMULATED; nothing is published or scheduled unless run here)
+  policy:draft                              Print the canonical benchmark policy draft (owner values null)
+  policy:register --file <policy.json>      Register an immutable policy version (validated; 25x refused)
+  policy:list
+  reports:generate --kind <daily|iso_week|month|quarter|year> --label <label> [--as-of <iso>] [--reason <text>] [--test-policy-file <json>]
+  reports:schedule [--as-of <iso>] [--kinds month,year] [--test-policy-file <json>]   One durable scheduler pass (catch-up included)
+  reports:status [--status pending|running|completed|failed]
+  reports:history --kind <k> --label <l> [--policy <id@version>]
+  portfolio:reconcile --run-key <key>
+  publication:build --mode <production|test_demo> [--as-of <iso>] [--test-policy-file <json>]
+  viewer:grant --label <text> --days <1-365>      Prints the token ONCE
+  viewer:revoke --grant-id <id> --reason <text>
+  viewer:list
 `;
 
 function parseArgs(argv: readonly string[]): { command: string; flags: Map<string, string> } {
@@ -353,10 +370,93 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       print({ results: out, health: health.snapshot(Date.now()).components });
       return;
     }
+    case "policy:draft":
+      print(CANONICAL_BENCHMARK_POLICY_DRAFT);
+      return;
+    case "policy:register": {
+      const policy = validateBenchmarkPolicy(JSON.parse(readFileSync(required(flags, "file"), "utf8")) as BenchmarkPolicy);
+      if (policy.purpose === "test_only" && process.env.VIE_ENVIRONMENT === "production") throw new Error("Test-only policies cannot be registered in production.");
+      print({ policy: policy.policyId + "@" + policy.version, status: await new BenchmarkPolicyRepository(db).register(policy, actor) });
+      return;
+    }
+    case "policy:list":
+      print({ policies: await new BenchmarkPolicyRepository(db).list() });
+      return;
+    case "reports:generate": {
+      const kind = periodKindOf(required(flags, "kind"));
+      const asOf = flags.has("as-of") ? isoMs(required(flags, "as-of"), "--as-of") : now;
+      const generated = await generateReport(performanceContext(config, db, flags), parsePeriod(kind, required(flags, "label")), asOf, undefined, flags.get("reason"));
+      print({ snapshotId: generated.snapshotId, revision: generated.revision, status: generated.status, portfolio: generated.portfolioStatus,
+        partial: generated.built.content.partial, limitations: generated.built.content.limitations, label: generated.built.content.label });
+      return;
+    }
+    case "reports:schedule": {
+      const asOf = flags.has("as-of") ? isoMs(required(flags, "as-of"), "--as-of") : now;
+      const kinds = flags.has("kinds") ? required(flags, "kinds").split(",").map(periodKindOf) : PERIOD_KINDS;
+      print(await runReportSchedulerPass(performanceContext(config, db, flags), { asOfMs: asOf, owner: actor + ":" + process.pid, kinds }));
+      return;
+    }
+    case "reports:status": {
+      const status = flags.get("status");
+      if (status !== undefined && !["pending", "running", "completed", "failed"].includes(status)) throw new Error("Invalid --status.");
+      print({ jobs: await new ReportJobRepository(db).list(status as "pending" | undefined) });
+      return;
+    }
+    case "reports:history": {
+      const policy = (flags.get("policy") ?? CANONICAL_BENCHMARK_POLICY_DRAFT.policyId + "@" + CANONICAL_BENCHMARK_POLICY_DRAFT.version).split("@");
+      if (policy.length !== 2) throw new Error("--policy must be id@version.");
+      const key = reportKeyOf("forward_shadow", periodKindOf(required(flags, "kind")), required(flags, "label"), { policyId: policy[0]!, version: policy[1]! });
+      print({ reportKey: key, revisions: await new ReportRepository(db).history(key) });
+      return;
+    }
+    case "portfolio:reconcile": {
+      const run = (await db.query<{ run_id: string }>("SELECT run_id FROM vie.portfolio_runs WHERE run_key = $1", [required(flags, "run-key")])).rows[0];
+      if (run === undefined) throw new Error("Unknown portfolio run.");
+      print({ checks: await new PortfolioRepository(db).reconciliation(run.run_id) });
+      return;
+    }
+    case "publication:build": {
+      const mode = required(flags, "mode");
+      if (mode !== "production" && mode !== "test_demo") throw new Error("--mode must be production or test_demo.");
+      const asOf = flags.has("as-of") ? isoMs(required(flags, "as-of"), "--as-of") : now;
+      print(await buildPublication(performanceContext(config, db, flags), mode, asOf, actor));
+      return;
+    }
+    case "viewer:grant": {
+      const days = Number(required(flags, "days"));
+      if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error("--days must be an integer from 1 to 365.");
+      const grant = await new ViewerAccessRepository(db).grant(required(flags, "label"), now + days * 86_400_000, actor);
+      print({ ...grant, note: "Store this token now; only its SHA-256 is kept and it cannot be shown again." });
+      return;
+    }
+    case "viewer:revoke":
+      print({ revoked: await new ViewerAccessRepository(db).revoke(required(flags, "grant-id"), required(flags, "reason")) });
+      return;
+    case "viewer:list":
+      print({ grants: await new ViewerAccessRepository(db).list() });
+      return;
     default:
       process.stdout.write(USAGE);
       if (command !== "help") process.exitCode = 2;
   }
+}
+
+function periodKindOf(value: string): PeriodKind {
+  if (!(PERIOD_KINDS as readonly string[]).includes(value)) throw new Error("--kind must be one of " + PERIOD_KINDS.join(", ") + ".");
+  return value as PeriodKind;
+}
+
+/** Official policy by default; a test-only policy file is accepted outside production only. */
+function performanceContext(config: WorkerConfig, db: Database, flags: Map<string, string>): PerformanceContext {
+  const testFile = flags.get("test-policy-file");
+  let policy: PolicySelection = { mode: "official", policyId: process.env.VIE_BENCHMARK_POLICY_ID ?? CANONICAL_BENCHMARK_POLICY_DRAFT.policyId };
+  if (testFile !== undefined) {
+    if (process.env.VIE_ENVIRONMENT === "production") throw new Error("--test-policy-file is refused in production.");
+    const test = validateBenchmarkPolicy(JSON.parse(readFileSync(testFile, "utf8")) as BenchmarkPolicy);
+    if (test.purpose !== "test_only") throw new Error("--test-policy-file must contain a test_only policy.");
+    policy = { mode: "test", policy: test };
+  }
+  return { db, costs: costModelFrom(config.research.costs), fillModelVersion: fillModelFrom(config).version, policy };
 }
 
 async function main(): Promise<void> {

@@ -41,7 +41,10 @@ export function eventPayload(event: SignalEvent): Record<string, string> {
     case "partial_exit":
       return { quantity: event.quantity, remaining_quantity: event.remainingQuantity, reference_price: event.referencePrice, fill_price: event.fillPrice, reason: event.reason };
     case "stop_hit":
-      return { stop_kind: event.stopKind, stop_price: event.stopPrice, fill_price: event.fillPrice, quantity: event.quantity };
+      return {
+        stop_kind: event.stopKind, stop_price: event.stopPrice, fill_price: event.fillPrice, quantity: event.quantity,
+        ...(event.referencePrice === undefined ? {} : { reference_price: event.referencePrice })
+      };
     case "rule_exit":
       return { reason: event.reason, reference_price: event.referencePrice, fill_price: event.fillPrice, quantity: event.quantity };
     case "expired":
@@ -76,7 +79,10 @@ export function eventFromRow(row: EventRow): SignalEvent {
     case "partial_exit":
       return { ...base, type: "partial_exit", quantity: p.quantity!, remainingQuantity: p.remaining_quantity!, referencePrice: p.reference_price!, fillPrice: p.fill_price!, reason: p.reason! };
     case "stop_hit":
-      return { ...base, type: "stop_hit", stopKind: p.stop_kind as "initial" | "trailing", stopPrice: p.stop_price!, fillPrice: p.fill_price!, quantity: p.quantity! };
+      return {
+        ...base, type: "stop_hit", stopKind: p.stop_kind as "initial" | "trailing", stopPrice: p.stop_price!, fillPrice: p.fill_price!, quantity: p.quantity!,
+        ...(p.reference_price === undefined ? {} : { referencePrice: p.reference_price })
+      };
     case "rule_exit":
       return { ...base, type: "rule_exit", reason: p.reason!, referencePrice: p.reference_price!, fillPrice: p.fill_price!, quantity: p.quantity! };
     case "expired":
@@ -104,6 +110,36 @@ interface SignalRow {
   signal_quantity: string;
   entry_deadline: Date;
   data_snapshot_ref: string;
+}
+
+/** Stored typed-signal row → domain issuance. */
+function issuanceFromRow(row: SignalRow): SignalIssuance {
+  return {
+    signalId: row.deduplication_key,
+    strategyId: row.strategy_id,
+    strategyVersion: row.strategy_version,
+    configHash: row.config_hash,
+    venue: row.venue,
+    productType: row.product_type,
+    symbol: row.symbol,
+    timeframe: row.timeframe,
+    direction: row.direction,
+    issuedAtMs: row.issued_at.getTime(),
+    sourceCandleOpenTimeMs: row.source_candle_open_time.getTime(),
+    entryReferencePrice: dec(row.entry_price),
+    initialStopPrice: dec(row.stop_price),
+    quantity: dec(row.signal_quantity),
+    entryDeadlineMs: row.entry_deadline.getTime(),
+    dataSnapshotRef: row.data_snapshot_ref
+  };
+}
+
+export interface StoredSignal {
+  readonly signalUuid: string;
+  readonly seriesId: string;
+  readonly sourceKind: string;
+  readonly issuance: SignalIssuance;
+  readonly events: readonly SignalEvent[];
 }
 
 /**
@@ -198,30 +234,48 @@ export class SignalLifecycleRepository {
     );
     const row = result.rows[0];
     if (row === undefined) throw new SignalConflictError("Unknown typed signal " + signalKey);
-    const issuance: SignalIssuance = {
-      signalId: row.deduplication_key,
-      strategyId: row.strategy_id,
-      strategyVersion: row.strategy_version,
-      configHash: row.config_hash,
-      venue: row.venue,
-      productType: row.product_type,
-      symbol: row.symbol,
-      timeframe: row.timeframe,
-      direction: row.direction,
-      issuedAtMs: row.issued_at.getTime(),
-      sourceCandleOpenTimeMs: row.source_candle_open_time.getTime(),
-      entryReferencePrice: dec(row.entry_price),
-      initialStopPrice: dec(row.stop_price),
-      quantity: dec(row.signal_quantity),
-      entryDeadlineMs: row.entry_deadline.getTime(),
-      dataSnapshotRef: row.data_snapshot_ref
-    };
+    const issuance = issuanceFromRow(row);
     const events = await c.query<EventRow>(
       `SELECT event_type, event_key, sequence_no, event_time, source_candle_open_time, event_payload
        FROM vie.signal_events WHERE signal_id = $1 AND sequence_no IS NOT NULL ORDER BY sequence_no`,
       [row.signal_id]
     );
     return { uuid: row.signal_id, issuance, events: events.rows.map(eventFromRow) };
+  }
+
+  /**
+   * Every typed signal of a record class with its ordered events and series
+   * provenance (bulk, deterministic order: issue time, then signal key).
+   */
+  public async loadAll(recordClass: "forward_shadow" | "backtest", issuedBeforeMs?: number): Promise<readonly StoredSignal[]> {
+    const signals = await this.db.query<SignalRow & { series_id: string; source_kind: string }>(
+      `SELECT s.signal_id, s.deduplication_key, s.strategy_id, s.strategy_version, s.config_hash, cs.venue, cs.product_type,
+              cs.symbol, cs.timeframe, s.direction, s.issued_at, s.source_candle_open_time, s.entry_price::text,
+              s.stop_price::text, s.signal_quantity::text, s.entry_deadline, s.data_snapshot_ref, cs.series_id, cs.source_kind
+       FROM vie.signals s JOIN vie.candle_series cs ON cs.series_id = s.candle_series_id
+       WHERE s.record_class = $1 AND s.lifecycle_version IS NOT NULL AND ($2::timestamptz IS NULL OR s.issued_at < $2)
+       ORDER BY s.issued_at, s.deduplication_key`,
+      [recordClass, issuedBeforeMs === undefined ? null : new Date(issuedBeforeMs)]
+    );
+    const ids = signals.rows.map(r => r.signal_id);
+    const events = ids.length === 0 ? [] : (await this.db.query<EventRow & { signal_id: string }>(
+      `SELECT signal_id, event_type, event_key, sequence_no, event_time, source_candle_open_time, event_payload
+       FROM vie.signal_events WHERE signal_id = ANY($1::uuid[]) AND sequence_no IS NOT NULL ORDER BY signal_id, sequence_no`,
+      [ids]
+    )).rows;
+    const bySignal = new Map<string, SignalEvent[]>();
+    for (const row of events) {
+      const list = bySignal.get(row.signal_id) ?? [];
+      list.push(eventFromRow(row));
+      bySignal.set(row.signal_id, list);
+    }
+    return signals.rows.map(row => ({
+      signalUuid: row.signal_id,
+      seriesId: row.series_id,
+      sourceKind: row.source_kind,
+      issuance: issuanceFromRow(row),
+      events: bySignal.get(row.signal_id) ?? []
+    }));
   }
 
   /** Rebuild the lifecycle deterministically from the stored issuance and events. */

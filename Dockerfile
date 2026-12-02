@@ -8,6 +8,8 @@ COPY packages/exchange-adapters/package.json packages/exchange-adapters/package.
 COPY packages/ingestion/package.json packages/ingestion/package.json
 COPY packages/persistence/package.json packages/persistence/package.json
 COPY packages/research/package.json packages/research/package.json
+COPY packages/performance/package.json packages/performance/package.json
+COPY apps/publication/package.json apps/publication/package.json
 RUN npm ci
 
 COPY tsconfig.base.json ./
@@ -23,12 +25,18 @@ COPY packages/persistence/tsconfig.json packages/persistence/tsconfig.json
 COPY packages/persistence/src packages/persistence/src
 COPY packages/research/tsconfig.json packages/research/tsconfig.json
 COPY packages/research/src packages/research/src
+COPY packages/performance/tsconfig.json packages/performance/tsconfig.json
+COPY packages/performance/src packages/performance/src
+COPY apps/publication/tsconfig.json apps/publication/tsconfig.json
+COPY apps/publication/src apps/publication/src
 
 RUN npm run build && npm prune --omit=dev
 
 FROM node:26-bookworm-slim AS runtime
 ENV NODE_ENV=production
 # Safe by default: no exchange connections or database writes unless VIE_MODE=ingest or research.
+# The read-only publication service (apps/publication/dist/main.js) refuses to start unless
+# VIE_PUBLICATION_ENABLED=true; it is not the default command and is not deployed.
 ENV VIE_MODE=safe
 WORKDIR /app
 
@@ -46,6 +54,10 @@ COPY --from=build --chown=node:node /app/packages/persistence/package.json ./pac
 COPY --from=build --chown=node:node /app/packages/persistence/dist ./packages/persistence/dist
 COPY --from=build --chown=node:node /app/packages/research/package.json ./packages/research/package.json
 COPY --from=build --chown=node:node /app/packages/research/dist ./packages/research/dist
+COPY --from=build --chown=node:node /app/packages/performance/package.json ./packages/performance/package.json
+COPY --from=build --chown=node:node /app/packages/performance/dist ./packages/performance/dist
+COPY --from=build --chown=node:node /app/apps/publication/package.json ./apps/publication/package.json
+COPY --from=build --chown=node:node /app/apps/publication/dist ./apps/publication/dist
 COPY --chown=node:node db/migrations ./db/migrations
 
 USER node

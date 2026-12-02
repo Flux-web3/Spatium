@@ -42,6 +42,8 @@
 | `VIE_FILL_LATENCY_MS` | no | 60000 | Decision-to-observable latency in the fill model |
 | `VIE_COST_FEE_BPS`, `VIE_COST_HALF_SPREAD_BPS`, `VIE_COST_SLIPPAGE_BPS` | no (all or none) | — | Explicit cost assumptions. Without them, ledgers are gross-only (net = null), never zero-cost |
 | `VIE_COST_LABEL` | no | `operator-declared assumption` | Cost source label stored with every simulation |
+| `VIE_REPORTS_ENABLED` | no | `false` | Run one durable report-scheduler pass per research cycle |
+| `VIE_BENCHMARK_POLICY_ID` | no | `vie-benchmark` | Official benchmark policy id (latest approved version in force per period; otherwise the canonical draft → `not_configured`) |
 
 ## Research mode (public OHLCV, S05 research, forward shadow)
 
@@ -74,6 +76,64 @@ Every result carries its sample-size label. Fewer than 30 completed trades is `s
 
 Alert on: `candles:*` failing or stale, rising missing-candle or conflict counts, `signals:*` processing failures (e.g. a refused conflicting replay after a historical backfill), and `research_cycle` failures.
 
+## Performance reports and publication (VIE-004)
+
+Design: [VIE-004-PORTFOLIO-REPORTING.md](VIE-004-PORTFOLIO-REPORTING.md). All output is SHADOW / SIMULATED. Nothing is scheduled, published or served unless an operator runs it.
+
+### Benchmark policy
+
+- `policy:draft` prints the canonical draft; every owner value is `null`.
+- To approve, the owner fills **every** value and sets `status: "approved"`, `approval: {approvedBy, approvedAtMs}` and `effectiveFromMs` under a **new** `version`. Then run `policy:register --file <json>`. Versions are immutable.
+- `policy:list` shows every version.
+- Until an approved version is in force for a period, that period's portfolio is `not_configured` (no monetary figures).
+- Test-only policies (`purpose: "test_only"`, `status: "test_fixture"`) are refused in production (`VIE_ENVIRONMENT=production`). They are accepted only through `--test-policy-file` outside production.
+
+### Reports
+
+- `reports:generate --kind month --label 2026-11 [--as-of <iso>] [--reason <text>]`: one period. Identical inputs return the existing snapshot; changed inputs create a new revision with the reason.
+- `reports:schedule [--as-of <iso>] [--kinds month,year]`: one durable pass that creates jobs for every completed period since the first forward-shadow signal and runs them. It is safe to run repeatedly and concurrently (advisory lock + leases); failed jobs are retried on later passes up to 3 attempts.
+- `reports:status [--status failed]`: job state and last errors.
+- `reports:history --kind month --label 2026-11 [--policy id@version]`: revision lineage.
+- `portfolio:reconcile --run-key <key>`: SQL reconciliation checks.
+- `VIE_REPORTS_ENABLED=true` makes `VIE_MODE=research` run one scheduler pass per cycle (health component `reports`).
+
+Alert on `reports` degraded, any `failed` job, or reconciliation failures.
+
+### Publication
+
+1. `publication:build --mode production|test_demo [--as-of <iso>]` writes a sanitized publication and makes it current; identical content is a no-op.
+   - **Production refuses synthetic or imported data and test-only policies.** Data counts as exchange data only if every candle came from an official kline endpoint.
+   - `test_demo` labels every record TEST / SYNTHETIC DATA.
+2. Viewer access:
+   - `viewer:grant --label <who> --days <1-365>` prints the token **once**; only its SHA-256 is stored.
+   - `viewer:revoke --grant-id <id> --reason <text>` revokes it permanently.
+   - `viewer:list` never shows tokens.
+3. Reader database role, if the migration user lacked CREATEROLE (an administrator runs this once):
+   ```sql
+   CREATE ROLE vie_publication_reader NOLOGIN;
+   GRANT USAGE ON SCHEMA vie_pub TO vie_publication_reader;
+   GRANT SELECT ON vie_pub.v_signals, vie_pub.v_snapshots, vie_pub.v_methodology, vie_pub.v_status TO vie_publication_reader;
+   GRANT EXECUTE ON FUNCTION vie_pub.viewer_token_valid(TEXT) TO vie_publication_reader;
+   CREATE ROLE vie_publication_login LOGIN PASSWORD '<secret from the secret store>' IN ROLE vie_publication_reader;
+   ```
+4. Publication service (`node apps/publication/dist/main.js`). **Not deployed; enable only after the ADR-0009 decisions.**
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VIE_PUBLICATION_ENABLED` | — (refuses to start) | Must be `true` |
+| `VIE_PUBLICATION_DATABASE_URL` | — | Connection as the **reader login role** (secret) |
+| `VIE_DATABASE_SSL_MODE` | — | `verify-full` required in production |
+| `VIE_PUBLICATION_ENVIRONMENT` | `production` | `production`, `development` or `test` |
+| `VIE_PUBLICATION_AUTH` | `database_viewer_grants` | `static_test_token` only outside production, with `VIE_PUBLICATION_TEST_TOKEN` (≥ 32 chars) |
+| `VIE_PUBLICATION_HOST` / `VIE_PUBLICATION_PORT` | `127.0.0.1` / `8088` | Bind address |
+| `VIE_PUBLICATION_RATE_LIMIT_PER_MINUTE` | 120 | Per client address |
+
+The service exposes only GET/HEAD `/`, `/assets/*` and `/api/v1/*`. Put TLS termination in front of it.
+
+### Database reset (disposable databases only)
+
+`DROP SCHEMA vie_pub CASCADE; DROP SCHEMA vie CASCADE;`. Both schemas must go; migration 005's down script is lossy.
+
 ## Database provisioning (when approved)
 
 1. Provision managed PostgreSQL 17 in the same region as the worker. Enable automated daily backups and point-in-time recovery if the plan offers it.
@@ -86,6 +146,7 @@ Down migrations are lossy and intended for disposable databases only.
 
 ## Backup and restoration requirements
 
+- **Performance records:** `benchmark_policies`, `portfolio_*`, `report_snapshots`, `publication_runs` and `vie_pub.*` are append-only evidence; `report_jobs` and `viewer_access_grants` are operational state that must be backed up with them.
 - **Research records:** `market_candles`, `candle_conflicts`, `research_runs`, `strategy_evaluations`, `signals`/`signal_events` and `signal_simulation_*` are append-only evidence. Losing forward-shadow records loses the forward track record, which cannot be regenerated after the fact without look-ahead.
 - **What matters:** `vie.venue_instrument_mappings`, `provider_entitlements`, `instrument_metadata_snapshots` and `audit_events` (governance evidence); `market_aggregates_1m`, `ingestion_gaps` and `ingestion_checkpoints` (market history and its coverage). Losing aggregates loses history that public REST can only partially rebuild: Binance USDⓈ-M aggTrades covers 48 h, and Bybit recent-trade only the latest trades.
 - **Minimum:** daily automated backups retained ≥ 7 days; point-in-time recovery where available.

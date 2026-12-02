@@ -19,7 +19,7 @@ test.after(async () => { await db.close(); });
 const all = candlesFromCloses(trendCloses());
 
 async function setup(count) {
-  await db.query("DROP SCHEMA IF EXISTS vie CASCADE");
+  await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
   const repo = new CandleRepository(db);
   const record = await repo.ensureSeries(series(), "exchange_rest", "binance", "https://api.binance.com/api/v3/klines");

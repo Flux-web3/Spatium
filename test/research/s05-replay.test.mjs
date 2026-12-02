@@ -123,7 +123,17 @@ test("spot has no funding; perpetual funding is never fabricated", () => {
   const fundedTrade = funded.trades.find(t => t.status === "closed");
   assert.ok(Number(fundedTrade.fundingCost) > 0);
   reconcileTrade(fundedTrade);
-  assert.ok(Number(fundedTrade.realizedNetPnl) < Number(trade.realizedNetPnl));
+  // Missing funding is never zero: no net result without funding (defect fixed in vie-shadow-sim-v2).
+  assert.equal(trade.netCompleteness, "funding_missing");
+  assert.equal(trade.realizedNetPnl, null);
+  assert.equal(trade.netReturn, null);
+  assert.ok(trade.flags.includes("net_unavailable_funding_missing"));
+  assert.equal(summarizeTrades(perp.trades, window.startMs, window.endMs).basis, "gross_only");
+  assert.equal(summarizeTrades(perp.trades, window.startMs, window.endMs).expectancy, null, "no net expectancy without funding");
+  // The fills-and-fees-only diagnostic matches across both runs; funding is then the only difference.
+  assert.equal(fundedTrade.netCompleteness, "complete");
+  assert.equal(fundedTrade.realizedNetExcludingFundingPnl, trade.realizedNetExcludingFundingPnl);
+  assert.ok(Number(fundedTrade.realizedNetPnl) < Number(fundedTrade.realizedNetExcludingFundingPnl));
 });
 
 test("realized and unrealized results stay separate; open trades are not counted as completed", () => {

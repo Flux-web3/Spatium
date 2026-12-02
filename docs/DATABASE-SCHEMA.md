@@ -11,7 +11,7 @@ This schema supports SPATIUM's independent, private crypto VIE only. No non-cryp
 
 ## Migrations
 
-- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine` (`db/migrations/*.up.sql`)
+- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting` (`db/migrations/*.up.sql`)
 - Down: reverse order (lossy; disposable databases only)
 - Application runner: `node apps/worker/dist/admin.js migrate` (advisory lock, one transaction per migration, SHA-256 checksums recorded and verified); the worker validates versions/checksums at startup and never migrates implicitly
 - Smoke fixtures: `test/postgres/smoke.sql`, `test/postgres/smoke_003.sql`; runner `test/postgres/validate-migrations.sh`
@@ -127,6 +127,31 @@ Simulation and research records only. No orders, accounts, balances or keys. Des
 | `signal_simulation_runs` / `signal_simulation_legs` | Append-only per-signal shadow ledger revisions and legs (entry, partial, final). CHECKs: quantity conservation per status; Spot funding must be `not_applicable` with no funding amount and no leverage; funding amounts only when funding is `available`; net figures and fees require a cost model; MFE ≥ 0 and MAE ≤ 0. |
 
 **Down migration (lossy):** drops the new tables, view and functions, deletes typed and non-mapping signals and their events, and restores the 003 signal constraints. It is validated by `validate-migrations.sh` (004 up over 001–003 data → down → up → down). Do not apply it to a data-bearing database without an approved backup.
+
+## Migration 005: benchmark portfolio, reports and publication (VIE-004)
+
+Stacked PR on top of PR #10; not merged. Design: [VIE-004-PORTFOLIO-REPORTING.md](VIE-004-PORTFOLIO-REPORTING.md), [ADR-0008](DECISIONS/0008-constrained-benchmark-portfolio.md), [ADR-0009](DECISIONS/0009-read-only-publication-layer.md).
+
+| Object | Role and enforced invariants |
+|---|---|
+| `signal_simulation_runs` (+`content_hash`, `net_completeness`) | vie-shadow-sim-v2. Net results only when complete (`NOT VALID` CHECKs leave v1 rows untouched); perpetual net requires available funding |
+| `signal_events` (+CHECK) | Optional `stop_hit.reference_price` (gap through the stop): positive, below the stop, ≥ the fill |
+| `benchmark_policies` | Immutable versions (append-only). Test-only ⇒ `test_fixture`; approved ⇔ approver + time; document must match its keys; 25x and leverage outside 1–10 refused |
+| `portfolio_runs` | One immutable run per key. Trigger: official runs need an official policy, completed official runs need an approved one, test runs need a test-only policy, policy hash must match. Supersession needs a reason |
+| `portfolio_candidates` | Every candidate's decision; typed rejection reasons; admitted ⇔ position |
+| `portfolio_positions` | Final position state per run. CHECKs: filled ≤ requested, closed + remaining = filled, closed ⇔ remaining 0; Spot has no leverage/margin/funding; perpetual leverage 1–10 with margin and liquidation price |
+| `portfolio_events` | Append-only typed events; trigger enforces contiguous sequence and non-decreasing time; idempotency key unique per run |
+| `portfolio_ledger` | Append-only accounting rows; trigger enforces running cash/reserved balances from the starting capital; CHECKs tie margin and funding cash flows together |
+| `portfolio_valuations` | Marked equity, exposure and margin per valuation time |
+| `vie.portfolio_reconciliation(run)` | Seven SQL checks (accounting identity, running balance, realized vs summary/positions, admissions, exit quantities, open-position margin); run inside the write transaction |
+| `report_snapshots` | Immutable revisions per report key with input/content hashes; trigger: a revision supersedes the latest; revision > 1 needs a reason; labelled SHADOW / SIMULATED |
+| `report_jobs` | Durable scheduling state (status, attempts, last error, lease owner/expiry, last snapshot) |
+| `viewer_access_grants` | SHA-256 token hashes only; expiring; revocable once; never deleted or edited |
+| `publication_runs` | Append-only audit of every publication (mode, as-of, source snapshots, counts, content hash, operator) |
+| schema `vie_pub` | `published_signals`, `published_snapshots`, `published_methodology` (append-only, exact-key allowlist CHECKs, production ⇒ exchange data and official policy only), `current_publication` pointer, views `v_signals`, `v_snapshots`, `v_methodology`, `v_status`, function `viewer_token_valid()` |
+| role `vie_publication_reader` | NOLOGIN; `USAGE` on `vie_pub`, `SELECT` on the four views, `EXECUTE` on the token check. Nothing in `vie`, no writes. Created only when the migration user has CREATEROLE (otherwise skipped with a notice; see OPERATIONS.md) |
+
+**Down migration (lossy):** drops every portfolio, report, job, grant and publication object and the v2 simulation columns; drops the role only if nothing depends on it. Disposable databases only. Resetting a test database now needs `DROP SCHEMA vie_pub CASCADE` as well as `vie`.
 
 ## Still outstanding
 
