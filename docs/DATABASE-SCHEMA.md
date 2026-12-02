@@ -3,7 +3,7 @@
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 
-**Status (2 December 2026):** Migrations 001–007 and the associated TypeScript repository layers are integrated into `main` through PRs #7, #10, #11, #14 and #15. Their PR CI runs passed; the final integrated-main CI run is tracked separately. Migration 008 (VIE-005 lifecycle integrity) was merged via PR #16 (`0b42d32`); migrations 009 (VIE-001 baseline policy) and 010 (S05 experiment registry) are on PR #17 and not merged. No production database exists and nothing is deployed.
+**Status (2 December 2026):** Migrations 001–010 and their associated repository, lifecycle, baseline-policy and research-readiness layers are integrated into `main` through PRs #7, #10, #11, #14, #15, #16 and #17. PR #16 merged as `0b42d32`; PR #17 merged as `ab740a0`. Integrated-main CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) passed, including migration validation and PostgreSQL 17 integration/restart tests. No production database exists and nothing is deployed.
 
 ## Scope
 
@@ -11,10 +11,10 @@ This schema supports SPATIUM's independent, private crypto VIE only. No non-cryp
 
 ## Migrations
 
-- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting`, `006_market_data_qualification`, `007_operational_durability` (`db/migrations/*.up.sql`)
+- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting`, `006_market_data_qualification`, `007_operational_durability`, `008_signal_lifecycle_integrity`, `009_baseline_policy_framework`, `010_s05_research_experiments` (`db/migrations/*.up.sql`)
 - Down: reverse order (lossy; disposable databases only)
 - Application runner: `node apps/worker/dist/admin.js migrate` (advisory lock, one transaction per migration, SHA-256 checksums recorded and verified); the worker validates versions/checksums at startup and never migrates implicitly
-- Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`, `smoke_007.sql`; runner `test/postgres/validate-migrations.sh`
+- Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`, `smoke_007.sql`, `smoke_008.sql`, `smoke_009.sql`, `smoke_010.sql` (where applicable); runner `test/postgres/validate-migrations.sh`
 - Integration tests: `test/integration/*.integration.mjs` (ingestion, research, forward shadow, research CLI) via `test/postgres/run-integration.sh`
 - Namespace: `vie`
 
@@ -216,7 +216,7 @@ Merged into `main` via PR #16 (`0b42d32`) on 2 December 2026; not deployed. Desi
 
 ## Migration 009: VIE-001 baseline policy framework
 
-Branch `feat/spatium-vie001-s05-research-readiness-v1` (PR #17); **not merged**. Design: [VIE-001-BASELINE-POLICY.md](VIE-001-BASELINE-POLICY.md), [ADR-0007](DECISIONS/0007-slot-aligned-volume-baseline.md) (amendment).
+Merged into `main` via PR #17 (`ab740a0`) on 2 December 2026; not deployed. Design: [VIE-001-BASELINE-POLICY.md](VIE-001-BASELINE-POLICY.md), [ADR-0007](DECISIONS/0007-slot-aligned-volume-baseline.md) (amendment).
 
 | Object | Purpose |
 |---|---|
