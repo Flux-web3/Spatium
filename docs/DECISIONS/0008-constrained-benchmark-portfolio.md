@@ -1,6 +1,6 @@
 # ADR-0008: Constrained benchmark portfolio and period reports (VIE-004)
 
-**Status:** Implemented on `feat/vie-v004-portfolio-reporting-v1` (stacked on PR #10); awaiting owner review. The canonical benchmark profile is **not approved** (all owner values pending).
+**Status:** Implemented, tested and merged into `main` via PR #11 on 2 December 2026. The canonical benchmark profile is **not approved** (all owner values pending); deployment and owner review remain outstanding.
 **Date:** 2026-12-01
 **Issue:** [VIE-004 #6](https://github.com/Flux-web3/VIE-MAVI/issues/6)
 

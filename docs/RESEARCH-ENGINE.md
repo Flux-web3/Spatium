@@ -1,6 +1,6 @@
 # VIE core research engine (v1)
 
-**Status (1 December 2026):** Implemented and tested with deterministic fixtures and PostgreSQL 17. **Not merged, not deployed, not run on real exchange history, not operationally verified, not approved for production.** S05 is a research candidate only; no result in this repository is evidence of profitability.
+**Status (2 December 2026):** Implemented, tested with deterministic fixtures and PostgreSQL 17, and merged into `main` via PR #10. **Not deployed, not run on real exchange history, not operationally verified, not approved for production.** S05 is a research candidate only; no result in this repository is evidence of profitability.
 
 Scope: read-only, public OHLCV research and **SHADOW / SIMULATED** informational signals. There are no orders, accounts, balances, keys or non-crypto market components.
 
@@ -108,7 +108,7 @@ Configuration is versioned (`s05-v1`) and SHA-256 hashed; every parameter below 
 
 ## 6. Shadow ledger and metrics (VIE-004 foundation)
 
-> **Superseded in part by [VIE-004-PORTFOLIO-REPORTING.md](VIE-004-PORTFOLIO-REPORTING.md)** (stacked branch `feat/vie-v004-portfolio-reporting-v1`). That build fixes four defects in this layer:
+> **Extended by [VIE-004-PORTFOLIO-REPORTING.md](VIE-004-PORTFOLIO-REPORTING.md)**, which is merged into `main` via PR #11. That build fixes four defects in this layer:
 > - perpetual net with missing funding (now `null`, `funding_missing`);
 > - gap-through-stop execution reference;
 > - profit factor and expectancy are net-only;

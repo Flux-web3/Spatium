@@ -1,6 +1,6 @@
 # SPATIUM real-market-data qualification (Phase 3)
 
-**Product:** SPATIUM (VIE engine), crypto Spot and linear perpetuals only. **Branch:** `feat/spatium-real-data-qualification-v1` (stacked on PR #11; unmerged, undeployed). **Date:** 2026-12-01.
+**Product:** SPATIUM (VIE engine), crypto Spot and linear perpetuals only. **Status:** merged into `main` via PR #14 on 2 December 2026. Not deployed; no source is approved and no real data has been collected. **Date:** 2026-12-02.
 
 **Bottom line:** the qualification framework is implemented and tested offline. **No real market data has been collected, imported or validated**, because no source has sufficiently clear rights yet. Every collection, stream, connectivity and assessment path refuses until the owner records a matching, evidenced approval. SPATIUM has **no** validated market data, **no** working production feed and **no** evidence that S05 is profitable.
 

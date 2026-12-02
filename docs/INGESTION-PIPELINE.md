@@ -1,6 +1,6 @@
 # VIE read-only ingestion pipeline
 
-**Status (2026-12-01):** Implemented and tested with mocked exchange feeds plus PostgreSQL 17 integration tests. **Not yet verified against live exchange connectivity, not deployed and not operationally active.** See [Implementation status](IMPLEMENTATION-STATUS.md).
+**Status (2 December 2026):** Implemented, tested with mocked exchange feeds and PostgreSQL 17 integration tests, and merged into `main` via PR #7. **Not verified against live exchange connectivity, not deployed and not operationally active.** See [Implementation status](IMPLEMENTATION-STATUS.md).
 
 ```
 public REST metadata ─▶ registry & approval gate ─▶ active mapping

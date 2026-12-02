@@ -3,7 +3,7 @@
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 
-**Status:** Migrations 001–003 are merged-pending (PR #7) and migration 004 is on the stacked research-engine PR. All four, and the TypeScript repository layer, are implemented and tested on PostgreSQL 17 (migration smoke + integration tests). No production database exists.
+**Status (2 December 2026):** Migrations 001–007 and the associated TypeScript repository layers are integrated into `main` through PRs #7, #10, #11, #14 and #15. Their PR CI runs passed; the final integrated-main CI run is tracked separately. No production database exists and nothing is deployed.
 
 ## Scope
 
@@ -130,7 +130,7 @@ Simulation and research records only. No orders, accounts, balances or keys. Des
 
 ## Migration 005: benchmark portfolio, reports and publication (VIE-004)
 
-Stacked PR on top of PR #10; not merged. Design: [VIE-004-PORTFOLIO-REPORTING.md](VIE-004-PORTFOLIO-REPORTING.md), [ADR-0008](DECISIONS/0008-constrained-benchmark-portfolio.md), [ADR-0009](DECISIONS/0009-read-only-publication-layer.md).
+Merged into `main` via PR #11 on 2 December 2026; not deployed. Design: [VIE-004-PORTFOLIO-REPORTING.md](VIE-004-PORTFOLIO-REPORTING.md), [ADR-0008](DECISIONS/0008-constrained-benchmark-portfolio.md), [ADR-0009](DECISIONS/0009-read-only-publication-layer.md).
 
 | Object | Role and enforced invariants |
 |---|---|
@@ -155,7 +155,7 @@ Stacked PR on top of PR #10; not merged. Design: [VIE-004-PORTFOLIO-REPORTING.md
 
 ## Migration 006: market-data rights and real-data qualification
 
-Unmerged branch `feat/spatium-real-data-qualification-v1`. Design: [ADR-0010](DECISIONS/0010-market-data-rights-and-real-data-qualification.md), [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md), [REAL-DATA-QUALIFICATION.md](REAL-DATA-QUALIFICATION.md).
+Merged into `main` via PR #14 on 2 December 2026; no source is approved and no real data is collected. Design: [ADR-0010](DECISIONS/0010-market-data-rights-and-real-data-qualification.md), [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md), [REAL-DATA-QUALIFICATION.md](REAL-DATA-QUALIFICATION.md).
 
 | Object | Purpose |
 |---|---|
@@ -181,7 +181,7 @@ Unmerged branch `feat/spatium-real-data-qualification-v1`. Design: [ADR-0010](DE
 
 ## Migration 007: VIE-002 operational durability
 
-Unmerged branch `feat/spatium-vie002-operational-durability-v1`. Design: [VIE-002-OPERATIONAL-DURABILITY.md](VIE-002-OPERATIONAL-DURABILITY.md), [ADR-0011](DECISIONS/0011-transactional-outbox-and-telegram-delivery.md), [ADR-0012](DECISIONS/0012-retention-backup-encryption-and-restore-verification.md).
+Merged into `main` via PR #15 on 2 December 2026; not deployed. Design: [VIE-002-OPERATIONAL-DURABILITY.md](VIE-002-OPERATIONAL-DURABILITY.md), [ADR-0011](DECISIONS/0011-transactional-outbox-and-telegram-delivery.md), [ADR-0012](DECISIONS/0012-retention-backup-encryption-and-restore-verification.md).
 
 | Object | Purpose |
 |---|---|

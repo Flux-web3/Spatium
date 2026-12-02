@@ -1,6 +1,6 @@
 # ADR-0012: Data retention, backup encryption and restore verification
 
-**Status:** Proposed (implemented on unmerged branch `feat/spatium-vie002-operational-durability-v1`; no retention period approved; no production backup destination or KMS)
+**Status:** Implemented and merged into `main` via PR #15 on 2 December 2026; no retention period is approved and no production backup destination or KMS is configured
 **Date:** 2026-12-02
 
 ## Context

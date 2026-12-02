@@ -1,6 +1,6 @@
 # ADR-0010: Granular market-data rights and real-data qualification
 
-**Status:** Proposed (implemented on unmerged branch `feat/spatium-real-data-qualification-v1`; no source approved)
+**Status:** Proposed and implemented; merged into `main` via PR #14 on 2 December 2026. No source is approved.
 **Date:** 2026-12-01
 
 ## Context

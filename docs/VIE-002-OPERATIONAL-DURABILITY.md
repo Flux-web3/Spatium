@@ -1,6 +1,6 @@
 # VIE-002 — Operational durability: notification outbox, Telegram, retention, backups and recovery
 
-**Product:** SPATIUM (VIE engine), crypto Spot and linear perpetuals only. **Branch:** `feat/spatium-vie002-operational-durability-v1`, stacked on PR #14. Unmerged, not deployed. **Date:** 2026-12-02.
+**Product:** SPATIUM (VIE engine), crypto Spot and linear perpetuals only. **Status:** merged into `main` via PR #15 on 2 December 2026 (`be1ac1e4c306f756c48a6b1b2c3057df7820d913`). Not deployed; no real Telegram messages, production retention deletions or managed-provider backups have been performed. **Date:** 2026-12-02.
 
 **Status in one paragraph.** The durable notification outbox, the send-only Telegram adapter, rights-aware retention governance, encrypted backups and automated restore verification are **implemented and tested locally** (PostgreSQL 17 in Docker).
 - **Telegram:** real delivery is **disabled**. No token or recipient is configured, and no message has been sent.

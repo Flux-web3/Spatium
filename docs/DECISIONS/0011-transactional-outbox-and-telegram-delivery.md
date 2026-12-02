@@ -1,6 +1,6 @@
 # ADR-0011: Transactional notification outbox and Telegram delivery semantics
 
-**Status:** Proposed (implemented on unmerged branch `feat/spatium-vie002-operational-durability-v1`; real delivery disabled)
+**Status:** Implemented and merged into `main` via PR #15 on 2 December 2026; real Telegram delivery remains disabled
 **Date:** 2026-12-02
 
 ## Context

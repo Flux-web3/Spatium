@@ -1,6 +1,6 @@
 # ADR-0006: Typed, append-only signal lifecycle (VIE-005)
 
-**Status:** Implemented on branch `feat/vie-core-research-engine-v1` (stacked PR); awaiting owner review and merge
+**Status:** Implemented, tested and merged into `main` via PR #10 on 2 December 2026; owner review and lifecycle-integrity follow-up remain open
 **Date:** 2026-12-01
 **Issue:** [VIE-005 #8](https://github.com/Flux-web3/VIE-MAVI/issues/8)
 

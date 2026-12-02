@@ -1,6 +1,6 @@
 # VIE-004: constrained benchmark portfolio, period reports and read-only publication
 
-**Status (1 December 2026):** implemented and tested locally on branch `feat/vie-v004-portfolio-reporting-v1` (stacked on PR #10, itself stacked on PR #7). **Not merged, not deployed, not run on real market data, no owner-approved benchmark policy, publication service disabled.** Every result in this repository comes from deterministic synthetic fixtures. Nothing here is a track record, a validated strategy or a live service.
+**Status (2 December 2026):** implementation merged into `main` via PR #11. **Not deployed, not run on real market data, no owner-approved benchmark policy, publication service disabled.** Every result in this repository comes from deterministic synthetic fixtures. Nothing here is a track record, a validated strategy or a live service.
 
 Decision records: [ADR-0008 benchmark portfolio](DECISIONS/0008-constrained-benchmark-portfolio.md), [ADR-0009 publication layer](DECISIONS/0009-read-only-publication-layer.md). Upstream: [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md).
 
