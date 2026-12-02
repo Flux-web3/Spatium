@@ -15,7 +15,7 @@ This schema supports SPATIUM's independent, private crypto VIE only. No non-cryp
 - Down: reverse order (lossy; disposable databases only)
 - Application runner: `node apps/worker/dist/admin.js migrate` (advisory lock, one transaction per migration, SHA-256 checksums recorded and verified); the worker validates versions/checksums at startup and never migrates implicitly
 - Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`, `smoke_007.sql`, `smoke_008.sql`, `smoke_009.sql` and `smoke_010.sql`; runner `test/postgres/validate-migrations.sh`
-- Integration tests: `test/integration/*.integration.mjs` (ingestion, research, forward shadow, research CLI) via `test/postgres/run-integration.sh`
+- Integration tests: `test/integration/*.integration.mjs` (ingestion, lifecycle integrity, baseline/research readiness, forward shadow, portfolio and research CLI) via `test/postgres/run-integration.sh`
 - Namespace: `vie`
 
 The initial down migration drops the entire VIE schema. It is suitable for the disposable CI database only. Do not apply it to a data-bearing environment without a separately approved backup and rollback plan.
