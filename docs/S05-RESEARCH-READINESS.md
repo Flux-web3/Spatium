@@ -1,6 +1,6 @@
 # S05 controlled research readiness
 
-**Status (2 December 2026):** implemented and tested locally on branch `feat/spatium-vie001-s05-research-readiness-v1` (PR #17, base `main` after PR #16 merged). Not merged.
+**Status (2 December 2026):** implemented, tested locally and merged into `main` via PR #17 (`ab740a0`). Integrated-main CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) passed, including migrations 001–010 and PostgreSQL 17 integration/restart tests. Not deployed, not evaluated on qualified real-market history and not operationally active.
 
 **S05 remains a research candidate. It is not validated, not approved and not profitable.**
 
