@@ -20,7 +20,7 @@
   "scripts": {
     "build": "npm run build --workspace @vie-mavi/domain && npm run build --workspace @vie-mavi/exchange-adapters && npm run build --workspace @vie-mavi/research && npm run build --workspace @vie-mavi/performance && npm run build --workspace @vie-mavi/notifications && npm run build --workspace @vie-mavi/ingestion && npm run build --workspace @vie-mavi/persistence && npm run build --workspace @vie-mavi/worker && npm run build --workspace @vie-mavi/publication",
     "typecheck": "npm run build --workspace @vie-mavi/domain && npm run build --workspace @vie-mavi/exchange-adapters && npm run build --workspace @vie-mavi/research && npm run build --workspace @vie-mavi/performance && npm run build --workspace @vie-mavi/notifications && npm run build --workspace @vie-mavi/ingestion && npm run build --workspace @vie-mavi/persistence && npm run typecheck --workspace @vie-mavi/worker && npm run typecheck --workspace @vie-mavi/publication",
-    "test": "npm run build && node --test \"test/{domain,exchange-adapters,ingestion,research,performance,publication,worker,notifications}/**/*.test.mjs\"",
+    "test": "npm run build && node --test \"test/{domain,exchange-adapters,ingestion,research,performance,publication,worker,notifications,persistence}/**/*.test.mjs\"",
     "test:integration": "npm run build && node --test --test-concurrency=1 \"test/integration/**/*.integration.mjs\"",
     "verify": "npm run typecheck && npm test",
     "start": "npm run start --workspace @vie-mavi/worker",

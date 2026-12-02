@@ -65,6 +65,10 @@ docker cp test/postgres/smoke_006.sql "${CONTAINER_NAME}:/tmp/smoke_006.sql"
 docker cp db/migrations/007_operational_durability.up.sql "${CONTAINER_NAME}:/tmp/007_operational_durability.up.sql"
 docker cp db/migrations/007_operational_durability.down.sql "${CONTAINER_NAME}:/tmp/007_operational_durability.down.sql"
 docker cp test/postgres/smoke_007.sql "${CONTAINER_NAME}:/tmp/smoke_007.sql"
+docker cp db/migrations/008_signal_lifecycle_integrity.up.sql "${CONTAINER_NAME}:/tmp/008_signal_lifecycle_integrity.up.sql"
+docker cp db/migrations/008_signal_lifecycle_integrity.down.sql "${CONTAINER_NAME}:/tmp/008_signal_lifecycle_integrity.down.sql"
+docker cp test/postgres/smoke_008_seed.sql "${CONTAINER_NAME}:/tmp/smoke_008_seed.sql"
+docker cp test/postgres/smoke_008.sql "${CONTAINER_NAME}:/tmp/smoke_008.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
 
@@ -84,6 +88,12 @@ run_psql "migration 007 up over existing data" "/tmp/007_operational_durability.
 run_psql "migration 007 durability smoke fixtures" "/tmp/smoke_007.sql"
 run_psql "migration 007 down (with data)" "/tmp/007_operational_durability.down.sql"
 run_psql "migration 007 re-apply" "/tmp/007_operational_durability.up.sql"
+run_psql "migration 008 typed-lifecycle seed (pre-008)" "/tmp/smoke_008_seed.sql"
+run_psql "migration 008 up over existing data" "/tmp/008_signal_lifecycle_integrity.up.sql"
+run_psql "migration 008 lifecycle enforcement smoke" "/tmp/smoke_008.sql"
+run_psql "migration 008 down (with data)" "/tmp/008_signal_lifecycle_integrity.down.sql"
+run_psql "migration 008 re-apply over data" "/tmp/008_signal_lifecycle_integrity.up.sql"
+run_psql "migration 008 down (final)" "/tmp/008_signal_lifecycle_integrity.down.sql"
 run_psql "migration 007 down (final)" "/tmp/007_operational_durability.down.sql"
 run_psql "migration 006 down (final)" "/tmp/006_market_data_qualification.down.sql"
 run_psql "migration 005 down (with data)" "/tmp/005_portfolio_reporting.down.sql"
@@ -109,4 +119,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, 004 up, 005 up over data, 005 fixtures, 006 up over data, 006 fixtures, 006 down/up, 007 up over data, 007 fixtures, 007 down/up/down, 006 down, 005 down/up/down, 004 down/up/down, 003 down/up/down, 002 down, 001 down."
+echo "PostgreSQL migration smoke test passed: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, 004 up, 005 up over data, 005 fixtures, 006 up over data, 006 fixtures, 006 down/up, 007 up over data, 007 fixtures, 007 down/up, 008 seed, 008 up over data, 008 enforcement fixtures, 008 down/up/down, 007 down, 006 down, 005 down/up/down, 004 down/up/down, 003 down/up/down, 002 down, 001 down."

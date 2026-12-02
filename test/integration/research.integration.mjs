@@ -58,11 +58,11 @@ async function issueOne(signals, record, overrides = {}) {
 const entry = { type: "entry_filled", eventId: "e1", sequence: 1, occurredAtMs: T0 + DAY + 60_000, sourceCandleOpenTimeMs: T0 + DAY, referencePrice: "101", fillPrice: "101" };
 const adjust = (seq, prev, next, day) => ({ type: "stop_adjusted", eventId: "a" + seq, sequence: seq, occurredAtMs: T0 + (day + 1) * DAY + 60_000, sourceCandleOpenTimeMs: T0 + day * DAY, previousStop: prev, newStop: next, reason: "trail", rule: "s05-v1:stop", referencePrice: "120" });
 
-test("migrations 001-007 apply through the runner and validate", async () => {
+test("migrations 001-008 apply through the runner and validate", async () => {
   await fresh();
   const status = await validateSchema(db, await loadMigrationFiles(MIGRATIONS));
   assert.equal(status.status, "ok");
-  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability"]);
+  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity"]);
 });
 
 test("issuance (including the initial stop) is immutable in the database; signals are never deleted", async () => {
@@ -101,7 +101,7 @@ test("typed events: projection, effective stop, idempotency and DB-level rejecti
   const raw = (seq, type, toState, payload) => db.query(
     `INSERT INTO vie.signal_events (signal_id, event_type, from_state, to_state, event_time, event_payload, sequence_no, event_key, source_candle_open_time)
      VALUES ($1, $2, 'active', $3, now(), $4::jsonb, $5, $6, now())`, [issued.signalUuid, type, toState, JSON.stringify(payload), seq, "raw" + seq]);
-  await assert.rejects(() => raw(3, "stop_adjusted", "active", { previous_stop: "95", new_stop: "93", reason: "x", rule: "r", reference_price: "120" }), /signal_events_typed_payload/);
+  await assert.rejects(() => raw(3, "stop_adjusted", "active", { previous_stop: "95", new_stop: "93", reason: "x", rule: "r", reference_price: "120" }), /stop_not_tightened/, "the 008 lifecycle gate rejects a loosening stop before the payload CHECK");
   await assert.rejects(() => raw(7, "rule_exit", "exited", { reason: "x", reference_price: "1", fill_price: "1", quantity: "1" }), /does not follow/);
   await assert.rejects(() => raw(3, "rule_exit", "stopped", { reason: "x", reference_price: "1", fill_price: "1", quantity: "1" }), /signal_events_typed_payload/, "rule exit can never be recorded as a stop");
   await assert.rejects(() => db.query("UPDATE vie.signal_events SET event_payload = '{}'::jsonb WHERE signal_id = $1", [issued.signalUuid]), /append-only/);
