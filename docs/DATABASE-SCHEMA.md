@@ -14,7 +14,7 @@ This schema supports SPATIUM's independent, private crypto VIE only. No non-cryp
 - Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting`, `006_market_data_qualification`, `007_operational_durability`, `008_signal_lifecycle_integrity`, `009_baseline_policy_framework`, `010_s05_research_experiments` (`db/migrations/*.up.sql`)
 - Down: reverse order (lossy; disposable databases only)
 - Application runner: `node apps/worker/dist/admin.js migrate` (advisory lock, one transaction per migration, SHA-256 checksums recorded and verified); the worker validates versions/checksums at startup and never migrates implicitly
-- Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`, `smoke_007.sql`, `smoke_008.sql`, `smoke_009.sql`, `smoke_010.sql` (where applicable); runner `test/postgres/validate-migrations.sh`
+- Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`, `smoke_007.sql`, `smoke_008.sql`, `smoke_009.sql` and `smoke_010.sql`; runner `test/postgres/validate-migrations.sh`
 - Integration tests: `test/integration/*.integration.mjs` (ingestion, research, forward shadow, research CLI) via `test/postgres/run-integration.sh`
 - Namespace: `vie`
 
@@ -229,7 +229,7 @@ Merged into `main` via PR #17 (`ab740a0`) on 2 December 2026; not deployed. Desi
 
 ## Migration 010: S05 research experiment registry
 
-Branch `feat/spatium-vie001-s05-research-readiness-v1` (PR #17); **not merged**. Design: [S05-RESEARCH-READINESS.md](S05-RESEARCH-READINESS.md).
+Merged into `main` via PR #17 (`ab740a0`) on 2 December 2026; not deployed. Design: [S05-RESEARCH-READINESS.md](S05-RESEARCH-READINESS.md).
 
 | Object | Purpose |
 |---|---|
