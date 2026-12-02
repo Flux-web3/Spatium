@@ -199,7 +199,7 @@ test("[I9] a failed append rolls back event and projection together; the migrati
   await applyMigrations(db, files);
   const status = await validateSchema(db, files);
   assert.equal(status.status, "ok");
-  assert.equal(status.versions.at(-1), "008_signal_lifecycle_integrity");
+  assert.ok(status.versions.includes("008_signal_lifecycle_integrity"));
   assert.equal((await db.query("SELECT checksum FROM vie.schema_migrations WHERE version = '008_signal_lifecycle_integrity'")).rows[0].checksum,
     files.find(f => f.version === "008_signal_lifecycle_integrity").checksum);
   const tampered = files.map(f => (f.version === "008_signal_lifecycle_integrity" ? { ...f, checksum: "0".repeat(64) } : f));

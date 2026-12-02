@@ -3,7 +3,7 @@
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 
-**Status (2 December 2026):** Migrations 001–007 and the associated TypeScript repository layers are integrated into `main` through PRs #7, #10, #11, #14 and #15. Their PR CI runs passed; the final integrated-main CI run is tracked separately. Migration 008 (VIE-005 lifecycle integrity) is on PR #16 and not merged. No production database exists and nothing is deployed.
+**Status (2 December 2026):** Migrations 001–007 and the associated TypeScript repository layers are integrated into `main` through PRs #7, #10, #11, #14 and #15. Their PR CI runs passed; the final integrated-main CI run is tracked separately. Migration 008 (VIE-005 lifecycle integrity) is on PR #16, and migrations 009 (VIE-001 baseline policy) and 010 (S05 experiment registry) are on PR #17; none of them is merged. No production database exists and nothing is deployed.
 
 ## Scope
 
@@ -213,6 +213,30 @@ Branch `feat/spatium-vie005-lifecycle-integrity-v1` (PR #16); **not merged**. De
 | `signals_projection_integrity`, `signal_events_projection_integrity` | `DEFERRABLE INITIALLY DEFERRED` constraint triggers: every signal touched in a transaction must reconcile at COMMIT. An event without its projection update, a projection change without an event or a wrong projected value fails the transaction. |
 
 **Up over existing data:** validates every existing typed event and projection and aborts the migration on any violation; nothing is rewritten and no fingerprint is backfilled. **Down (disposable databases):** restores the 004 functions and drops the new functions, triggers and fingerprint columns; signal and event rows are kept.
+
+## Migration 009: VIE-001 baseline policy framework
+
+Branch `feat/spatium-vie001-s05-research-readiness-v1` (PR #17); **not merged**. Design: [VIE-001-BASELINE-POLICY.md](VIE-001-BASELINE-POLICY.md), [ADR-0007](DECISIONS/0007-slot-aligned-volume-baseline.md) (amendment).
+
+| Object | Purpose |
+|---|---|
+| `baseline_policies` | Append-only registry of hashed policy documents (`vie-baseline-policy-v2`), one hash per version. CHECKs: the statistic stays `arithmetic_mean` and the lookback 7 days; document fields match the columns; `approved` ⇔ approval record; a research control is never approved; production candidates use same-UTC-slot alignment. |
+| `volume_baseline_observations` (extended) | Adds `policy_hash` (FK), `volume_provenance`, `status_reason`, `candidate_count`, `input_hash`, `observation_hash` and `engine_version`; new statuses (`current_incomplete`, `current_maintenance`, `current_unverified_mapping`). Hashed rows are all-or-nothing. |
+| `guard_baseline_observation()` | New rows must reference a registered policy whose version, provisional flag, measure (volume field), provenance and minimum samples match. Unhashed inserts are refused, so v1 persistence is retired. |
+| `volume_baseline_observations_append_only` | Rows are immutable (UPDATE/DELETE refused). |
+
+**Up:** existing v1 rows stay unchanged and unhashed; no newer policy is attached to them. **Down (disposable databases):** removes the hashed rows and the registry; legacy rows are kept.
+
+## Migration 010: S05 research experiment registry
+
+Branch `feat/spatium-vie001-s05-research-readiness-v1` (PR #17); **not merged**. Design: [S05-RESEARCH-READINESS.md](S05-RESEARCH-READINESS.md).
+
+| Object | Purpose |
+|---|---|
+| `research_experiments` | Append-only, pre-registered manifests (`vie-s05-experiment-v1`), unique manifest hash. CHECKs: no `rvol` feature unless `volume_enhanced_variant`; a volume variant cannot reuse `s05-v1`; `selectionUsesOutOfSample` must be false. |
+| `research_experiment_results` | Append-only results, contiguous `run_seq`. Fixture or synthetic data ⇔ `fixture_not_evidence`. A completed result needs a data snapshot hash. A `final_oos` experiment accepts at most one completed result (`guard_experiment_result`), alongside the existing `protocol_oos_evaluations`. |
+
+**Down (disposable databases):** drops both tables.
 
 ## Still outstanding
 
