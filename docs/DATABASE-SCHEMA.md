@@ -3,7 +3,7 @@
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 
-**Status (2 December 2026):** Migrations 001–007 and the associated TypeScript repository layers are integrated into `main` through PRs #7, #10, #11, #14 and #15. Their PR CI runs passed; the final integrated-main CI run is tracked separately. No production database exists and nothing is deployed.
+**Status (2 December 2026):** Migrations 001–007 and the associated TypeScript repository layers are integrated into `main` through PRs #7, #10, #11, #14 and #15. Their PR CI runs passed; the final integrated-main CI run is tracked separately. Migration 008 (VIE-005 lifecycle integrity) is on PR #16 and not merged. No production database exists and nothing is deployed.
 
 ## Scope
 
@@ -197,6 +197,22 @@ Merged into `main` via PR #15 on 2 December 2026; not deployed. Design: [VIE-002
 | `backup_manifests`, `restore_tests` | Append-only manifests (key reference only) and restore-test reports |
 
 **Down migration (lossy):** restores the 006 rights function and 001 outbox shape; drops alert, retention, backup and restore tables; maps new states back; removes outbox rows 001 cannot represent (system alerts/tests).
+
+## Migration 008: VIE-005 signal lifecycle integrity
+
+Branch `feat/spatium-vie005-lifecycle-integrity-v1` (PR #16); **not merged**. Design: [VIE-005-LIFECYCLE-INTEGRITY.md](VIE-005-LIFECYCLE-INTEGRITY.md), [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md) (amendment).
+
+| Object | Purpose |
+|---|---|
+| `signals.issuance_fingerprint`, `issuance_fingerprint_version` | SHA-256 of the canonical issuance + persistence context (`vie-issuance-fingerprint-v1`). Both set or both NULL (`signals_fingerprint_versioned`). NULL only for pre-008 rows until a replay proves equivalence. |
+| `protect_signal_issuance()` (replaced) | Same immutable issuance tuple as 004; the fingerprint is immutable once set; a NULL→value fingerprint update that leaves the projection untouched is the only projection-neutral update allowed. |
+| `signal_history_state(signal, before_sequence)` | Rebuilds state, effective stop, closed/remaining quantity, last sequence/time, last stop source candle, adjusted flag and terminal reason from the ordered typed events. |
+| `signal_event_violation(event)` | Validates one typed event against that history: contiguity, terminal, from-state, timestamp order, legal transition, entry/expiry deadlines, stop-adjustment rules, partial/final quantities, stop price and kind, fill bounds. |
+| `enforce_signal_event_sequence()` (replaced; trigger `signal_events_sequence_gate`) | 004 checks plus `signal_event_violation`; rejects with `Signal lifecycle event rejected: <reason>` (SQLSTATE 23514). |
+| `signal_projection_mismatch(signal)` | Compares the projection (sequence, state, current stop, quantities, reconciliation, terminal reason) with the history. |
+| `signals_projection_integrity`, `signal_events_projection_integrity` | `DEFERRABLE INITIALLY DEFERRED` constraint triggers: every signal touched in a transaction must reconcile at COMMIT. An event without its projection update, a projection change without an event or a wrong projected value fails the transaction. |
+
+**Up over existing data:** validates every existing typed event and projection and aborts the migration on any violation; nothing is rewritten and no fingerprint is backfilled. **Down (disposable databases):** restores the 004 functions and drops the new functions, triggers and fingerprint columns; signal and event rows are kept.
 
 ## Still outstanding
 

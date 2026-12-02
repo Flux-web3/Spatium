@@ -20,6 +20,12 @@ The functional engineering stack was integrated into `main` on 2 December 2026 u
 
 The PR checks passed on the corresponding latest PR heads before merge. A separate push-triggered CI run was started for the integrated `main` tree; check GitHub Actions for its final result.
 
+### Open pull requests after the stack merge
+
+| PR | Branch → base | Content | State |
+|---|---|---|---|
+| #16 | `feat/spatium-vie005-lifecycle-integrity-v1` → `main` | VIE-005 lifecycle integrity: complete issuance fingerprint, series identity, concurrency-safe issuance, migration 008 database lifecycle enforcement and projection reconciliation ([details](VIE-005-LIFECYCLE-INTEGRITY.md)) | implemented and tested locally; see the PR for CI; **not merged** |
+
 **Merged does not mean deployed or activated.** The stack is now in `main`, but it is not deployed or operationally active. No real market data has been collected, no exchange source is approved, and no Telegram message has been sent.
 
 ## Functional implementation status
@@ -29,6 +35,7 @@ The PR checks passed on the corresponding latest PR heads before merge. A separa
 | Read-only trade ingestion and aggregation | yes | unit, PostgreSQL integration, mocked streams and safe-mode CI | no live feed or deployment | venue mappings and data rights not approved |
 | OHLCV candle storage and collector | yes | fixtures, PostgreSQL integration, mocked HTTP | no real history ingested | klines entitlements remain unapproved |
 | VIE-005 typed signal lifecycle | yes | domain reducer and PostgreSQL lifecycle tests | no production operation | issue #8 remains open for lifecycle review/integrity follow-up |
+| VIE-005 lifecycle integrity (fingerprint, series identity, DB enforcement; migration 008) | **no — PR #16** | unit, migration smoke 001–008, PostgreSQL 17 integration incl. direct-SQL enforcement, concurrency and restart | no production operation | owner review outstanding |
 | VIE-001 seven-day volume baseline | yes, provisional policy parameters | deterministic baseline tests and PostgreSQL persistence | not evaluated against real market history | issue #1 remains open; no provisional setting is owner-approved |
 | VIE-S05 Donchian ensemble | yes, research candidate | deterministic fixtures, replay and walk-forward tests | no real history evaluation or forward operation | not approved; no profitability claim |
 | VIE-004 per-signal ledger, portfolio and reports | yes | unit and PostgreSQL integration tests | no production publication or live data | canonical benchmark policy and owner values remain unapproved |
@@ -74,13 +81,13 @@ S05 remains a long-only, price-only Donchian ensemble candidate: 1d primary and 
 | [#2](https://github.com/Flux-web3/VIE-MAVI/issues/2) | Operational durability / VIE-002 | Open; provider backup, managed restore, retention and Telegram activation remain outstanding |
 | [#3](https://github.com/Flux-web3/VIE-MAVI/issues/3) | Public market-data adapters | Open; real feed and release gates remain outstanding |
 | [#6](https://github.com/Flux-web3/VIE-MAVI/issues/6) | VIE-004 performance and reporting | Open; benchmark/profile approval and real-data evaluation remain outstanding |
-| [#8](https://github.com/Flux-web3/VIE-MAVI/issues/8) | VIE-005 lifecycle | Open for review and integrity follow-up; core typed lifecycle implementation is already merged |
+| [#8](https://github.com/Flux-web3/VIE-MAVI/issues/8) | VIE-005 lifecycle | Open for review; core typed lifecycle merged (PR #10); integrity follow-up implemented on PR #16 (not merged) |
 
 PR [#9](https://github.com/Flux-web3/VIE-MAVI/pull/9) is a separate documentation-only PR based on an older main state. It remains open and non-mergeable; its still-useful requirements have been carried into the current documentation. Do not merge it blindly or let it overwrite the current implementation status.
 
 ## Migration state
 
-Migrations 001–007 are present in `main`. Migrations 003–007 and their application/repository code were integrated by PRs #7, #10, #11, #14 and #15. Migration down scripts are destructive and are intended for disposable validation databases, not production rollback.
+Migrations 001–007 are present in `main`. Migration 008 (`008_signal_lifecycle_integrity`) is on PR #16 only. Migrations 003–007 and their application/repository code were integrated by PRs #7, #10, #11, #14 and #15. Migration down scripts are destructive and are intended for disposable validation databases, not production rollback.
 
 ## Status vocabulary
 

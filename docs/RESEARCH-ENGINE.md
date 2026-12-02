@@ -38,6 +38,10 @@ See [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md). In summary:
   - Partial exits record quantity, remaining quantity, reference and fill price.
   - Total closed quantity can never exceed the issued quantity; the final exit must close exactly the remainder.
 - **Replay** of the same issuance and events always produces the same state, stop, exits and quantities.
+- **Integrity (VIE-005 follow-up, migration 008, PR #16 — not merged):** see [VIE-005-LIFECYCLE-INTEGRITY.md](VIE-005-LIFECYCLE-INTEGRITY.md).
+  - Issuance is idempotent on a complete SHA-256 fingerprint of every issuance field plus persistence context (series, record class, run, evidence, source references). An exact replay returns the existing signal and writes nothing; any change is a typed `issuance_conflict`.
+  - The candle series must carry the issuance's venue, product, symbol and timeframe (`series_identity_mismatch` otherwise), checked before anything is written. Issuance is serialised per signal key with a transaction-scoped advisory lock.
+  - The database validates every typed event against the state rebuilt from the event history (from-state, transition, timestamps, deadlines, stop rules, quantities, stop price/kind) and reconciles the projection with the history at commit, so writes that bypass the repository are rejected too.
 
 ## 2. Market data (public OHLCV)
 
@@ -191,3 +195,8 @@ S08 hourly reversal, R01 volatility overlay, C01 funding/basis filter, FOMC/even
 | 28 | Stale feed blocks issuance | forward.integration |
 | 29 | Recovery creates no duplicate signals | forward.integration; research.integration (re-issue) |
 | 30 | Migrations apply and roll back | `test/postgres/validate-migrations.sh` (004 up/down/up/down over data); integration runner |
+| 31 | Complete issuance idempotency; every field/context change conflicts | `test/persistence/issuance-fingerprint.test.mjs`; `test/integration/lifecycle-integrity.integration.mjs` [I1], [I5] |
+| 32 | Series identity validated before any write | lifecycle-integrity [I2] |
+| 33 | Concurrent identical/conflicting issuance; rollback leaves no orphan | lifecycle-integrity [I3], [I4] |
+| 34 | Database rejects invalid events and projections written by direct SQL | `test/postgres/smoke_008.sql`; lifecycle-integrity [I6], [I7] |
+| 35 | End-to-end lifecycles reload/replay identically across PostgreSQL + worker restart; no duplicate notification intent | lifecycle-integrity [I8], [I9] |
