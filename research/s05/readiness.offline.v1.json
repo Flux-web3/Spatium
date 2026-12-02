@@ -1,0 +1,587 @@
+{
+  "schema": "vie-s05-research-readiness-v1",
+  "evidence": "readiness only: no performance is reported or implied",
+  "strategy": {
+    "strategyId": "VIE-S05",
+    "version": "s05-v1",
+    "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+    "status": "research_candidate_not_approved"
+  },
+  "protocol": {
+    "protocolId": "s05-real-data-v1",
+    "hash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+    "status": "frozen",
+    "frozenAt": "2026-12-01",
+    "windows": {
+      "warmupCandles": 360,
+      "trainEnd": "2022-12-31",
+      "validationStart": "2023-01-01",
+      "validationEnd": "2023-12-31",
+      "oosStart": "2024-01-01",
+      "oosEnd": "2026-11-30"
+    },
+    "minimums": {
+      "trainCandlesAfterWarmup": 365,
+      "validationCandles": 330,
+      "oosCandles": 700
+    }
+  },
+  "grid": {
+    "size": 6,
+    "configHashes": [
+      "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "6920aed73ddd08119f31ca55cff3e1a4d3db85b61c1c0001e23ddcaffc5301de",
+      "df191eefc7905712a29307dbcca2e470b674c3185f6e62d9c5f3a19c1d832f45",
+      "4e7223bdb67ecfdd8cc6356957a397bc786c4515b70a16478c7683e6e4f93d19",
+      "7003ea0d5a881981f5dcaf106f9110bbacc3f1e0ccd291c15325f24b68913fb5",
+      "1e805d5daa90b95f003511735c9b49caf9e6cd32e587b189d261bf0fd8a05071"
+    ]
+  },
+  "experiments": {
+    "matrixHash": "10ec3ed06120b18cae37a65464a19cc4d3e78c03e0ac1c1607ae2fa21340414d",
+    "total": 26,
+    "byKind": {
+      "core": 13,
+      "robustness": 8,
+      "negative_control": 5
+    },
+    "realDataRunnable": [],
+    "realDataBlocked": [
+      "s05.core.canonical.1d",
+      "s05.core.grid-selection.1d",
+      "s05.core.final-oos.1d",
+      "s05.core.single-lookback-l5.1d",
+      "s05.core.single-lookback-l10.1d",
+      "s05.core.single-lookback-l20.1d",
+      "s05.core.single-lookback-l30.1d",
+      "s05.core.single-lookback-l60.1d",
+      "s05.core.single-lookback-l90.1d",
+      "s05.core.single-lookback-l150.1d",
+      "s05.core.single-lookback-l250.1d",
+      "s05.core.single-lookback-l360.1d",
+      "s05.core.canonical.4h",
+      "s05.robust.grid-neighbourhood.1d",
+      "s05.robust.regime-by-year.1d",
+      "s05.robust.cross-series.1d",
+      "s05.robust.missing-candles-p02.1d",
+      "s05.robust.missing-candles-p05.1d",
+      "s05.robust.entry-delay-1.1d",
+      "s05.robust.cost-sensitivity.1d",
+      "s05.robust.slippage-x2.1d",
+      "s05.neg.shuffled-returns.1d"
+    ],
+    "fixtureSoftwareChecks": [
+      "s05.neg.lookback-permutation.1d",
+      "s05.neg.truncation-equivalence.1d",
+      "s05.neg.volume-independence.1d",
+      "s05.neg.whipsaw-fixture.1d"
+    ]
+  },
+  "series": [
+    {
+      "venue": "binance",
+      "productType": "spot",
+      "symbol": "BTCUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "binance",
+      "productType": "spot",
+      "symbol": "BTCUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "symbol": "BTCUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "symbol": "BTCUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "bybit",
+      "productType": "spot",
+      "symbol": "BTCUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "bybit",
+      "productType": "spot",
+      "symbol": "BTCUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "symbol": "BTCUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "symbol": "BTCUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "binance",
+      "productType": "spot",
+      "symbol": "ETHUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "binance",
+      "productType": "spot",
+      "symbol": "ETHUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "symbol": "ETHUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "symbol": "ETHUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "bybit",
+      "productType": "spot",
+      "symbol": "ETHUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "bybit",
+      "productType": "spot",
+      "symbol": "ETHUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "symbol": "ETHUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "symbol": "ETHUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "binance",
+      "productType": "spot",
+      "symbol": "SOLUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "binance",
+      "productType": "spot",
+      "symbol": "SOLUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "symbol": "SOLUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "symbol": "SOLUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "bybit",
+      "productType": "spot",
+      "symbol": "SOLUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "bybit",
+      "productType": "spot",
+      "symbol": "SOLUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "blocked"
+    },
+    {
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "symbol": "SOLUSDT",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    },
+    {
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "symbol": "SOLUSDT",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "seriesFound": 0,
+      "realDataSeries": 0,
+      "eligibleForProtocol": false,
+      "reasons": [
+        "no_series_recorded"
+      ],
+      "grossResearch": "blocked",
+      "netResearch": "blocked",
+      "portfolioEligibility": "ineligible_margin_and_liquidation_semantics_unverified"
+    }
+  ],
+  "costs": {
+    "primaryNet": "unavailable: owner-approved venue fee schedule required (spatium-cost-margin-sources-v1)",
+    "scenarios": [
+      {
+        "label": "stress-10bps-round-trip",
+        "basis": "sensitivity assumption",
+        "hypothetical": true
+      },
+      {
+        "label": "stress-25bps-round-trip",
+        "basis": "sensitivity assumption",
+        "hypothetical": true
+      },
+      {
+        "label": "stress-50bps-round-trip",
+        "basis": "sensitivity assumption",
+        "hypothetical": true
+      }
+    ],
+    "unknownCostsAsZero": false,
+    "register": [
+      {
+        "item": "spot_maker_taker_fees",
+        "venues": [
+          "binance",
+          "bybit"
+        ],
+        "status": "not_available"
+      },
+      {
+        "item": "perpetual_maker_taker_fees",
+        "venues": [
+          "binance",
+          "bybit"
+        ],
+        "status": "not_available"
+      },
+      {
+        "item": "spread_assumption",
+        "venues": [
+          "binance",
+          "bybit"
+        ],
+        "status": "research_assumption_only"
+      },
+      {
+        "item": "slippage_assumption",
+        "venues": [
+          "binance",
+          "bybit"
+        ],
+        "status": "research_assumption_only"
+      },
+      {
+        "item": "funding_history",
+        "venues": [
+          "binance"
+        ],
+        "status": "pending_terms_review"
+      },
+      {
+        "item": "funding_history",
+        "venues": [
+          "bybit"
+        ],
+        "status": "pending_written_clarification"
+      },
+      {
+        "item": "margin_tiers",
+        "venues": [
+          "binance"
+        ],
+        "status": "restricted"
+      },
+      {
+        "item": "margin_tiers",
+        "venues": [
+          "bybit"
+        ],
+        "status": "pending_written_clarification"
+      },
+      {
+        "item": "maintenance_margin_rules_and_liquidation_semantics",
+        "venues": [
+          "binance",
+          "bybit"
+        ],
+        "status": "unverified"
+      },
+      {
+        "item": "mark_and_index_prices",
+        "venues": [
+          "binance",
+          "bybit"
+        ],
+        "status": "not_collected"
+      }
+    ]
+  },
+  "perpetuals": {
+    "funding": "unavailable_never_zero",
+    "marginAndLiquidation": "unverified_ineligible_for_portfolio",
+    "leverage": {
+      "declaredDefault": "10x_margin_only",
+      "25x": "disabled"
+    }
+  },
+  "statistics": {
+    "minimumClosedTradesForInference": 30,
+    "diagnosticsVersion": "vie-s05-diagnostics-v1",
+    "deflatedSharpe": "computed only with >= 2 trials and >= 30 closed trades",
+    "pbo": "computed only with 4-16 even partitions and >= 5 closed trades per partition per configuration"
+  },
+  "conclusion": "no qualified real history: no S05 performance conclusion is possible",
+  "prerequisitesRemaining": [
+    "rights-approved klines source (no source approved in the rights register)",
+    "qualified historical series passing coverage integrity for BTCUSDT/ETHUSDT/SOLUSDT 1d",
+    "owner-approved venue fee schedule (primary net result)",
+    "rights-cleared funding history (perpetual net)",
+    "verified margin tiers and liquidation semantics (perpetual portfolio eligibility)"
+  ]
+}

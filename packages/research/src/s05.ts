@@ -110,9 +110,14 @@ export function validateS05Config(config: S05Config): S05Config {
   return config;
 }
 
-/** SHA-256 of the canonical configuration (the parameter hash). */
+/**
+ * SHA-256 of the canonical configuration (the parameter hash). Lookbacks are
+ * a set (evaluation sorts them), so they are hashed in ascending order: the
+ * same strategy written with permuted lookbacks has ONE identity.
+ */
 export function s05ConfigHash(config: S05Config): string {
-  return hashObject(validateS05Config(config));
+  validateS05Config(config);
+  return hashObject({ ...config, lookbacks: [...config.lookbacks].sort((a, b) => a - b) });
 }
 
 export type ComponentState = "not_ready" | "flat" | "long";

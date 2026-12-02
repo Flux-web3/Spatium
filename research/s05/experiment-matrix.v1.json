@@ -1,0 +1,1442 @@
+{
+  "schema": "vie-s05-experiment-matrix-v1",
+  "protocolId": "s05-real-data-v1",
+  "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+  "matrixHash": "10ec3ed06120b18cae37a65464a19cc4d3e78c03e0ac1c1607ae2fa21340414d",
+  "note": "Pre-registered before any real data. Fixture runs are software checks only.",
+  "experiments": [
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.canonical.1d",
+      "family": "s05.core.canonical",
+      "kind": "core",
+      "phase": "validation",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "The frozen canonical S05 configuration has positive net expectancy on the validation window under each labelled cost scenario.",
+      "costScenarios": [
+        "gross_only",
+        "stress-10bps-round-trip",
+        "stress-25bps-round-trip",
+        "stress-50bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "abb4434a5e37609e6f877be4493cc41d58b3bfeb794bd9036970c0c50c136b06"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.grid-selection.1d",
+      "family": "s05.core.grid-selection",
+      "kind": "core",
+      "phase": "selection",
+      "window": "train_and_validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "gridConfigHashes": [
+        "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+        "6920aed73ddd08119f31ca55cff3e1a4d3db85b61c1c0001e23ddcaffc5301de",
+        "df191eefc7905712a29307dbcca2e470b674c3185f6e62d9c5f3a19c1d832f45",
+        "4e7223bdb67ecfdd8cc6356957a397bc786c4515b70a16478c7683e6e4f93d19",
+        "7003ea0d5a881981f5dcaf106f9110bbacc3f1e0ccd291c15325f24b68913fb5",
+        "1e805d5daa90b95f003511735c9b49caf9e6cd32e587b189d261bf0fd8a05071"
+      ],
+      "hypothesis": "Walk-forward, train-only selection over the frozen grid; reports per-fold choices, DSR and PBO where valid.",
+      "costScenarios": [
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "6820c0a1c7eb8273bd7341dc2f7de240231313c7444bc1c11402207814457524"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.final-oos.1d",
+      "family": "s05.core.final-oos",
+      "kind": "core",
+      "phase": "final_oos",
+      "window": "out_of_sample",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "One-shot untouched out-of-sample evaluation of the configuration fixed before it (protocol baseConfig).",
+      "costScenarios": [
+        "gross_only",
+        "stress-10bps-round-trip",
+        "stress-25bps-round-trip",
+        "stress-50bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "1cbb23d629a4611d1be5c9f2a7869f4a66e147c5f49401b0bad2f70bf12a7552"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.single-lookback-l5.1d",
+      "family": "s05.core.single-lookback",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1-research-lb5",
+        "timeframe": "1d",
+        "lookbacks": [
+          5
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Component diagnostic: the single 5-candle Donchian component alone (research variant, not a selection candidate).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1-research-lb5",
+      "configHash": "d2ccf8e225f86234c2b101d1e1ef1d37ce0fb678320ab048d97596ab8ce56a1b",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "9ef409550c2a08c9d099405ed16330a6e3043f29c88a03692be9c7adb11fb58d"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.single-lookback-l10.1d",
+      "family": "s05.core.single-lookback",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1-research-lb10",
+        "timeframe": "1d",
+        "lookbacks": [
+          10
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Component diagnostic: the single 10-candle Donchian component alone (research variant, not a selection candidate).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1-research-lb10",
+      "configHash": "933e0392353fd5023a1d860d70af37f5ed8f25dca6ddb20b6fd925bca6dd7883",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "d2d29b8a4190c59366518773576c6b8c2a1ed18eb117c382922a3119b610b10f"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.single-lookback-l20.1d",
+      "family": "s05.core.single-lookback",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1-research-lb20",
+        "timeframe": "1d",
+        "lookbacks": [
+          20
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Component diagnostic: the single 20-candle Donchian component alone (research variant, not a selection candidate).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1-research-lb20",
+      "configHash": "7c783fd0c20f943e9c5d30755ab1b515c04caf5aad2695a10e230d698b4fef28",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "3d65c2970e68e42f927bd369593df78d67ce547e071e7d7bf474d6282fb2bb17"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.single-lookback-l30.1d",
+      "family": "s05.core.single-lookback",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1-research-lb30",
+        "timeframe": "1d",
+        "lookbacks": [
+          30
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Component diagnostic: the single 30-candle Donchian component alone (research variant, not a selection candidate).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1-research-lb30",
+      "configHash": "85211c81ba12e01925f005cd4bd358870e78fc1ef41acec12e7cf098ba6b637b",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "497f883358b468b7ad4309c4dda76f81597a6110c49c3ff15d93db3b84c467fd"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.single-lookback-l60.1d",
+      "family": "s05.core.single-lookback",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1-research-lb60",
+        "timeframe": "1d",
+        "lookbacks": [
+          60
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Component diagnostic: the single 60-candle Donchian component alone (research variant, not a selection candidate).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1-research-lb60",
+      "configHash": "b5dcb9539f832c6e8cbaff9bc794d448e1ac168922691fe4a87403bccb722e7b",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "28f2234141c33b6ea5304f8cc8ced0a09bee1fbbfef492b7d498f1b61aa382a7"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.single-lookback-l90.1d",
+      "family": "s05.core.single-lookback",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1-research-lb90",
+        "timeframe": "1d",
+        "lookbacks": [
+          90
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Component diagnostic: the single 90-candle Donchian component alone (research variant, not a selection candidate).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1-research-lb90",
+      "configHash": "d33e5132df665656b6b783df3c6ddb8e38395708de4756144272a6ae9e0d2397",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "f3fc7b0d430d86dd723f12930af7dc8ded30b118f00ede0e43c86943f7118a64"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.single-lookback-l150.1d",
+      "family": "s05.core.single-lookback",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1-research-lb150",
+        "timeframe": "1d",
+        "lookbacks": [
+          150
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Component diagnostic: the single 150-candle Donchian component alone (research variant, not a selection candidate).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1-research-lb150",
+      "configHash": "d41577888c843b8e99a2815520d054bc4eb0e108dd567414a9c52f18623e9901",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "5f0533fb65d8baedf8ada71ba5fea283b1a780d296df57c675e4a8c55bff827b"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.single-lookback-l250.1d",
+      "family": "s05.core.single-lookback",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1-research-lb250",
+        "timeframe": "1d",
+        "lookbacks": [
+          250
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Component diagnostic: the single 250-candle Donchian component alone (research variant, not a selection candidate).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1-research-lb250",
+      "configHash": "ae89a95bab13726699deafad88746896f41dc40a89e82393d60363586171459b",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "b6a5d4af25349b1ae3579122765f7354c4ccde1eb225b60ff4422e67064eb5e8"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.single-lookback-l360.1d",
+      "family": "s05.core.single-lookback",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1-research-lb360",
+        "timeframe": "1d",
+        "lookbacks": [
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Component diagnostic: the single 360-candle Donchian component alone (research variant, not a selection candidate).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1-research-lb360",
+      "configHash": "c5a2dea5253bda2e8807b290a8cfe7b2654d5b587824e889a590ddb55e4c3ae6",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "114484239a3e622654c55f9e4325ecd3c42e95d8fad5f102827dbb66ea8d5ea9"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.core.canonical.4h",
+      "family": "s05.core.canonical",
+      "kind": "core",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "4h",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Research-only 4h variant of the canonical configuration (not protocol-eligible; cannot be selected or promoted).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "research_only_timeframe",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "e3dd15a417cdd8a669f3622237ab8bbb3582d0bd32620880aba3b1553ea82cb2",
+      "timeframe": "4h",
+      "protocolTimeframe": false,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "4aa530d5dbbadb84197cf68d7cad14e7d3544aeb5e604b7b629921b357403ac9"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.robust.grid-neighbourhood.1d",
+      "family": "s05.robust.grid-neighbourhood",
+      "kind": "robustness",
+      "phase": "diagnostic",
+      "window": "train",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "gridConfigHashes": [
+        "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+        "6920aed73ddd08119f31ca55cff3e1a4d3db85b61c1c0001e23ddcaffc5301de",
+        "df191eefc7905712a29307dbcca2e470b674c3185f6e62d9c5f3a19c1d832f45",
+        "4e7223bdb67ecfdd8cc6356957a397bc786c4515b70a16478c7683e6e4f93d19",
+        "7003ea0d5a881981f5dcaf106f9110bbacc3f1e0ccd291c15325f24b68913fb5",
+        "1e805d5daa90b95f003511735c9b49caf9e6cd32e587b189d261bf0fd8a05071"
+      ],
+      "hypothesis": "Train-window objective is stable across adjacent grid points (single-parameter neighbours).",
+      "costScenarios": [
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "73cf626f8548d6b46202bedd6ee6168b9323985606470ae518aef556034d1600"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.robust.regime-by-year.1d",
+      "family": "s05.robust.regime-by-year",
+      "kind": "robustness",
+      "phase": "diagnostic",
+      "window": "train_and_validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Results are not concentrated in a single calendar year (regime dependence).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "e1011f9793f8b01f580a544a754ac93563242dc361af371a73a0756b9f636dd2"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.robust.cross-series.1d",
+      "family": "s05.robust.cross-series",
+      "kind": "robustness",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Independent per-series results (each instrument and venue separately, never pooled) agree in sign; compared only after all exist.",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "multiple_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "d01114738941ace7827392f29f3f8c0cf6c8c6c19fb46e04ea37bab16af4d3e9"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.robust.missing-candles-p02.1d",
+      "family": "s05.robust.missing-candles",
+      "kind": "robustness",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Deterministically removing 0.02 of validation-window candles does not reverse the result (gap handling stress).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {
+        "missingCandleFraction": "0.02"
+      },
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "cb331f3f7c76fce02b41ccae39039ecfa75b6cd80cc02f02f00b4c56789c7cea"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.robust.missing-candles-p05.1d",
+      "family": "s05.robust.missing-candles",
+      "kind": "robustness",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Deterministically removing 0.05 of validation-window candles does not reverse the result (gap handling stress).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {
+        "missingCandleFraction": "0.05"
+      },
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "1028d9a3bb20f88cb2dc278a9fb974366f6d11e0d4d574b3676b2e8930d1ed95"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.robust.entry-delay-1.1d",
+      "family": "s05.robust.entry-delay",
+      "kind": "robustness",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Entering one candle later than the protocol fill does not reverse the result.",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {
+        "entryDelayCandles": 1
+      },
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "18370d8c6db2a86d81d7343857eceb0b4291a776fc10de9c199187b1b7d3fc58"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.robust.cost-sensitivity.1d",
+      "family": "s05.robust.cost-sensitivity",
+      "kind": "robustness",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Net expectancy under 10/25/50 bps round-trip hypothetical scenarios; gross reported separately.",
+      "costScenarios": [
+        "gross_only",
+        "stress-10bps-round-trip",
+        "stress-25bps-round-trip",
+        "stress-50bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "73a65e5567b69155c6716f7d4296e053410a62e2d923916a4304d92b2bcd2b96"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.robust.slippage-x2.1d",
+      "family": "s05.robust.slippage",
+      "kind": "robustness",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Doubling the selection scenario's slippage (hypothetical) does not reverse the net result.",
+      "costScenarios": [
+        "stress-25bps-round-trip"
+      ],
+      "stress": {
+        "slippageMultiplier": "2"
+      },
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "baab7b18e2839b0ac1ff6ce0b9a9bd1d20760c607c0731a6b3cd4e84ebd27ce3"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.neg.shuffled-returns.1d",
+      "family": "s05.neg.shuffled-returns",
+      "kind": "negative_control",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "On paths built from randomly permuted candle shapes (no serial dependence), S05 shows no systematic edge; the real-path result is compared with this distribution.",
+      "costScenarios": [
+        "gross_only"
+      ],
+      "stress": {
+        "shuffles": 20
+      },
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "frozen_protocol_eligible_series",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "38a4f599a46723fa50f54d1b86dd80fba000746d1c781064cb651cc326434708"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.neg.lookback-permutation.1d",
+      "family": "s05.neg.lookback-permutation",
+      "kind": "negative_control",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          360,
+          250,
+          150,
+          90,
+          60,
+          30,
+          20,
+          10,
+          5
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Permuting the lookback order changes neither the configuration identity nor any result.",
+      "costScenarios": [
+        "gross_only"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "fixture_only",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "03c3bcb1ed1dc3e2dd94af6819e959a9d784015dad7e0a5cf8c579cdd34272e7"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.neg.truncation-equivalence.1d",
+      "family": "s05.neg.truncation-equivalence",
+      "kind": "negative_control",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Evaluations on a truncated history equal the prefix of evaluations on the full history (no look-ahead).",
+      "costScenarios": [
+        "gross_only"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "fixture_only",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "5349087cbb71a2f7aeda112c927f4029af5d4142750921f2d486207bf30f3dc9"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.neg.volume-independence.1d",
+      "family": "s05.neg.volume-independence",
+      "kind": "negative_control",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "Changing every candle volume changes no S05 decision or trade (S05 is price-only; VIE-001 cannot alter it).",
+      "costScenarios": [
+        "gross_only"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "fixture_only",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "38d488f28157a1247c5443d53aee3605786ae8647d91004e23a33098602c03ba"
+    },
+    {
+      "schema": "vie-s05-experiment-v1",
+      "experimentId": "s05.neg.whipsaw-fixture.1d",
+      "family": "s05.neg.whipsaw-fixture",
+      "kind": "negative_control",
+      "phase": "diagnostic",
+      "window": "validation",
+      "config": {
+        "strategyId": "VIE-S05",
+        "version": "s05-v1",
+        "timeframe": "1d",
+        "lookbacks": [
+          5,
+          10,
+          20,
+          30,
+          60,
+          90,
+          150,
+          250,
+          360
+        ],
+        "channelSource": "close",
+        "breakout": "gt",
+        "componentExit": "midline_trailing",
+        "entryScoreThreshold": "0.5",
+        "exitScoreThreshold": "0",
+        "stop": {
+          "source": "low",
+          "lookback": 20,
+          "trailing": true
+        },
+        "maxHoldingCandles": null,
+        "partialExits": [],
+        "direction": "long_only"
+      },
+      "hypothesis": "On a synthetic false-breakout / whipsaw path the replay stays internally consistent and costs dominate (software check only).",
+      "costScenarios": [
+        "gross_only",
+        "stress-25bps-round-trip"
+      ],
+      "stress": {},
+      "features": [
+        "price"
+      ],
+      "dataRequirement": "fixture_only",
+      "gridConfigHashes": [],
+      "protocolId": "s05-real-data-v1",
+      "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+      "strategyId": "VIE-S05",
+      "strategyVersion": "s05-v1",
+      "configHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+      "timeframe": "1d",
+      "protocolTimeframe": true,
+      "selectionUsesOutOfSample": false,
+      "manifestHash": "d00d1475821242a0c3f8ab04ce1bfc08b034991ec70966d9a749560ec15226be"
+    }
+  ]
+}

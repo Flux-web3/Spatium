@@ -46,6 +46,12 @@ export function validateCostModel(model: CostModel): CostModel {
 export interface FillModel {
   readonly version: "next-open-v1";
   readonly latencyMs: number;
+  /**
+   * Robustness stress only (absent = 0 = the frozen protocol's fill): the
+   * entry fills at the open of the (1 + entryDelayCandles)-th candle after the
+   * decision instead of the next one. Part of the manifest hash when set.
+   */
+  readonly entryDelayCandles?: number;
 }
 
 export const DEFAULT_FILL_MODEL: FillModel = { version: "next-open-v1", latencyMs: 60_000 };

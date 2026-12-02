@@ -1,0 +1,2561 @@
+{
+  "schema": "vie-s05-fixture-results-v1",
+  "evidenceLabel": "fixture_not_evidence",
+  "warning": "DETERMINISTIC SYNTHETIC FIXTURES. These numbers exercise the software; they are not market results, not evidence of profitability, and must never rank or promote a configuration.",
+  "protocolHash": "9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76",
+  "matrixHash": "10ec3ed06120b18cae37a65464a19cc4d3e78c03e0ac1c1607ae2fa21340414d",
+  "proposedBaselinePolicyHash": "f7aaa033e8c30780c60f1d6062e34fd3ff7e25f0eb279ec76aa277b59c4cf547",
+  "results": [
+    {
+      "experimentId": "s05.core.canonical.1d",
+      "manifestHash": "abb4434a5e37609e6f877be4493cc41d58b3bfeb794bd9036970c0c50c136b06",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "e115ee9700ca81c9d347a94007d2cbfb7911bb3233e7642d984dcef4254701e2",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": null,
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": null,
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.049531168475",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 16,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-10bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.015874494337",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "3.179201132237",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.062500154856",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.014359831982",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.68997929065",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.081948779703",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-50bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.011836410744",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.125447376688",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.114350214979",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.878930",
+            "k": 1,
+            "trades": 16
+          },
+          "caveats": [
+            "statistically_insufficient_sample"
+          ]
+        },
+        "sharpeLike": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:16<30"
+        },
+        "trainToValidationDegradation": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:25/16 (minimum 30 each)"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.grid-selection.1d",
+      "manifestHash": "6820c0a1c7eb8273bd7341dc2f7de240231313c7444bc1c11402207814457524",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "fe00984f0187eba21b00db9800c8d93db16abcf59f27ee4ffce0f586593600ab",
+      "outputs": {
+        "window": {
+          "start": "2019-12-27T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "walkForward": {
+          "gridHash": "228ae295a0089d8a5dda43153d40e7e8b6b0bf0696f1c67341d0a1880a9feb0e",
+          "folds": [
+            {
+              "train": [
+                "2019-12-27T00:00:00.000Z",
+                "2021-12-26T00:00:00.000Z"
+              ],
+              "test": [
+                "2021-12-26T00:00:00.000Z",
+                "2022-06-26T00:00:00.000Z"
+              ],
+              "selectedConfigHash": "6e8a59ca5c39c56e86b01b26806ab78cb15649b22ab9286424c33dc74a962ff3",
+              "selectionReason": "max_training_net_expectancy_tie_lowest_grid_index",
+              "testSummary": {
+                "basis": "net",
+                "completed": 9,
+                "open": 0,
+                "notFilled": 0,
+                "winRate": "0",
+                "expectancy": "-0.019429949321",
+                "grossExpectancy": "-0.016955997567",
+                "profitFactor": "0",
+                "grossProfitFactor": "0",
+                "maxDrawdown": "0.174869543891",
+                "netCompleteness": {
+                  "complete": 9,
+                  "costsMissing": 0,
+                  "fundingMissing": 0
+                },
+                "fundingStatus": [
+                  "not_applicable"
+                ],
+                "sampleAdequacy": "statistically_insufficient",
+                "exitReasons": {
+                  "initialStop": 6,
+                  "trailingStop": 3,
+                  "ruleExit": 0,
+                  "other": 0
+                }
+              }
+            },
+            {
+              "train": [
+                "2020-06-26T00:00:00.000Z",
+                "2022-06-26T00:00:00.000Z"
+              ],
+              "test": [
+                "2022-06-26T00:00:00.000Z",
+                "2022-12-25T00:00:00.000Z"
+              ],
+              "selectedConfigHash": "7003ea0d5a881981f5dcaf106f9110bbacc3f1e0ccd291c15325f24b68913fb5",
+              "selectionReason": "max_training_net_expectancy_tie_lowest_grid_index",
+              "testSummary": {
+                "basis": "net",
+                "completed": 3,
+                "open": 0,
+                "notFilled": 0,
+                "winRate": "0",
+                "expectancy": "-0.040311828889",
+                "grossExpectancy": "-0.037869233921",
+                "profitFactor": "0",
+                "grossProfitFactor": "0",
+                "maxDrawdown": "0.120935486666",
+                "netCompleteness": {
+                  "complete": 3,
+                  "costsMissing": 0,
+                  "fundingMissing": 0
+                },
+                "fundingStatus": [
+                  "not_applicable"
+                ],
+                "sampleAdequacy": "statistically_insufficient",
+                "exitReasons": {
+                  "initialStop": 0,
+                  "trailingStop": 0,
+                  "ruleExit": 3,
+                  "other": 0
+                }
+              }
+            },
+            {
+              "train": [
+                "2020-12-25T00:00:00.000Z",
+                "2022-12-25T00:00:00.000Z"
+              ],
+              "test": [
+                "2022-12-25T00:00:00.000Z",
+                "2023-06-25T00:00:00.000Z"
+              ],
+              "selectedConfigHash": "7003ea0d5a881981f5dcaf106f9110bbacc3f1e0ccd291c15325f24b68913fb5",
+              "selectionReason": "max_training_net_expectancy_tie_lowest_grid_index",
+              "testSummary": {
+                "basis": "net",
+                "completed": 1,
+                "open": 1,
+                "notFilled": 0,
+                "winRate": "1",
+                "expectancy": "0.336739559324",
+                "grossExpectancy": "0.339748344708",
+                "profitFactor": null,
+                "grossProfitFactor": null,
+                "maxDrawdown": "0",
+                "netCompleteness": {
+                  "complete": 2,
+                  "costsMissing": 0,
+                  "fundingMissing": 0
+                },
+                "fundingStatus": [
+                  "not_applicable"
+                ],
+                "sampleAdequacy": "statistically_insufficient",
+                "exitReasons": {
+                  "initialStop": 0,
+                  "trailingStop": 1,
+                  "ruleExit": 0,
+                  "other": 0
+                }
+              }
+            },
+            {
+              "train": [
+                "2021-06-25T00:00:00.000Z",
+                "2023-06-25T00:00:00.000Z"
+              ],
+              "test": [
+                "2023-06-25T00:00:00.000Z",
+                "2023-12-24T00:00:00.000Z"
+              ],
+              "selectedConfigHash": "6920aed73ddd08119f31ca55cff3e1a4d3db85b61c1c0001e23ddcaffc5301de",
+              "selectionReason": "max_training_net_expectancy_tie_lowest_grid_index",
+              "testSummary": {
+                "basis": "net",
+                "completed": 1,
+                "open": 0,
+                "notFilled": 0,
+                "winRate": "1",
+                "expectancy": "0.005677005507",
+                "grossExpectancy": "0.008188658534",
+                "profitFactor": null,
+                "grossProfitFactor": null,
+                "maxDrawdown": "0",
+                "netCompleteness": {
+                  "complete": 1,
+                  "costsMissing": 0,
+                  "fundingMissing": 0
+                },
+                "fundingStatus": [
+                  "not_applicable"
+                ],
+                "sampleAdequacy": "statistically_insufficient",
+                "exitReasons": {
+                  "initialStop": 0,
+                  "trailingStop": 1,
+                  "ruleExit": 0,
+                  "other": 0
+                }
+              }
+            }
+          ]
+        },
+        "trials": 6,
+        "deflatedSharpe": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:6<30"
+        },
+        "pbo": {
+          "status": "unavailable",
+          "reason": "partition_with_fewer_than_5_trades"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.final-oos.1d",
+      "manifestHash": "1cbb23d629a4611d1be5c9f2a7869f4a66e147c5f49401b0bad2f70bf12a7552",
+      "status": "suppressed",
+      "reasons": [
+        "final_oos_is_reserved_for_one_shot_evaluation_of_eligible_real_data"
+      ],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": null,
+      "resultHash": "f683b5e57f48efdc01e209f3dda24f483ad79df7353c3d643218072e05f3c716",
+      "outputs": {}
+    },
+    {
+      "experimentId": "s05.core.single-lookback-l5.1d",
+      "manifestHash": "9ef409550c2a08c9d099405ed16330a6e3043f29c88a03692be9c7adb11fb58d",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "aaae8ef837b779fc3c69a162fec21b995705a36364a4725658e4857b5210e217",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 27,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.333333333333",
+              "expectancy": null,
+              "grossExpectancy": "0.008293826517",
+              "profitFactor": null,
+              "grossProfitFactor": "2.201540202202",
+              "maxDrawdown": "0.092937668326",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 27,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 1,
+                "trailingStop": 0,
+                "ruleExit": 26,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 27,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.296296296296",
+              "expectancy": "0.005782015803",
+              "grossExpectancy": "0.008293826517",
+              "profitFactor": "1.669635805008",
+              "grossProfitFactor": "2.201540202202",
+              "maxDrawdown": "0.135287697554",
+              "netCompleteness": {
+                "complete": 27,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 1,
+                "trailingStop": 0,
+                "ruleExit": 26,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.475087",
+            "k": 1,
+            "trades": 27
+          },
+          "caveats": [
+            "statistically_insufficient_sample"
+          ]
+        },
+        "sharpeLike": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:27<30"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.single-lookback-l10.1d",
+      "manifestHash": "d2d29b8a4190c59366518773576c6b8c2a1ed18eb117c382922a3119b610b10f",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "3bb65be67648d1e87819563dfc40e4d0d2f4e1a9ebda074fdfe919f5c71cea7d",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 10,
+              "open": 1,
+              "notFilled": 0,
+              "winRate": "0.3",
+              "expectancy": null,
+              "grossExpectancy": "0.037265653783",
+              "profitFactor": null,
+              "grossProfitFactor": "4.691091324203",
+              "maxDrawdown": "0.068443776001",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 11,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 0,
+                "ruleExit": 10,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 10,
+              "open": 1,
+              "notFilled": 0,
+              "winRate": "0.3",
+              "expectancy": "0.034710403431",
+              "grossExpectancy": "0.037265653783",
+              "profitFactor": "3.933968099385",
+              "grossProfitFactor": "4.691091324203",
+              "maxDrawdown": "0.078338653727",
+              "netCompleteness": {
+                "complete": 11,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 0,
+                "ruleExit": 10,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.763692",
+            "k": 1,
+            "trades": 10
+          },
+          "caveats": [
+            "statistically_insufficient_sample"
+          ]
+        },
+        "sharpeLike": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:10<30"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.single-lookback-l20.1d",
+      "manifestHash": "3d65c2970e68e42f927bd369593df78d67ce547e071e7d7bf474d6282fb2bb17",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "45f07c613e1959c100ba493b78a6c627629c8373e8c38b1a7eec448fd5e3ddbe",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 4,
+              "open": 1,
+              "notFilled": 0,
+              "winRate": "0.75",
+              "expectancy": null,
+              "grossExpectancy": "0.104409982432",
+              "profitFactor": null,
+              "grossProfitFactor": "22.919058126529",
+              "maxDrawdown": "0.019053735216",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 5,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 0,
+                "ruleExit": 4,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 4,
+              "open": 1,
+              "notFilled": 0,
+              "winRate": "0.75",
+              "expectancy": "0.101754057542",
+              "grossExpectancy": "0.104409982432",
+              "profitFactor": "19.909402871966",
+              "grossProfitFactor": "22.919058126529",
+              "maxDrawdown": "0.021524541675",
+              "netCompleteness": {
+                "complete": 5,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 0,
+                "ruleExit": 4,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.805098",
+            "k": 1,
+            "trades": 4
+          },
+          "caveats": [
+            "statistically_insufficient_sample"
+          ]
+        },
+        "sharpeLike": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:4<30"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.single-lookback-l30.1d",
+      "manifestHash": "497f883358b468b7ad4309c4dda76f81597a6110c49c3ff15d93db3b84c467fd",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "4640ec4f53c44345b9afea07506881eb365343b510877504c923e553d283f4d7",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 4,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.75",
+              "expectancy": null,
+              "grossExpectancy": "0.086945948687",
+              "profitFactor": null,
+              "grossProfitFactor": "19.252788275128",
+              "maxDrawdown": "0.019053735216",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 4,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 3,
+                "ruleExit": 1,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 4,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.75",
+              "expectancy": "0.084316208936",
+              "grossExpectancy": "0.086945948687",
+              "profitFactor": "16.668850971806",
+              "grossProfitFactor": "19.252788275128",
+              "maxDrawdown": "0.021524541675",
+              "netCompleteness": {
+                "complete": 4,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 3,
+                "ruleExit": 1,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.831413",
+            "k": 1,
+            "trades": 4
+          },
+          "caveats": [
+            "statistically_insufficient_sample"
+          ]
+        },
+        "sharpeLike": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:4<30"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.single-lookback-l60.1d",
+      "manifestHash": "28f2234141c33b6ea5304f8cc8ced0a09bee1fbbfef492b7d498f1b61aa382a7",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "e2c61f06224c876783b3b53b143a7baa5426457768219e8399966ca8aed4b189",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 18,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.166666666667",
+              "expectancy": null,
+              "grossExpectancy": "0.015766008819",
+              "profitFactor": null,
+              "grossProfitFactor": "3.953755902093",
+              "maxDrawdown": "0.059009797827",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 18,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 14,
+                "trailingStop": 3,
+                "ruleExit": 1,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 18,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.166666666667",
+              "expectancy": "0.013242994501",
+              "grossExpectancy": "0.015766008819",
+              "profitFactor": "2.786594417286",
+              "grossProfitFactor": "3.953755902093",
+              "maxDrawdown": "0.091413197033",
+              "netCompleteness": {
+                "complete": 18,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 14,
+                "trailingStop": 3,
+                "ruleExit": 1,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.921353",
+            "k": 1,
+            "trades": 18
+          },
+          "caveats": [
+            "statistically_insufficient_sample"
+          ]
+        },
+        "sharpeLike": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:18<30"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.single-lookback-l90.1d",
+      "manifestHash": "f3fc7b0d430d86dd723f12930af7dc8ded30b118f00ede0e43c86943f7118a64",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "0d32eea49dd53ce329e51977e4fc10d5286cf950fdb275a7f2230a1f93c6670d",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 18,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.111111111111",
+              "expectancy": null,
+              "grossExpectancy": "0.013502739843",
+              "profitFactor": null,
+              "grossProfitFactor": "2.889563415707",
+              "maxDrawdown": "0.099748639399",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 18,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 14,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 18,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.111111111111",
+              "expectancy": "0.010983119014",
+              "grossExpectancy": "0.013502739843",
+              "profitFactor": "2.173797676834",
+              "grossProfitFactor": "2.889563415707",
+              "maxDrawdown": "0.132090955798",
+              "netCompleteness": {
+                "complete": 18,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 14,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.941652",
+            "k": 1,
+            "trades": 18
+          },
+          "caveats": [
+            "statistically_insufficient_sample"
+          ]
+        },
+        "sharpeLike": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:18<30"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.single-lookback-l150.1d",
+      "manifestHash": "5f0533fb65d8baedf8ada71ba5fea283b1a780d296df57c675e4a8c55bff827b",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "df6eb5d5413ac033169010c4012cb27afd576f9c213b1cb938c39688fd825503",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 22,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.136363636364",
+              "expectancy": null,
+              "grossExpectancy": "0.013754227037",
+              "profitFactor": null,
+              "grossProfitFactor": "3.185200616987",
+              "maxDrawdown": "0.066289075614",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 22,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 18,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 22,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.136363636364",
+              "expectancy": "0.011234229135",
+              "grossExpectancy": "0.013754227037",
+              "profitFactor": "2.330537485549",
+              "grossProfitFactor": "3.185200616987",
+              "maxDrawdown": "0.08618468467",
+              "netCompleteness": {
+                "complete": 22,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 18,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.793508",
+            "k": 1,
+            "trades": 22
+          },
+          "caveats": [
+            "statistically_insufficient_sample"
+          ]
+        },
+        "sharpeLike": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:22<30"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.single-lookback-l250.1d",
+      "manifestHash": "b6a5d4af25349b1ae3579122765f7354c4ccde1eb225b60ff4422e67064eb5e8",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "1ea0bff87b273b6391821569ef17a853662344327ec2cbacbf021be51f4dd32f",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 33,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.060606060606",
+              "expectancy": null,
+              "grossExpectancy": "0.003788211296",
+              "profitFactor": null,
+              "grossProfitFactor": "1.54189758427",
+              "maxDrawdown": "0.187385030981",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 33,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "small_sample",
+              "exitReasons": {
+                "initialStop": 29,
+                "trailingStop": 3,
+                "ruleExit": 1,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 33,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.060606060606",
+              "expectancy": "0.00128315619",
+              "grossExpectancy": "0.003788211296",
+              "profitFactor": "1.137558785901",
+              "grossProfitFactor": "1.54189758427",
+              "maxDrawdown": "0.244589699111",
+              "netCompleteness": {
+                "complete": 33,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "small_sample",
+              "exitReasons": {
+                "initialStop": 29,
+                "trailingStop": 3,
+                "ruleExit": 1,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.804920",
+            "k": 1,
+            "trades": 33
+          },
+          "caveats": []
+        },
+        "sharpeLike": {
+          "status": "computed",
+          "value": {
+            "n": 33,
+            "mean": 0.0037882112961515166,
+            "sd": 0.05268623549560173,
+            "skew": 4.938790830361618,
+            "kurtosis": 26.729491482128793,
+            "sharpe": 0.07190134691759782
+          }
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.single-lookback-l360.1d",
+      "manifestHash": "114484239a3e622654c55f9e4325ecd3c42e95d8fad5f102827dbb66ea8d5ea9",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "1e9d26d36b618373e8d38010dcf006fe5c72213e9a4d245697e6ec8d4ad5b770",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 37,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.054054054054",
+              "expectancy": null,
+              "grossExpectancy": "-0.00332229422",
+              "profitFactor": null,
+              "grossProfitFactor": "0.538339533675",
+              "maxDrawdown": "0.222960755923",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 37,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "small_sample",
+              "exitReasons": {
+                "initialStop": 34,
+                "trailingStop": 3,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 37,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.054054054054",
+              "expectancy": "-0.005816688011",
+              "grossExpectancy": "-0.00332229422",
+              "profitFactor": "0.390915419394",
+              "grossProfitFactor": "0.538339533675",
+              "maxDrawdown": "0.290109583319",
+              "netCompleteness": {
+                "complete": 37,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "small_sample",
+              "exitReasons": {
+                "initialStop": 34,
+                "trailingStop": 3,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.515911",
+            "k": 1,
+            "trades": 37
+          },
+          "caveats": []
+        },
+        "sharpeLike": {
+          "status": "computed",
+          "value": {
+            "n": 37,
+            "mean": -0.0033222942199729734,
+            "sd": 0.018795919937802007,
+            "skew": 3.5232076450941308,
+            "kurtosis": 14.594705989682842,
+            "sharpe": -0.17675613808565105
+          }
+        }
+      }
+    },
+    {
+      "experimentId": "s05.core.canonical.4h",
+      "manifestHash": "4aa530d5dbbadb84197cf68d7cad14e7d3544aeb5e604b7b629921b357403ac9",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "c5254079431108add0a2d629604ea2aaa627aeaaa0cf6f74098456e6d284d168",
+      "resultHash": "99a331e574757e4ff04bdb979b7aaf3160092dab63cd80581fc9734b090cebb2",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 35,
+              "open": 1,
+              "notFilled": 0,
+              "winRate": "0.257142857143",
+              "expectancy": null,
+              "grossExpectancy": "0.0570761965",
+              "profitFactor": null,
+              "grossProfitFactor": "6.879037698305",
+              "maxDrawdown": "0.118544913981",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 36,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "small_sample",
+              "exitReasons": {
+                "initialStop": 17,
+                "trailingStop": 17,
+                "ruleExit": 1,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 2190,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 35,
+              "open": 1,
+              "notFilled": 0,
+              "winRate": "0.228571428571",
+              "expectancy": "0.054491242713",
+              "grossExpectancy": "0.0570761965",
+              "profitFactor": "5.706342947974",
+              "grossProfitFactor": "6.879037698305",
+              "maxDrawdown": "0.133363421618",
+              "netCompleteness": {
+                "complete": 36,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "small_sample",
+              "exitReasons": {
+                "initialStop": 17,
+                "trailingStop": 17,
+                "ruleExit": 1,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 2190,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.264391",
+            "k": 1,
+            "trades": 35
+          },
+          "caveats": []
+        },
+        "sharpeLike": {
+          "status": "computed",
+          "value": {
+            "n": 35,
+            "mean": 0.05707619650048568,
+            "sd": 0.1705899396146542,
+            "skew": 2.4520657983870575,
+            "kurtosis": 7.662422544999513,
+            "sharpe": 0.3345812574259371
+          }
+        },
+        "trainToValidationDegradation": {
+          "status": "computed",
+          "value": {
+            "fromMean": "0.043684",
+            "toMean": "0.057076",
+            "ratio": "1.306570"
+          },
+          "caveats": []
+        }
+      }
+    },
+    {
+      "experimentId": "s05.robust.grid-neighbourhood.1d",
+      "manifestHash": "73cf626f8548d6b46202bedd6ee6168b9323985606470ae518aef556034d1600",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "ed657ecc28800a7c4a3778252e7008d35f3760c7ea8299d43589e735576bf361",
+      "outputs": {
+        "window": {
+          "start": "2019-12-27T00:00:00.000Z",
+          "end": "2023-01-01T00:00:00.000Z"
+        },
+        "gridKeys": [
+          "",
+          "entryScoreThreshold",
+          "entryScoreThreshold",
+          "exitScoreThreshold",
+          "stop",
+          "entryScoreThreshold,stop"
+        ],
+        "neighbourhood": {
+          "status": "computed",
+          "value": {
+            "perConfiguration": [
+              {
+                "index": 0,
+                "objective": "0.043823",
+                "neighbourMin": "0.041871",
+                "neighbourMax": "0.236838"
+              },
+              {
+                "index": 1,
+                "objective": "0.236838",
+                "neighbourMin": "0.043823",
+                "neighbourMax": "0.241428"
+              },
+              {
+                "index": 2,
+                "objective": "0.227155",
+                "neighbourMin": "0.043823",
+                "neighbourMax": "0.241428"
+              },
+              {
+                "index": 3,
+                "objective": "0.041871",
+                "neighbourMin": "0.043823",
+                "neighbourMax": "0.043823"
+              },
+              {
+                "index": 4,
+                "objective": "0.144796",
+                "neighbourMin": "0.043823",
+                "neighbourMax": "0.241428"
+              },
+              {
+                "index": 5,
+                "objective": "0.241428",
+                "neighbourMin": "0.144796",
+                "neighbourMax": "0.236838"
+              }
+            ]
+          },
+          "caveats": [
+            "grid_is_pre_registered_and_small; neighbourhood = configurations differing in exactly one parameter"
+          ]
+        }
+      }
+    },
+    {
+      "experimentId": "s05.robust.regime-by-year.1d",
+      "manifestHash": "e1011f9793f8b01f580a544a754ac93563242dc361af371a73a0756b9f636dd2",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "8feb8020ea4b555d50ae0c3dfd5542a15d1cb3a7bfc6bbbb96e6a013106d355b",
+      "outputs": {
+        "window": {
+          "start": "2019-12-27T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "byYear": [
+          {
+            "period": "2020",
+            "summary": {
+              "basis": "net",
+              "completed": 12,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.083333333333",
+              "expectancy": "0.05250674465",
+              "grossExpectancy": "0.055088718462",
+              "profitFactor": "4.848114978372",
+              "grossProfitFactor": "5.844773827986",
+              "maxDrawdown": "0.158673373613",
+              "netCompleteness": {
+                "complete": 12,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 8,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            }
+          },
+          {
+            "period": "2021",
+            "summary": {
+              "basis": "net",
+              "completed": 2,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "1",
+              "expectancy": "0.345943906962",
+              "grossExpectancy": "0.34896651384",
+              "profitFactor": null,
+              "grossProfitFactor": null,
+              "maxDrawdown": "0",
+              "netCompleteness": {
+                "complete": 2,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 2,
+                "ruleExit": 0,
+                "other": 0
+              }
+            }
+          },
+          {
+            "period": "2022",
+            "summary": {
+              "basis": "net",
+              "completed": 11,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0",
+              "expectancy": "-0.02058123466",
+              "grossExpectancy": "-0.018109011706",
+              "profitFactor": "0",
+              "grossProfitFactor": "0",
+              "maxDrawdown": "0.226393581261",
+              "netCompleteness": {
+                "complete": 11,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 6,
+                "trailingStop": 4,
+                "ruleExit": 1,
+                "other": 0
+              }
+            }
+          },
+          {
+            "period": "2023",
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.014359831982",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.68997929065",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.081948779703",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "experimentId": "s05.robust.cross-series.1d",
+      "manifestHash": "d01114738941ace7827392f29f3f8c0cf6c8c6c19fb46e04ea37bab16af4d3e9",
+      "status": "suppressed",
+      "reasons": [
+        "aggregate_of_independent_per_series_results_needs_multiple_eligible_series"
+      ],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": null,
+      "resultHash": "ba5a72cea5584624b957bebbe9a8c2085cd9a923217eb4107623e524dd36c71b",
+      "outputs": {}
+    },
+    {
+      "experimentId": "s05.robust.missing-candles-p02.1d",
+      "manifestHash": "cb331f3f7c76fce02b41ccae39039ecfa75b6cd80cc02f02f00b4c56789c7cea",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "8c9cfcd8b418aee7572d89b7adfd31212ed0b76fb3e2686f67987646ab845c21",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "droppedCandles": 6,
+        "baseline": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": null,
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": null,
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.049531168475",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 16,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.014359831982",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.68997929065",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.081948779703",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "stressed": {
+          "gross_only": {
+            "summary": {
+              "basis": "net",
+              "completed": 0,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": null,
+              "expectancy": null,
+              "grossExpectancy": null,
+              "profitFactor": null,
+              "grossProfitFactor": null,
+              "maxDrawdown": "0",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 0,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 359,
+              "gapsInWindow": 6,
+              "blockedEntries": 358,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 0,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": null,
+              "expectancy": null,
+              "grossExpectancy": null,
+              "profitFactor": null,
+              "grossProfitFactor": null,
+              "maxDrawdown": "0",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 0,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 359,
+              "gapsInWindow": 6,
+              "blockedEntries": 358,
+              "expiredSignals": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "experimentId": "s05.robust.missing-candles-p05.1d",
+      "manifestHash": "1028d9a3bb20f88cb2dc278a9fb974366f6d11e0d4d574b3676b2e8930d1ed95",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "6ccfd42c0dfecbd26961760724d65f85e3670bed0c7001e0d21e2e7f34133405",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "droppedCandles": 14,
+        "baseline": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": null,
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": null,
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.049531168475",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 16,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.014359831982",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.68997929065",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.081948779703",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "stressed": {
+          "gross_only": {
+            "summary": {
+              "basis": "net",
+              "completed": 0,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": null,
+              "expectancy": null,
+              "grossExpectancy": null,
+              "profitFactor": null,
+              "grossProfitFactor": null,
+              "maxDrawdown": "0",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 0,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 351,
+              "gapsInWindow": 12,
+              "blockedEntries": 350,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 0,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": null,
+              "expectancy": null,
+              "grossExpectancy": null,
+              "profitFactor": null,
+              "grossProfitFactor": null,
+              "maxDrawdown": "0",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 0,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 351,
+              "gapsInWindow": 12,
+              "blockedEntries": 350,
+              "expiredSignals": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "experimentId": "s05.robust.entry-delay-1.1d",
+      "manifestHash": "18370d8c6db2a86d81d7343857eceb0b4291a776fc10de9c199187b1b7d3fc58",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "c4023ce8dc7ca44152cf18d9d40999655cad4e1abdb9066df03008ddc4cfe2c1",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "baseline": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": null,
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": null,
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.049531168475",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 16,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.014359831982",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.68997929065",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.081948779703",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "stressed": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 13,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.230769230769",
+              "expectancy": null,
+              "grossExpectancy": "0.019184555147",
+              "profitFactor": null,
+              "grossProfitFactor": "3.497410961561",
+              "maxDrawdown": "0.052401946933",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 13,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 9,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 13,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.230769230769",
+              "expectancy": "0.016656415146",
+              "grossExpectancy": "0.019184555147",
+              "profitFactor": "2.736335397413",
+              "grossProfitFactor": "3.497410961561",
+              "maxDrawdown": "0.077317128316",
+              "netCompleteness": {
+                "complete": 13,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 9,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "experimentId": "s05.robust.cost-sensitivity.1d",
+      "manifestHash": "73a65e5567b69155c6716f7d4296e053410a62e2d923916a4304d92b2bcd2b96",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "cc16ee97e7a81dd78e021218b289ff076ce280e69dc65fc8ade1f6c5074b32e6",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": null,
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": null,
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.049531168475",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 16,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-10bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.015874494337",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "3.179201132237",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.062500154856",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.014359831982",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.68997929065",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.081948779703",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-50bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.011836410744",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.125447376688",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.114350214979",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "concentration": {
+          "status": "computed",
+          "value": {
+            "topKShare": "0.878930",
+            "k": 1,
+            "trades": 16
+          },
+          "caveats": [
+            "statistically_insufficient_sample"
+          ]
+        },
+        "sharpeLike": {
+          "status": "unavailable",
+          "reason": "insufficient_closed_trades:16<30"
+        }
+      }
+    },
+    {
+      "experimentId": "s05.robust.slippage-x2.1d",
+      "manifestHash": "baab7b18e2839b0ac1ff6ce0b9a9bd1d20760c607c0731a6b3cd4e84ebd27ce3",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "b19ba0307b597ef0b75874ec9d436cd0721c9b39e5987c3435032be5c5705d41",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "baseline": {
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.014359831982",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.68997929065",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.081948779703",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        },
+        "stressed": {
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 16,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0.1875",
+              "expectancy": "0.014055269686",
+              "grossExpectancy": "0.016884523373",
+              "profitFactor": "2.608438834124",
+              "grossProfitFactor": "3.607240184475",
+              "maxDrawdown": "0.085827513648",
+              "netCompleteness": {
+                "complete": 16,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 12,
+                "trailingStop": 4,
+                "ruleExit": 0,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "experimentId": "s05.neg.shuffled-returns.1d",
+      "manifestHash": "38a4f599a46723fa50f54d1b86dd80fba000746d1c781064cb651cc326434708",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "611867e0be852d6dc7479971736c0e0a4ac44143331a0c244202af160ca1819c",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "actualGrossExpectancy": "0.016884523373",
+        "shuffledGrossExpectancies": [
+          "0.009791864077",
+          "-0.008208966867",
+          "-0.01076748978",
+          "0.008808757031",
+          "-0.004295057553",
+          "0.022987046293",
+          "-0.003417773729",
+          "0.034191148984",
+          "0.026663241871",
+          "0.000636894276",
+          "0.019407750614",
+          "0.008589498368",
+          "0.033099060722",
+          "0.008581243482",
+          "-0.002353892532",
+          "0.018041526341",
+          "-0.005176922891",
+          "0.005260693441",
+          "-0.000114072124",
+          "-0.007187520674"
+        ],
+        "empiricalPercentile": {
+          "status": "computed",
+          "value": "0.700000",
+          "caveats": [
+            "shuffles_destroy_serial_dependence; one-sided; 20 paths"
+          ]
+        }
+      }
+    },
+    {
+      "experimentId": "s05.neg.lookback-permutation.1d",
+      "manifestHash": "03c3bcb1ed1dc3e2dd94af6819e959a9d784015dad7e0a5cf8c579cdd34272e7",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "8cc5dd46bb8aa4d17347c7452e8959fc7548acd0cc6c670a4253e57e0b5a7256",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "sameConfigHash": true,
+        "identicalTrades": true
+      }
+    },
+    {
+      "experimentId": "s05.neg.truncation-equivalence.1d",
+      "manifestHash": "5349087cbb71a2f7aeda112c927f4029af5d4142750921f2d486207bf30f3dc9",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "f64bf355387e6b490ee15e3c2286fa7d556f995a343d0c430435c4dfdd5cb1f2",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "evaluationsCompared": 1278,
+        "prefixIdentical": true
+      }
+    },
+    {
+      "experimentId": "s05.neg.volume-independence.1d",
+      "manifestHash": "38d488f28157a1247c5443d53aee3605786ae8647d91004e23a33098602c03ba",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
+      "resultHash": "4bed1661c4c469d8ef9e454e0624bc8ce4cf93a43d0ca9b8619e67b7b0a58dc9",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "identicalDecisions": true,
+        "identicalTrades": true,
+        "configHashUnchanged": true
+      }
+    },
+    {
+      "experimentId": "s05.neg.whipsaw-fixture.1d",
+      "manifestHash": "d00d1475821242a0c3f8ab04ce1bfc08b034991ec70966d9a749560ec15226be",
+      "status": "completed",
+      "reasons": [],
+      "evidenceLabel": "fixture_not_evidence",
+      "dataSnapshotHash": "baaa4c0eff501e9bb9db0fccdc19c12f1ac3f636260a72e0230add8490b9319b",
+      "resultHash": "4e7bf883ca6b1f270c423be90ef4fd453a6b3b37e599e2defd4c8712d4e36dd7",
+      "outputs": {
+        "window": {
+          "start": "2023-01-01T00:00:00.000Z",
+          "end": "2024-01-01T00:00:00.000Z"
+        },
+        "results": {
+          "gross_only": {
+            "summary": {
+              "basis": "gross_only",
+              "completed": 5,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0",
+              "expectancy": null,
+              "grossExpectancy": "-0.064631361265",
+              "profitFactor": null,
+              "grossProfitFactor": "0",
+              "maxDrawdown": "0.323156806324",
+              "netCompleteness": {
+                "complete": 0,
+                "costsMissing": 5,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 1,
+                "ruleExit": 4,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          },
+          "stress-25bps-round-trip": {
+            "summary": {
+              "basis": "net",
+              "completed": 5,
+              "open": 0,
+              "notFilled": 0,
+              "winRate": "0",
+              "expectancy": "-0.067033829764",
+              "grossExpectancy": "-0.064631361265",
+              "profitFactor": "0",
+              "grossProfitFactor": "0",
+              "maxDrawdown": "0.335169148818",
+              "netCompleteness": {
+                "complete": 5,
+                "costsMissing": 0,
+                "fundingMissing": 0
+              },
+              "fundingStatus": [
+                "not_applicable"
+              ],
+              "sampleAdequacy": "statistically_insufficient",
+              "exitReasons": {
+                "initialStop": 0,
+                "trailingStop": 1,
+                "ruleExit": 4,
+                "other": 0
+              }
+            },
+            "diagnostics": {
+              "candlesInWindow": 365,
+              "gapsInWindow": 0,
+              "blockedEntries": 0,
+              "expiredSignals": 0
+            }
+          }
+        }
+      }
+    }
+  ]
+}
