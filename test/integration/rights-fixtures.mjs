@@ -35,10 +35,10 @@ export async function approvedEntitlement(db, {
   const extraVals = Object.keys(extra).map((_, i) => ", $" + (9 + i)).join("");
   const row = (await db.query(
     `INSERT INTO vie.provider_entitlements (provider, venue, product_type, dataset, access_channel, purpose, territory_code, terms_version,
-       rights_status, evidence_uri, reviewed_at, terms_document, terms_retrieved_at, reviewer, review_due_at, storage_permission, ${permissionColumn},
+       rights_status, evidence_uri, reviewed_at, terms_document, terms_retrieved_at, reviewer, review_due_at, storage_permission, retention_permission, ${permissionColumn},
        expires_at${visionDenials}${extraCols})
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'approved', 'https://example.invalid/test-review', now() - interval '1 day', 'TEST FIXTURE TERMS',
-       now() - interval '1 day', 'test reviewer', now() + interval '30 days', 'permitted', 'permitted', ${expiresAt === null ? "NULL" : "'" + expiresAt + "'"}${visionValues}${extraVals})
+       now() - interval '1 day', 'test reviewer', now() + interval '30 days', 'permitted', 'permitted', 'permitted', ${expiresAt === null ? "NULL" : "'" + expiresAt + "'"}${visionValues}${extraVals})
      RETURNING entitlement_id`,
     [provider, venue, product, dataset, channel, purpose, territory, terms, ...Object.values(extra)]
   )).rows[0];

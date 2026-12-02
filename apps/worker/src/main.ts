@@ -16,6 +16,8 @@ import {
 import { ConfigError, describeConfig, loadConfig, type WorkerConfig } from "./config.js";
 import { JsonLogger, startHealthServer, wsFactory } from "./runtime-support.js";
 import { CandleCollector, SharedRatePacer, assessCandleFreshness } from "@vie-mavi/ingestion";
+import { telegramConfigFromEnv, telegramReadiness } from "@vie-mavi/notifications";
+import { refreshOperationsHealth } from "./operations-health.js";
 import { CandleRepository } from "@vie-mavi/persistence";
 import { runReportSchedulerPass } from "./performance-service.js";
 import { ForwardS05Runner, computeAndStoreBaseline, seriesLabel } from "./research-service.js";
@@ -234,6 +236,13 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
         pass: pass.status, jobsCreated: pass.jobsCreated, completed: pass.completed.length, failed: pass.failed.map(f => f.jobKey)
       }, Date.now());
     }
+    // VIE-002 subsystem readiness (outbox, Telegram adapter, backups) — readiness, not process liveness.
+    // Real Telegram delivery stays disabled unless fully configured; nothing is sent from here.
+    await refreshOperationsHealth(db, health, telegramReadiness(telegramConfigFromEnv(process.env)), {
+      outboxBacklogMax: process.env.SPATIUM_OUTBOX_BACKLOG_MAX === undefined ? null : Number(process.env.SPATIUM_OUTBOX_BACKLOG_MAX),
+      deadLetterMax: process.env.SPATIUM_DEAD_LETTER_MAX === undefined ? null : Number(process.env.SPATIUM_DEAD_LETTER_MAX),
+      backupMaxAgeMs: Number(process.env.SPATIUM_BACKUP_MAX_AGE_HOURS ?? "26") * 3_600_000
+    }, Date.now());
   };
 
   const tick = (): void => {

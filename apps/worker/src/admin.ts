@@ -17,6 +17,7 @@ import { loadConfig, type WorkerConfig } from "./config.js";
 import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
 import { QUALIFICATION_USAGE, runQualificationCommand, s05RealDataGate } from "./qualification-cli.js";
+import { OPERATIONS_USAGE, runOperationsCommand } from "./operations-cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
 import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
@@ -84,7 +85,8 @@ VIE-004 performance (SHADOW / SIMULATED; nothing is published or scheduled unles
   viewer:revoke --grant-id <id> --reason <text>
   viewer:list
 
-${QUALIFICATION_USAGE}`;
+${QUALIFICATION_USAGE}
+${OPERATIONS_USAGE}`;
 
 function parseArgs(argv: readonly string[]): { command: string; flags: Map<string, string> } {
   const [command = "help", ...rest] = argv;
@@ -454,6 +456,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       return;
     default:
       if (await runQualificationCommand(config, db, logger, command, flags, { required, isoMs, print, actor, now })) return;
+      if (await runOperationsCommand(config, db, command, flags, { required, print, actor, now })) return;
       process.stdout.write(USAGE);
       if (command !== "help") process.exitCode = 2;
   }
