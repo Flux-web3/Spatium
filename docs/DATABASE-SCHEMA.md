@@ -11,10 +11,10 @@ This schema supports SPATIUM's independent, private crypto VIE only. No non-cryp
 
 ## Migrations
 
-- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting` (`db/migrations/*.up.sql`)
+- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting`, `006_market_data_qualification` (`db/migrations/*.up.sql`)
 - Down: reverse order (lossy; disposable databases only)
 - Application runner: `node apps/worker/dist/admin.js migrate` (advisory lock, one transaction per migration, SHA-256 checksums recorded and verified); the worker validates versions/checksums at startup and never migrates implicitly
-- Smoke fixtures: `test/postgres/smoke.sql`, `test/postgres/smoke_003.sql`; runner `test/postgres/validate-migrations.sh`
+- Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`; runner `test/postgres/validate-migrations.sh`
 - Integration tests: `test/integration/*.integration.mjs` (ingestion, research, forward shadow, research CLI) via `test/postgres/run-integration.sh`
 - Namespace: `vie`
 
@@ -54,7 +54,7 @@ Every mapping preserves venue, product and instrument identity. Source quantity 
 
 ### Rights gate
 
-A provider entitlement marked approved must have a terms version, rights evidence URI and review timestamp. API reachability alone cannot create an approved entitlement.
+A provider entitlement marked approved must have a terms version, rights evidence URI and review timestamp. API reachability alone cannot create an approved entitlement. Migration 006 makes the gate granular and evidence-based (see below).
 
 ### Market aggregate quality
 
@@ -152,6 +152,32 @@ Stacked PR on top of PR #10; not merged. Design: [VIE-004-PORTFOLIO-REPORTING.md
 | role `vie_publication_reader` | NOLOGIN; `USAGE` on `vie_pub`, `SELECT` on the four views, `EXECUTE` on the token check. Nothing in `vie`, no writes. Created only when the migration user has CREATEROLE (otherwise skipped with a notice; see OPERATIONS.md) |
 
 **Down migration (lossy):** drops every portfolio, report, job, grant and publication object and the v2 simulation columns; drops the role only if nothing depends on it. Disposable databases only. Resetting a test database now needs `DROP SCHEMA vie_pub CASCADE` as well as `vie`.
+
+## Migration 006: market-data rights and real-data qualification
+
+Unmerged branch `feat/spatium-real-data-qualification-v1`. Design: [ADR-0010](DECISIONS/0010-market-data-rights-and-real-data-qualification.md), [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md), [REAL-DATA-QUALIFICATION.md](REAL-DATA-QUALIFICATION.md).
+
+| Object | Purpose |
+|---|---|
+| `operating_profiles`, `current_territory()` | Append-only record of where SPATIUM runs; entitlements must match the current territory |
+| `provider_entitlements` (new columns) | Legal entity, data type, endpoint, register source, terms document/effective/retrieval dates, document SHA-256, relevant clauses, 11 permission columns (storage, retention, historical backtesting, forward research, internal signal, derived data, internal display, third-party display, redistribution, commercial use, service monitoring), territorial constraints, attribution, clarification required, written-clarification reference/date, reviewer, review due date. Statuses add `unknown`, `pending_terms_review`, `pending_written_clarification`, `owner_acceptance_required`, `restricted`, `revoked`. Purposes: `private_historical_research`, `private_forward_research`, `internal_derivation`, `internal_display`, `third_party_display`, `commercial_use` |
+| constraints | `approval_evidence` (reviewer, retrieved terms, review date, storage + purpose permission); `vision_scope` (Binance Vision = archive + private historical research only, forward/third-party/redistribution/commercial `not_permitted`); channel/purpose/dataset value checks (NOT VALID: history not rewritten) |
+| `entitlement_history` + triggers | Full row history of every insert/update; scope (provider…terms version) immutable; deletes refused |
+| view `entitlement_register` | Adds `permission_state` (`approved_<purpose>` or the status) |
+| `entitlement_refusal(...)` | The single rights decision: status, effective/expiry, review overdue, venue/product/dataset/channel/purpose/territory match, storage and purpose permission, Vision scope |
+| `candle_series.purpose` | `private_historical_research` or `private_forward_research`; identity now includes purpose; forward evaluation only on forward series; archive imports historical-only |
+| `series_collection_refusal(series, mode, at)` | Collector gate before the first request |
+| trigger `market_candles_rights_gate` | Every candle write re-checks rights (revocation/expiry stop writes immediately); fixtures exempt |
+| `series_publication_refusal(series)` | Fixtures, archive imports and Vision provenance never publishable; otherwise needs an approved third-party-display/commercial entitlement |
+| `endpoint_access_events`, `endpoint_block_reason()` | Append-only 403/418/451 block and operator clear events |
+| `endpoint_qualifications` | Connectivity qualification results (append-only) |
+| `candle_fetch_log` | Per-page fetch evidence (counts, invalid samples, page SHA-256) |
+| `candle_backfill_checkpoints` | Resumable backfill progress per series and run key (mutable progress row) |
+| `candle_coverage_reports` | Deterministic coverage reports, stored once per content hash |
+| `runtime_health_samples`, `feed_quality_daily` | Forward data-quality evidence and daily reports |
+| `protocol_oos_evaluations` | One-shot final out-of-sample evaluation per protocol hash and series |
+
+**Down migration (lossy):** drops the evidence tables, history and new columns, restores the 003/004 gate functions, maps new statuses to the nearest old status, removes empty forward-duplicate series and fails loudly if a forward series holding candles would collide with the old identity.
 
 ## Still outstanding
 

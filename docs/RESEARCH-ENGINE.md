@@ -46,9 +46,10 @@ See [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md). In summary:
 - Validation rejects impossible OHLC relationships, non-positive prices, negative volume, unaligned or wrong-duration timestamps, and series mismatches. Malformed or conflicting rows inside one provider response are rejected.
 - Idempotent inserts: an identical re-insert is a no-op. A differing value for a stored candle is kept in `vie.candle_conflicts` as evidence and never overwrites the stored candle.
 - **Collector:** paginated backfill and incremental REST, bounded pages per run, shared retry/backoff and ban-cooldown HTTP client, and Binance weight-header pacing. Missing-candle gaps and freshness are reported.
-- **Rights gate:** the collector refuses to contact a provider unless the series is an `exchange_rest` series with `collection_enabled`. The database allows that only with an approved, current `klines` entitlement for the same venue/product. All series are disabled by default.
+- **Rights gate:** the collector refuses to contact a provider unless the series is an `exchange_rest` series with `collection_enabled`. The database allows that only with an approved, current `klines` entitlement for the same venue/product. All series are disabled by default. Since migration 006 the gate is granular (channel, purpose, territory, terms version, evidence) and historical vs forward collection are separate series; see [REAL-DATA-QUALIFICATION.md](REAL-DATA-QUALIFICATION.md).
 - Endpoints: Binance `GET /api/v3/klines` and `/fapi/v1/klines`; Bybit `GET /v5/market/kline` (newest-first rows, no trade count, so trade count is stored as NULL).
-- `candles:import` loads a Binance kline archive CSV (millisecond or microsecond timestamps) into a `local_import` series. The operator is responsible for the archive licence; Binance's public data archive is licensed for personal, non-commercial backtesting.
+- `candles:import` loads a Binance kline archive CSV (millisecond or microsecond timestamps) into a `local_import` series, which now needs its own approved `archive_download` entitlement. Binance Vision data is licensed for personal, non-production backtesting only (Vision Dataset Terms v1.0, cl. 4.1); SPATIUM enforces historical-only, never-publishable use in PostgreSQL.
+- **Real-data S05:** coverage integrity, history minimums and a frozen protocol are required before any S05 evaluation of real data; see [S05-REAL-DATA-PROTOCOL.md](S05-REAL-DATA-PROTOCOL.md).
 
 ## 3. VIE-001 volume baseline
 

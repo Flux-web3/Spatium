@@ -26,6 +26,8 @@ export interface CandlePage {
   readonly openCandlesSkipped: number;
   readonly invalid: readonly { readonly openTimeMs: number | null; readonly reason: string }[];
   readonly duplicatesInResponse: number;
+  /** Rows whose open time breaks the venue's documented row order (ascending for Binance, newest-first for Bybit). */
+  readonly outOfOrderInResponse: number;
 }
 
 const BYBIT_INTERVAL: Readonly<Record<CandleTimeframe, string>> = { "1m": "1", "5m": "5", "15m": "15", "1h": "60", "4h": "240", "1d": "D" };
@@ -43,7 +45,19 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-function finalise(raw: readonly { candle: Candle | null; openTimeMs: number | null; reason: string | null }[], fetchedAtMs: number): CandlePage {
+function outOfOrder(raw: readonly { openTimeMs: number | null }[], expected: "ascending" | "descending"): number {
+  let count = 0;
+  let previous: number | null = null;
+  for (const row of raw) {
+    if (row.openTimeMs === null) continue;
+    if (previous !== null && (expected === "ascending" ? row.openTimeMs <= previous : row.openTimeMs >= previous)) count += 1;
+    previous = row.openTimeMs;
+  }
+  return count;
+}
+
+function finalise(raw: readonly { candle: Candle | null; openTimeMs: number | null; reason: string | null }[], fetchedAtMs: number,
+  expectedOrder: "ascending" | "descending"): CandlePage {
   const invalid: { openTimeMs: number | null; reason: string }[] = [];
   const byTime = new Map<number, Candle[]>();
   let open = 0;
@@ -71,7 +85,7 @@ function finalise(raw: readonly { candle: Candle | null; openTimeMs: number | nu
     duplicates += list.length - 1;
     closed.push(first);
   }
-  return { closed, openCandlesSkipped: open, invalid, duplicatesInResponse: duplicates };
+  return { closed, openCandlesSkipped: open, invalid, duplicatesInResponse: duplicates, outOfOrderInResponse: outOfOrder(raw, expectedOrder) };
 }
 
 function build(series: CandleSeriesKey, values: {
@@ -110,7 +124,7 @@ export function parseBinanceCandlePage(payload: unknown, series: CandleSeriesKey
       openTimeMs, open: text(row[1]), high: text(row[2]), low: text(row[3]), close: text(row[4]),
       baseVolume: text(row[5]), quoteVolume: text(row[7]), tradeCount: integer(row[8]), source
     });
-  }), fetchedAtMs);
+  }), fetchedAtMs, "ascending");
 }
 
 export function parseBybitCandlePage(payload: unknown, series: CandleSeriesKey, fetchedAtMs: number, source: string): CandlePage {
@@ -126,7 +140,7 @@ export function parseBybitCandlePage(payload: unknown, series: CandleSeriesKey, 
       openTimeMs: integer(row[0]), open: text(row[1]), high: text(row[2]), low: text(row[3]), close: text(row[4]),
       baseVolume: text(row[5]), quoteVolume: text(row[6]), tradeCount: null, source
     });
-  }), fetchedAtMs);
+  }), fetchedAtMs, "descending");
 }
 
 export interface CandleClientOptions {
@@ -206,5 +220,5 @@ export function parseBinanceKlineCsv(textContent: string, series: CandleSeriesKe
       openTimeMs, open: text(cells[1]), high: text(cells[2]), low: text(cells[3]), close: text(cells[4]),
       baseVolume: text(cells[5]), quoteVolume: text(cells[7]), tradeCount: integer(cells[8]), source
     });
-  }), importedAtMs);
+  }), importedAtMs, "ascending");
 }

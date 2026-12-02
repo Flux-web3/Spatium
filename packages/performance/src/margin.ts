@@ -114,3 +114,61 @@ export function assessMargin(input: {
     tableVersion: input.table.version, tableSourceKind: input.table.sourceKind
   };
 }
+
+/** Evidence about how a venue's tier data must be interpreted. Every field must be established from authoritative documentation. */
+export interface MarginSemanticsEvidence {
+  readonly liquidationFormulaVerified: boolean;
+  readonly positionMode: "one_way_isolated" | "unknown";
+  readonly bracketBasis: "position_notional" | "unknown";
+  readonly effectiveFromMs: number | null;
+  readonly documentReference: string | null;
+  readonly rightsCleared: boolean;
+}
+
+export interface VenueRiskTierInput {
+  readonly riskLimitValue: string;
+  readonly maintenanceMarginRate: string;
+  readonly maxLeverage: string;
+  /** null = unknown (never treated as zero). */
+  readonly maintenanceMarginDeduction: string | null;
+}
+
+/**
+ * Convert venue risk tiers into a margin table ONLY when every semantic is
+ * evidenced. Otherwise the perpetual stays "liquidation_check_unavailable"
+ * (ineligible for the constrained portfolio). Spot is unaffected.
+ */
+export function marginTableFromRiskTiers(input: {
+  readonly venue: Venue;
+  readonly symbol: string;
+  readonly settlementAsset: string;
+  readonly source: string;
+  readonly fetchedAtMs: number;
+  readonly tiers: readonly VenueRiskTierInput[];
+  readonly semantics: MarginSemanticsEvidence;
+}): { readonly table: MarginTierTable } | { readonly unsupported: string } {
+  const s = input.semantics;
+  if (!s.rightsCleared) return { unsupported: "source_rights_not_cleared" };
+  if (!s.liquidationFormulaVerified) return { unsupported: "liquidation_semantics_unverified" };
+  if (s.positionMode !== "one_way_isolated") return { unsupported: "position_mode_unverified" };
+  if (s.bracketBasis !== "position_notional") return { unsupported: "bracket_basis_unverified" };
+  if (s.effectiveFromMs === null || s.documentReference === null) return { unsupported: "effective_date_or_documentation_missing" };
+  if (input.tiers.length === 0) return { unsupported: "no_tiers" };
+  if (input.tiers.some(t => t.maintenanceMarginDeduction === null)) return { unsupported: "maintenance_deduction_unknown" };
+  const sorted = [...input.tiers].sort((a, b) => decCmp(a.riskLimitValue, b.riskLimitValue));
+  const tiers: MarginTier[] = sorted.map((t, i) => ({
+    notionalFloor: i === 0 ? "0" : sorted[i - 1]!.riskLimitValue,
+    notionalCap: t.riskLimitValue,
+    maxLeverage: t.maxLeverage,
+    maintenanceMarginRate: t.maintenanceMarginRate,
+    maintenanceAmount: t.maintenanceMarginDeduction as string
+  }));
+  return {
+    table: {
+      version: MARGIN_MODEL_VERSION + ":" + input.venue + ":" + input.symbol + ":" + s.effectiveFromMs, venue: input.venue, productType: "linear_perpetual",
+      symbol: input.symbol, settlementAsset: input.settlementAsset, sourceKind: "exchange_public_rest", source: input.source,
+      effectiveFromMs: s.effectiveFromMs, fetchedAtMs: input.fetchedAtMs, liquidationModel: "isolated_linear_long_v1",
+      priceBasis: "candle_close_as_mark_approximation", tiers
+    }
+  };
+}

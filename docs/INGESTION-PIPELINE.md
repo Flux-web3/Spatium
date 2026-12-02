@@ -130,6 +130,10 @@ Logs are JSON lines with correlation fields (`connectionId`, `generation`, `mapp
 
 The optional health endpoint (`VIE_HEALTH_PORT`) is **read-only** (GET `/healthz`, `/readyz`, `/status`), binds to 127.0.0.1 by default and exposes no write operation.
 
+## Rights and real-data qualification (migration 006)
+
+Trade mappings are **forward ingestion**: `rights_reviewed`/`approved`/`active` require a current approved `trades` · `public_websocket_and_rest` · `private_forward_research` entitlement matching venue, product and the operating territory (a historical-research approval is refused with `purpose_mismatch`). `verify:live` checks the register (and, for Bybit, the API-terms §6.6 written permission) before opening any connection. Every REST request passes `assertPublicMarketDataRequest`, which refuses signed/account/order endpoints (including Binance `GET /fapi/v1/leverageBracket`) and credential parameters before the network call. `qualify:trades` produces an offline per-instrument trade-feed report (Binance ID-chain gaps, Bybit shared sequences counted per trade, lag, aggressor/RPI/block provenance) and a trade-to-kline reconciliation that reports, not forces, differences. See [REAL-DATA-QUALIFICATION.md](REAL-DATA-QUALIFICATION.md) and [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md).
+
 ## Tests
 
 | Area | Tests |

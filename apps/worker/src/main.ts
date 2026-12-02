@@ -15,7 +15,7 @@ import {
 } from "@vie-mavi/persistence";
 import { ConfigError, describeConfig, loadConfig, type WorkerConfig } from "./config.js";
 import { JsonLogger, startHealthServer, wsFactory } from "./runtime-support.js";
-import { CandleCollector, assessCandleFreshness } from "@vie-mavi/ingestion";
+import { CandleCollector, SharedRatePacer, assessCandleFreshness } from "@vie-mavi/ingestion";
 import { CandleRepository } from "@vie-mavi/persistence";
 import { runReportSchedulerPass } from "./performance-service.js";
 import { ForwardS05Runner, computeAndStoreBaseline, seriesLabel } from "./research-service.js";
@@ -166,7 +166,9 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
   health.mode = "research";
   const repo = new CandleRepository(db);
   const clients = createPublicDataClients(config, logger);
-  const collector = new CandleCollector({ source: createCandleClient(config, clients), store: repo, clock: systemClock, logger });
+  // One shared pacer for every series in this process.
+  const pacer = new SharedRatePacer({ budget: clients.governor, minIntervalMs: config.research.collectorMinIntervalMs });
+  const collector = new CandleCollector({ source: createCandleClient(config, clients), store: repo, clock: systemClock, logger, pacer });
   const forwardStart = config.research.forwardStartMs;
   let running: Promise<void> | null = null;
   let stopped = false;
@@ -177,8 +179,10 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
     for (const series of seriesList) {
       if (stopped) return;
       const label = seriesLabel(series);
-      if (series.collectionEnabled) {
-        const report = await collector.collect(series);
+      if (series.collectionEnabled && series.purpose === "private_forward_research") {
+        // The research worker's incremental polling is forward collection: only forward-purpose series with an
+        // approved private_forward_research entitlement pass; historical series are filled by candles:backfill.
+        const report = await collector.collect(series, { mode: "forward" });
         const latest = await repo.latestOpenTime(series.seriesId);
         const freshness = assessCandleFreshness(latest, series.key.timeframe, Date.now(), config.research.freshnessGraceMs);
         const status = await repo.seriesStatus(series);

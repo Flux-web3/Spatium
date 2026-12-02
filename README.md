@@ -21,6 +21,8 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 - [SPATIUM product and technical specification](https://app.notion.com/p/4281ae148ede8146981bdce2f204536b)
 - [SPATIUM VIE strategy research and candidate rules](https://app.notion.com/p/4291ae148ede8176854cd0b98d9c30fe)
 - [SPATIUM exchange and market-data assessment](https://app.notion.com/p/4291ae148ede815c9edee86211af757b)
+- [SPATIUM additional strategy and signal candidates — extended evidence register](https://app.notion.com/p/4291ae148ede81b89563ddadf337f3ca) (research only; nothing approved)
+- [SPATIUM signal monitoring, trade simulation and performance analytics](https://app.notion.com/p/4291ae148ede815a9bdad22311eb8a02)
 - [SPATIUM cloud architecture and technology decision record](https://app.notion.com/p/4291ae148ede8131a6f2d949d28a920f)
 - [SPATIUM growth strategy and FortaFlow boundary](https://app.notion.com/p/4291ae148ede8116a9a5dd9673b8f1e9)
 - [Crypto-only product-boundary decision (ADR-004)](docs/DECISIONS/0004-spatium-crypto-only-boundary.md)
@@ -30,11 +32,13 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 - [Read-only ingestion pipeline](docs/INGESTION-PIPELINE.md) and [ingestion runtime decision (ADR-0005)](docs/DECISIONS/0005-ingestion-runtime-and-durability.md)
 - [Operations runbook](docs/OPERATIONS.md)
 - [Core research engine: lifecycle, OHLCV, baseline, S05, replay, ledger](docs/RESEARCH-ENGINE.md)
+- [VIE-004 constrained portfolio, reports and publication](docs/VIE-004-PORTFOLIO-REPORTING.md)
+- [Market-data rights register](docs/MARKET-DATA-RIGHTS-REGISTER.md), [real-data qualification](docs/REAL-DATA-QUALIFICATION.md) and [frozen S05 real-data protocol](docs/S05-REAL-DATA-PROTOCOL.md)
 - Decision records: [docs/DECISIONS](docs/DECISIONS)
 
 ## Current implementation
 
-This branch (unmerged PR #7, not yet on `main`) contains a complete **read-only ingestion vertical slice**:
+The engine is delivered as a stack of **unmerged** pull requests (#7 ingestion → #10 research engine → #11 portfolio/reports/publication → real-data qualification); none of it is on `main`, deployed or operationally active, and **no real market data has been collected** (no data source is rights-approved yet). See [implementation status](docs/IMPLEMENTATION-STATUS.md). The stack contains a complete **read-only ingestion vertical slice**:
 
 - strict TypeScript domain contracts and exact decimal arithmetic (no floating point for financial values);
 - Binance aggregate-trade and Bybit V5 public-trade parsers (WebSocket and REST), RPI and block-trade classification;
@@ -79,3 +83,5 @@ npm start                              # safe mode (default): no exchange or dat
 6. Never promote a research candidate to a production signal without cost-aware out-of-sample and shadow validation.
 7. Do not add non-crypto market adapters or asset classes.
 8. Do not add live execution functionality.
+9. Keep bot-generated shadow results separate from any user paper activity and any future live results.
+10. A reachable endpoint is never a data licence: use each data source only within its recorded, approved purpose.

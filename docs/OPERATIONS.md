@@ -51,18 +51,22 @@ Design and definitions: [RESEARCH-ENGINE.md](RESEARCH-ENGINE.md). Everything her
 
 ### Candle series
 
-1. `candles:series --venue binance --product spot --symbol BTCUSDT --timeframe 1d`. This creates a disabled `exchange_rest` series. Use `--source local_import` for archive files, or `--source fixture` for tests.
-2. To collect from the exchange, first record a **klines** entitlement after reviewing the provider's terms for the intended purpose and territory:
-   `record-entitlement --venue binance --product spot --dataset klines --channel public_rest --terms-version <t> --status approved --territory <CC> --evidence-uri <rights record>`
-3. `candles:enable --series-id <id> --entitlement-id <id> [--forward true]`. The database refuses unless the entitlement is approved, current, for the same venue/product and dataset `klines`. `--forward true` also enables S05 forward-shadow evaluation for the series.
-4. `candles:collect --series-id <id> [--from <iso>] [--until <iso>]` runs a bounded backfill (page budget per run; re-run to continue). The research worker collects incrementally afterwards.
-5. `candles:import --series-id <id> --file <kline.csv>` loads a Binance archive CSV into a `local_import` or `fixture` series. Confirm the archive's licence covers your use first.
+Rights first: see [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md) and [REAL-DATA-QUALIFICATION.md](REAL-DATA-QUALIFICATION.md). **No source is approved today, so every step that contacts a provider refuses.**
+
+1. `candles:series --venue binance --product spot --symbol BTCUSDT --timeframe 1d [--purpose historical|forward]`. This creates a disabled `exchange_rest` series; historical backfill and forward collection are **separate series**. Use `--source local_import` for archive files (historical only), or `--source fixture` for tests.
+2. Record the rights decision: `rights:operating-profile`, `rights:sync-register`, `rights:record-terms-review`, optionally `rights:record-clarification`, then `rights:decide --status approved` for the **klines · public_rest · matching purpose** entitlement (the database refuses an approval without reviewer, retrieved terms, review date, storage and purpose permission). `record-entitlement` can no longer record approvals.
+3. `candles:enable --series-id <id> --entitlement-id <id> [--forward true]`. The database refuses unless the entitlement is approved, current and matches venue, product, dataset, channel, the series' purpose and the operating territory. `--forward true` (forward shadow) is accepted only on a forward series.
+4. `candles:plan --series-id <id> --mode historical|forward` shows exactly what would be contacted, under which entitlement, and the refusal if any (no request sent).
+5. `candles:backfill --series-id <id> --from <iso> --until <iso> [--max-pages n]` runs a resumable historical backfill (re-run the same command to resume from its checkpoint). `candles:collect --series-id <id> --mode historical|forward` runs one bounded pass. The research worker polls **forward** series only. All collectors in a process share one rate pacer (`VIE_COLLECTOR_MIN_INTERVAL_MS`, default 1000, plus the Binance used-weight budget).
+5a. `candles:import --series-id <id> --file <kline.csv>` loads a Binance archive CSV into a `fixture` series, or into a `local_import` series after `candles:entitle-import` with an approved `archive_download` entitlement (Binance Vision: private historical research only; never forward, published or commercial).
+5b. `qualify:coverage --series-id <id>` (alias `snapshot:create`) stores the deterministic coverage report and data snapshot; `s05:readiness --series-id <id> --protocol config/s05-real-data-protocol.v1.json` reports S05 eligibility.
 6. `candles:status [--series-id <id>]` shows candle count, first/last candle, missing-candle gaps, conflicts and the last collection outcome.
 7. `candles:disable --series-id <id>` stops collection and forward evaluation immediately (next cycle).
 
 ### Research commands
 
 - `baseline:compute --series-id <id> --at <iso> [--persist true]`: VIE-001 slot-aligned baseline for the candle opening at `--at`.
+- Real-data series (`exchange_rest` with real candles, `local_import`) require `--protocol config/s05-real-data-protocol.v1.json`: the frozen protocol's configuration, grid, fold lengths and selection cost scenario are used, windows ending after the validation end are refused, and `--final-oos true` (exactly the protocol OOS window) can run once per protocol and series. See [S05-REAL-DATA-PROTOCOL.md](S05-REAL-DATA-PROTOCOL.md).
 - `research:s05 --series-id <id> --from <iso> --to <iso> (--fee-bps n --half-spread-bps n --slippage-bps n [--cost-label t] | --no-costs true) [--config <json>] [--split 0.6,0.2]`: persisted replay with a manifest and per-signal ledger. With `--split`, summaries are reported for the chronological train/validation/out-of-sample windows. `--no-costs true` produces gross-only results labelled as such.
 - `research:walk-forward --series-id <id> --from <iso> --to <iso> --grid '<json array of config overrides>' --train-days n --test-days n [--min-train-trades 5] --fee-bps n --half-spread-bps n --slippage-bps n`: selection on each training window only, then evaluation on the next test window. Costs are mandatory.
 - `research:report --run-key <key>`: manifest, summary and reconciled ledger totals for a stored run.
@@ -184,7 +188,17 @@ All commands are `node apps/worker/dist/admin.js <command>` (or `npm run admin -
 
 `VIE_LIVE_VERIFICATION=1 npm run verify:live -- --venue binance --product spot --symbol BTCUSDT --duration-seconds 180 [--out file.json]`
 
+**Rights-gated:** it needs `DATABASE_URL` and refuses before opening any connection unless the register holds a current approved `trades` · `private_forward_research` entitlement for the venue/product and (for Bybit) the API-terms written permission for data-integrity observation. Today it refuses for every source.
+
 The command connects to the real public endpoints and runs the production pipeline with an in-memory sink. It performs **no database writes**, then compares fully covered windows with the exchange's own 1m klines. The output is evidence for owner review and does not approve or enable anything.
+
+## Real-data qualification commands (non-production)
+
+- `qualify:connectivity --venue <v> --product <p>`: refuses unless the register permits connectivity testing for that source (Bybit: written permission under API Terms §6.6). When permitted, run `scripts/qualify-region.sh --venue ... --product ... --location-label ... --location-kind owner_local|cloud_region --permitted-check <saved qualify:connectivity output>` **from the location being qualified** (owner machine, or a host in the proposed region). One GET of the public server-time endpoint; no retries; 403/418/429/451 stop and are recorded; never rerouted through VPNs, proxies, other regions or rotating IPs; no paid resource is created by SPATIUM.
+- `qualify:benchmark`: API service benchmarking — refused without written permission and not implemented.
+- `qualify:trades --file capture.jsonl [--klines-series-id <id> --capture-start <iso> --capture-end <iso>]`: offline trade-feed report and trade-to-kline reconciliation (differences reported, not forced to zero).
+- `quality:daily --date YYYY-MM-DD`: stored, hashed daily data-quality report of SPATIUM's own pipeline (no approved thresholds; Bybit mappings not observed without written permission).
+- `rights:revoke --entitlement-id <id> --reason <text>`: source disable — revokes and disables every series using it.
 
 ## Render notes (not executed)
 

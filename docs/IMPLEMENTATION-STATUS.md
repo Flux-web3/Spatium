@@ -2,7 +2,38 @@
 
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow. The repository name and technical identifiers (`VIE-MAVI`, `@vie-mavi/*`, schema `vie`) are kept for compatibility only.
 
-**Merged vs unmerged:** everything on `main` up to `65d56e599aeeebf5c36510dfeb5ab26af681fe45` is merged. The ingestion build below lives on the unmerged PR #7 branch (`ccr-ede86787-r7nszy`) and is **not** on `main`.
+**Merged vs unmerged:** only documentation, instrument-metadata parsers (PR #4) and the public metadata REST client (PR #5) are on `main` (`65d56e599aeeebf5c36510dfeb5ab26af681fe45`). **Every engine feature below lives on unmerged, stacked PR branches** and is not on `main`, not deployed and not operationally active.
+
+## Branch stack (reconciled with main on 2026-12-01)
+
+| PR | Branch → base | Content | Reconciled head | CI on reconciled head |
+|---|---|---|---|---|
+| #7 | `ccr-ede86787-r7nszy` → `main` | Read-only ingestion pipeline | `dae146e` (merge of main `65d56e5`) | run [46742542727](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46742542727) success — 94 unit, 8 integration |
+| #10 | `feat/vie-core-research-engine-v1` → #7 | Core research engine | `8054769` | run [46742983637](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46742983637) success — 135 unit, 19 integration |
+| #11 | `feat/vie-v004-portfolio-reporting-v1` → #10 | Constrained portfolio, reports, publication | `363a98f` | run [46742991975](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46742991975) success — 178 unit, 27 integration |
+| new | `feat/spatium-real-data-qualification-v1` → #11 | Market-data rights, real-data qualification framework | see its PR | see its PR |
+| #9 | docs → `main` | Older documentation audit | not reconciled (stale; see below) | — |
+
+Reconciliation used normal merge commits only (no force-push, no history rewrite, `main` untouched). Decision records were renumbered because `main` added ADR-0004 (crypto-only boundary): ingestion runtime → ADR-0005, typed lifecycle → ADR-0006, slot baseline → ADR-0007, benchmark portfolio → ADR-0008, publication layer → ADR-0009; real-data qualification is ADR-0010.
+
+**PR #9** (documentation-only) predates the stack and still describes MAVI gating and "not implemented" states that the stack supersedes. Its unique, still-current content is ported here: the [extended strategy-candidate evidence register](https://app.notion.com/p/4291ae148ede81b89563ddadf337f3ca) (research only; nothing approved), the [signal monitoring, simulation and performance-analytics design](https://app.notion.com/p/4291ae148ede815a9bdad22311eb8a02), the principle that bot-generated shadow results stay separate from any user paper activity and any future live results, and the PR #4 CI evidence (run [46622716604](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46622716604) success on the PR #4 merge). PR #9 is left open for the owner to close or update.
+
+## Real-data qualification (branch `feat/spatium-real-data-qualification-v1`)
+
+Details: [REAL-DATA-QUALIFICATION.md](REAL-DATA-QUALIFICATION.md), [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md), [S05-REAL-DATA-PROTOCOL.md](S05-REAL-DATA-PROTOCOL.md), [ADR-0010](DECISIONS/0010-market-data-rights-and-real-data-qualification.md).
+
+| Area | Implemented | Tested locally | Rights-approved | Real-data verified | Active |
+|---|---|---|---|---|---|
+| Endpoint-level rights register (16 sources) + granular DB rights gate (migration 006) | yes | yes (PG 17 smoke + integration) | **no source approved** | n/a | no |
+| Provider activity policy (Bybit §6.6 monitoring/benchmark refusal) | yes | yes | n/a | n/a | n/a |
+| Resumable, paced, checkpointed historical backfill with fetch evidence | yes | yes (offline) | **no** | **no** | no |
+| Deterministic coverage reports and data snapshots | yes | yes | n/a | **no** (no real series) | no |
+| Trade-feed qualification report + trade-to-kline reconciliation | yes (offline) | yes | **no** | **no** | no |
+| Connectivity qualification (CLI gate + `scripts/qualify-region.sh`) | yes | gate tested; script syntax-checked | **no** | **unverified** at owner location and cloud region | no |
+| Daily forward data-quality report | yes | built; observation needs approved sources | **no** | **no** | no |
+| Bybit risk-limit validator; semantics-gated margin tables | yes (offline) | yes | **no** | **no** | no |
+| Frozen S05 real-data protocol and gates | yes | yes | n/a | **no eligible series** | no |
+
 
 ## Documentation boundary on main
 
@@ -28,7 +59,7 @@ Not merged, not deployed, not run on real exchange data, not operationally verif
 | Deterministic replay, next-open fill model, explicit costs, funding/leverage handling | yes | yes | yes | yes | no | **no** | no |
 | Chronological split and walk-forward (train-only selection) | yes | yes | yes (fixtures + PG 17) | yes | no | **no** | no |
 | VIE-004 per-signal shadow ledger + metrics (gross/net, realized/unrealized, MFE/MAE, sample labels) | yes | yes (foundation) | yes | yes | no | **no** | no |
-| Constrained benchmark portfolio, period report snapshots, published dashboard | partly (spec) | **no** | no | no | no | no | open owner decisions |
+| Constrained benchmark portfolio, period report snapshots, published dashboard | yes | yes — on PR #11 (stacked), see [VIE-004-PORTFOLIO-REPORTING.md](VIE-004-PORTFOLIO-REPORTING.md) | yes | yes (PR #11 CI) | no | no | open owner decisions |
 | Research worker mode, forward shadow, component health, operator CLI | yes | yes | yes (PG 17, fixture series) | yes | no | **no** | no |
 | S01 matched-ablation benchmark | yes (design only) | **no** | no | no | no | no | no |
 

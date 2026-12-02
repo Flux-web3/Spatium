@@ -1,3 +1,4 @@
+import { approvedEntitlement } from "./rights-fixtures.mjs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
@@ -22,10 +23,8 @@ async function setup(count) {
   await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
   const repo = new CandleRepository(db);
-  const record = await repo.ensureSeries(series(), "exchange_rest", "binance", "https://api.binance.com/api/v3/klines");
-  const entitlement = (await db.query(
-    `INSERT INTO vie.provider_entitlements (provider, venue, product_type, dataset, access_channel, purpose, territory_code, terms_version, rights_status, evidence_uri, reviewed_at)
-     VALUES ('binance', 'binance', 'spot', 'klines', 'public_rest', 'private_research_test_fixture', 'ZZ', 't1', 'approved', 'https://example.invalid/r', now() - interval '1 day') RETURNING entitlement_id`)).rows[0].entitlement_id;
+  const record = await repo.ensureSeries(series(), "exchange_rest", "binance", "https://api.binance.com/api/v3/klines", "private_forward_research");
+  const entitlement = await approvedEntitlement(db, { purpose: "private_forward_research", terms: "t1" });
   const enabled = await repo.setCollection(record.seriesId, true, entitlement, true);
   await repo.insertCandles(enabled, all.slice(0, count), "test", all[count - 1].closeTimeMs);
   return { repo, record: enabled };

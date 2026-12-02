@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { approvedEntitlement } from "./rights-fixtures.mjs";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -60,12 +61,15 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
     assert.equal(run.status, 0, run.stderr + run.stdout);
     return JSON.parse(run.stdout);
   };
-  const created = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "BTCUSDT", "--timeframe", "1d", "--source", "local_import");
+  const raw = (...args) => spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), ...args], { env, encoding: "utf8" });
+
+  // Engineering flow on SYNTHETIC fixture data (no rights needed; never publishable).
+  const created = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "BTCUSDT", "--timeframe", "1d", "--source", "fixture");
   const imported = cli("candles:import", "--series-id", created.seriesId, "--file", csv);
   assert.equal(imported.inserted, candles.length);
   const status = cli("candles:status", "--series-id", created.seriesId);
   assert.equal(status[0].status.missingCandles, 0);
-  const refuse = spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), "research:s05", "--series-id", created.seriesId, "--from", "2025-01-15T00:00:00Z", "--to", "2025-06-01T00:00:00Z"], { env, encoding: "utf8" });
+  const refuse = raw("research:s05", "--series-id", created.seriesId, "--from", "2025-01-15T00:00:00Z", "--to", "2025-06-01T00:00:00Z");
   assert.notEqual(refuse.status, 0, "a research run without explicit costs (or --no-costs) is refused");
   const reports = cli("research:s05", "--series-id", created.seriesId, "--from", new Date(T0 + 370 * DAY).toISOString(), "--to", new Date(candles.at(-1).closeTimeMs).toISOString(),
     "--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2");
@@ -74,6 +78,64 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   const report = cli("research:report", "--run-key", reports[0].runKey);
   assert.equal(report.ledgerTotals.closed, reports[0].summary.completed);
   assert.match(report.label, /SIMULATED, NOT VALIDATED/);
-  const blocked = spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), "candles:collect", "--series-id", created.seriesId], { env, encoding: "utf8" });
-  assert.equal(JSON.parse(blocked.stdout).status, "refused_not_enabled", "imported data never triggers exchange collection");
+  const blocked = raw("candles:collect", "--series-id", created.seriesId, "--mode", "historical");
+  assert.equal(blocked.status, 3);
+  assert.equal(JSON.parse(blocked.stdout).status, "refused_rights", "fixture data never triggers exchange collection");
+  assert.equal(JSON.parse(blocked.stdout).plan.refusal, "series_not_exchange_rest");
+
+  // Rights register v2: recorded as current (non-approved) states only.
+  cli("rights:operating-profile", "--territory", "ZZ", "--location-label", "ci", "--location-kind", "ci");
+  const synced = cli("rights:sync-register", "--file", path.join(ROOT, "config/market-data-rights-register.v2.json"), "--territory", "ZZ");
+  assert.ok(synced.recorded >= 10);
+  assert.ok(synced.rows.every(r => !r.status.startsWith("approved")), "register sync never approves");
+  assert.ok(synced.skipped.some(s => s.startsWith("B9-binance-usdm-leverage-bracket")), "signed leverageBracket is never registered for use");
+  assert.equal(cli("rights:sync-register", "--file", path.join(ROOT, "config/market-data-rights-register.v2.json"), "--territory", "ZZ").recorded, 0, "idempotent");
+  const listed = cli("rights:list");
+  assert.ok(listed.entitlements.every(e => !String(e.permission_state).startsWith("approved")));
+  assert.ok(listed.entitlements.filter(e => e.provider === "bybit").every(e => e.permission_state === "pending_written_clarification"));
+
+  // Bybit API benchmarking / connectivity probes are refused without written permission (API Terms 6.6).
+  for (const command of ["qualify:benchmark", "qualify:connectivity"]) {
+    const run = raw(command, "--venue", "bybit", "--product", "linear_perpetual");
+    assert.equal(run.status, 3, run.stderr);
+    assert.equal(JSON.parse(run.stdout).refusal, "bybit_api_terms_6_6_written_permission_required");
+  }
+  assert.equal(JSON.parse(raw("qualify:connectivity", "--venue", "binance", "--product", "spot").stdout).refusal, "service_monitoring_not_permitted_in_register");
+
+  // Archive import needs its own approved archive entitlement; Vision data is historical-only and never publishable.
+  const archive = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "ETHUSDT", "--timeframe", "1d", "--source", "local_import");
+  const ethCsv = path.join(dir, "ETHUSDT-1d.csv");
+  writeFileSync(ethCsv, readFileSync(csv, "utf8"));
+  const noRights = raw("candles:import", "--series-id", archive.seriesId, "--file", ethCsv);
+  assert.notEqual(noRights.status, 0);
+  assert.match(noRights.stderr, /no_entitlement/);
+  const forwardArchive = raw("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "ETHUSDT", "--timeframe", "1d", "--source", "local_import", "--purpose", "forward");
+  assert.notEqual(forwardArchive.status, 0, "archives are never forward series");
+  const vision = await approvedEntitlement(db, { provider: "binance-vision", dataset: "klines", channel: "archive_download", purpose: "private_historical_research", terms: "vision-test" });
+  cli("candles:entitle-import", "--series-id", archive.seriesId, "--entitlement-id", vision);
+  const eth = cli("candles:import", "--series-id", archive.seriesId, "--file", ethCsv);
+  assert.equal(eth.inserted, candles.length);
+  assert.equal(cli("rights:check", "--series-id", archive.seriesId).publicationRefusal, "archive_import_never_publishable");
+
+  // Coverage report: deterministic, stored once per content.
+  const cov1 = cli("qualify:coverage", "--series-id", archive.seriesId);
+  const cov2 = cli("snapshot:create", "--series-id", archive.seriesId);
+  assert.equal(cov1.reportHash, cov2.reportHash);
+  assert.equal(cov2.status, "existing");
+  assert.equal(cov1.report.integrity.status, "pass");
+  assert.equal(cov1.report.dataClass, "local_import");
+
+  // Real-data S05 needs the frozen protocol, and this short synthetic-shaped history is insufficient for it.
+  const noProtocol = raw("research:s05", "--series-id", archive.seriesId, "--from", new Date(T0 + 370 * DAY).toISOString(), "--to", new Date(candles.at(-1).closeTimeMs).toISOString(),
+    "--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2");
+  assert.notEqual(noProtocol.status, 0);
+  assert.match(noProtocol.stderr, /require --protocol/);
+  const protocolPath = path.join(ROOT, "config/s05-real-data-protocol.v1.json");
+  const readiness = cli("s05:readiness", "--series-id", archive.seriesId, "--protocol", protocolPath);
+  assert.equal(readiness.eligible, false);
+  assert.ok(readiness.reasons.some(r => r.startsWith("insufficient_")));
+  const gated = raw("research:s05", "--series-id", archive.seriesId, "--protocol", protocolPath, "--from", "2020-01-01T00:00:00Z", "--to", "2023-12-31T00:00:00Z",
+    "--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2");
+  assert.notEqual(gated.status, 0);
+  assert.match(gated.stderr, /S05 evaluation refused: .*insufficient_/);
 });

@@ -1,3 +1,4 @@
+import { approvedEntitlement, ensureOperatingProfile } from "./rights-fixtures.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, mkdtempSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,18 +71,14 @@ async function activeSpotMapping(registry, { symbol = "BTCUSDT", now = Date.now(
     sourceQuantityUnit: "base_asset", contractSizeInBaseAsset: null, evidenceKind: "official_documentation",
     evidenceUri: "https://developers.binance.com/en/docs/products/spot/faqs/spot_glossary", reviewedAtMs: now, mappingVersion: discovered.mappingVersion
   }, "test");
-  const entitlementId = await registry.recordEntitlement({
-    provider: "binance", venue: "binance", productType: "spot", dataset: "trades", accessChannel: "public_websocket_and_rest",
-    purpose: "private_research", territoryCode: "ZZ", termsVersion: "fixture-terms-" + symbol, rightsStatus: "approved",
-    evidenceUri: "https://example.invalid/rights", reviewedAtMs: now - 1000, expiresAtMs: null, reviewNotes: null, actor: "test"
-  });
+  const entitlementId = await approvedEntitlement(db, { dataset: "trades", channel: "public_websocket_and_rest", purpose: "private_forward_research", terms: "fixture-terms-" + symbol });
   await registry.reviewRights(discovered.mappingId, entitlementId, "test", now);
   await registry.approve(discovered.mappingId, "test", now);
   return registry.activate(discovered.mappingId, "test", now, 86_400_000);
 }
 
 test("migration runner applies all migrations, is idempotent and detects edited migrations", async () => {
-  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting"];
+  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification"];
   const report = await freshSchema();
   assert.deepEqual(report.applied, all);
   const again = await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
@@ -129,21 +126,16 @@ test("registry lifecycle cannot be bypassed and every gate is enforced in the da
 
   const pending = await registry.recordEntitlement({
     provider: "binance", venue: "binance", productType: "spot", dataset: "trades", accessChannel: "public_websocket_and_rest",
-    purpose: "private_research", territoryCode: "ZZ", termsVersion: "t1", rightsStatus: "pending",
+    purpose: "private_forward_research", territoryCode: "ZZ", termsVersion: "t1", rightsStatus: "pending",
     evidenceUri: null, reviewedAtMs: null, expiresAtMs: null, reviewNotes: null, actor: "test"
   });
   await assert.rejects(() => registry.reviewRights(discovered.mappingId, pending, "test", now), /not approved and current/);
-  const wrongProduct = await registry.recordEntitlement({
-    provider: "binance", venue: "binance", productType: "linear_perpetual", dataset: "trades", accessChannel: "public_websocket_and_rest",
-    purpose: "private_research", territoryCode: "ZZ", termsVersion: "t2", rightsStatus: "approved",
-    evidenceUri: "https://example.invalid/r", reviewedAtMs: now, expiresAtMs: null, reviewNotes: null, actor: "test"
-  });
+  const wrongProduct = await approvedEntitlement(db, { product: "linear_perpetual", dataset: "trades", channel: "public_websocket_and_rest", purpose: "private_forward_research", terms: "t2" });
   await assert.rejects(() => registry.reviewRights(discovered.mappingId, wrongProduct, "test", now), /not approved and current/);
-  const approvedRights = await registry.recordEntitlement({
-    provider: "binance", venue: "binance", productType: "spot", dataset: "trades", accessChannel: "public_websocket_and_rest",
-    purpose: "private_research", territoryCode: "ZZ", termsVersion: "t3", rightsStatus: "approved",
-    evidenceUri: "https://example.invalid/r", reviewedAtMs: now - 1000, expiresAtMs: null, reviewNotes: null, actor: "test"
-  });
+  // A historical-research approval never authorises forward ingestion of the live trade stream.
+  const historicalOnly = await approvedEntitlement(db, { dataset: "trades", channel: "public_websocket_and_rest", purpose: "private_historical_research", terms: "t2h" });
+  await assert.rejects(() => registry.reviewRights(discovered.mappingId, historicalOnly, "test", now), /purpose_mismatch/);
+  const approvedRights = await approvedEntitlement(db, { dataset: "trades", channel: "public_websocket_and_rest", purpose: "private_forward_research", terms: "t3" });
   await registry.reviewRights(discovered.mappingId, approvedRights, "test", now);
   const approved = await registry.approve(discovered.mappingId, "test", now);
   assert.equal(approved.mappingStatus, "verified");

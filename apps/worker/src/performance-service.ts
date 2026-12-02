@@ -7,6 +7,7 @@ import {
   methodologyDocument,
   parsePeriod,
   periodOf,
+  PublicationError,
   publishSignal,
   publishSnapshot,
   type BenchmarkPolicy,
@@ -27,6 +28,7 @@ import {
   PublicationRepository,
   ReportJobRepository,
   ReportRepository,
+  RightsRepository,
   SIMULATION_VERSION,
   SignalLifecycleRepository,
   reportKeyOf,
@@ -60,7 +62,8 @@ export type PolicySelection =
 
 /** Official public kline endpoints; only candles fetched from these count as exchange data. */
 export const OFFICIAL_KLINE_ENDPOINT_PREFIXES: readonly string[] = [
-  "https://api.binance.com/api/v3/klines", "https://fapi.binance.com/fapi/v1/klines", "https://api.bybit.com/v5/market/kline"
+  "https://api.binance.com/api/v3/klines", "https://data-api.binance.vision/api/v3/klines", "https://fapi.binance.com/fapi/v1/klines",
+  "https://api.bybit.com/v5/market/kline"
 ];
 
 /**
@@ -260,6 +263,15 @@ export async function runReportSchedulerPass(ctx: PerformanceContext, options: {
  */
 export async function buildPublication(ctx: PerformanceContext, mode: PublicationMode, asOfMs: number, createdBy: string): Promise<{ publicationId: string; status: string; signalCount: number; snapshotCount: number }> {
   const inputs = await loadForwardInputs(ctx.db);
+  if (mode === "production") {
+    // Rights gate: every series behind a published signal needs an approved third-party-display (or commercial)
+    // entitlement. Private-research approvals, archive imports and Binance Vision provenance never qualify.
+    const rights = new RightsRepository(ctx.db);
+    for (const series of inputs.seriesByKey.values()) {
+      const refusal = await rights.publicationRefusal(series.seriesId);
+      if (refusal !== null) throw new PublicationError("Production publication refused for series " + series.seriesId + ": " + refusal);
+    }
+  }
   const fundingBySeries = new Map([...inputs.seriesByKey.entries()].map(([key, series]) => [key, fundingFor(series)]));
   const signals = inputs.sources.filter(s => s.issuance.issuedAtMs <= asOfMs).map(source => {
     const view = replaySignalLifecycle(source.issuance, source.events.filter(e => e.occurredAtMs <= asOfMs));

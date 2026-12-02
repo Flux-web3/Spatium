@@ -56,7 +56,9 @@ export type {
   TradeHistorySource,
   WindowCommit
 } from "./pipeline/types.js";
-export { CandleCollector, assessCandleFreshness, lastClosedOpenTime } from "./candles/collector.js";
+export { CandleCollector, assessCandleFreshness, lastClosedOpenTime, backfillRunKey, candlePageHash, originOf } from "./candles/collector.js";
+export { SharedRatePacer } from "./candles/rate-pacer.js";
+export type { SharedRatePacerOptions, WeightBudget } from "./candles/rate-pacer.js";
 export type {
   CandlePageSource,
   CandleStore,
@@ -64,6 +66,13 @@ export type {
   CollectableSeries,
   CollectionReport,
   CollectionStatus,
+  CollectionMode,
+  BackfillCheckpoint,
+  RatePacer,
   CandleCollectorOptions,
   FreshnessState
 } from "./candles/collector.js";
+export { activityRefusal } from "./qualification/source-policy.js";
+export type { QualificationActivity, SourceRightsSnapshot, ActivityRequest } from "./qualification/source-policy.js";
+export { buildTradeFeedReport, reconcileTradesWithKlines, TRADE_FEED_REPORT_VERSION } from "./qualification/trade-feed-report.js";
+export type { TradeFeedReport, KlineReconciliationRow } from "./qualification/trade-feed-report.js";

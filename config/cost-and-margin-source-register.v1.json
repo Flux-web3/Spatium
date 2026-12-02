@@ -1,0 +1,38 @@
+{
+  "registerVersion": "spatium-cost-margin-sources-v1",
+  "preparedAt": "2026-12-01",
+  "preparedBy": "engineering (draft for owner review)",
+  "policy": [
+    "Fail closed: a missing fee, funding, spread, slippage or margin input makes the dependent result unavailable; it is never converted to zero.",
+    "Spot never receives perpetual funding.",
+    "Historical funding is never fabricated.",
+    "No private exchange credentials are used to obtain fee tiers or account-specific rates.",
+    "Default leverage policy 10x applies only to an otherwise eligible perpetual whose margin model is supported; 25x stays disabled.",
+    "A generic margin or liquidation formula is never applied across exchanges."
+  ],
+  "sources": [
+    { "item": "spot_maker_taker_fees", "venues": ["binance", "bybit"], "status": "not_available",
+      "reason": "Public fee pages not retrieved (network policy); fees can be account/VIP/region specific; account fee endpoints need API keys (excluded).",
+      "currentTreatment": "Net results only under labelled cost scenarios (config/s05-real-data-protocol.v1.json costs.scenarios); primary net requires an owner-approved fee schedule." },
+    { "item": "perpetual_maker_taker_fees", "venues": ["binance", "bybit"], "status": "not_available",
+      "reason": "As above.", "currentTreatment": "As above." },
+    { "item": "spread_assumption", "venues": ["binance", "bybit"], "status": "research_assumption_only",
+      "reason": "No order-book data is collected or licensed.", "currentTreatment": "Half-spread bps per labelled scenario; never measured." },
+    { "item": "slippage_assumption", "venues": ["binance", "bybit"], "status": "research_assumption_only",
+      "reason": "No execution or depth data.", "currentTreatment": "Slippage bps per labelled scenario." },
+    { "item": "funding_history", "venues": ["binance"], "registerSource": "B10-binance-usdm-funding-history", "status": "pending_terms_review",
+      "endpoint": "GET https://fapi.binance.com/fapi/v1/fundingRate (public)", "currentTreatment": "Perpetual net results unavailable (funding status 'unavailable')." },
+    { "item": "funding_history", "venues": ["bybit"], "registerSource": "Y6-bybit-linear-funding-history", "status": "pending_written_clarification",
+      "endpoint": "GET https://api.bybit.com/v5/market/funding/history (public)", "currentTreatment": "As above." },
+    { "item": "margin_tiers", "venues": ["binance"], "registerSource": "B9-binance-usdm-leverage-bracket", "status": "restricted",
+      "endpoint": "GET /fapi/v1/leverageBracket — signed USER_DATA, API key required", "currentTreatment": "Excluded and refused by the HTTP client guard. Binance perpetual portfolio eligibility stays blocked unless a separate public or licensed source is approved." },
+    { "item": "margin_tiers", "venues": ["bybit"], "registerSource": "Y5-bybit-linear-risk-limit", "status": "pending_written_clarification",
+      "endpoint": "GET /v5/market/risk-limit (public)", "fields": ["id", "symbol", "riskLimitValue", "initialMargin", "maintenanceMargin", "maxLeverage", "mmDeduction"],
+      "currentTreatment": "Offline validator only (parseBybitRiskLimits, schema bybit-v5-risk-limit-v1). marginTableFromRiskTiers refuses until rights are cleared and liquidation formula, position mode, bracket basis, effective date and documentation are verified." },
+    { "item": "maintenance_margin_rules_and_liquidation_semantics", "venues": ["binance", "bybit"], "status": "unverified",
+      "reason": "Official documentation not readable from the build environment; risk-limit fields alone do not determine liquidation outcomes (mark price, position mode, fees).",
+      "currentTreatment": "Perpetual positions are 'liquidation_check_unavailable' and ineligible for the constrained portfolio. Spot is unaffected." },
+    { "item": "mark_and_index_prices", "venues": ["binance", "bybit"], "status": "not_collected",
+      "reason": "No mark/index price source is registered.", "currentTreatment": "Candle close is only a labelled approximation inside a verified margin model; no model is verified." }
+  ]
+}
