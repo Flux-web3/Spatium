@@ -33,12 +33,13 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 - [Operations runbook](docs/OPERATIONS.md)
 - [Core research engine: lifecycle, OHLCV, baseline, S05, replay, ledger](docs/RESEARCH-ENGINE.md)
 - [VIE-004 constrained portfolio, reports and publication](docs/VIE-004-PORTFOLIO-REPORTING.md)
+- [VIE-002 operational durability: outbox, Telegram (disabled), retention, encrypted backups, restore verification, DR runbook](docs/VIE-002-OPERATIONAL-DURABILITY.md)
 - [Market-data rights register](docs/MARKET-DATA-RIGHTS-REGISTER.md), [real-data qualification](docs/REAL-DATA-QUALIFICATION.md) and [frozen S05 real-data protocol](docs/S05-REAL-DATA-PROTOCOL.md)
 - Decision records: [docs/DECISIONS](docs/DECISIONS)
 
 ## Current implementation
 
-The engine is delivered as a stack of **unmerged** pull requests (#7 ingestion → #10 research engine → #11 portfolio/reports/publication → real-data qualification); none of it is on `main`, deployed or operationally active, and **no real market data has been collected** (no data source is rights-approved yet). See [implementation status](docs/IMPLEMENTATION-STATUS.md). The stack contains a complete **read-only ingestion vertical slice**:
+The engine is delivered as a stack of **unmerged** pull requests (#7 ingestion → #10 research engine → #11 portfolio/reports/publication → #14 real-data qualification → VIE-002 operational durability); none of it is on `main`, deployed or operationally active, and **no real market data has been collected** (no data source is rights-approved yet). See [implementation status](docs/IMPLEMENTATION-STATUS.md). The stack contains a complete **read-only ingestion vertical slice**:
 
 - strict TypeScript domain contracts and exact decimal arithmetic (no floating point for financial values);
 - Binance aggregate-trade and Bybit V5 public-trade parsers (WebSocket and REST), RPI and block-trade classification;

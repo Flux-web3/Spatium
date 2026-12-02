@@ -9,6 +9,7 @@ COPY packages/ingestion/package.json packages/ingestion/package.json
 COPY packages/persistence/package.json packages/persistence/package.json
 COPY packages/research/package.json packages/research/package.json
 COPY packages/performance/package.json packages/performance/package.json
+COPY packages/notifications/package.json packages/notifications/package.json
 COPY apps/publication/package.json apps/publication/package.json
 RUN npm ci
 
@@ -27,6 +28,8 @@ COPY packages/research/tsconfig.json packages/research/tsconfig.json
 COPY packages/research/src packages/research/src
 COPY packages/performance/tsconfig.json packages/performance/tsconfig.json
 COPY packages/performance/src packages/performance/src
+COPY packages/notifications/tsconfig.json packages/notifications/tsconfig.json
+COPY packages/notifications/src packages/notifications/src
 COPY apps/publication/tsconfig.json apps/publication/tsconfig.json
 COPY apps/publication/src apps/publication/src
 
@@ -56,6 +59,8 @@ COPY --from=build --chown=node:node /app/packages/research/package.json ./packag
 COPY --from=build --chown=node:node /app/packages/research/dist ./packages/research/dist
 COPY --from=build --chown=node:node /app/packages/performance/package.json ./packages/performance/package.json
 COPY --from=build --chown=node:node /app/packages/performance/dist ./packages/performance/dist
+COPY --from=build --chown=node:node /app/packages/notifications/package.json ./packages/notifications/package.json
+COPY --from=build --chown=node:node /app/packages/notifications/dist ./packages/notifications/dist
 COPY --from=build --chown=node:node /app/apps/publication/package.json ./apps/publication/package.json
 COPY --from=build --chown=node:node /app/apps/publication/dist ./apps/publication/dist
 COPY --chown=node:node db/migrations ./db/migrations

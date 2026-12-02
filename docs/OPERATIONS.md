@@ -150,6 +150,9 @@ Down migrations are lossy and intended for disposable databases only.
 
 ## Backup and restoration requirements
 
+Implemented framework and local restore evidence: see [VIE-002-OPERATIONAL-DURABILITY.md](VIE-002-OPERATIONAL-DURABILITY.md) §5–7. The requirements below remain the provider-side target.
+
+
 - **Performance records:** `benchmark_policies`, `portfolio_*`, `report_snapshots`, `publication_runs` and `vie_pub.*` are append-only evidence; `report_jobs` and `viewer_access_grants` are operational state that must be backed up with them.
 - **Research records:** `market_candles`, `candle_conflicts`, `research_runs`, `strategy_evaluations`, `signals`/`signal_events` and `signal_simulation_*` are append-only evidence. Losing forward-shadow records loses the forward track record, which cannot be regenerated after the fact without look-ahead.
 - **What matters:** `vie.venue_instrument_mappings`, `provider_entitlements`, `instrument_metadata_snapshots` and `audit_events` (governance evidence); `market_aggregates_1m`, `ingestion_gaps` and `ingestion_checkpoints` (market history and its coverage). Losing aggregates loses history that public REST can only partially rebuild: Binance USDⓈ-M aggTrades covers 48 h, and Bybit recent-trade only the latest trades.
@@ -199,6 +202,18 @@ The command connects to the real public endpoints and runs the production pipeli
 - `qualify:trades --file capture.jsonl [--klines-series-id <id> --capture-start <iso> --capture-end <iso>]`: offline trade-feed report and trade-to-kline reconciliation (differences reported, not forced to zero).
 - `quality:daily --date YYYY-MM-DD`: stored, hashed daily data-quality report of SPATIUM's own pipeline (no approved thresholds; Bybit mappings not observed without written permission).
 - `rights:revoke --entitlement-id <id> --reason <text>`: source disable — revokes and disables every series using it.
+
+## VIE-002 operations (outbox, Telegram, retention, backups)
+
+Full design and runbook: [VIE-002-OPERATIONAL-DURABILITY.md](VIE-002-OPERATIONAL-DURABILITY.md). Real Telegram delivery is **disabled**; nothing here sends a message unless the adapter is fully configured and `--execute true` is given.
+
+- Outbox: `notifications:status`, `notifications:preview`, `notifications:drain` (dry run by default), `notifications:inspect --id`, `notifications:dead-letter`, `notifications:retry --id --note`, `notifications:resolve-unknown --id --resolution --note`, `notifications:reconcile`.
+- Telegram: `telegram:status`, `telegram:validate-config` (never prints the token or chat IDs), `telegram:preview --type ...`, `telegram:test-adapter` (mock only).
+- Retention: `retention:status`, `retention:register-draft`, `retention:register-policy --file`, `retention:approve --policy id@v --approver`, `retention:hold` / `retention:release-hold`, `retention:plan` / `retention:dry-run --policy id@v` (read-only), `retention:apply --policy --authorized-by --authorization-ref --archive-dir` (needs `SPATIUM_RETENTION_APPLY_ENABLED=true` and an approved policy), `retention:reconcile`.
+- Backups: `backup:status`, `backup:list`, `backup:run`, `backup:schedule`, `backup:verify --backup-id`, `backup:restore-test --backup-id [--keep true]` (new disposable database only; needs `SPATIUM_RESTORE_ADMIN_DATABASE_URL`), `backup:reconcile`.
+- Readiness: `ops:status`.
+
+Backup configuration (all unset by default): `SPATIUM_BACKUP_DESTINATION_DIR`, `SPATIUM_BACKUP_KEY_REFERENCE` + `SPATIUM_BACKUP_KEY_<REF>` (32-byte base64, from the secret store), `SPATIUM_BACKUP_KEY_PROVIDER` (`environment`), `SPATIUM_BACKUP_PG_BIN_DIR` (client tools ≥ server major), `SPATIUM_BACKUP_SCHEDULE_ENABLED`, `SPATIUM_BACKUP_RETENTION_DAYS` (≥7), `SPATIUM_BACKUP_MAX_AGE_HOURS` (26). Production backups are refused in this build until a destination, KMS and backup image are approved. Thresholds: `SPATIUM_OUTBOX_BACKLOG_MAX`, `SPATIUM_DEAD_LETTER_MAX` (unset = not evaluated; no invented values).
 
 ## Render notes (not executed)
 

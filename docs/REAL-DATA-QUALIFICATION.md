@@ -84,6 +84,10 @@ See [`config/cost-and-margin-source-register.v1.json`](../config/cost-and-margin
 
 [S05-REAL-DATA-PROTOCOL.md](S05-REAL-DATA-PROTOCOL.md). Frozen protocol `s05-real-data-v1` (hash `9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76`). **No series is eligible** (no real data). Real-data runs refuse without the protocol, a current passing coverage report, sufficient history and a window that stays before the validation end; the final OOS run is one-shot per protocol and series.
 
+## 9a. Retention basis (VIE-002, migration 007)
+
+New collection now also requires an established retention basis: an entitlement whose `retention_permission` is not `permitted` is refused with `retention_basis_not_established`. The VIE-002 retention plan flags revoked/expired entitlements and unknown retention permissions for owner/provider review; expiry or revocation is never treated as permission to delete or retain previously stored data. See [VIE-002-OPERATIONAL-DURABILITY.md](VIE-002-OPERATIONAL-DURABILITY.md) §4.
+
 ## 10. Safety cases and where they are tested
 
 | # | Case | Evidence |

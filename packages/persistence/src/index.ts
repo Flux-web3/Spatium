@@ -19,3 +19,9 @@ export {
 export type { ReconciliationRow, StoredSnapshot, ReportJob } from "./performance-repository.js";
 export { RightsRepository, QualificationRepository, PERMISSION_KEYS } from "./qualification-repository.js";
 export type { EntitlementInput, Permission, Permissions, PermissionKey, RightsStatus, AccessChannel, Purpose, Dataset, CollectionMode, FetchEvidence } from "./qualification-repository.js";
+export { OutboxRepository, AlertRepository, OutboxConflictError, LeaseLostError } from "./outbox-repository.js";
+export type { NotificationIntent, ClaimedNotification, AttemptRecord, OutboxState, StoredAlertState } from "./outbox-repository.js";
+export { NotifyingSignalWriter } from "./signal-notifications.js";
+export type { IntentWithoutSource } from "./signal-notifications.js";
+export { RetentionRepository, BackupRepository, GovernanceConflictError, canonicalJson } from "./governance-repository.js";
+export type { BackupJob } from "./governance-repository.js";

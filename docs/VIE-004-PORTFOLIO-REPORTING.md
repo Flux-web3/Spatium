@@ -180,6 +180,10 @@ Unit: `test/performance/portfolio.test.mjs` (P), `test/performance/reports.test.
 | 55 | Synthetic never in production | R same; I publication + CLI refusal; M |
 | E2E | Candles → signals → simulation → portfolio → reports → publication → API → dashboard, identical after restart | I "end-to-end …"; dashboard rendered with Playwright in light/dark against the API (manual visual check, not an automated test) |
 
+## 8a. Durability (VIE-002)
+
+Portfolio runs, ledgers, valuations, report snapshots and publication projections are protected retention classes (never deleted by the retention engine), are included in every encrypted backup, and are reconciled after restore (SQL portfolio reconciliation and report content-hash recomputation; publication-reader isolation is re-checked). Notification delivery outcomes cannot change portfolio or report state (tested). See [VIE-002-OPERATIONAL-DURABILITY.md](VIE-002-OPERATIONAL-DURABILITY.md).
+
 ## 9. Limitations
 
 - Synthetic data only; no exchange history, entitlement, fee schedule, funding history or margin tiers are available, so no real track record or perpetual portfolio exposure exists.
