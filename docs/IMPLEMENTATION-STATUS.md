@@ -95,7 +95,7 @@ PR [#9](https://github.com/Flux-web3/VIE-MAVI/pull/9) is a separate documentatio
 
 ## Migration state
 
-Migrations **001–010 are present in `main**`. Migrations 008 (`008_signal_lifecycle_integrity`), 009 (`009_baseline_policy_framework`) and 010 (`010_s05_research_experiments`) were integrated via PRs #16 and #17. Migrations 003–007 and their application/repository code were integrated through PRs #7, #10, #11, #14 and #15. The integrated main commit `ab740a0` passed CI run 46882704375, including migration validation and PostgreSQL 17 integration/restart tests. Migration down scripts are destructive and are intended for disposable validation databases, not production rollback.
+Migrations **001–010 are present in `main`.** Migrations 008 (`008_signal_lifecycle_integrity`), 009 (`009_baseline_policy_framework`) and 010 (`010_s05_research_experiments`) were integrated via PRs #16 and #17. Migrations 003–007 and their application/repository code were integrated through PRs #7, #10, #11, #14 and #15. The integrated main commit `ab740a0` passed CI run 46882704375, including migration validation and PostgreSQL 17 integration/restart tests. Migration down scripts are destructive and are intended for disposable validation databases, not production rollback.
 
 ## Status vocabulary
 
