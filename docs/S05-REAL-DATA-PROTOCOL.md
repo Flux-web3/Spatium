@@ -30,7 +30,7 @@ S05 stays: daily primary, 4h research-only, long-only, research-only, no live ex
 
 Changing any frozen element means a new protocol version and hash; results under different protocols are not comparable.
 
-## Experiment framework (2 December 2026, PR #17, not merged)
+## Experiment framework (2 December 2026, PR #17, merged as `ab740a0`)
 
 The pre-registered experiment matrix, overfitting diagnostics and readiness report are in [S05-RESEARCH-READINESS.md](S05-RESEARCH-READINESS.md). They use this protocol **unchanged**: same hash `9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76`, windows, grid, minimums, selection rule and cost scenarios.
 

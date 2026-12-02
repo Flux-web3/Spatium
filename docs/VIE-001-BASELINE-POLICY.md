@@ -2,7 +2,7 @@
 
 **Status (2 December 2026):**
 
-- Implemented and tested locally on branch `feat/spatium-vie001-s05-research-readiness-v1` (PR #17, base `main` after PR #16 merged). **Not merged and not deployed.**
+- Implemented, tested locally and merged into `main` via PR #17 (`ab740a0`). Integrated-main CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) passed. **Not deployed and not evaluated against qualified real-market history.**
 - **Every setting below is PROPOSED and needs an owner decision.** Nothing has been approved.
 - The owner-approved statistic is unchanged: the arithmetic mean of eligible completed observations over the preceding seven calendar days.
 - No real market history was used. All evidence comes from deterministic synthetic fixtures. It shows how the calculation behaves; it is not real-market predictive evidence.

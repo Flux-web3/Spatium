@@ -1,6 +1,6 @@
 # VIE core research engine (v1)
 
-**Status (2 December 2026):** Implemented, tested with deterministic fixtures and PostgreSQL 17, and merged into `main` via PR #10. **Not deployed, not run on real exchange history, not operationally verified, not approved for production.** S05 is a research candidate only; no result in this repository is evidence of profitability.
+**Status (2 December 2026):** The core research engine and typed lifecycle were merged via PR #10; VIE-005 lifecycle integrity was added by PR #16; VIE-001 hashed baseline policy and S05 experiment readiness were added by PR #17. Integrated-main CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) passed. **Not deployed, not run on qualified real exchange history, not operationally verified and not approved for production.** S05 remains a price-only research candidate; no result in this repository is evidence of profitability.
 
 Scope: read-only, public OHLCV research and **SHADOW / SIMULATED** informational signals. There are no orders, accounts, balances, keys or non-crypto market components.
 
@@ -66,7 +66,7 @@ See [ADR-0007](DECISIONS/0007-slot-aligned-volume-baseline.md).
 - **States:** `ready`, `warmup`, `insufficient_sample`, `current_missing`, `current_volume_unreported`, `current_stale`, `zero_baseline` (no infinite ratio), `below_floor`, `unsupported_timeframe`. Missing history is excluded, never counted as zero.
 - Daily baselines have at most seven samples and are flagged `thinDailySample`.
 - An **unaligned control** is computed only to show the effect: a recurring daily session spike has RVOL 1 against aligned slots but more than 3 against the unaligned mean (tested).
-- **Policy framework (`vie-baseline-policy-v2`, PR #17, not merged):** see [VIE-001-BASELINE-POLICY.md](VIE-001-BASELINE-POLICY.md).
+- **Policy framework (`vie-baseline-policy-v2`, merged via PR #17 as `ab740a0`):** see [VIE-001-BASELINE-POLICY.md](VIE-001-BASELINE-POLICY.md).
   - Every calculation choice is part of a hashed policy document; the statistic and the 7-day lookback are invariant.
   - Observations carry policy, input and observation hashes and are append-only. A changed result under the same identity is a conflict (migration 009).
   - Exclusion reasons now cover incomplete, maintenance, stale and unverified-mapping windows; measure and provenance are never substituted.
@@ -94,7 +94,7 @@ Configuration is versioned (`s05-v1`) and SHA-256 hashed; every parameter below 
 - **Evaluation statuses:** `evaluated`, `not_ready` (warm-up; all components need history), `data_gap` (missing candles inside the longest lookback window). New entries are blocked on `data_gap`; existing positions keep their stop and exit management.
 - **Engineering interpretation:** the literature (Zarattini, Pagani & Barbon, SFI WP 25-80, a working paper) does not fix the VIE ensemble threshold, stop or exit. The values above are placeholders exposed for parameter-grid research and must be chosen on training data only.
 
-**Research readiness (PR #17, not merged):** see [S05-RESEARCH-READINESS.md](S05-RESEARCH-READINESS.md).
+**Research readiness (merged via PR #17 as `ab740a0`):** see [S05-RESEARCH-READINESS.md](S05-RESEARCH-READINESS.md).
 - A pre-registered 26-experiment matrix: core, robustness and negative controls.
 - Overfitting diagnostics (DSR and PBO) are computed only where valid, otherwise labelled unavailable.
 - Cost sensitivity uses labelled hypothetical scenarios.
