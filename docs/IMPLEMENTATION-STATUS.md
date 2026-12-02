@@ -2,7 +2,8 @@
 
 **Snapshot:** 2 December 2026  
 **Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)  
-**Main stack-integration commit:** `be1ac1e4c306f756c48a6b1b2c3057df7820d913`
+**Phase 6 integration commit:** `ab740a075e82b2fa780cf3effc9d438f2d73078d`  
+**Integrated-main CI:** [run 46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) — success
 
 SPATIUM is an independent crypto-only market-intelligence and informational-signal product. VIE is its Volume Intelligence Engine. Supported markets are crypto Spot and linear perpetuals only. SPATIUM is separate from FortaFlow. Repository and package identifiers containing `VIE-MAVI` remain for technical compatibility.
 
@@ -17,15 +18,19 @@ The functional engineering stack was integrated into `main` on 2 December 2026 u
 | [#11](https://github.com/Flux-web3/VIE-MAVI/pull/11) | Constrained portfolio, period reports and read-only publication layer | `f0ee2b273a7d913ab10bfb9492c27fee7621ea3d` | [46742991975](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46742991975) — success |
 | [#14](https://github.com/Flux-web3/VIE-MAVI/pull/14) | Granular market-data rights and real-data qualification gates | `ce080bfa39219157d4cf509d583662647a31a233` | [46748073812](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46748073812) — success |
 | [#15](https://github.com/Flux-web3/VIE-MAVI/pull/15) | Transactional outbox, disabled Telegram adapter, retention governance, encrypted backups and restore verification | `be1ac1e4c306f756c48a6b1b2c3057df7820d913` | [46831416491](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46831416491) — success |
+| [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) | VIE-005 lifecycle integrity, complete issuance fingerprint, series identity and migration 008 enforcement | `0b42d32ba26de442e53857108196db2ae706c95f` | PR CI [46835617968](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46835617968) — success |
+| [#17](https://github.com/Flux-web3/VIE-MAVI/pull/17) | VIE-001 hashed baseline policy framework and S05 research readiness; migrations 009–010 | `ab740a075e82b2fa780cf3effc9d438f2d73078d` | Integrated-main CI [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) — success |
 
-The PR checks passed on the corresponding latest PR heads before merge. A separate push-triggered CI run was started for the integrated `main` tree; check GitHub Actions for its final result.
+The integrated `main` tree passed push-triggered CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) on `ab740a075e82b2fa780cf3effc9d438f2d73078d`. The run completed successfully, including typecheck/unit verification, migrations 001–010, PostgreSQL 17 integration and restart tests, worker safe mode, Docker build, container safe mode and the disabled-publication check.
 
-### Open pull requests after the stack merge
+### Phase 5 and Phase 6 follow-up PRs — merged
 
-| PR | Branch → base | Content | State |
+| PR | Deliverable | Merge commit | Verification and state |
 |---|---|---|---|
-| #17 | `feat/spatium-vie001-s05-research-readiness-v1` → `main` (originally stacked on #16) | VIE-001 baseline policy framework (hashed policies and observations, eligibility, sensitivity/timeframe analysis, migration 009); S05 research readiness (pre-registered experiment matrix, overfitting diagnostics, hypothetical cost sensitivity, readiness report, migration 010) ([VIE-001](VIE-001-BASELINE-POLICY.md), [S05](S05-RESEARCH-READINESS.md)) | implemented and tested locally; PR CI passed; **not merged** |
-| #16 | `feat/spatium-vie005-lifecycle-integrity-v1` → `main` | VIE-005 lifecycle integrity: complete issuance fingerprint, series identity, concurrency-safe issuance, migration 008 database lifecycle enforcement and projection reconciliation ([details](VIE-005-LIFECYCLE-INTEGRITY.md)) | PR CI run 46835617968 passed; **merged** (`0b42d32`); not deployed |
+| [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) | VIE-005 lifecycle integrity: full issuance fingerprint, series identity, concurrency safety and migration 008 database enforcement | `0b42d32ba26de442e53857108196db2ae706c95f` | PR CI run [46835617968](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46835617968) passed; merged; not deployed |
+| [#17](https://github.com/Flux-web3/VIE-MAVI/pull/17) | VIE-001 hashed baseline policy framework, S05 experiment registry/readiness and migrations 009–010 | `ab740a075e82b2fa780cf3effc9d438f2d73078d` | Integrated-main CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) passed; merged; not deployed |
+
+Both PRs are closed as merged. Their code, migrations and tests are in `main`.
 
 **Merged does not mean deployed or activated.** The stack is now in `main`, but it is not deployed or operationally active. No real market data has been collected, no exchange source is approved, and no Telegram message has been sent.
 
@@ -38,9 +43,9 @@ The PR checks passed on the corresponding latest PR heads before merge. A separa
 | VIE-005 typed signal lifecycle | yes | domain reducer and PostgreSQL lifecycle tests | no production operation | issue #8 remains open for lifecycle review/integrity follow-up |
 | VIE-005 lifecycle integrity (fingerprint, series identity, DB enforcement; migration 008) | yes (PR #16, `0b42d32`) | unit, migration smoke 001–008, PostgreSQL 17 integration incl. direct-SQL enforcement, concurrency and restart | no production operation | owner review outstanding |
 | VIE-001 seven-day volume baseline | yes, provisional policy parameters | deterministic baseline tests and PostgreSQL persistence | not evaluated against real market history | issue #1 remains open; no provisional setting is owner-approved |
-| VIE-001 policy framework (hashed policies/observations, options matrix, sensitivity harness; migration 009) | **no — PR #17** | 16 unit cases, migration smoke, PostgreSQL integration incl. restart replay | fixtures only; no real history | proposed configuration only; every choice is an owner decision |
+| VIE-001 policy framework (hashed policies/observations, options matrix, sensitivity harness; migration 009) | yes (PR #17, `ab740a0`) | 16 unit cases, migration smoke, PostgreSQL integration/restart; integrated-main CI passed | fixtures only; no qualified real history | proposed configuration only; every unresolved choice is an owner decision |
 | VIE-S05 Donchian ensemble | yes, research candidate | deterministic fixtures, replay and walk-forward tests | no real history evaluation or forward operation | not approved; no profitability claim |
-| S05 research readiness (experiment matrix, diagnostics, readiness; migration 010) | **no — PR #17** | 18 unit cases, migration smoke, PostgreSQL integration | fixtures only (labelled not evidence); no eligible real series | not approved; no performance conclusion possible |
+| S05 research readiness (experiment matrix, diagnostics, readiness; migration 010) | yes (PR #17, `ab740a0`) | 18 unit cases, migration smoke, PostgreSQL integration/restart; integrated-main CI passed | fixtures only (labelled not evidence); no eligible real series | not approved; no performance conclusion possible |
 | VIE-004 per-signal ledger, portfolio and reports | yes | unit and PostgreSQL integration tests | no production publication or live data | canonical benchmark policy and owner values remain unapproved |
 | Read-only publication service/dashboard | yes | API, authorization and container-disabled checks | disabled by default; not deployed | hosting, viewer access and publication decisions remain open |
 | Real-data rights/qualification framework | yes | rights-gate, migration and offline qualification tests | collection and qualification remain gated | no provider source approved |
@@ -80,7 +85,7 @@ S05 remains a long-only, price-only Donchian ensemble candidate: 1d primary and 
 
 | Issue | Subject | Current status |
 |---|---|---|
-| [#1](https://github.com/Flux-web3/VIE-MAVI/issues/1) | VIE-001 baseline policy semantics | Open; framework and options analysis on PR #17; every owner decision unresolved |
+| [#1](https://github.com/Flux-web3/VIE-MAVI/issues/1) | VIE-001 baseline policy semantics | Open; policy framework and options analysis merged via PR #17; every unresolved owner decision remains open |
 | [#2](https://github.com/Flux-web3/VIE-MAVI/issues/2) | Operational durability / VIE-002 | Open; provider backup, managed restore, retention and Telegram activation remain outstanding |
 | [#3](https://github.com/Flux-web3/VIE-MAVI/issues/3) | Public market-data adapters | Open; real feed and release gates remain outstanding |
 | [#6](https://github.com/Flux-web3/VIE-MAVI/issues/6) | VIE-004 performance and reporting | Open; benchmark/profile approval and real-data evaluation remain outstanding |
@@ -90,7 +95,7 @@ PR [#9](https://github.com/Flux-web3/VIE-MAVI/pull/9) is a separate documentatio
 
 ## Migration state
 
-Migrations 001–008 are present in `main` (008 `008_signal_lifecycle_integrity` via PR #16); migrations 009 (`009_baseline_policy_framework`) and 010 (`010_s05_research_experiments`) are on PR #17 only. Migrations 003–007 and their application/repository code were integrated by PRs #7, #10, #11, #14 and #15. Migration down scripts are destructive and are intended for disposable validation databases, not production rollback.
+Migrations **001–010 are present in `main**`. Migrations 008 (`008_signal_lifecycle_integrity`), 009 (`009_baseline_policy_framework`) and 010 (`010_s05_research_experiments`) were integrated via PRs #16 and #17. Migrations 003–007 and their application/repository code were integrated through PRs #7, #10, #11, #14 and #15. The integrated main commit `ab740a0` passed CI run 46882704375, including migration validation and PostgreSQL 17 integration/restart tests. Migration down scripts are destructive and are intended for disposable validation databases, not production rollback.
 
 ## Status vocabulary
 
