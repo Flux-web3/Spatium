@@ -13,22 +13,24 @@ import {
   insertBlockedEvaluation,
   insertEvaluations,
   insertSimulation,
-  saveBaselineObservation,
+  BaselinePolicyRepository,
   type CandleSeriesRecord,
   type Database
 } from "@vie-mavi/persistence";
 import {
-  PROVISIONAL_BASELINE_POLICY,
   chronologicalSplit,
-  computeSlotBaseline,
+  computeBaselineV2,
+  indexObservations,
+  observationsFromCandles,
+  proposedBaselinePolicy,
   rollingFolds,
   runWalkForward,
   runS05Replay,
   s05ConfigHash,
   summarizeTrades,
   validateS05Config,
-  type BaselineObservation,
-  type BaselinePolicy,
+  type BaselinePolicyDocument,
+  type BaselineV2Observation,
   type CostModel,
   type FillModel,
   type FundingSource,
@@ -228,26 +230,37 @@ export async function runPersistedBacktest(db: Database, request: BacktestReques
   return reports;
 }
 
+/**
+ * VIE-001 baseline for one completed candle under a hashed policy document
+ * (default: the PROPOSED, provisional policy). Persisting registers the policy
+ * (idempotent) and stores the hashed observation; a different result under the
+ * same identity is refused, never rewritten.
+ */
 export async function computeAndStoreBaseline(
   db: Database,
   series: CandleSeriesRecord,
   observationOpenTimeMs: number,
-  policy: BaselinePolicy = PROVISIONAL_BASELINE_POLICY,
-  persist = false
-): Promise<BaselineObservation> {
+  policy: BaselinePolicyDocument = proposedBaselinePolicy(),
+  persist = false,
+  registeredBy = "vie-worker"
+): Promise<BaselineV2Observation> {
   const repo = new CandleRepository(db);
   const from = observationOpenTimeMs - 8 * 86_400_000;
   const candles = await repo.loadCandles(series, from, observationOpenTimeMs + TIMEFRAME_MS[series.key.timeframe]);
   const status = await repo.seriesStatus(series);
-  const observation = computeSlotBaseline({
+  const observation = computeBaselineV2({
     series: series.key,
-    candlesByOpenTime: new Map(candles.map(candle => [candle.openTimeMs, candle])),
+    observations: indexObservations(observationsFromCandles(candles, policy.volume.measure)),
     historyStartMs: status.firstOpenTimeMs ?? observationOpenTimeMs,
     observationOpenTimeMs,
     evaluatedAtMs: Date.now(),
     policy
   });
-  if (persist) await saveBaselineObservation(db, series.seriesId, observation);
+  if (persist) {
+    const baselines = new BaselinePolicyRepository(db);
+    await baselines.registerPolicy(policy, registeredBy);
+    await baselines.saveObservation(series.seriesId, observation);
+  }
   return observation;
 }
 

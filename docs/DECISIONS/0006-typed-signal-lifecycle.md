@@ -1,6 +1,6 @@
 # ADR-0006: Typed, append-only signal lifecycle (VIE-005)
 
-**Status:** Implemented, tested and merged into `main` via PR #10 on 2 December 2026. The lifecycle-integrity amendment below is implemented and tested locally on PR #16 (not merged); owner review remains open
+**Status:** Implemented, tested and merged into `main` via PR #10 on 2 December 2026. The lifecycle-integrity amendment below was merged into `main` via PR #16 (`0b42d32`) on 2 December 2026; owner review remains open
 **Date:** 2026-12-01
 **Issue:** [VIE-005 #8](https://github.com/Flux-web3/VIE-MAVI/issues/8)
 
@@ -33,7 +33,7 @@ Trend strategies need trailing stops, rule-based exits and optional partial exit
 - Corrections must be new signals or new events; history is never rewritten. A replay that would produce different past events (e.g. after a historical candle backfill) is refused and surfaced as a processing failure.
 - Migration 004's down script is lossy: it deletes typed and non-mapping signals.
 
-## Amendment (2 December 2026): VIE-005 integrity — migration 008, PR #16 (not merged)
+## Amendment (2 December 2026): VIE-005 integrity — migration 008, PR #16 (merged)
 
 Details: [VIE-005-LIFECYCLE-INTEGRITY.md](../VIE-005-LIFECYCLE-INTEGRITY.md).
 

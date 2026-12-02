@@ -24,7 +24,8 @@ The PR checks passed on the corresponding latest PR heads before merge. A separa
 
 | PR | Branch → base | Content | State |
 |---|---|---|---|
-| #16 | `feat/spatium-vie005-lifecycle-integrity-v1` → `main` | VIE-005 lifecycle integrity: complete issuance fingerprint, series identity, concurrency-safe issuance, migration 008 database lifecycle enforcement and projection reconciliation ([details](VIE-005-LIFECYCLE-INTEGRITY.md)) | implemented and tested locally; see the PR for CI; **not merged** |
+| #17 | `feat/spatium-vie001-s05-research-readiness-v1` → `main` (originally stacked on #16) | VIE-001 baseline policy framework (hashed policies and observations, eligibility, sensitivity/timeframe analysis, migration 009); S05 research readiness (pre-registered experiment matrix, overfitting diagnostics, hypothetical cost sensitivity, readiness report, migration 010) ([VIE-001](VIE-001-BASELINE-POLICY.md), [S05](S05-RESEARCH-READINESS.md)) | implemented and tested locally; PR CI passed; **not merged** |
+| #16 | `feat/spatium-vie005-lifecycle-integrity-v1` → `main` | VIE-005 lifecycle integrity: complete issuance fingerprint, series identity, concurrency-safe issuance, migration 008 database lifecycle enforcement and projection reconciliation ([details](VIE-005-LIFECYCLE-INTEGRITY.md)) | PR CI run 46835617968 passed; **merged** (`0b42d32`); not deployed |
 
 **Merged does not mean deployed or activated.** The stack is now in `main`, but it is not deployed or operationally active. No real market data has been collected, no exchange source is approved, and no Telegram message has been sent.
 
@@ -35,9 +36,11 @@ The PR checks passed on the corresponding latest PR heads before merge. A separa
 | Read-only trade ingestion and aggregation | yes | unit, PostgreSQL integration, mocked streams and safe-mode CI | no live feed or deployment | venue mappings and data rights not approved |
 | OHLCV candle storage and collector | yes | fixtures, PostgreSQL integration, mocked HTTP | no real history ingested | klines entitlements remain unapproved |
 | VIE-005 typed signal lifecycle | yes | domain reducer and PostgreSQL lifecycle tests | no production operation | issue #8 remains open for lifecycle review/integrity follow-up |
-| VIE-005 lifecycle integrity (fingerprint, series identity, DB enforcement; migration 008) | **no — PR #16** | unit, migration smoke 001–008, PostgreSQL 17 integration incl. direct-SQL enforcement, concurrency and restart | no production operation | owner review outstanding |
+| VIE-005 lifecycle integrity (fingerprint, series identity, DB enforcement; migration 008) | yes (PR #16, `0b42d32`) | unit, migration smoke 001–008, PostgreSQL 17 integration incl. direct-SQL enforcement, concurrency and restart | no production operation | owner review outstanding |
 | VIE-001 seven-day volume baseline | yes, provisional policy parameters | deterministic baseline tests and PostgreSQL persistence | not evaluated against real market history | issue #1 remains open; no provisional setting is owner-approved |
+| VIE-001 policy framework (hashed policies/observations, options matrix, sensitivity harness; migration 009) | **no — PR #17** | 16 unit cases, migration smoke, PostgreSQL integration incl. restart replay | fixtures only; no real history | proposed configuration only; every choice is an owner decision |
 | VIE-S05 Donchian ensemble | yes, research candidate | deterministic fixtures, replay and walk-forward tests | no real history evaluation or forward operation | not approved; no profitability claim |
+| S05 research readiness (experiment matrix, diagnostics, readiness; migration 010) | **no — PR #17** | 18 unit cases, migration smoke, PostgreSQL integration | fixtures only (labelled not evidence); no eligible real series | not approved; no performance conclusion possible |
 | VIE-004 per-signal ledger, portfolio and reports | yes | unit and PostgreSQL integration tests | no production publication or live data | canonical benchmark policy and owner values remain unapproved |
 | Read-only publication service/dashboard | yes | API, authorization and container-disabled checks | disabled by default; not deployed | hosting, viewer access and publication decisions remain open |
 | Real-data rights/qualification framework | yes | rights-gate, migration and offline qualification tests | collection and qualification remain gated | no provider source approved |
@@ -77,17 +80,17 @@ S05 remains a long-only, price-only Donchian ensemble candidate: 1d primary and 
 
 | Issue | Subject | Current status |
 |---|---|---|
-| [#1](https://github.com/Flux-web3/VIE-MAVI/issues/1) | VIE-001 baseline policy semantics | Open; owner decisions unresolved |
+| [#1](https://github.com/Flux-web3/VIE-MAVI/issues/1) | VIE-001 baseline policy semantics | Open; framework and options analysis on PR #17; every owner decision unresolved |
 | [#2](https://github.com/Flux-web3/VIE-MAVI/issues/2) | Operational durability / VIE-002 | Open; provider backup, managed restore, retention and Telegram activation remain outstanding |
 | [#3](https://github.com/Flux-web3/VIE-MAVI/issues/3) | Public market-data adapters | Open; real feed and release gates remain outstanding |
 | [#6](https://github.com/Flux-web3/VIE-MAVI/issues/6) | VIE-004 performance and reporting | Open; benchmark/profile approval and real-data evaluation remain outstanding |
-| [#8](https://github.com/Flux-web3/VIE-MAVI/issues/8) | VIE-005 lifecycle | Open for review; core typed lifecycle merged (PR #10); integrity follow-up implemented on PR #16 (not merged) |
+| [#8](https://github.com/Flux-web3/VIE-MAVI/issues/8) | VIE-005 lifecycle | Open for review; core typed lifecycle merged (PR #10); integrity follow-up merged via PR #16 (`0b42d32`); open for owner review |
 
 PR [#9](https://github.com/Flux-web3/VIE-MAVI/pull/9) is a separate documentation-only PR based on an older main state. It remains open and non-mergeable; its still-useful requirements have been carried into the current documentation. Do not merge it blindly or let it overwrite the current implementation status.
 
 ## Migration state
 
-Migrations 001–007 are present in `main`. Migration 008 (`008_signal_lifecycle_integrity`) is on PR #16 only. Migrations 003–007 and their application/repository code were integrated by PRs #7, #10, #11, #14 and #15. Migration down scripts are destructive and are intended for disposable validation databases, not production rollback.
+Migrations 001–008 are present in `main` (008 `008_signal_lifecycle_integrity` via PR #16); migrations 009 (`009_baseline_policy_framework`) and 010 (`010_s05_research_experiments`) are on PR #17 only. Migrations 003–007 and their application/repository code were integrated by PRs #7, #10, #11, #14 and #15. Migration down scripts are destructive and are intended for disposable validation databases, not production rollback.
 
 ## Status vocabulary
 

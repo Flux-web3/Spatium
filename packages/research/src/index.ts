@@ -8,3 +8,7 @@ export * from "./metrics.js";
 export * from "./walk-forward.js";
 export * from "./coverage.js";
 export * from "./s05-protocol.js";
+export * from "./baseline-policy.js";
+export * from "./baseline-analysis.js";
+export * from "./s05-diagnostics.js";
+export * from "./s05-experiments.js";

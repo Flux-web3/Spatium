@@ -18,6 +18,8 @@ import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPer
 import { JsonLogger } from "./runtime-support.js";
 import { QUALIFICATION_USAGE, runQualificationCommand, s05RealDataGate } from "./qualification-cli.js";
 import { OPERATIONS_USAGE, runOperationsCommand } from "./operations-cli.js";
+import { BASELINE_USAGE, isOfflineBaselineCommand, runBaselineCommand, runOfflineBaselineCommand } from "./baseline-cli.js";
+import { S05_RESEARCH_USAGE, isOfflineS05Command, runOfflineS05Command, runS05ResearchCommand } from "./s05-research-cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
 import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
@@ -86,7 +88,9 @@ VIE-004 performance (SHADOW / SIMULATED; nothing is published or scheduled unles
   viewer:list
 
 ${QUALIFICATION_USAGE}
-${OPERATIONS_USAGE}`;
+${OPERATIONS_USAGE}
+${BASELINE_USAGE}
+${S05_RESEARCH_USAGE}`;
 
 function parseArgs(argv: readonly string[]): { command: string; flags: Map<string, string> } {
   const [command = "help", ...rest] = argv;
@@ -457,6 +461,8 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     default:
       if (await runQualificationCommand(config, db, logger, command, flags, { required, isoMs, print, actor, now })) return;
       if (await runOperationsCommand(config, db, command, flags, { required, print, actor, now })) return;
+      if (await runBaselineCommand(db, command, flags, { required, isoMs, print, actor })) return;
+      if (await runS05ResearchCommand(db, command, flags, { required, isoMs, print, actor })) return;
       process.stdout.write(USAGE);
       if (command !== "help") process.exitCode = 2;
   }
@@ -484,6 +490,14 @@ async function main(): Promise<void> {
   const { command, flags } = parseArgs(process.argv.slice(2));
   if (command === "help" || command === "--help") {
     process.stdout.write(USAGE);
+    return;
+  }
+  if (isOfflineBaselineCommand(command, flags)) {
+    if (!runOfflineBaselineCommand(command, flags, { print })) throw new Error("Unknown offline command " + command);
+    return;
+  }
+  if (isOfflineS05Command(command, flags)) {
+    if (!runOfflineS05Command(command, flags, { print })) throw new Error("Unknown offline command " + command);
     return;
   }
   const config = loadConfig();

@@ -64,6 +64,7 @@ COPY --from=build --chown=node:node /app/packages/notifications/dist ./packages/
 COPY --from=build --chown=node:node /app/apps/publication/package.json ./apps/publication/package.json
 COPY --from=build --chown=node:node /app/apps/publication/dist ./apps/publication/dist
 COPY --chown=node:node db/migrations ./db/migrations
+COPY --chown=node:node config ./config
 
 USER node
 STOPSIGNAL SIGTERM

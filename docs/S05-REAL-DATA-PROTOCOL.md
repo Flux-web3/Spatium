@@ -29,3 +29,15 @@ S05 stays: daily primary, 4h research-only, long-only, research-only, no live ex
 - `s05:readiness --series-id ... --protocol ...` prints eligibility, candle counts per window, the evaluable start and the reasons for refusal.
 
 Changing any frozen element means a new protocol version and hash; results under different protocols are not comparable.
+
+## Experiment framework (2 December 2026, PR #17, not merged)
+
+The pre-registered experiment matrix, overfitting diagnostics and readiness report are in [S05-RESEARCH-READINESS.md](S05-RESEARCH-READINESS.md). They use this protocol **unchanged**: same hash `9d8951922091a989156e8d9bdd004a0fa85673d116c6b256fea7938bf4ba6d76`, windows, grid, minimums, selection rule and cost scenarios.
+
+Additions are outside the protocol and labelled as research diagnostics:
+
+- single-lookback components;
+- robustness stresses, including the optional entry delay (absent in the protocol fill model);
+- negative controls.
+
+The final OOS experiment uses this protocol's base configuration and is one-shot.

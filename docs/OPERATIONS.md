@@ -65,7 +65,20 @@ Rights first: see [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.m
 
 ### Research commands
 
-- `baseline:compute --series-id <id> --at <iso> [--persist true]`: VIE-001 slot-aligned baseline for the candle opening at `--at`.
+- `baseline:compute --series-id <id> --at <iso> [--persist true]`: VIE-001 baseline for the candle opening at `--at`, computed under the PROPOSED, provisional policy `vie-baseline-v2-proposed-1`. `--persist` registers the policy and stores a hashed, append-only observation. A changed result under the same identity is refused.
+- VIE-001 policy commands (no exchange access; nothing is approved):
+  - `baseline:policy [--file <json>] [--register true]` validates and hashes a policy.
+  - `baseline:compare [--out <file>]` runs offline on synthetic fixtures.
+  - `baseline:coverage` and `baseline:replay --policy-version <v> [--persist true]` take `--series-id --from --to`, with a span of at most 31 days.
+  - See [VIE-001-BASELINE-POLICY.md](VIE-001-BASELINE-POLICY.md).
+- S05 research-readiness commands (research only; fixture results are labelled not evidence):
+  - `research:s05:plan` writes nothing.
+  - `research:s05:run --experiment <id> (--fixture cycles|whipsaw | --series-id <id>) [--persist true]`
+  - `research:s05:compare --experiments <ids>`
+  - `research:s05:report`
+  - `research:s05:readiness [--offline true]`
+  - The final out-of-sample experiment is one-shot and runs only on eligible real data. See [S05-RESEARCH-READINESS.md](S05-RESEARCH-READINESS.md).
+- Regenerate or verify the committed research artifacts with `node scripts/generate-research-artifacts.mjs [--check]` (deterministic; offline).
 - Real-data series (`exchange_rest` with real candles, `local_import`) require `--protocol config/s05-real-data-protocol.v1.json`: the frozen protocol's configuration, grid, fold lengths and selection cost scenario are used, windows ending after the validation end are refused, and `--final-oos true` (exactly the protocol OOS window) can run once per protocol and series. See [S05-REAL-DATA-PROTOCOL.md](S05-REAL-DATA-PROTOCOL.md).
 - `research:s05 --series-id <id> --from <iso> --to <iso> (--fee-bps n --half-spread-bps n --slippage-bps n [--cost-label t] | --no-costs true) [--config <json>] [--split 0.6,0.2]`: persisted replay with a manifest and per-signal ledger. With `--split`, summaries are reported for the chronological train/validation/out-of-sample windows. `--no-costs true` produces gross-only results labelled as such.
 - `research:walk-forward --series-id <id> --from <iso> --to <iso> --grid '<json array of config overrides>' --train-days n --test-days n [--min-train-trades 5] --fee-bps n --half-spread-bps n --slippage-bps n`: selection on each training window only, then evaluation on the next test window. Costs are mandatory.
@@ -76,7 +89,7 @@ Every result carries its sample-size label. Fewer than 30 completed trades is `s
 
 ### Worker
 
-`VIE_MODE=research` runs non-overlapping cycles: incremental collection for enabled series → baseline observation → S05 forward shadow (only with `VIE_S05_FORWARD_START`). Health components `candles:*`, `baseline:*`, `strategy:*`, `signals:*`, `ledger:*` and `research_cycle` appear in `health_snapshot` and `/status`. They distinguish data unavailable, stale, invalid, not ready, no signal and signal issued.
+`VIE_MODE=research` runs non-overlapping cycles: incremental collection for enabled series → baseline observation (proposed v2 policy, provisional; 1d series report `unsupported_timeframe`) → S05 forward shadow (only with `VIE_S05_FORWARD_START`). Health components `candles:*`, `baseline:*`, `strategy:*`, `signals:*`, `ledger:*` and `research_cycle` appear in `health_snapshot` and `/status`. They distinguish data unavailable, stale, invalid, not ready, no signal and signal issued.
 
 Alert on: `candles:*` failing or stale, rising missing-candle or conflict counts, `signals:*` processing failures (e.g. a refused conflicting replay after a historical backfill), and `research_cycle` failures.
 

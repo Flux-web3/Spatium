@@ -107,6 +107,8 @@ export function runS05Replay(input: ReplayInput): ReplayResult {
   const funding = fundingSourceFor(series.productType, input.funding);
   const tf = TIMEFRAME_MS[config.timeframe];
   const quantity = input.quantity ?? "1";
+  const entryDelay = input.fill.entryDelayCandles ?? 0;
+  if (!Number.isSafeInteger(entryDelay) || entryDelay < 0 || entryDelay > 10) throw new RangeError("fill.entryDelayCandles must be an integer 0..10.");
   const configHash = s05ConfigHash(config);
   const dataSnapshot = candleSnapshot(seriesKeyString(series), candles);
   const manifestCore = {
@@ -159,16 +161,20 @@ export function runS05Replay(input: ReplayInput): ReplayResult {
       const decidedClose = candles[pending.decidedAtIndex]!.closeTimeMs;
       const observableAt = decidedClose + input.fill.latencyMs;
       const occurredAt = Math.max(observableAt, active.view.lastEventAtMs);
-      if (pending.kind === "entry") {
-        if (contiguous && candle.openTimeMs <= active.view.issuance.entryDeadlineMs) {
+      const dueIndex: number = (pending as Pending).decidedAtIndex + 1 + entryDelay;
+      if (pending.kind === "entry" && contiguous && i < dueIndex) {
+        // Delayed-entry stress: still waiting for the due candle (prices keep moving).
+      } else if (pending.kind === "entry") {
+        if (contiguous && i === dueIndex && candle.openTimeMs <= active.view.issuance.entryDeadlineMs) {
           const fill = simulateFill(candle.open, quantity, "buy", costs);
-          push({ type: "entry_filled", eventId: eventId("entry", i), sequence: nextSeq(), occurredAtMs: occurredAt, sourceCandleOpenTimeMs: candle.openTimeMs, referencePrice: fill.referencePrice, fillPrice: fill.fillPrice });
+          push({ type: "entry_filled", eventId: eventId("entry", i), sequence: nextSeq(), occurredAtMs: entryDelay === 0 ? occurredAt : Math.max(occurredAt, candle.openTimeMs), sourceCandleOpenTimeMs: candle.openTimeMs, referencePrice: fill.referencePrice, fillPrice: fill.fillPrice });
           active.entryIndex = i;
         } else {
           push({ type: "expired", eventId: eventId("expired", i), sequence: nextSeq(), occurredAtMs: Math.max(occurredAt, active.view.issuance.entryDeadlineMs), sourceCandleOpenTimeMs: null, reason: "entry_candle_unavailable_data_gap" });
           expired += 1;
           closeActive();
         }
+        pending = null;
       } else {
         if (!contiguous) active.flags.add("exit_delayed_by_data_gap");
         const view = active.view;
@@ -185,8 +191,8 @@ export function runS05Replay(input: ReplayInput): ReplayResult {
             active.flags.add("partial_exit_skipped_would_close_position");
           }
         }
+        pending = null;
       }
-      pending = null;
     }
 
     // ---- intrabar: stop monitoring for an active position ----
@@ -252,7 +258,7 @@ export function runS05Replay(input: ReplayInput): ReplayResult {
       entryReferencePrice: decision.referencePrice,
       initialStopPrice: decision.initialStop,
       quantity,
-      entryDeadlineMs: candle.closeTimeMs + tf,
+      entryDeadlineMs: candle.closeTimeMs + tf * (1 + entryDelay),
       // Exactly the candles available at the decision (prefix up to the source candle).
       dataSnapshotRef: "candles:" + candleSnapshot(seriesKeyString(series), candles.slice(0, i + 1)).contentHash
     });

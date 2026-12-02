@@ -38,7 +38,7 @@ See [ADR-0006](DECISIONS/0006-typed-signal-lifecycle.md). In summary:
   - Partial exits record quantity, remaining quantity, reference and fill price.
   - Total closed quantity can never exceed the issued quantity; the final exit must close exactly the remainder.
 - **Replay** of the same issuance and events always produces the same state, stop, exits and quantities.
-- **Integrity (VIE-005 follow-up, migration 008, PR #16 — not merged):** see [VIE-005-LIFECYCLE-INTEGRITY.md](VIE-005-LIFECYCLE-INTEGRITY.md).
+- **Integrity (VIE-005 follow-up, migration 008, merged via PR #16):** see [VIE-005-LIFECYCLE-INTEGRITY.md](VIE-005-LIFECYCLE-INTEGRITY.md).
   - Issuance is idempotent on a complete SHA-256 fingerprint of every issuance field plus persistence context (series, record class, run, evidence, source references). An exact replay returns the existing signal and writes nothing; any change is a typed `issuance_conflict`.
   - The candle series must carry the issuance's venue, product, symbol and timeframe (`series_identity_mismatch` otherwise), checked before anything is written. Issuance is serialised per signal key with a transaction-scoped advisory lock.
   - The database validates every typed event against the state rebuilt from the event history (from-state, transition, timestamps, deadlines, stop rules, quantities, stop price/kind) and reconciles the projection with the history at commit, so writes that bypass the repository are rejected too.
@@ -66,6 +66,12 @@ See [ADR-0007](DECISIONS/0007-slot-aligned-volume-baseline.md).
 - **States:** `ready`, `warmup`, `insufficient_sample`, `current_missing`, `current_volume_unreported`, `current_stale`, `zero_baseline` (no infinite ratio), `below_floor`, `unsupported_timeframe`. Missing history is excluded, never counted as zero.
 - Daily baselines have at most seven samples and are flagged `thinDailySample`.
 - An **unaligned control** is computed only to show the effect: a recurring daily session spike has RVOL 1 against aligned slots but more than 3 against the unaligned mean (tested).
+- **Policy framework (`vie-baseline-policy-v2`, PR #17, not merged):** see [VIE-001-BASELINE-POLICY.md](VIE-001-BASELINE-POLICY.md).
+  - Every calculation choice is part of a hashed policy document; the statistic and the 7-day lookback are invariant.
+  - Observations carry policy, input and observation hashes and are append-only. A changed result under the same identity is a conflict (migration 009).
+  - Exclusion reasons now cover incomplete, maintenance, stale and unverified-mapping windows; measure and provenance are never substituted.
+  - The **proposed** configuration (provisional, owner decision required) marks 1d unsupported instead of widening the lookback.
+  - The worker now computes v2 observations under the proposed policy; v1 rows are kept unchanged.
 
 ## 4. VIE-S05 (research candidate)
 
@@ -87,6 +93,13 @@ Configuration is versioned (`s05-v1`) and SHA-256 hashed; every parameter below 
 - **Components:** each channel uses only the n candles **before** the evaluated candle. Component states, channel values and trailing stops are recorded for every evaluation. Evaluation at candle i is identical with or without later candles (tested).
 - **Evaluation statuses:** `evaluated`, `not_ready` (warm-up; all components need history), `data_gap` (missing candles inside the longest lookback window). New entries are blocked on `data_gap`; existing positions keep their stop and exit management.
 - **Engineering interpretation:** the literature (Zarattini, Pagani & Barbon, SFI WP 25-80, a working paper) does not fix the VIE ensemble threshold, stop or exit. The values above are placeholders exposed for parameter-grid research and must be chosen on training data only.
+
+**Research readiness (PR #17, not merged):** see [S05-RESEARCH-READINESS.md](S05-RESEARCH-READINESS.md).
+- A pre-registered 26-experiment matrix: core, robustness and negative controls.
+- Overfitting diagnostics (DSR and PBO) are computed only where valid, otherwise labelled unavailable.
+- Cost sensitivity uses labelled hypothetical scenarios.
+- A machine-readable readiness report: no real data is eligible, so no performance conclusion is possible.
+- The config hash now treats lookbacks as a set (defect S1); the canonical and protocol hashes are unchanged.
 
 ## 5. Replay, fills and costs
 

@@ -1,0 +1,43 @@
+{
+  "schema": "vie-baseline-policy-v2",
+  "policyId": "vie-baseline",
+  "version": "vie-baseline-v2-proposed-1",
+  "status": "provisional",
+  "approval": null,
+  "purpose": "production_candidate",
+  "statistic": "arithmetic_mean",
+  "lookbackCalendarDays": 7,
+  "alignment": "same_utc_slot",
+  "timestamps": "utc_epoch_ms_open_time_grid",
+  "minimumEligibleSamples": 5,
+  "timeframes": {
+    "1m": "supported",
+    "5m": "supported",
+    "15m": "supported",
+    "1h": "supported",
+    "4h": "supported",
+    "1d": "unsupported_insufficient_sample"
+  },
+  "currentWindow": {
+    "partial": "exclude",
+    "maxCurrentAgeMs": null
+  },
+  "missing": "exclude_never_zero",
+  "maintenance": "exclude_with_reason",
+  "stale": "exclude_with_reason",
+  "unverifiedMapping": "exclude_with_reason",
+  "measuredZero": "eligible",
+  "outliers": {
+    "mode": "diagnostic_only",
+    "madThreshold": "5"
+  },
+  "floor": {
+    "minimumBaselineValue": null
+  },
+  "volume": {
+    "measure": "quote_turnover",
+    "provenance": "candle"
+  },
+  "zeroBaseline": "suppress_relative_volume",
+  "recalculation": "new_policy_version_never_rewrite"
+}

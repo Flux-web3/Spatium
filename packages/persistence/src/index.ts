@@ -25,3 +25,6 @@ export { NotifyingSignalWriter } from "./signal-notifications.js";
 export type { IntentWithoutSource } from "./signal-notifications.js";
 export { RetentionRepository, BackupRepository, GovernanceConflictError, canonicalJson } from "./governance-repository.js";
 export type { BackupJob } from "./governance-repository.js";
+export { BaselinePolicyRepository, BaselineConflictError } from "./baseline-policy-repository.js";
+export { ExperimentRepository, ExperimentConflictError } from "./experiment-repository.js";
+export type { ExperimentManifestLike } from "./experiment-repository.js";
