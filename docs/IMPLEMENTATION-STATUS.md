@@ -11,7 +11,7 @@ SPATIUM is an independent crypto-only market-intelligence and informational-sign
 
 The functional engineering stack was integrated into `main` on 2 December 2026 using normal merge commits, in dependency order:
 
-| PR | Deliverable | Merge commit | PR CI |
+| PR | Deliverable | Merge commit | CI evidence |
 |---|---|---|---|
 | [#7](https://github.com/Flux-web3/VIE-MAVI/pull/7) | Read-only ingestion, continuity, aggregation and PostgreSQL persistence | `6844a46a1c551ebf21d3864ed9ab3986864c151d` | [46742542727](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46742542727) — success |
 | [#10](https://github.com/Flux-web3/VIE-MAVI/pull/10) | Research engine, typed signal lifecycle, baseline foundation, S05 candidate and replay | `001e3c2a7c9ed0b76e2fa4fc0e49fecc0b20c6c2` | [46742983637](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46742983637) — success |
@@ -25,12 +25,7 @@ The integrated `main` tree passed push-triggered CI run [46882704375](https://gi
 
 ### Phase 5 and Phase 6 follow-up PRs — merged
 
-| PR | Deliverable | Merge commit | Verification and state |
-|---|---|---|---|
-| [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) | VIE-005 lifecycle integrity: full issuance fingerprint, series identity, concurrency safety and migration 008 database enforcement | `0b42d32ba26de442e53857108196db2ae706c95f` | PR CI run [46835617968](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46835617968) passed; merged; not deployed |
-| [#17](https://github.com/Flux-web3/VIE-MAVI/pull/17) | VIE-001 hashed baseline policy framework, S05 experiment registry/readiness and migrations 009–010 | `ab740a075e82b2fa780cf3effc9d438f2d73078d` | Integrated-main CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) passed; merged; not deployed |
-
-Both PRs are closed as merged. Their code, migrations and tests are in `main`.
+PR [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) integrated the VIE-005 lifecycle-integrity extension and migration 008. PR [#17](https://github.com/Flux-web3/VIE-MAVI/pull/17) integrated the VIE-001 hashed baseline-policy framework, S05 experiment registry and migrations 009–010. Their merge commits and CI evidence are recorded in the table above. Both are closed as merged; neither is deployed.
 
 **Merged does not mean deployed or activated.** The stack is now in `main`, but it is not deployed or operationally active. No real market data has been collected, no exchange source is approved, and no Telegram message has been sent.
 
@@ -40,7 +35,7 @@ Both PRs are closed as merged. Their code, migrations and tests are in `main`.
 |---|---|---|---|---|
 | Read-only trade ingestion and aggregation | yes | unit, PostgreSQL integration, mocked streams and safe-mode CI | no live feed or deployment | venue mappings and data rights not approved |
 | OHLCV candle storage and collector | yes | fixtures, PostgreSQL integration, mocked HTTP | no real history ingested | klines entitlements remain unapproved |
-| VIE-005 typed signal lifecycle | yes | domain reducer and PostgreSQL lifecycle tests | no production operation | issue #8 remains open for lifecycle review/integrity follow-up |
+| VIE-005 typed signal lifecycle | yes | domain reducer and PostgreSQL lifecycle tests | no production operation | issue #8 remains open for owner review |
 | VIE-005 lifecycle integrity (fingerprint, series identity, DB enforcement; migration 008) | yes (PR #16, `0b42d32`) | unit, migration smoke 001–008, PostgreSQL 17 integration incl. direct-SQL enforcement, concurrency and restart | no production operation | owner review outstanding |
 | VIE-001 seven-day volume baseline | yes, provisional policy parameters | deterministic baseline tests and PostgreSQL persistence | not evaluated against real market history | issue #1 remains open; no provisional setting is owner-approved |
 | VIE-001 policy framework (hashed policies/observations, options matrix, sensitivity harness; migration 009) | yes (PR #17, `ab740a0`) | 16 unit cases, migration smoke, PostgreSQL integration/restart; integrated-main CI passed | fixtures only; no qualified real history | proposed configuration only; every unresolved choice is an owner decision |
