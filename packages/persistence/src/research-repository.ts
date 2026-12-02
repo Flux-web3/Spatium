@@ -156,19 +156,14 @@ export async function insertBlockedEvaluation(db: Database, context: Omit<Evalua
 }
 
 /** Persist one VIE-001 baseline observation (idempotent per series/slot/policy). */
-export async function saveBaselineObservation(db: Database, seriesId: string, observation: BaselineObservation): Promise<boolean> {
-  const result = await db.query(
-    `INSERT INTO vie.volume_baseline_observations (series_id, observation_open_time, policy_version, provisional, volume_field, status,
-       raw_volume, baseline_mean, sample_count, required_samples, relative_volume, robust_median, robust_mad, outlier_open_times, excluded_slots)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb)
-     ON CONFLICT (series_id, observation_open_time, policy_version) DO NOTHING`,
-    [seriesId, new Date(observation.observationOpenTimeMs), observation.policyVersion, observation.provisional, "quoteVolume",
-      observation.status, observation.rawVolume, observation.baselineMean, observation.sampleCount, observation.requiredSamples,
-      observation.relativeVolume, observation.robust?.median ?? null, observation.robust?.mad ?? null,
-      JSON.stringify(observation.robust?.outlierOpenTimes.map(t => new Date(t).toISOString()) ?? []),
-      JSON.stringify(observation.excluded.map(e => ({ openTime: new Date(e.openTimeMs).toISOString(), reason: e.reason })))]
-  );
-  return (result.rowCount ?? 0) === 1;
+/**
+ * Retired by migration 009: unhashed (v1) baseline observations can no longer
+ * be stored, because their identity (a version string only) could not detect
+ * a changed policy or changed inputs. Use BaselinePolicyRepository with a
+ * registered, hashed policy. Existing v1 rows are kept unchanged.
+ */
+export async function saveBaselineObservation(_db: Database, _seriesId: string, observation: BaselineObservation): Promise<boolean> {
+  throw new Error("Unhashed baseline persistence (" + observation.policyVersion + ") is retired by migration 009; use BaselinePolicyRepository.saveObservation with a registered policy.");
 }
 
 /**

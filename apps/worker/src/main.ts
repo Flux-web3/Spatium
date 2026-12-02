@@ -202,7 +202,7 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
           const baseline = await computeAndStoreBaseline(db, series, latest, undefined, true);
           health.setComponent("baseline:" + label, baseline.status === "ready" ? "ok" : "not_ready", {
             status: baseline.status, sampleCount: baseline.sampleCount, requiredSamples: baseline.requiredSamples,
-            policyVersion: baseline.policyVersion, provisional: baseline.provisional, thinDailySample: baseline.thinDailySample
+            statusReason: baseline.statusReason, policyVersion: baseline.policyVersion, policyHash: baseline.policyHash, provisional: baseline.provisional
           }, Date.now());
         }
       } else {

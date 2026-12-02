@@ -1,0 +1,3610 @@
+{
+  "schema": "vie-baseline-policy-comparison-v1",
+  "engineVersion": "vie-baseline-engine-v2",
+  "evidenceClass": "deterministic_synthetic_fixtures_software_behaviour_only_not_real_market_evidence",
+  "analysisRvolThreshold": "3",
+  "analysisNote": "Ground truth is injected; detection and false-positive rates describe calculation behaviour on fixtures, not predictive power. The threshold is an analysis constant, not a production alert threshold.",
+  "evaluationSpan": {
+    "from": "2024-01-30T00:00:00.000Z",
+    "days": 7,
+    "historyStart": "2024-01-22T00:00:00.000Z"
+  },
+  "policies": [
+    {
+      "id": "proposed",
+      "label": "Proposed: same-UTC-slot, min 5 of 7, diagnostic outliers, measured zero eligible, no floor; 1d unsupported",
+      "version": "vie-baseline-v2-proposed-1",
+      "status": "provisional",
+      "purpose": "production_candidate",
+      "hash": "f7aaa033e8c30780c60f1d6062e34fd3ff7e25f0eb279ec76aa277b59c4cf547"
+    },
+    {
+      "id": "min3",
+      "label": "Minimum eligible samples 3",
+      "version": "vie-baseline-v2-proposed-1-min3",
+      "status": "provisional",
+      "purpose": "production_candidate",
+      "hash": "e567ee2e075c11a6c0113afbf957a16258d8ea2b43d3e3e8c03e9f48cc2b2046"
+    },
+    {
+      "id": "min4",
+      "label": "Minimum eligible samples 4",
+      "version": "vie-baseline-v2-proposed-1-min4",
+      "status": "provisional",
+      "purpose": "production_candidate",
+      "hash": "d8e60ae63b864a2938102e4f8f3b2f5065e15aaaa84c97a4f779aa3400d18ddd"
+    },
+    {
+      "id": "min6",
+      "label": "Minimum eligible samples 6",
+      "version": "vie-baseline-v2-proposed-1-min6",
+      "status": "provisional",
+      "purpose": "production_candidate",
+      "hash": "5bc7c33a75cbe8120894556f5e0d908b42755b54777ddc3f7b4950511b68d003"
+    },
+    {
+      "id": "min7",
+      "label": "Minimum eligible samples 7 (all slots required)",
+      "version": "vie-baseline-v2-proposed-1-min7",
+      "status": "provisional",
+      "purpose": "production_candidate",
+      "hash": "9ce160189dfba5f0024daf255448720f458bc7ee9ee4a593e24309d6719dab11"
+    },
+    {
+      "id": "outlier_exclude",
+      "label": "MAD outliers excluded from eligibility (changes the sample, not the statistic)",
+      "version": "vie-baseline-v2-proposed-1-outlier_exclude",
+      "status": "provisional",
+      "purpose": "production_candidate",
+      "hash": "a08156d8dfc5681859b9ef3849c6cc619b0235588446e1279bdde23c1e5d0e1b"
+    },
+    {
+      "id": "zero_exclude",
+      "label": "Measured zero windows excluded",
+      "version": "vie-baseline-v2-proposed-1-zero_exclude",
+      "status": "provisional",
+      "purpose": "production_candidate",
+      "hash": "595f5eb0fe343b770750f679bc3d6fde56973e84dbbb9fbea39d5774e4c1f8c4"
+    },
+    {
+      "id": "floor_100",
+      "label": "Minimum baseline floor 100 (quote units)",
+      "version": "vie-baseline-v2-proposed-1-floor_100",
+      "status": "provisional",
+      "purpose": "production_candidate",
+      "hash": "a56b7a60a27165a486473d99f75033b8ac16544963274084270253b21412551f"
+    },
+    {
+      "id": "daily_supported",
+      "label": "1d supported (at most 7 daily samples)",
+      "version": "vie-baseline-v2-proposed-1-daily_supported",
+      "status": "provisional",
+      "purpose": "production_candidate",
+      "hash": "ee35fbfe62f6643f2bc6e674253dbd4d40123f8f4b08fde0b2160b4cd2cd11fb"
+    },
+    {
+      "id": "unaligned_control",
+      "label": "Research control: all windows in the prior seven days (not a production baseline)",
+      "version": "vie-baseline-v2-proposed-1-unaligned-control",
+      "status": "provisional",
+      "purpose": "research_control",
+      "hash": "1a1c8c6bd19eb8848a1da07a1a51c7b62200789295c30b24b152f78e5cd69725"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "regular",
+      "description": "Flat 1000 turnover every hour (no seasonality, no anomaly).",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "diurnal",
+      "description": "Recurring 13:00–15:00 UTC session (5x) and 0.7x weekends; no anomaly.",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "spike",
+      "description": "Diurnal plus a single 6x spike at day 11 10:00 UTC.",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 1
+    },
+    {
+      "id": "sustained_surge",
+      "description": "Diurnal plus a 4x surge for six consecutive hours from day 12 09:00 UTC.",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 6
+    },
+    {
+      "id": "gradual_expansion",
+      "description": "Diurnal growing 6% per day (no single anomaly).",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "sudden_decline",
+      "description": "Diurnal falling to 30% from day 10 (no high-volume anomaly).",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "measured_zero",
+      "description": "Diurnal with measured zero turnover 00:00–05:00 on days 4–6 and 9.",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "missing_20pct",
+      "description": "Diurnal with ~20% of windows absent (deterministic).",
+      "timeframe": "1h",
+      "observations": 299,
+      "anomalies": 0
+    },
+    {
+      "id": "stale",
+      "description": "Diurnal with ~15% of windows flagged stale (value withheld).",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "maintenance",
+      "description": "Diurnal with a weekly Wednesday 02:00–05:59 UTC maintenance block (flagged, no value).",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "partial_current",
+      "description": "Diurnal where every window of day 12 is still open (not final).",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "outlier",
+      "description": "Diurnal with one historic 20x outlier at day 5 14:00 UTC inside later baselines.",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "mapping_change",
+      "description": "Diurnal; mapping unverified for days 6–8 (windows flagged, values withheld).",
+      "timeframe": "1h",
+      "observations": 360,
+      "anomalies": 0
+    },
+    {
+      "id": "sparse_daily",
+      "description": "Daily candles, 15 days, regular turnover (thin sample).",
+      "timeframe": "1d",
+      "observations": 15,
+      "anomalies": 0
+    }
+  ],
+  "results": [
+    {
+      "scenario": "regular",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "regular",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "regular",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "regular",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "regular",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "regular",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "regular",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "regular",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "regular",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "regular",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 168,
+        "max": 168,
+        "mean": "168"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 5,
+        "max": 5,
+        "mean": "5"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "diurnal",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 168,
+        "max": 168,
+        "mean": "168"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 15,
+      "falsePositiveRate": "0.089285714286",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "spike",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 2
+    },
+    {
+      "scenario": "spike",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 2
+    },
+    {
+      "scenario": "spike",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 2
+    },
+    {
+      "scenario": "spike",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 2
+    },
+    {
+      "scenario": "spike",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 2
+    },
+    {
+      "scenario": "spike",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 165,
+        "insufficient_sample": 3
+      },
+      "availability": "0.982142857143",
+      "suppressionRate": "0.017857142857",
+      "eligibleSamples": {
+        "min": 4,
+        "max": 5,
+        "mean": "4.982142857143"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "spike",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 2
+    },
+    {
+      "scenario": "spike",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 2
+    },
+    {
+      "scenario": "spike",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 2
+    },
+    {
+      "scenario": "spike",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 168,
+        "max": 168,
+        "mean": "168"
+      },
+      "groundTruthAnomalies": 1,
+      "detected": 1,
+      "detectionRate": "1",
+      "detectionDelaySlots": null,
+      "falsePositives": 15,
+      "falsePositiveRate": "0.089820359281",
+      "lowRelativeVolumeWindows": 42
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 6,
+      "detectionRate": "1",
+      "detectionDelaySlots": 0,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 6,
+      "detectionRate": "1",
+      "detectionDelaySlots": 0,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 6,
+      "detectionRate": "1",
+      "detectionDelaySlots": 0,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 6,
+      "detectionRate": "1",
+      "detectionDelaySlots": 0,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 6,
+      "detectionRate": "1",
+      "detectionDelaySlots": 0,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 5,
+        "max": 5,
+        "mean": "5"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 0,
+      "detectionRate": "0",
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 6,
+      "detectionRate": "1",
+      "detectionDelaySlots": 0,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 6,
+      "detectionRate": "1",
+      "detectionDelaySlots": 0,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 6,
+      "detectionRate": "1",
+      "detectionDelaySlots": 0,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sustained_surge",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 168,
+        "max": 168,
+        "mean": "168"
+      },
+      "groundTruthAnomalies": 6,
+      "detected": 2,
+      "detectionRate": "0.333333333333",
+      "detectionDelaySlots": 4,
+      "falsePositives": 15,
+      "falsePositiveRate": "0.092592592593",
+      "lowRelativeVolumeWindows": 29
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "gradual_expansion",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 168,
+        "max": 168,
+        "mean": "168"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 15,
+      "falsePositiveRate": "0.089285714286",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 96
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 96
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 96
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 96
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 96
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 120,
+        "insufficient_sample": 48
+      },
+      "availability": "0.714285714286",
+      "suppressionRate": "0.285714285714",
+      "eligibleSamples": {
+        "min": 4,
+        "max": 7,
+        "mean": "5.285714285714"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 72
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 96
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 96
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 96
+    },
+    {
+      "scenario": "sudden_decline",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 168,
+        "max": 168,
+        "mean": "168"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 6,
+      "falsePositiveRate": "0.035714285714",
+      "lowRelativeVolumeWindows": 105
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 6
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 6
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 6
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 6
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 6
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "insufficient_sample": 42,
+        "ready": 126
+      },
+      "availability": "0.75",
+      "suppressionRate": "0.25",
+      "eligibleSamples": {
+        "min": 4,
+        "max": 5,
+        "mean": "4.75"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "insufficient_sample": 30,
+        "ready": 138
+      },
+      "availability": "0.821428571429",
+      "suppressionRate": "0.178571428571",
+      "eligibleSamples": {
+        "min": 3,
+        "max": 7,
+        "mean": "6.285714285714"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 6
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 6
+    },
+    {
+      "scenario": "measured_zero",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 168,
+        "max": 168,
+        "mean": "168"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 15,
+      "falsePositiveRate": "0.089285714286",
+      "lowRelativeVolumeWindows": 6
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 127,
+        "insufficient_sample": 8
+      },
+      "availability": "0.755952380952",
+      "suppressionRate": "0.244047619048",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "4.702380952381"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 135
+      },
+      "availability": "0.803571428571",
+      "suppressionRate": "0.196428571429",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "4.702380952381"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 133,
+        "insufficient_sample": 2
+      },
+      "availability": "0.791666666667",
+      "suppressionRate": "0.208333333333",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "4.702380952381"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 83,
+        "insufficient_sample": 52
+      },
+      "availability": "0.494047619048",
+      "suppressionRate": "0.505952380952",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "4.702380952381"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 42,
+        "insufficient_sample": 93
+      },
+      "availability": "0.25",
+      "suppressionRate": "0.75",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "4.702380952381"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 60,
+        "insufficient_sample": 75
+      },
+      "availability": "0.357142857143",
+      "suppressionRate": "0.642857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.410714285714"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 127,
+        "insufficient_sample": 8
+      },
+      "availability": "0.755952380952",
+      "suppressionRate": "0.244047619048",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "4.702380952381"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 127,
+        "insufficient_sample": 8
+      },
+      "availability": "0.755952380952",
+      "suppressionRate": "0.244047619048",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "4.702380952381"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 127,
+        "insufficient_sample": 8
+      },
+      "availability": "0.755952380952",
+      "suppressionRate": "0.244047619048",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "4.702380952381"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "missing_20pct",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_missing": 33,
+        "ready": 135
+      },
+      "availability": "0.803571428571",
+      "suppressionRate": "0.196428571429",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 145,
+        "mean": "112.345238095238"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 15,
+      "falsePositiveRate": "0.111111111111",
+      "lowRelativeVolumeWindows": 30
+    },
+    {
+      "scenario": "stale",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "insufficient_sample": 9,
+        "ready": 138
+      },
+      "availability": "0.821428571429",
+      "suppressionRate": "0.178571428571",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.255952380952"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "stale",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "ready": 147
+      },
+      "availability": "0.875",
+      "suppressionRate": "0.125",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.255952380952"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "stale",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "insufficient_sample": 2,
+        "ready": 145
+      },
+      "availability": "0.863095238095",
+      "suppressionRate": "0.136904761905",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.255952380952"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "stale",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "insufficient_sample": 39,
+        "ready": 108
+      },
+      "availability": "0.642857142857",
+      "suppressionRate": "0.357142857143",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.255952380952"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "stale",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "insufficient_sample": 96,
+        "ready": 51
+      },
+      "availability": "0.303571428571",
+      "suppressionRate": "0.696428571429",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.255952380952"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "stale",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "insufficient_sample": 60,
+        "ready": 87
+      },
+      "availability": "0.517857142857",
+      "suppressionRate": "0.482142857143",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.928571428571"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "stale",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "insufficient_sample": 9,
+        "ready": 138
+      },
+      "availability": "0.821428571429",
+      "suppressionRate": "0.178571428571",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.255952380952"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "stale",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "insufficient_sample": 9,
+        "ready": 138
+      },
+      "availability": "0.821428571429",
+      "suppressionRate": "0.178571428571",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.255952380952"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "stale",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "insufficient_sample": 9,
+        "ready": 138
+      },
+      "availability": "0.821428571429",
+      "suppressionRate": "0.178571428571",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.255952380952"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "stale",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_stale": 21,
+        "ready": 147
+      },
+      "availability": "0.875",
+      "suppressionRate": "0.125",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 148,
+        "mean": "126.303571428571"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 14,
+      "falsePositiveRate": "0.095238095238",
+      "lowRelativeVolumeWindows": 32
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 164,
+        "current_maintenance": 4
+      },
+      "availability": "0.97619047619",
+      "suppressionRate": "0.02380952381",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "6.690476190476"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 164,
+        "current_maintenance": 4
+      },
+      "availability": "0.97619047619",
+      "suppressionRate": "0.02380952381",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "6.690476190476"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 164,
+        "current_maintenance": 4
+      },
+      "availability": "0.97619047619",
+      "suppressionRate": "0.02380952381",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "6.690476190476"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 164,
+        "current_maintenance": 4
+      },
+      "availability": "0.97619047619",
+      "suppressionRate": "0.02380952381",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "6.690476190476"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 140,
+        "insufficient_sample": 24,
+        "current_maintenance": 4
+      },
+      "availability": "0.833333333333",
+      "suppressionRate": "0.166666666667",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "6.690476190476"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 140,
+        "insufficient_sample": 24,
+        "current_maintenance": 4
+      },
+      "availability": "0.833333333333",
+      "suppressionRate": "0.166666666667",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "4.738095238095"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 164,
+        "current_maintenance": 4
+      },
+      "availability": "0.97619047619",
+      "suppressionRate": "0.02380952381",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "6.690476190476"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 164,
+        "current_maintenance": 4
+      },
+      "availability": "0.97619047619",
+      "suppressionRate": "0.02380952381",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "6.690476190476"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 164,
+        "current_maintenance": 4
+      },
+      "availability": "0.97619047619",
+      "suppressionRate": "0.02380952381",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "6.690476190476"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "maintenance",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 164,
+        "current_maintenance": 4
+      },
+      "availability": "0.97619047619",
+      "suppressionRate": "0.02380952381",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 164,
+        "mean": "160.095238095238"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 15,
+      "falsePositiveRate": "0.091463414634",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 144,
+        "current_incomplete": 24
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.714285714286"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 144,
+        "current_incomplete": 24
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.714285714286"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 144,
+        "current_incomplete": 24
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.714285714286"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 144,
+        "current_incomplete": 24
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.714285714286"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 96,
+        "current_incomplete": 24,
+        "insufficient_sample": 48
+      },
+      "availability": "0.571428571429",
+      "suppressionRate": "0.428571428571",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.714285714286"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 144,
+        "current_incomplete": 24
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "4.285714285714"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 144,
+        "current_incomplete": 24
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.714285714286"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 144,
+        "current_incomplete": 24
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.714285714286"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 144,
+        "current_incomplete": 24
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 7,
+        "mean": "5.714285714286"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "partial_current",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 144,
+        "current_incomplete": 24
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 168,
+        "mean": "137.142857142857"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 15,
+      "falsePositiveRate": "0.104166666667",
+      "lowRelativeVolumeWindows": 21
+    },
+    {
+      "scenario": "outlier",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 5
+    },
+    {
+      "scenario": "outlier",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 5
+    },
+    {
+      "scenario": "outlier",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 5
+    },
+    {
+      "scenario": "outlier",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 5
+    },
+    {
+      "scenario": "outlier",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 5
+    },
+    {
+      "scenario": "outlier",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 5,
+        "max": 5,
+        "mean": "5"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "outlier",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 5
+    },
+    {
+      "scenario": "outlier",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 5
+    },
+    {
+      "scenario": "outlier",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 5
+    },
+    {
+      "scenario": "outlier",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "ready": 168
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 168,
+        "max": 168,
+        "mean": "168"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 3,
+      "falsePositiveRate": "0.017857142857",
+      "lowRelativeVolumeWindows": 13
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "proposed",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "insufficient_sample": 120,
+        "ready": 24
+      },
+      "availability": "0.142857142857",
+      "suppressionRate": "0.857142857143",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.571428571429"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "min3",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "ready": 144
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.571428571429"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "min4",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "ready": 144
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.571428571429"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "min6",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "insufficient_sample": 144
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.571428571429"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "min7",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "insufficient_sample": 144
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.571428571429"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "outlier_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "insufficient_sample": 144
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 3,
+        "mean": "2.571428571429"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "zero_exclude",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "insufficient_sample": 120,
+        "ready": 24
+      },
+      "availability": "0.142857142857",
+      "suppressionRate": "0.857142857143",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.571428571429"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "floor_100",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "insufficient_sample": 120,
+        "ready": 24
+      },
+      "availability": "0.142857142857",
+      "suppressionRate": "0.857142857143",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.571428571429"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "daily_supported",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "insufficient_sample": 120,
+        "ready": 24
+      },
+      "availability": "0.142857142857",
+      "suppressionRate": "0.857142857143",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 5,
+        "mean": "3.571428571429"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "mapping_change",
+      "policy": "unaligned_control",
+      "evaluations": 168,
+      "statusCounts": {
+        "current_unverified_mapping": 24,
+        "ready": 144
+      },
+      "availability": "0.857142857143",
+      "suppressionRate": "0.142857142857",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 143,
+        "mean": "89"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 12,
+      "falsePositiveRate": "0.083333333333",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "proposed",
+      "evaluations": 7,
+      "statusCounts": {
+        "unsupported_timeframe": 7
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 0,
+        "mean": "0"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "min3",
+      "evaluations": 7,
+      "statusCounts": {
+        "unsupported_timeframe": 7
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 0,
+        "mean": "0"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "min4",
+      "evaluations": 7,
+      "statusCounts": {
+        "unsupported_timeframe": 7
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 0,
+        "mean": "0"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "min6",
+      "evaluations": 7,
+      "statusCounts": {
+        "unsupported_timeframe": 7
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 0,
+        "mean": "0"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "min7",
+      "evaluations": 7,
+      "statusCounts": {
+        "unsupported_timeframe": 7
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 0,
+        "mean": "0"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "outlier_exclude",
+      "evaluations": 7,
+      "statusCounts": {
+        "unsupported_timeframe": 7
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 0,
+        "mean": "0"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "zero_exclude",
+      "evaluations": 7,
+      "statusCounts": {
+        "unsupported_timeframe": 7
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 0,
+        "mean": "0"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "floor_100",
+      "evaluations": 7,
+      "statusCounts": {
+        "unsupported_timeframe": 7
+      },
+      "availability": "0",
+      "suppressionRate": "1",
+      "eligibleSamples": {
+        "min": 0,
+        "max": 0,
+        "mean": "0"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": null,
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "daily_supported",
+      "evaluations": 7,
+      "statusCounts": {
+        "ready": 7
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    },
+    {
+      "scenario": "sparse_daily",
+      "policy": "unaligned_control",
+      "evaluations": 7,
+      "statusCounts": {
+        "ready": 7
+      },
+      "availability": "1",
+      "suppressionRate": "0",
+      "eligibleSamples": {
+        "min": 7,
+        "max": 7,
+        "mean": "7"
+      },
+      "groundTruthAnomalies": 0,
+      "detected": 0,
+      "detectionRate": null,
+      "detectionDelaySlots": null,
+      "falsePositives": 0,
+      "falsePositiveRate": "0",
+      "lowRelativeVolumeWindows": 0
+    }
+  ],
+  "outlierSensitivity": [
+    {
+      "policy": "proposed",
+      "affectedEvaluations": 5,
+      "maxRelativeMeanChange": "2.078125"
+    },
+    {
+      "policy": "min3",
+      "affectedEvaluations": 5,
+      "maxRelativeMeanChange": "2.078125"
+    },
+    {
+      "policy": "min4",
+      "affectedEvaluations": 5,
+      "maxRelativeMeanChange": "2.078125"
+    },
+    {
+      "policy": "min6",
+      "affectedEvaluations": 5,
+      "maxRelativeMeanChange": "2.078125"
+    },
+    {
+      "policy": "min7",
+      "affectedEvaluations": 5,
+      "maxRelativeMeanChange": "2.078125"
+    },
+    {
+      "policy": "outlier_exclude",
+      "affectedEvaluations": 0,
+      "maxRelativeMeanChange": "0"
+    },
+    {
+      "policy": "zero_exclude",
+      "affectedEvaluations": 5,
+      "maxRelativeMeanChange": "2.078125"
+    },
+    {
+      "policy": "floor_100",
+      "affectedEvaluations": 5,
+      "maxRelativeMeanChange": "2.078125"
+    },
+    {
+      "policy": "daily_supported",
+      "affectedEvaluations": 5,
+      "maxRelativeMeanChange": "2.078125"
+    }
+  ],
+  "missingSensitivity": [
+    {
+      "missingFraction": "0",
+      "policy": "proposed",
+      "availability": "1"
+    },
+    {
+      "missingFraction": "0.1",
+      "policy": "proposed",
+      "availability": "0.845238095238"
+    },
+    {
+      "missingFraction": "0.2",
+      "policy": "proposed",
+      "availability": "0.636904761905"
+    },
+    {
+      "missingFraction": "0.3",
+      "policy": "proposed",
+      "availability": "0.446428571429"
+    },
+    {
+      "missingFraction": "0.4",
+      "policy": "proposed",
+      "availability": "0.279761904762"
+    },
+    {
+      "missingFraction": "0.5",
+      "policy": "proposed",
+      "availability": "0.083333333333"
+    }
+  ],
+  "stability": [
+    {
+      "from": "min3",
+      "to": "min4",
+      "identicalShare": "0.998168498168",
+      "evaluations": 2184
+    },
+    {
+      "from": "min4",
+      "to": "proposed",
+      "identicalShare": "0.939102564103",
+      "evaluations": 2184
+    },
+    {
+      "from": "proposed",
+      "to": "min6",
+      "identicalShare": "0.955128205128",
+      "evaluations": 2184
+    },
+    {
+      "from": "min6",
+      "to": "min7",
+      "identicalShare": "0.922161172161",
+      "evaluations": 2184
+    },
+    {
+      "from": "proposed",
+      "to": "outlier_exclude",
+      "identicalShare": "0.291666666667",
+      "evaluations": 2184
+    },
+    {
+      "from": "proposed",
+      "to": "zero_exclude",
+      "identicalShare": "0.980769230769",
+      "evaluations": 2184
+    },
+    {
+      "from": "proposed",
+      "to": "floor_100",
+      "identicalShare": "1",
+      "evaluations": 2184
+    }
+  ],
+  "isolation": [
+    {
+      "case": "other_venue_series",
+      "outcome": "refused"
+    },
+    {
+      "case": "spot_vs_perpetual",
+      "outcome": "refused"
+    },
+    {
+      "case": "base_volume_substituted",
+      "outcome": "refused"
+    },
+    {
+      "case": "trade_derived_substituted",
+      "outcome": "refused"
+    }
+  ],
+  "timeframes": [
+    {
+      "timeframe": "1m",
+      "windowsPerDay": 1440,
+      "alignedSamplesMax": 7,
+      "unalignedSamplesMax": 10080,
+      "proposedSupport": "supported",
+      "historyDaysUntilFirstReady": 5,
+      "relativeStandardErrorFactor": {
+        "minimum": "0.4472",
+        "full": "0.3780"
+      },
+      "baselineRowsPerSeriesPerDay": 1440,
+      "candidateReadsPerEvaluation": {
+        "aligned": 7,
+        "unaligned": 10080
+      },
+      "weekdayBalance": "balanced (one sample per weekday) only when all 7 samples are eligible",
+      "note": "At most 7 like-for-like samples regardless of timeframe; finer timeframes add windows per day, not samples per baseline."
+    },
+    {
+      "timeframe": "5m",
+      "windowsPerDay": 288,
+      "alignedSamplesMax": 7,
+      "unalignedSamplesMax": 2016,
+      "proposedSupport": "supported",
+      "historyDaysUntilFirstReady": 5,
+      "relativeStandardErrorFactor": {
+        "minimum": "0.4472",
+        "full": "0.3780"
+      },
+      "baselineRowsPerSeriesPerDay": 288,
+      "candidateReadsPerEvaluation": {
+        "aligned": 7,
+        "unaligned": 2016
+      },
+      "weekdayBalance": "balanced (one sample per weekday) only when all 7 samples are eligible",
+      "note": "At most 7 like-for-like samples regardless of timeframe; finer timeframes add windows per day, not samples per baseline."
+    },
+    {
+      "timeframe": "15m",
+      "windowsPerDay": 96,
+      "alignedSamplesMax": 7,
+      "unalignedSamplesMax": 672,
+      "proposedSupport": "supported",
+      "historyDaysUntilFirstReady": 5,
+      "relativeStandardErrorFactor": {
+        "minimum": "0.4472",
+        "full": "0.3780"
+      },
+      "baselineRowsPerSeriesPerDay": 96,
+      "candidateReadsPerEvaluation": {
+        "aligned": 7,
+        "unaligned": 672
+      },
+      "weekdayBalance": "balanced (one sample per weekday) only when all 7 samples are eligible",
+      "note": "At most 7 like-for-like samples regardless of timeframe; finer timeframes add windows per day, not samples per baseline."
+    },
+    {
+      "timeframe": "1h",
+      "windowsPerDay": 24,
+      "alignedSamplesMax": 7,
+      "unalignedSamplesMax": 168,
+      "proposedSupport": "supported",
+      "historyDaysUntilFirstReady": 5,
+      "relativeStandardErrorFactor": {
+        "minimum": "0.4472",
+        "full": "0.3780"
+      },
+      "baselineRowsPerSeriesPerDay": 24,
+      "candidateReadsPerEvaluation": {
+        "aligned": 7,
+        "unaligned": 168
+      },
+      "weekdayBalance": "balanced (one sample per weekday) only when all 7 samples are eligible",
+      "note": "At most 7 like-for-like samples regardless of timeframe; finer timeframes add windows per day, not samples per baseline."
+    },
+    {
+      "timeframe": "4h",
+      "windowsPerDay": 6,
+      "alignedSamplesMax": 7,
+      "unalignedSamplesMax": 42,
+      "proposedSupport": "supported",
+      "historyDaysUntilFirstReady": 5,
+      "relativeStandardErrorFactor": {
+        "minimum": "0.4472",
+        "full": "0.3780"
+      },
+      "baselineRowsPerSeriesPerDay": 6,
+      "candidateReadsPerEvaluation": {
+        "aligned": 7,
+        "unaligned": 42
+      },
+      "weekdayBalance": "balanced (one sample per weekday) only when all 7 samples are eligible",
+      "note": "At most 7 like-for-like samples regardless of timeframe; finer timeframes add windows per day, not samples per baseline."
+    },
+    {
+      "timeframe": "1d",
+      "windowsPerDay": 1,
+      "alignedSamplesMax": 7,
+      "unalignedSamplesMax": 7,
+      "proposedSupport": "unsupported_insufficient_sample",
+      "historyDaysUntilFirstReady": 5,
+      "relativeStandardErrorFactor": {
+        "minimum": "0.4472",
+        "full": "0.3780"
+      },
+      "baselineRowsPerSeriesPerDay": 1,
+      "candidateReadsPerEvaluation": {
+        "aligned": 7,
+        "unaligned": 7
+      },
+      "weekdayBalance": "balanced (one sample per weekday) only when all 7 samples are eligible",
+      "note": "Aligned and unaligned are identical (the 7 prior daily candles). 7 samples, each a different weekday, with no intraday seasonality to remove; the lookback is never widened, so the proposal returns unsupported_timeframe. Alternatives (owner decision): accept 7-sample daily baselines; or a separately approved longer daily statistic."
+    }
+  ]
+}

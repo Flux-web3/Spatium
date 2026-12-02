@@ -78,6 +78,8 @@ export type ExcludedReason = "missing" | "before_history" | "volume_unreported";
 export interface BaselineObservation {
   readonly policyVersion: string;
   readonly provisional: boolean;
+  /** Volume field the policy measured (persisted as volume_field; never assumed). */
+  readonly volumeField: BaselinePolicy["volumeField"];
   readonly series: CandleSeriesKey;
   readonly observationOpenTimeMs: number;
   readonly status: BaselineStatus;
@@ -125,6 +127,7 @@ export function computeSlotBaseline(input: BaselineInput): BaselineObservation {
   const base = {
     policyVersion: policy.version,
     provisional: policy.provisional,
+    volumeField: policy.volumeField,
     series,
     observationOpenTimeMs: input.observationOpenTimeMs,
     requiredSamples: policy.minimumEligibleSamples,
