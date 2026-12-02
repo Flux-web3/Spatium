@@ -80,13 +80,14 @@ async function activeSpotMapping(registry, { symbol = "BTCUSDT", now = Date.now(
   return registry.activate(discovered.mappingId, "test", now, 86_400_000);
 }
 
-test("migration runner applies 001-003, is idempotent and detects edited migrations", async () => {
+test("migration runner applies all migrations, is idempotent and detects edited migrations", async () => {
+  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine"];
   const report = await freshSchema();
-  assert.deepEqual(report.applied, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime"]);
+  assert.deepEqual(report.applied, all);
   const again = await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
   assert.deepEqual(again.applied, []);
-  assert.equal(again.alreadyApplied.length, 3);
-  assert.deepEqual(await validateSchema(db, await loadMigrationFiles(MIGRATIONS)), { status: "ok", versions: ["001_initial", "002_rpi_reporting", "003_ingestion_runtime"] });
+  assert.equal(again.alreadyApplied.length, all.length);
+  assert.deepEqual(await validateSchema(db, await loadMigrationFiles(MIGRATIONS)), { status: "ok", versions: all });
 
   const tampered = mkdtempSync(path.join(tmpdir(), "vie-mig-"));
   cpSync(MIGRATIONS, tampered, { recursive: true });

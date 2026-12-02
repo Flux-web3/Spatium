@@ -15,7 +15,19 @@ import {
 } from "@vie-mavi/persistence";
 import { ConfigError, describeConfig, loadConfig, type WorkerConfig } from "./config.js";
 import { JsonLogger, startHealthServer, wsFactory } from "./runtime-support.js";
-import { createDatabase, createPublicDataClients, migrationsDirectory, refreshMappingMetadata } from "./services.js";
+import { CandleCollector, assessCandleFreshness } from "@vie-mavi/ingestion";
+import { CandleRepository } from "@vie-mavi/persistence";
+import { ForwardS05Runner, computeAndStoreBaseline, seriesLabel } from "./research-service.js";
+import {
+  costModelFrom,
+  createCandleClient,
+  createDatabase,
+  createPublicDataClients,
+  fillModelFrom,
+  migrationsDirectory,
+  refreshMappingMetadata,
+  resolveS05Config
+} from "./services.js";
 
 interface Shutdownable {
   stop(): Promise<void>;
@@ -140,6 +152,97 @@ async function runIngest(config: WorkerConfig, logger: Logger, health: HealthReg
   };
 }
 
+/**
+ * Research worker: REST candle collection for rights-approved series, VIE-001
+ * baseline observations and forward-shadow S05 evaluation. No WebSocket
+ * feeds, no orders. Everything is disabled unless series are individually
+ * enabled in the database.
+ */
+async function runResearch(config: WorkerConfig, logger: Logger, health: HealthRegistry, db: Database): Promise<Shutdownable> {
+  if (!(await checkDatabase(db, health, logger))) {
+    throw new Error("Database unavailable or schema not at the expected version; run `npm run migrate` first. Research worker not started.");
+  }
+  health.mode = "research";
+  const repo = new CandleRepository(db);
+  const clients = createPublicDataClients(config, logger);
+  const collector = new CandleCollector({ source: createCandleClient(config, clients), store: repo, clock: systemClock, logger });
+  const forwardStart = config.research.forwardStartMs;
+  let running: Promise<void> | null = null;
+  let stopped = false;
+
+  const cycle = async (): Promise<void> => {
+    const now = Date.now();
+    const seriesList = await repo.listSeries();
+    for (const series of seriesList) {
+      if (stopped) return;
+      const label = seriesLabel(series);
+      if (series.collectionEnabled) {
+        const report = await collector.collect(series);
+        const latest = await repo.latestOpenTime(series.seriesId);
+        const freshness = assessCandleFreshness(latest, series.key.timeframe, Date.now(), config.research.freshnessGraceMs);
+        const status = await repo.seriesStatus(series);
+        health.setComponent("candles:" + label, report.status === "failed" ? "failing" : freshness.state === "fresh" ? (status.missingCandles > 0 ? "degraded" : "ok") : "stale", {
+          provider: series.provider,
+          lastCollection: report.status,
+          lastError: report.error,
+          latestCandle: latest === null ? null : new Date(latest).toISOString(),
+          lagCandles: freshness.lagCandles,
+          missingCandles: status.missingCandles,
+          conflicts: status.conflicts,
+          inserted: report.inserted
+        }, Date.now());
+        if (latest !== null) {
+          const baseline = await computeAndStoreBaseline(db, series, latest, undefined, true);
+          health.setComponent("baseline:" + label, baseline.status === "ready" ? "ok" : "not_ready", {
+            status: baseline.status, sampleCount: baseline.sampleCount, requiredSamples: baseline.requiredSamples,
+            policyVersion: baseline.policyVersion, provisional: baseline.provisional, thinDailySample: baseline.thinDailySample
+          }, Date.now());
+        }
+      } else {
+        health.setComponent("candles:" + label, "disabled", { reason: "collection not enabled (requires approved klines entitlement)" }, now);
+      }
+      if (series.forwardEvaluationEnabled) {
+        if (forwardStart === null) {
+          health.setComponent("strategy:" + label, "not_ready", { reason: "VIE_S05_FORWARD_START not configured" }, now);
+          continue;
+        }
+        const runner = new ForwardS05Runner(db, {
+          config: resolveS05Config(config.research.s05ConfigPath, series.key.timeframe === "4h" ? "4h" : "1d"),
+          costs: costModelFrom(config.research.costs),
+          fill: fillModelFrom(config),
+          forwardStartMs: forwardStart,
+          freshnessGraceMs: config.research.freshnessGraceMs,
+          now: Date.now,
+          health,
+          logger
+        });
+        await runner.runOnce(series);
+      }
+    }
+  };
+
+  const tick = (): void => {
+    if (running !== null || stopped) return;
+    running = cycle()
+      .then(() => { health.setComponent("research_cycle", "ok", { completedAt: new Date().toISOString() }, Date.now()); })
+      .catch(error => {
+        const message = redactConnectionSecrets(error instanceof Error ? error.message : String(error));
+        health.setComponent("research_cycle", "failing", { error: message }, Date.now());
+        logger.log("error", "research_cycle_failed", { error: message });
+      })
+      .finally(() => { running = null; });
+  };
+  tick();
+  const timer = setInterval(tick, config.research.candlePollIntervalMs);
+  return {
+    stop: async () => {
+      stopped = true;
+      clearInterval(timer);
+      if (running !== null) await running;
+    }
+  };
+}
+
 async function main(): Promise<void> {
   let config: WorkerConfig;
   try {
@@ -163,9 +266,9 @@ async function main(): Promise<void> {
     logger.log("info", "safe_mode", { marketData: "disabled", signals: "disabled", notifications: "disabled" });
     if (db !== null) await checkDatabase(db, health, logger);
   } else {
-    if (db === null) throw new Error("unreachable: ingest mode requires a database");
+    if (db === null) throw new Error("unreachable: ingest/research mode requires a database");
     try {
-      service = await runIngest(config, logger, health, db);
+      service = config.mode === "research" ? await runResearch(config, logger, health, db) : await runIngest(config, logger, health, db);
     } catch (error) {
       logger.log("error", "ingestion_start_failed", { error: redactConnectionSecrets(error instanceof Error ? error.message : String(error)) });
       await db.close().catch(() => undefined);

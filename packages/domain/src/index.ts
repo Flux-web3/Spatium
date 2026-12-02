@@ -5,3 +5,6 @@ export * from "./decimal-string.js";
 export * from "./instrument-registry.js";
 export * from "./market-data.js";
 export * from "./signal.js";
+export * from "./candle.js";
+export * from "./signal-lifecycle.js";
+export * from "./signed-decimal.js";

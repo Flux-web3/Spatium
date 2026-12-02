@@ -23,6 +23,15 @@ export interface MappingHealth {
   metadataCheckedAtMs: number | null;
 }
 
+export type ComponentStatus = "ok" | "disabled" | "not_ready" | "stale" | "degraded" | "failing";
+
+export interface ComponentHealth {
+  readonly name: string;
+  readonly status: ComponentStatus;
+  readonly detail: Readonly<Record<string, unknown>>;
+  readonly updatedAtMs: number;
+}
+
 export interface HealthSnapshot {
   readonly status: "ok" | "degraded" | "failing" | "safe_mode";
   readonly mode: string;
@@ -47,6 +56,8 @@ export interface HealthSnapshot {
     readonly committedWindows: number;
   };
   readonly mappings: readonly Readonly<MappingHealth>[];
+  /** Research/candle components: provider, freshness, baseline, strategy, signals, replay, ledger. */
+  readonly components: readonly ComponentHealth[];
   readonly problems: readonly string[];
 }
 
@@ -72,6 +83,7 @@ export class HealthRegistry {
   public databaseLastError: string | null = null;
   public databaseUnavailableSinceMs: number | null = null;
   public readonly mappings = new Map<string, MappingHealth>();
+  public readonly components = new Map<string, ComponentHealth>();
   private readonly staleAfterMs: number;
 
   public constructor(startedAtMs: number, staleAfterMs = 60_000) {
@@ -104,6 +116,11 @@ export class HealthRegistry {
       this.mappings.set(mappingId, entry);
     }
     return entry;
+  }
+
+  /** Record the status of a named component (e.g. "candles:binance:spot:BTCUSDT:1d"). */
+  public setComponent(name: string, status: ComponentStatus, detail: Readonly<Record<string, unknown>>, atMs: number): void {
+    this.components.set(name, { name, status, detail, updatedAtMs: atMs });
   }
 
   public databaseOk(atMs: number): void {
@@ -141,10 +158,15 @@ export class HealthRegistry {
     if (this.persistenceBacklogCapacity > 0 && this.persistenceBacklog >= this.persistenceBacklogCapacity * 0.8) {
       problems.push("persistence_backlog_high");
     }
+    const components = [...this.components.values()].sort((a, b) => a.name.localeCompare(b.name));
+    for (const component of components) {
+      if (component.status !== "ok" && component.status !== "disabled") problems.push(component.status + ":" + component.name);
+    }
+    const componentFailing = components.some(component => component.status === "failing");
 
     let status: HealthSnapshot["status"];
-    if (!this.ingestionEnabled) status = dbStatus === "unavailable" ? "failing" : "safe_mode";
-    else if (dbStatus === "unavailable" || mappings.some(m => m.subscriptionState === "unrecoverable")) status = "failing";
+    if (!this.ingestionEnabled) status = dbStatus === "unavailable" || componentFailing ? "failing" : (components.length > 0 && problems.length > 0 ? "degraded" : "safe_mode");
+    else if (dbStatus === "unavailable" || componentFailing || mappings.some(m => m.subscriptionState === "unrecoverable")) status = "failing";
     else status = problems.length > 0 ? "degraded" : "ok";
 
     return {
@@ -171,6 +193,7 @@ export class HealthRegistry {
         committedWindows: this.committedWindows
       },
       mappings,
+      components,
       problems
     };
   }

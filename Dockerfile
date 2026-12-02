@@ -7,6 +7,7 @@ COPY packages/domain/package.json packages/domain/package.json
 COPY packages/exchange-adapters/package.json packages/exchange-adapters/package.json
 COPY packages/ingestion/package.json packages/ingestion/package.json
 COPY packages/persistence/package.json packages/persistence/package.json
+COPY packages/research/package.json packages/research/package.json
 RUN npm ci
 
 COPY tsconfig.base.json ./
@@ -20,12 +21,14 @@ COPY packages/ingestion/tsconfig.json packages/ingestion/tsconfig.json
 COPY packages/ingestion/src packages/ingestion/src
 COPY packages/persistence/tsconfig.json packages/persistence/tsconfig.json
 COPY packages/persistence/src packages/persistence/src
+COPY packages/research/tsconfig.json packages/research/tsconfig.json
+COPY packages/research/src packages/research/src
 
 RUN npm run build && npm prune --omit=dev
 
 FROM node:26-bookworm-slim AS runtime
 ENV NODE_ENV=production
-# Safe by default: no exchange connections or database writes unless VIE_MODE=ingest.
+# Safe by default: no exchange connections or database writes unless VIE_MODE=ingest or research.
 ENV VIE_MODE=safe
 WORKDIR /app
 
@@ -41,6 +44,8 @@ COPY --from=build --chown=node:node /app/packages/ingestion/package.json ./packa
 COPY --from=build --chown=node:node /app/packages/ingestion/dist ./packages/ingestion/dist
 COPY --from=build --chown=node:node /app/packages/persistence/package.json ./packages/persistence/package.json
 COPY --from=build --chown=node:node /app/packages/persistence/dist ./packages/persistence/dist
+COPY --from=build --chown=node:node /app/packages/research/package.json ./packages/research/package.json
+COPY --from=build --chown=node:node /app/packages/research/dist ./packages/research/dist
 COPY --chown=node:node db/migrations ./db/migrations
 
 USER node

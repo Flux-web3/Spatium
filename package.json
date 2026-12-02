@@ -11,12 +11,13 @@
     "packages/domain",
     "packages/exchange-adapters",
     "packages/ingestion",
-    "packages/persistence"
+    "packages/persistence",
+    "packages/research"
   ],
   "scripts": {
-    "build": "npm run build --workspace @vie-mavi/domain && npm run build --workspace @vie-mavi/exchange-adapters && npm run build --workspace @vie-mavi/ingestion && npm run build --workspace @vie-mavi/persistence && npm run build --workspace @vie-mavi/worker",
-    "typecheck": "npm run build --workspace @vie-mavi/domain && npm run build --workspace @vie-mavi/exchange-adapters && npm run build --workspace @vie-mavi/ingestion && npm run build --workspace @vie-mavi/persistence && npm run typecheck --workspace @vie-mavi/worker",
-    "test": "npm run build && node --test \"test/{domain,exchange-adapters,ingestion,worker}/**/*.test.mjs\"",
+    "build": "npm run build --workspace @vie-mavi/domain && npm run build --workspace @vie-mavi/exchange-adapters && npm run build --workspace @vie-mavi/research && npm run build --workspace @vie-mavi/ingestion && npm run build --workspace @vie-mavi/persistence && npm run build --workspace @vie-mavi/worker",
+    "typecheck": "npm run build --workspace @vie-mavi/domain && npm run build --workspace @vie-mavi/exchange-adapters && npm run build --workspace @vie-mavi/research && npm run build --workspace @vie-mavi/ingestion && npm run build --workspace @vie-mavi/persistence && npm run typecheck --workspace @vie-mavi/worker",
+    "test": "npm run build && node --test \"test/{domain,exchange-adapters,ingestion,research,worker}/**/*.test.mjs\"",
     "test:integration": "npm run build && node --test --test-concurrency=1 \"test/integration/**/*.integration.mjs\"",
     "verify": "npm run typecheck && npm test",
     "start": "npm run start --workspace @vie-mavi/worker",

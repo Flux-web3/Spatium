@@ -3,7 +3,7 @@ import { DEFAULT_STREAM_ENDPOINTS, validatePublicHttpsBaseUrl, validateWssUrl, t
 import type { LogLevel } from "@vie-mavi/ingestion";
 import type { SslMode } from "@vie-mavi/persistence";
 
-export type WorkerMode = "safe" | "ingest";
+export type WorkerMode = "safe" | "ingest" | "research";
 
 export interface RestEndpoints {
   readonly binanceSpot: string;
@@ -34,6 +34,45 @@ export interface WorkerConfig {
   readonly rest: RestEndpoints;
   readonly streams: StreamEndpointConfig;
   readonly operator: string;
+  readonly research: ResearchConfig;
+}
+
+export interface ResearchConfig {
+  readonly candlePollIntervalMs: number;
+  readonly freshnessGraceMs: number;
+  readonly forwardStartMs: number | null;
+  readonly s05ConfigPath: string | null;
+  readonly costs: { readonly feeBpsPerSide: string; readonly halfSpreadBps: string; readonly slippageBpsPerSide: string; readonly label: string } | null;
+  readonly fillLatencyMs: number;
+}
+
+function bps(env: Env, name: string): string | null {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return null;
+  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(raw)) throw new ConfigError(name + " must be a non-negative decimal (basis points).");
+  return raw;
+}
+
+function loadResearchConfig(env: Env): ResearchConfig {
+  const fee = bps(env, "VIE_COST_FEE_BPS");
+  const spread = bps(env, "VIE_COST_HALF_SPREAD_BPS");
+  const slip = bps(env, "VIE_COST_SLIPPAGE_BPS");
+  const given = [fee, spread, slip].filter(value => value !== null).length;
+  if (given !== 0 && given !== 3) throw new ConfigError("VIE_COST_FEE_BPS, VIE_COST_HALF_SPREAD_BPS and VIE_COST_SLIPPAGE_BPS must be set together (costs are never partially defaulted).");
+  const start = env.VIE_S05_FORWARD_START;
+  let forwardStartMs: number | null = null;
+  if (start !== undefined && start !== "") {
+    forwardStartMs = Date.parse(start);
+    if (!Number.isFinite(forwardStartMs)) throw new ConfigError("VIE_S05_FORWARD_START must be an ISO-8601 timestamp.");
+  }
+  return {
+    candlePollIntervalMs: integer(env, "VIE_CANDLE_POLL_INTERVAL_MS", 60_000, 10_000, 3_600_000),
+    freshnessGraceMs: integer(env, "VIE_FRESHNESS_GRACE_MS", 120_000, 0, 3_600_000),
+    forwardStartMs,
+    s05ConfigPath: env.VIE_S05_CONFIG_PATH === undefined || env.VIE_S05_CONFIG_PATH === "" ? null : env.VIE_S05_CONFIG_PATH,
+    costs: given === 3 ? { feeBpsPerSide: fee as string, halfSpreadBps: spread as string, slippageBpsPerSide: slip as string, label: env.VIE_COST_LABEL ?? "operator-declared assumption" } : null,
+    fillLatencyMs: integer(env, "VIE_FILL_LATENCY_MS", 60_000, 0, 3_600_000)
+  };
 }
 
 export class ConfigError extends Error {
@@ -73,7 +112,7 @@ function officialHost(url: string, name: string, allowNonOfficial: boolean): voi
  */
 export function loadConfig(env: Env = process.env): WorkerConfig {
   const modeRaw = env.VIE_MODE ?? "safe";
-  if (modeRaw !== "safe" && modeRaw !== "ingest") throw new ConfigError("VIE_MODE must be 'safe' or 'ingest'.");
+  if (modeRaw !== "safe" && modeRaw !== "ingest" && modeRaw !== "research") throw new ConfigError("VIE_MODE must be 'safe', 'ingest' or 'research'.");
   const logLevel = (env.VIE_LOG_LEVEL ?? "info") as LogLevel;
   if (!["debug", "info", "warn", "error"].includes(logLevel)) throw new ConfigError("VIE_LOG_LEVEL must be debug|info|warn|error.");
 
@@ -93,7 +132,7 @@ export function loadConfig(env: Env = process.env): WorkerConfig {
       maxConnections: integer(env, "VIE_DB_MAX_CONNECTIONS", 5, 1, 50)
     };
   }
-  if (modeRaw === "ingest" && database === null) throw new ConfigError("VIE_MODE=ingest requires DATABASE_URL.");
+  if ((modeRaw === "ingest" || modeRaw === "research") && database === null) throw new ConfigError("VIE_MODE=" + modeRaw + " requires DATABASE_URL.");
 
   let health: WorkerConfig["health"] = null;
   if (env.VIE_HEALTH_PORT !== undefined && env.VIE_HEALTH_PORT !== "") {
@@ -134,7 +173,8 @@ export function loadConfig(env: Env = process.env): WorkerConfig {
     databaseOutageFatalAfterMs: integer(env, "VIE_DB_OUTAGE_FATAL_AFTER_MS", 10 * 60_000, 10_000, 24 * 3_600_000),
     rest,
     streams,
-    operator: env.VIE_OPERATOR ?? "owner"
+    operator: env.VIE_OPERATOR ?? "owner",
+    research: loadResearchConfig(env)
   };
 }
 
@@ -151,6 +191,12 @@ export function describeConfig(config: WorkerConfig): Record<string, unknown> {
     maxRecoveryAgeMs: config.maxRecoveryAgeMs,
     persistenceQueueCapacity: config.persistenceQueueCapacity,
     rest: config.rest,
-    streams: config.streams
+    streams: config.streams,
+    research: {
+      candlePollIntervalMs: config.research.candlePollIntervalMs,
+      forwardStart: config.research.forwardStartMs === null ? null : new Date(config.research.forwardStartMs).toISOString(),
+      costs: config.research.costs,
+      fillLatencyMs: config.research.fillLatencyMs
+    }
   };
 }

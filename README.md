@@ -29,6 +29,8 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
 - [Read-only ingestion pipeline](docs/INGESTION-PIPELINE.md) and [ingestion runtime decision (ADR-0005)](docs/DECISIONS/0005-ingestion-runtime-and-durability.md)
 - [Operations runbook](docs/OPERATIONS.md)
+- [Core research engine: lifecycle, OHLCV, baseline, S05, replay, ledger](docs/RESEARCH-ENGINE.md)
+- Decision records: [docs/DECISIONS](docs/DECISIONS)
 
 ## Current implementation
 
@@ -43,7 +45,17 @@ This branch (unmerged PR #7, not yet on `main`) contains a complete **read-only 
 - transactional PostgreSQL persistence (aggregate + gap records + checkpoint per commit), migration runner and startup schema validation;
 - health reporting, structured logs, an operator CLI and an opt-in live verification command.
 
-It has been tested with mocked exchange data and PostgreSQL 17 integration tests. It has **not** been verified against live exchange connectivity, deployed, or operated. No baseline calculator, strategy, signal generation or notification delivery exists. See [Implementation status](docs/IMPLEMENTATION-STATUS.md), [Ingestion pipeline](docs/INGESTION-PIPELINE.md) and the [Operations runbook](docs/OPERATIONS.md).
+A **core research engine** (stacked branch `feat/vie-core-research-engine-v1`) adds:
+
+- a typed, append-only signal lifecycle with an immutable initial stop and trailing-stop, rule, partial and expiry events;
+- a rights-gated public OHLCV candle pipeline;
+- the VIE-001 time-slot-aligned volume baseline (provisional parameters);
+- the VIE-S05 Donchian ensemble as a research candidate;
+- deterministic replay with explicit costs and walk-forward evaluation;
+- a per-signal SHADOW / SIMULATED ledger with metrics;
+- a forward-shadow research worker mode.
+
+Everything has been tested with mocked exchange data, synthetic candle fixtures and PostgreSQL 17 integration tests. It has **not** been verified against live exchange connectivity or real market history, deployed, or operated. No strategy has been validated, and no notification delivery exists. See [Implementation status](docs/IMPLEMENTATION-STATUS.md), [Ingestion pipeline](docs/INGESTION-PIPELINE.md) and the [Operations runbook](docs/OPERATIONS.md).
 
 ## Local development
 

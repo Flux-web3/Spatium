@@ -74,3 +74,25 @@ test("health endpoint is read-only and reports safe mode", async () => {
   assert.equal((await call("GET", "/nope")).status, 404);
   server.close();
 });
+
+test("component health escalates: failing components fail the worker, stale ones degrade it", () => {
+  const health = new HealthRegistry(0);
+  health.setComponent("candles:x", "ok", {}, 1);
+  assert.equal(health.snapshot(2).status, "safe_mode");
+  health.setComponent("strategy:x", "stale", { reason: "data_stale" }, 1);
+  const degraded = health.snapshot(2);
+  assert.equal(degraded.status, "degraded");
+  assert.ok(degraded.problems.includes("stale:strategy:x"));
+  health.setComponent("signals:x", "failing", { error: "ledger" }, 1);
+  assert.equal(health.snapshot(2).status, "failing");
+});
+
+test("research configuration: costs are all-or-nothing and forward start must be ISO", () => {
+  assert.equal(loadConfig({}).research.costs, null);
+  assert.throws(() => loadConfig({ VIE_COST_FEE_BPS: "10" }), /set together/);
+  const config = loadConfig({ VIE_COST_FEE_BPS: "10", VIE_COST_HALF_SPREAD_BPS: "1", VIE_COST_SLIPPAGE_BPS: "2", VIE_S05_FORWARD_START: "2027-01-01T00:00:00Z" });
+  assert.equal(config.research.costs.feeBpsPerSide, "10");
+  assert.equal(config.research.forwardStartMs, Date.UTC(2027, 0, 1));
+  assert.throws(() => loadConfig({ VIE_S05_FORWARD_START: "soon" }), ConfigError);
+  assert.throws(() => loadConfig({ VIE_MODE: "research" }), /requires DATABASE_URL/);
+});
