@@ -50,17 +50,17 @@ The functional stack (#7 ingestion → #10 research engine → #11 portfolio/rep
 - transactional PostgreSQL persistence (aggregate + gap records + checkpoint per commit), migration runner and startup schema validation;
 - health reporting, structured logs, an operator CLI and an opt-in live verification command.
 
-A **core research engine** (stacked branch `feat/vie-core-research-engine-v1`) adds:
+The core research engine and its Phase 5/6 follow-ups (PRs #10, #16 and #17) provide:
 
-- a typed, append-only signal lifecycle with an immutable initial stop and trailing-stop, rule, partial and expiry events;
+- a typed, append-only signal lifecycle with an immutable initial stop and trailing-stop, rule, partial and expiry events, with issuance fingerprinting and database-enforced history/projection integrity;
 - a rights-gated public OHLCV candle pipeline;
-- the VIE-001 time-slot-aligned volume baseline (provisional parameters);
-- the VIE-S05 Donchian ensemble as a research candidate;
+- the VIE-001 seven-calendar-day arithmetic-mean baseline and hashed policy/observation framework (non-invariant settings remain provisional);
+- the VIE-S05 Donchian ensemble as a price-only research candidate, plus its pre-registered experiment registry and research-readiness diagnostics (fixture outputs are not real-market evidence);
 - deterministic replay with explicit costs and walk-forward evaluation;
 - a per-signal SHADOW / SIMULATED ledger with metrics;
 - a forward-shadow research worker mode.
 
-Everything has been tested with mocked exchange data, synthetic candle fixtures and PostgreSQL 17 integration tests. It has **not** been verified against live exchange connectivity or real market history, deployed, or operated. No strategy has been validated, and no notification delivery exists. See [Implementation status](docs/IMPLEMENTATION-STATUS.md), [Ingestion pipeline](docs/INGESTION-PIPELINE.md) and the [Operations runbook](docs/OPERATIONS.md).
+The merged implementation has been tested with mocked exchange data, synthetic fixtures and PostgreSQL 17 integration tests. It has **not** been verified against live exchange connectivity or qualified real market history, deployed, or operated. No strategy has been validated. The Telegram adapter is implemented but disabled by default; no notification has been sent. See [Implementation status](docs/IMPLEMENTATION-STATUS.md), [Ingestion pipeline](docs/INGESTION-PIPELINE.md) and the [Operations runbook](docs/OPERATIONS.md).
 
 ## Local development
 
