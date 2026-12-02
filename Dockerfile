@@ -8,6 +8,7 @@ COPY packages/exchange-adapters/package.json packages/exchange-adapters/package.
 COPY packages/ingestion/package.json packages/ingestion/package.json
 COPY packages/persistence/package.json packages/persistence/package.json
 COPY packages/research/package.json packages/research/package.json
+COPY packages/features/package.json packages/features/package.json
 COPY packages/performance/package.json packages/performance/package.json
 COPY packages/notifications/package.json packages/notifications/package.json
 COPY apps/publication/package.json apps/publication/package.json
@@ -26,6 +27,8 @@ COPY packages/persistence/tsconfig.json packages/persistence/tsconfig.json
 COPY packages/persistence/src packages/persistence/src
 COPY packages/research/tsconfig.json packages/research/tsconfig.json
 COPY packages/research/src packages/research/src
+COPY packages/features/tsconfig.json packages/features/tsconfig.json
+COPY packages/features/src packages/features/src
 COPY packages/performance/tsconfig.json packages/performance/tsconfig.json
 COPY packages/performance/src packages/performance/src
 COPY packages/notifications/tsconfig.json packages/notifications/tsconfig.json
@@ -57,6 +60,8 @@ COPY --from=build --chown=node:node /app/packages/persistence/package.json ./pac
 COPY --from=build --chown=node:node /app/packages/persistence/dist ./packages/persistence/dist
 COPY --from=build --chown=node:node /app/packages/research/package.json ./packages/research/package.json
 COPY --from=build --chown=node:node /app/packages/research/dist ./packages/research/dist
+COPY --from=build --chown=node:node /app/packages/features/package.json ./packages/features/package.json
+COPY --from=build --chown=node:node /app/packages/features/dist ./packages/features/dist
 COPY --from=build --chown=node:node /app/packages/performance/package.json ./packages/performance/package.json
 COPY --from=build --chown=node:node /app/packages/performance/dist ./packages/performance/dist
 COPY --from=build --chown=node:node /app/packages/notifications/package.json ./packages/notifications/package.json

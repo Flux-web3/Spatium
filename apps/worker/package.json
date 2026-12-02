@@ -11,7 +11,8 @@
     "@vie-mavi/performance": "0.1.0",
     "@vie-mavi/persistence": "0.1.0",
     "@vie-mavi/research": "0.1.0",
-    "ws": "8.23.1"
+    "ws": "8.23.1",
+    "@vie-mavi/features": "0.1.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

@@ -20,6 +20,7 @@ import { QUALIFICATION_USAGE, runQualificationCommand, s05RealDataGate } from ".
 import { OPERATIONS_USAGE, runOperationsCommand } from "./operations-cli.js";
 import { BASELINE_USAGE, isOfflineBaselineCommand, runBaselineCommand, runOfflineBaselineCommand } from "./baseline-cli.js";
 import { S05_RESEARCH_USAGE, isOfflineS05Command, runOfflineS05Command, runS05ResearchCommand } from "./s05-research-cli.js";
+import { VIE_USAGE, isOfflineVieCommand, runOfflineVieCommand, runVieCommand } from "./vie-cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
 import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
@@ -90,7 +91,8 @@ VIE-004 performance (SHADOW / SIMULATED; nothing is published or scheduled unles
 ${QUALIFICATION_USAGE}
 ${OPERATIONS_USAGE}
 ${BASELINE_USAGE}
-${S05_RESEARCH_USAGE}`;
+${S05_RESEARCH_USAGE}
+${VIE_USAGE}`;
 
 function parseArgs(argv: readonly string[]): { command: string; flags: Map<string, string> } {
   const [command = "help", ...rest] = argv;
@@ -463,6 +465,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       if (await runOperationsCommand(config, db, command, flags, { required, print, actor, now })) return;
       if (await runBaselineCommand(db, command, flags, { required, isoMs, print, actor })) return;
       if (await runS05ResearchCommand(db, command, flags, { required, isoMs, print, actor })) return;
+      if (await runVieCommand(db, command, flags, { required, isoMs, print, actor })) return;
       process.stdout.write(USAGE);
       if (command !== "help") process.exitCode = 2;
   }
@@ -494,6 +497,10 @@ async function main(): Promise<void> {
   }
   if (isOfflineBaselineCommand(command, flags)) {
     if (!runOfflineBaselineCommand(command, flags, { print })) throw new Error("Unknown offline command " + command);
+    return;
+  }
+  if (isOfflineVieCommand(command, flags)) {
+    if (!runOfflineVieCommand(command, flags, { print })) throw new Error("Unknown offline command " + command);
     return;
   }
   if (isOfflineS05Command(command, flags)) {
