@@ -5,7 +5,7 @@ import test from "node:test";
 
 import {
   ANOMALY_TRANSITIONS, FIXTURE_DAYS, FIXTURE_EVAL_DAY_START, FIXTURE_T0, MARKET_ANOMALY_CLASSES, anomalyPolicyHash, barsFromAggregates, evaluateClass,
-  fixtureAggregates, fixtureIdentity, proposedAnomalyPolicy, runStage7, scanAnomalies, stage7FixtureUniverse, stage7Report, validateAnomalyHistory, visibleUpTo
+  fixtureAggregates, fixtureIdentity, pairLookbackStartMs, proposedAnomalyPolicy, runStage7, scanAnomalies, stage7FixtureUniverse, stage7Report, validateAnomalyHistory, visibleUpTo
 } from "../../packages/features/dist/index.js";
 
 const H = 3_600_000;
@@ -124,4 +124,54 @@ test("report is machine-readable, labelled research-only, and identifies fixture
   assert.match(r.label, /RESEARCH OBSERVATIONS ONLY/);
   assert.equal(r.anomalies.total, run.events.length);
   assert.ok(Object.keys(r.featureAvailability).length >= 15);
+});
+
+test("[review 5] cross-market anomalies obey the minimum-trade severity cap: insufficient or missing trade evidence caps at low", () => {
+  const p = proposedAnomalyPolicy();
+  const spotId = fixtureIdentity(universe.find(s => s.productType === "spot" && s.venue === "binance" && s.instrument === "BTCUSDT"));
+  const perpId = fixtureIdentity(universe.find(s => s.productType === "linear_perpetual" && s.venue === "binance" && s.instrument === "BTCUSDT"));
+  const xm = minTradeCount => new Map([["vie.xm_activity", { featureId: "vie.xm_activity", availability: "available", observationHash: "h" + String(minTradeCount),
+    values: { pairKind: "spot_vs_perpetual", divergence: true, rvolDifference: "2.5", minTradeCount } }]]);
+  const scan = n => scanAnomalies({ anomalyClass: "spot_perpetual_divergence", scope: [spotId, perpId], timeframe: "1h", fromMs: at(1), toMs: at(6), policy: p,
+    featuresAt: t => (t >= at(1) && t < at(5) ? xm(n) : new Map()) });
+  const sev = n => { const [e] = scan(n); return e.history.map(h => h.severity).filter(Boolean); };
+  assert.ok(sev(500).includes("medium"), "a multi-window divergence with adequate trades reaches medium");
+  assert.ok(sev(p.minTradesForEvidence - 1).every(s => s === "low"), "insufficient trade evidence: low only");
+  assert.ok(sev(null).every(s => s === "low"), "missing trade evidence: low only");
+  const syncObs = minTradeCount => new Map([["vie.xm_synchronized", { featureId: "vie.xm_synchronized", availability: "available", observationHash: "s" + String(minTradeCount),
+    values: { pattern: "synchronised", expanding: 3, minTradeCount } }]]);
+  const syncScope = universe.filter(s => s.venue === "binance" && s.productType === "spot").map(fixtureIdentity);
+  const syncSev = n => scanAnomalies({ anomalyClass: "cross_asset_synchronized_activity", scope: syncScope, timeframe: "1h", fromMs: at(1), toMs: at(6), policy: p,
+    featuresAt: t => (t >= at(1) && t < at(5) ? syncObs(n) : new Map()) })[0].history.map(h => h.severity).filter(Boolean);
+  assert.ok(syncSev(500).includes("medium"));
+  assert.ok(syncSev(3).every(s => s === "low"));
+  assert.ok(syncSev(null).every(s => s === "low"));
+  // In the fixture run every cross-market event's severity respects its own carried trade evidence.
+  const byHash = new Map(run.observations.map(o => [o.observationHash, o]));
+  for (const e of run.events.filter(x => ["spot_perpetual_divergence", "cross_venue_divergence", "cross_asset_synchronized_activity"].includes(x.anomalyClass))) {
+    for (const h of e.history.filter(x => x.severity)) {
+      const n = h.evidence.map(r => byHash.get(r.observationHash)?.values.minTradeCount).find(v => v !== undefined);
+      if (n === null || n === undefined || n < p.minTradesForEvidence) assert.equal(h.severity, "low", e.anomalyClass);
+    }
+  }
+});
+
+test("[review 6] policies and feature definitions fail closed: approved status is refused without an approval-evidence model", () => {
+  assert.throws(() => anomalyPolicyHash({ ...proposedAnomalyPolicy(), status: "approved" }), /No anomaly policy is owner-approved/);
+});
+
+test("[review 7] the pair-scan lookback follows policy.maxEpisodeWindows (no hard-coded window count)", () => {
+  const p = proposedAnomalyPolicy();
+  assert.equal(pairLookbackStartMs(at(10), p, H), at(10) - 48 * H);
+  assert.equal(pairLookbackStartMs(at(10), { ...p, maxEpisodeWindows: 72 }, H), at(10) - 72 * H);
+  assert.equal(pairLookbackStartMs(at(10), { ...p, maxEpisodeWindows: 3 }, 15 * 60_000), at(10) - 45 * 60_000);
+  // A policy with a different episode cap runs end to end and keeps pair-event identity independent of scan start.
+  const long = { ...p, version: "vie-anomaly-v1-test-long", maxEpisodeWindows: 60 };
+  const full = runStage7({ series: seriesAll, fromMs: FIXTURE_EVAL_DAY_START, toMs: range.toMs, policy: long });
+  const mid = runStage7({ series: seriesAll, fromMs: at(20), toMs: range.toMs, policy: long });
+  for (const e of mid.events.filter(x => x.anomalyClass === "spot_perpetual_divergence" || x.anomalyClass === "cross_venue_divergence")) {
+    const f = full.events.find(x => x.eventId === e.eventId);
+    assert.ok(f, e.anomalyClass + " identity is stable under a 60-window policy");
+  }
+  assert.notEqual(full.policyHash, run.policyHash);
 });

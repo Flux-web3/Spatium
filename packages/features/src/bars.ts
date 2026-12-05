@@ -1,6 +1,7 @@
 import {
   ONE_MINUTE_MS,
   TIMEFRAME_MS,
+  decCmp,
   decSum,
   type Candle,
   type CandleTimeframe,
@@ -202,11 +203,12 @@ export function barsFromAggregates(identity: SeriesIdentity, aggregates: readonl
     const quotes = sorted.map(m => m.quoteTurnover);
     const bases = sorted.map(m => m.baseQuantity);
     const prices = sorted.filter(m => m.openPrice !== null);
-    const pick = (f: (m: OneMinuteAggregate) => string | null, cmp: (a: number, b: number) => boolean): string | null => {
+    // Exact decimal comparison: distinct prices that collapse to the same IEEE-754 double must stay distinct.
+    const pick = (f: (m: OneMinuteAggregate) => string | null, want: 1 | -1): string | null => {
       let best: string | null = null;
       for (const m of prices) {
         const v = f(m);
-        if (v !== null && (best === null || cmp(Number(v), Number(best)))) best = v;
+        if (v !== null && (best === null || decCmp(v, best) === want)) best = v;
       }
       return best;
     };
@@ -216,8 +218,8 @@ export function barsFromAggregates(identity: SeriesIdentity, aggregates: readonl
       state,
       reasons,
       open: measured ? (prices[0]?.openPrice ?? null) : null,
-      high: measured ? pick(m => m.highPrice, (a, b) => a > b) : null,
-      low: measured ? pick(m => m.lowPrice, (a, b) => a < b) : null,
+      high: measured ? pick(m => m.highPrice, 1) : null,
+      low: measured ? pick(m => m.lowPrice, -1) : null,
       close: measured ? (prices.at(-1)?.closePrice ?? null) : null,
       quoteTurnover: measured && quotes.every(q => q !== null) ? decSum(quotes as string[]) : null,
       baseQuantity: measured && bases.every(q => q !== null) ? decSum(bases as string[]) : null,
@@ -245,12 +247,16 @@ export function barsFromCandles(identity: SeriesIdentity, candles: readonly Cand
   if (timeframe === undefined) throw new RangeError("No candles.");
   if (timeframe === "1d") throw new RangeError("1d is not a VIE feature timeframe (the VIE-001 proposal marks it unsupported).");
   const tf = TIMEFRAME_MS[timeframe];
+  if (range.fromMs % tf !== 0 || range.toMs % tf !== 0 || range.toMs <= range.fromMs) throw new RangeError("Range must be aligned to the " + timeframe + " UTC grid.");
   const byOpen = new Map<number, Candle>();
   for (const c of candles) {
     if (c.series.venue !== identity.venue || c.series.productType !== identity.productType || c.series.symbol !== identity.instrument || c.series.timeframe !== timeframe) {
-      throw new RangeError("Candle from another series; series are never pooled.");
+      throw new RangeError("Candle from another series or timeframe; series are never pooled.");
     }
     if (!c.isFinal) throw new RangeError("Only completed candles are feature inputs.");
+    if (c.openTimeMs % tf !== 0) throw new RangeError("Candle open time " + new Date(c.openTimeMs).toISOString() + " is not aligned to the " + timeframe + " UTC grid.");
+    // Never choose silently between two candles for the same window: conflicting inputs are an error.
+    if (byOpen.has(c.openTimeMs)) throw new RangeError("Duplicate candle " + new Date(c.openTimeMs).toISOString() + ".");
     byOpen.set(c.openTimeMs, c);
   }
   const bars = new Map<number, FeatureBar>();

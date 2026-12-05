@@ -2,7 +2,7 @@ import { TIMEFRAME_MS } from "@vie-mavi/domain";
 import { hashObject } from "@vie-mavi/research";
 import type { FeatureSeries, FeatureTimeframe } from "./bars.js";
 import { MARKET_ANOMALY_CLASSES, DATA_QUALITY_ANOMALY_CLASSES, anomalyPolicyHash, proposedAnomalyPolicy, scanAnomalies, type AnomalyClass, type AnomalyEvent, type AnomalyPolicy } from "./anomaly.js";
-import { crossMarketActivity, crossMarketFlow, crossMarketLeadLag, crossMarketSynchronized, pairKind } from "./cross-market.js";
+import { crossMarketActivity, crossMarketFlow, crossMarketLeadLag, crossMarketSynchronized, pairKind, type LeadLagReturn } from "./cross-market.js";
 import { SeriesFeatureEngine, scopeKeyOf, type FeatureObservation } from "./engine.js";
 import { FEATURE_DEFINITIONS, FEATURE_ENGINE_VERSION, featureRegistryHash } from "./registry.js";
 
@@ -29,6 +29,14 @@ export interface Stage7Result {
   readonly observations: readonly FeatureObservation[];
   readonly events: readonly AnomalyEvent[];
   readonly resultHash: string;
+}
+
+/**
+ * Earliest window a pair scan may read: an episode open at fromMs can have started up to policy.maxEpisodeWindows
+ * windows earlier (the classifier's identity walk-back), so the lookback follows the policy, never a constant.
+ */
+export function pairLookbackStartMs(fromMs: number, policy: AnomalyPolicy, tfMs: number): number {
+  return fromMs - policy.maxEpisodeWindows * tfMs;
 }
 
 export function runStage7(input: { readonly series: readonly FeatureSeries[]; readonly fromMs: number; readonly toMs: number; readonly policy?: AnomalyPolicy }): Stage7Result {
@@ -104,9 +112,11 @@ export function runStage7(input: { readonly series: readonly FeatureSeries[]; re
   }
 
   // Lead/lag diagnostics: BTC vs other assets of the same venue × product (last window only; diagnostic).
-  const returnsOf = (e: SeriesFeatureEngine): Map<number, string> => {
-    const r = new Map<number, string>();
-    for (const [t, b] of e.series.bars) if (b.state === "complete" && b.open !== null && b.close !== null && t < input.toMs) r.set(t, String(Number(b.close) / Number(b.open) - 1));
+  const returnsOf = (e: SeriesFeatureEngine): Map<number, LeadLagReturn> => {
+    const r = new Map<number, LeadLagReturn>();
+    for (const [t, b] of e.series.bars) {
+      if (b.state === "complete" && b.open !== null && b.close !== null && t < input.toMs) r.set(t, { ret: String(Number(b.close) / Number(b.open) - 1), barHash: b.inputHash });
+    }
     return r;
   };
   const lastT = times.at(-1);
@@ -132,7 +142,7 @@ export function runStage7(input: { readonly series: readonly FeatureSeries[]; re
     const cls: AnomalyClass | null = k === "spot_vs_perpetual" ? "spot_perpetual_divergence" : k === "venue_vs_venue" ? "cross_venue_divergence" : null;
     if (cls === null) continue;
     events.push(...scanAnomalies({ anomalyClass: cls, scope: [a.series.identity, b.series.identity], timeframe, fromMs: input.fromMs, toMs: input.toMs, policy,
-      featuresAt: t => (t < input.fromMs - 48 * tf ? new Map() : pairAt(a, b, t)) }));
+      featuresAt: t => (t < pairLookbackStartMs(input.fromMs, policy, tf) ? new Map() : pairAt(a, b, t)) }));
   }
   for (const [g, members] of groups) {
     if (members.length < 2) continue;

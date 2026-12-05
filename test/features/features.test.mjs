@@ -250,3 +250,43 @@ test("property: for seeded random splits, buy + sell + unknown = total and known
 test("unsupported timeframe and 1d refusal", () => {
   assert.throws(() => barsFromCandles(identity({ seriesKind: "candle", seriesRef: "c" }), [{ series: { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "1d" }, openTimeMs: EVAL, closeTimeMs: EVAL + DAY, open: "1", high: "1", low: "1", close: "1", baseVolume: "1", quoteVolume: "1", tradeCount: 1, isFinal: true, source: "x" }], { fromMs: EVAL, toMs: EVAL + DAY }), /1d is not a VIE feature timeframe/);
 });
+
+test("[review 1] OHLC extrema use exact decimal comparison: distinct high-precision values that collapse to one JS Number are ordered correctly", () => {
+  const start = EVAL;
+  // All four prices equal 100 / 99 as JS Numbers; only exact comparison can tell them apart.
+  assert.equal(Number("100.00000000000000002"), Number("100.00000000000000001"));
+  const opts = [
+    { open: "100", close: "100", high: "100.00000000000000001", low: "99.00000000000000002" },
+    { open: "100", close: "100", high: "100.00000000000000002", low: "99.00000000000000003" },
+    { open: "100", close: "100", high: "100.00000000000000001", low: "99.00000000000000001" },
+    { open: "100", close: "100", high: "100", low: "99.00000000000000002" },
+    { open: "100", close: "100", high: "100", low: "99.5" }
+  ];
+  for (const order of [[0, 1, 2, 3, 4], [4, 3, 2, 1, 0], [2, 0, 4, 1, 3]]) {
+    const mins = order.map((k, i) => minute(start + i * MIN, opts[k]));
+    const b = barsFromAggregates(identity(), mins, "5m", { fromMs: start, toMs: start + 5 * MIN }).bars.get(start);
+    assert.equal(b.high, "100.00000000000000002", "high, order " + order.join(""));
+    assert.equal(b.low, "99.00000000000000001", "low, order " + order.join(""));
+  }
+});
+
+test("[review 3] barsFromCandles validates range, alignment, series/timeframe and duplicates (no silent last-wins)", () => {
+  const id = identity({ seriesKind: "candle", seriesRef: "c" });
+  const candle = (t, o = {}) => ({ series: { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "1h", ...o.series }, openTimeMs: t, closeTimeMs: t + HOUR,
+    open: "1", high: "2", low: "1", close: o.close ?? "2", baseVolume: "1", quoteVolume: "1", tradeCount: 1, isFinal: true, source: "fixture" });
+  const range = { fromMs: EVAL, toMs: EVAL + 3 * HOUR };
+  const ok = barsFromCandles(id, [candle(EVAL), candle(EVAL + 2 * HOUR)], range);
+  assert.deepEqual([...ok.bars.values()].map(b => b.state), ["complete", "missing", "complete"]);
+  assert.throws(() => barsFromCandles(id, [candle(EVAL)], { fromMs: EVAL, toMs: EVAL }), /Range must be aligned/, "toMs must be after fromMs");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL)], { fromMs: EVAL + HOUR, toMs: EVAL }), /Range must be aligned/, "reversed range");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL)], { fromMs: EVAL + MIN, toMs: EVAL + 3 * HOUR }), /Range must be aligned/, "unaligned start");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL)], { fromMs: EVAL, toMs: EVAL + 3 * HOUR + MIN }), /Range must be aligned/, "unaligned end");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL), candle(EVAL + HOUR + MIN)], range), /not aligned/, "candle open time off the grid");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL), candle(EVAL, { close: "3" })], range), /Duplicate candle/, "conflicting duplicate is an error");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL), candle(EVAL)], range), /Duplicate candle/, "even an identical duplicate is refused");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL), candle(EVAL + HOUR, { series: { timeframe: "15m" } })], range), /another series or timeframe/, "mixed timeframe");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL), candle(EVAL + HOUR, { series: { symbol: "ETHUSDT" } })], range), /another series or timeframe/, "other instrument");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL, { series: { venue: "bybit" } })], range), /another series or timeframe/, "other venue");
+  assert.throws(() => barsFromCandles(identity(), [candle(EVAL)], range), /candle series identity/);
+  assert.throws(() => barsFromCandles(id, [], range), /No candles/);
+});

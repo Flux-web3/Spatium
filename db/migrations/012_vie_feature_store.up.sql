@@ -12,7 +12,9 @@ CREATE TABLE vie.feature_definitions (
   feature_id TEXT NOT NULL CHECK (feature_id ~ '^vie\.[a-z0-9_]+$'),
   feature_version TEXT NOT NULL,
   feature_group TEXT NOT NULL,
-  parameter_status TEXT NOT NULL CHECK (parameter_status IN ('provisional', 'approved')),
+  -- Fail closed: no approval-evidence model exists yet, so only provisional definitions can be stored. Approving
+  -- parameters requires a later migration that adds an immutable, attributable approval record and references it.
+  parameter_status TEXT NOT NULL CHECK (parameter_status = 'provisional'),
   document JSONB NOT NULL CHECK (jsonb_typeof(document) = 'object'),
   registered_by TEXT NOT NULL CHECK (length(trim(registered_by)) > 0),
   registered_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -97,7 +99,8 @@ CREATE TABLE vie.anomaly_policies (
   policy_hash TEXT PRIMARY KEY CHECK (policy_hash ~ '^[0-9a-f]{64}$'),
   policy_id TEXT NOT NULL,
   policy_version TEXT NOT NULL UNIQUE,
-  status TEXT NOT NULL CHECK (status IN ('provisional', 'approved')),
+  -- Fail closed, as for feature definitions: no approved anomaly policy without an approval-record model.
+  status TEXT NOT NULL CHECK (status = 'provisional'),
   document JSONB NOT NULL CHECK (jsonb_typeof(document) = 'object'),
   registered_by TEXT NOT NULL CHECK (length(trim(registered_by)) > 0),
   registered_at TIMESTAMPTZ NOT NULL DEFAULT now(),

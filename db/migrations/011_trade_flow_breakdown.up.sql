@@ -21,17 +21,28 @@ ALTER TABLE vie.market_aggregates_1m
       AND aggressor_buy_trade_count IS NULL AND aggressor_sell_trade_count IS NULL AND aggressor_unknown_trade_count IS NULL
     )
     OR (
+      -- Every component is required to be NOT NULL before any arithmetic, so no comparison below can be
+      -- UNKNOWN (a CHECK accepts UNKNOWN): the breakdown either reconciles exactly or the row is rejected.
       aggressor_classification_status IN ('partial', 'complete')
       AND provenance = 'trade_derived'
       AND quote_turnover IS NOT NULL AND trade_count IS NOT NULL
       AND aggressor_buy_quote_turnover IS NOT NULL AND aggressor_sell_quote_turnover IS NOT NULL AND aggressor_unknown_quote_turnover IS NOT NULL
+      AND aggressor_buy_trade_count IS NOT NULL AND aggressor_sell_trade_count IS NOT NULL AND aggressor_unknown_trade_count IS NOT NULL
       AND aggressor_buy_quote_turnover + aggressor_sell_quote_turnover + aggressor_unknown_quote_turnover = quote_turnover
       AND aggressor_buy_trade_count + aggressor_sell_trade_count + aggressor_unknown_trade_count = trade_count
-      AND ((aggressor_classification_status = 'complete') = (aggressor_unknown_trade_count = 0))
-      -- the legacy complete-only taker columns agree with the breakdown
-      AND (aggressor_classification_status <> 'complete' OR taker_buy_quote_turnover IS NULL
-           OR (taker_buy_quote_turnover = aggressor_buy_quote_turnover AND taker_sell_quote_turnover = aggressor_sell_quote_turnover))
-      AND (aggressor_classification_status <> 'partial' OR (taker_buy_quote_turnover IS NULL AND taker_sell_quote_turnover IS NULL))
+      AND (
+        -- complete: nothing unclassified, by count AND by amount; the legacy taker columns carry the same known split.
+        (aggressor_classification_status = 'complete'
+          AND aggressor_unknown_trade_count = 0 AND aggressor_unknown_quote_turnover = 0
+          AND taker_buy_quote_turnover IS NOT NULL AND taker_sell_quote_turnover IS NOT NULL
+          AND taker_buy_quote_turnover = aggressor_buy_quote_turnover AND taker_sell_quote_turnover = aggressor_sell_quote_turnover)
+        OR
+        -- partial: at least one unclassified trade carrying a positive unclassified amount (trades have positive
+        -- price and quantity); the legacy complete-only taker columns stay NULL.
+        (aggressor_classification_status = 'partial'
+          AND aggressor_unknown_trade_count > 0 AND aggressor_unknown_quote_turnover > 0
+          AND taker_buy_quote_turnover IS NULL AND taker_sell_quote_turnover IS NULL)
+      )
     )
   );
 

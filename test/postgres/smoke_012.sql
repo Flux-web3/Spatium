@@ -29,6 +29,7 @@ BEGIN
   PERFORM pg_temp.expect_reject('document/column mismatch', format(def, repeat('1', 64), '2', '{"featureId":"vie.other","version":"2","parameterStatus":"provisional","timeframes":["1h"]}'), 'check constraint');
   PERFORM pg_temp.expect_reject('duplicate feature version', format(def, repeat('1', 64), '1', '{"featureId":"vie.smoke","version":"1","parameterStatus":"provisional","timeframes":["1h"]}'), 'duplicate key');
   EXECUTE format(def, repeat('2', 64), '2', '{"featureId":"vie.smoke","version":"2","parameterStatus":"provisional","timeframes":["1h"]}'); -- versions coexist
+  PERFORM pg_temp.expect_reject('approved definition without approval record', 'INSERT INTO vie.feature_definitions (definition_hash, feature_id, feature_version, feature_group, parameter_status, document, registered_by) VALUES (repeat(''3'', 64), ''vie.smoke'', ''3'', ''smoke'', ''approved'', ''{"featureId":"vie.smoke","version":"3","parameterStatus":"approved","timeframes":["1h"]}'', ''smoke'')', 'check constraint');
   PERFORM pg_temp.expect_reject('definition rewrite', 'UPDATE vie.feature_definitions SET feature_group = ''x''', 'append-only');
   -- Observations
   EXECUTE format(obs, repeat('3', 64), repeat('4', 64), repeat('a', 64), '1h', 'available', '[]', 'fixture', 'fixture_not_evidence');
@@ -44,6 +45,7 @@ BEGIN
   PERFORM pg_temp.expect_reject('observation delete', 'DELETE FROM vie.feature_observations', 'append-only');
   -- Policies
   PERFORM pg_temp.expect_reject('notifying policy', format(pol, '{"version":"smoke-2","status":"provisional","use":"research_only","notificationAllowed":true}'), 'check constraint');
+  PERFORM pg_temp.expect_reject('approved policy without approval record', 'INSERT INTO vie.anomaly_policies (policy_hash, policy_id, policy_version, status, document, registered_by) VALUES (repeat(''c'', 64), ''p'', ''smoke-3'', ''approved'', ''{"version":"smoke-3","status":"approved","use":"research_only","notificationAllowed":false}'', ''smoke'')', 'check constraint');
   PERFORM pg_temp.expect_reject('policy rewrite', 'UPDATE vie.anomaly_policies SET status = ''approved''', 'append-only');
   -- Events
   PERFORM pg_temp.expect_reject('notification state', format(ev, repeat('1', 64), repeat('7', 64), 1, 'isolated_volume_spike', 'market', 'sent', NULL), 'check constraint');

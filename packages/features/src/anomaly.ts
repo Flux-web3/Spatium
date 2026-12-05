@@ -60,7 +60,7 @@ export interface AnomalyPolicy {
 export function proposedAnomalyPolicy(): AnomalyPolicy {
   return {
     schema: ANOMALY_POLICY_SCHEMA, policyId: "vie-anomaly", version: "vie-anomaly-v1-proposed-1", status: "provisional", use: "research_only", notificationAllowed: false,
-    severityDefinition: "Ordinal: low/medium/high from the class magnitude bands below. A single-window event is capped at medium; fewer than minTradesForEvidence trades caps at low. Not a probability.",
+    severityDefinition: "Ordinal: low/medium/high from the class magnitude bands below. A single-window event is capped at medium; fewer than minTradesForEvidence trades, or trade evidence that is not reported, caps at low (cross-market classes: the smallest trade count among the contributing series). Not a probability.",
     confidenceDefinition: "Ordinal: limited = condition observed in 1 window; moderate = >= 2 consecutive eligible windows OR corroborated by an independent feature; strong = >= 3 consecutive windows AND corroborated. Not a probability.",
     maxEpisodeWindows: 48,
     minTradesForEvidence: 20,
@@ -75,6 +75,8 @@ export function proposedAnomalyPolicy(): AnomalyPolicy {
 
 export function anomalyPolicyHash(p: AnomalyPolicy): string {
   if (p.schema !== ANOMALY_POLICY_SCHEMA || p.use !== "research_only" || p.notificationAllowed !== false) throw new RangeError("Anomaly policies are research-only and never allow notification in this build.");
+  // Fail closed, matching migration 012: no approval-evidence model exists, so no policy can be approved in this build.
+  if (p.status !== "provisional") throw new RangeError("No anomaly policy is owner-approved in this build (no approval-evidence model).");
   return hashObject(p);
 }
 
@@ -193,14 +195,20 @@ export function evaluateClass(cls: AnomalyClass, f: WindowFeatures, p: AnomalyPo
       if (!ok(o)) return inel([o], "vie.xm_activity");
       const want = cls === "spot_perpetual_divergence" ? "spot_vs_perpetual" : "venue_vs_venue";
       if (o.values["pairKind"] !== want) return { kind: "ineligible", reasons: ["pair_kind:" + String(o.values["pairKind"])], evidence: [o] };
-      return o.values["divergence"] === true ? { kind: "holds", magnitude: decAbs(num(o, "rvolDifference")), direction: "none", corroborated: false, trades: null, evidence: [o] } : { kind: "not_holds", evidence: [o] };
+      return o.values["divergence"] === true ? { kind: "holds", magnitude: decAbs(num(o, "rvolDifference")), direction: "none", corroborated: false, trades: crossTrades(o), evidence: [o] } : { kind: "not_holds", evidence: [o] };
     }
     case "cross_asset_synchronized_activity": {
       const o = f.get("vie.xm_synchronized");
       if (!ok(o)) return inel([o], "vie.xm_synchronized");
-      return o.values["pattern"] === "synchronised" ? { kind: "holds", magnitude: String(o.values["expanding"]), direction: "none", corroborated: Number(o.values["expanding"]) >= 3, trades: null, evidence: [o] } : { kind: "not_holds", evidence: [o] };
+      return o.values["pattern"] === "synchronised" ? { kind: "holds", magnitude: String(o.values["expanding"]), direction: "none", corroborated: Number(o.values["expanding"]) >= 3, trades: crossTrades(o), evidence: [o] } : { kind: "not_holds", evidence: [o] };
     }
   }
+}
+
+/** Cross-market trade evidence: the minTradeCount carried by the cross-market observation (null = not demonstrated). */
+function crossTrades(o: FeatureObservation): number | null {
+  const n = o.values["minTradeCount"];
+  return typeof n === "number" ? n : null;
 }
 
 function severityOf(cls: AnomalyClass, ev: Extract<Evaluation, { kind: "holds" }>, windows: number, p: AnomalyPolicy): Severity {
@@ -218,9 +226,11 @@ function severityOf(cls: AnomalyClass, ev: Extract<Evaluation, { kind: "holds" }
     default:
       s = windows >= Number(th["divergenceMediumWindows"]) ? "medium" : "low";
   }
-  // A single window is never high severity; without enough trades nothing exceeds low.
+  // A single window is never high severity. Without demonstrated trade evidence (fewer than minTradesForEvidence,
+  // or unknown) nothing exceeds low; this applies to every market class, cross-market ones included (their
+  // evidence is the smallest trade count among the contributing series).
   if (windows < 2 && s === "high") s = "medium";
-  if (cls !== "ingestion_integrity_warning" && !cls.startsWith("cross_") && cls !== "spot_perpetual_divergence" && (ev.trades === null || ev.trades < p.minTradesForEvidence)) s = "low";
+  if (cls !== "ingestion_integrity_warning" && (ev.trades === null || ev.trades < p.minTradesForEvidence)) s = "low";
   return s;
 }
 

@@ -254,6 +254,8 @@ export class SeriesFeatureEngine {
     const values: Record<string, FeatureValue> = {
       rvol: r.rvol, currentTurnover: r.baseline?.rawVolume ?? null, baselineMean: r.baseline?.baselineMean ?? null, sampleCount: r.baseline?.sampleCount ?? 0,
       requiredSamples: r.baseline?.requiredSamples ?? 0,
+      // Trade sample of the current window (null when not measured): evidence for the minimum-trade severity cap downstream.
+      tradeCount: r.rvol === null ? null : cur?.tradeCount ?? null,
       activityState: r.rvol === null ? null : ge(r.rvol, d.parameters["highRvol"]!) ? "high" : le(r.rvol, d.parameters["lowRvol"]!) ? "low" : "normal"
     };
     const used = [cur, ...(r.baseline?.sampleOpenTimes ?? []).map(s => this.bar(s, t))].filter((b): b is FeatureBar => b !== undefined);

@@ -63,15 +63,19 @@ test("[xm_synchronized] synchronised vs isolated, with qualified and excluded se
   assert.deepEqual(short.values.excluded.map(e => e.reason).sort(), ["missing", "not_in_allowlist"]);
 });
 
-test("[xm_lead_lag] needs enough aligned complete windows; computes lagged correlations without ever claiming a leading relationship or looking past t", () => {
-  const ra = new Map();
-  const rb = new Map();
-  const end = at;
-  for (let k = 0; k < 300; k += 1) {
+function leadLagReturns(end, n, phase, tag) {
+  const m = new Map();
+  for (let k = 0; k < n; k += 1) {
     const t = end - k * MIN;
-    ra.set(t, String(Math.sin(k / 3) / 100));
-    rb.set(t, String(Math.sin((k + 1) / 3) / 100));
+    m.set(t, { ret: String(Math.sin((k + phase) / 3) / 100), barHash: tag + ":" + t });
   }
+  return m;
+}
+
+test("[xm_lead_lag] needs enough aligned complete windows; computes lagged correlations without ever claiming a leading relationship or looking past t", () => {
+  const end = at;
+  const ra = leadLagReturns(end, 300, 0, "a");
+  const rb = leadLagReturns(end, 300, 1, "b");
   const ok = crossMarketLeadLag(spot, eth, ra, rb, "1m", end, MIN);
   assert.equal(ok.availability, "available");
   assert.equal(ok.values.claim, "none");
@@ -79,8 +83,64 @@ test("[xm_lead_lag] needs enough aligned complete windows; computes lagged corre
   assert.ok(ok.values.correlations.every(c => c.observations > 0));
   const few = crossMarketLeadLag(spot, eth, new Map([...ra].slice(0, 50)), rb, "1m", end, MIN);
   assert.equal(few.availability, "insufficient_aligned_observations");
+  assert.equal(few.values.alignedObservations, 50);
   // Adding returns after t changes nothing.
   const later = new Map(ra);
-  for (let k = 1; k <= 10; k += 1) later.set(end + k * MIN, "0.5");
+  for (let k = 1; k <= 10; k += 1) later.set(end + k * MIN, { ret: "0.5", barHash: "future" });
   assert.equal(crossMarketLeadLag(spot, eth, later, rb, "1m", end, MIN).observationHash, ok.observationHash);
+});
+
+test("[review 4] xm_lead_lag enforces the pair, allowlist and data-class rules", () => {
+  const ra = leadLagReturns(at, 300, 0, "a");
+  const rb = leadLagReturns(at, 300, 1, "b");
+  const outside = crossMarketLeadLag(spot, xrp, ra, rb, "1m", at, MIN);
+  assert.equal(outside.availability, "not_in_allowlist");
+  assert.deepEqual(outside.reasons, ["not_in_allowlist:XRPUSDT"]);
+  assert.deepEqual(outside.values.correlations, []);
+  assert.deepEqual(outside.inputs, [], "a refused pair reads no source windows");
+  assert.equal(crossMarketLeadLag(xrp, spot, ra, rb, "1m", at, MIN).availability, "not_in_allowlist", "either side");
+  assert.equal(crossMarketLeadLag(perp, bybit, ra, rb, "1m", at, MIN).availability, "incompatible_pair");
+  assert.equal(crossMarketLeadLag(spot, identity({ seriesKind: "candle", seriesRef: "c", instrument: "ETHUSDT" }), ra, rb, "1m", at, MIN).availability, "incompatible_pair");
+  const mixed = crossMarketLeadLag(spot, identity({ seriesRef: "eth-x", instrument: "ETHUSDT", dataClass: "synthetic" }), ra, rb, "1m", at, MIN);
+  assert.equal(mixed.availability, "mixed_data_class");
+  assert.deepEqual(mixed.reasons, ["mixed_data_class:fixture/synthetic"]);
+});
+
+test("[review 4] xm_lead_lag carries deterministic per-series input provenance with the exact source-window range and count", () => {
+  const ra = leadLagReturns(at, 600, 0, "a");
+  const rb = leadLagReturns(at, 600, 1, "b");
+  const o = crossMarketLeadLag(spot, eth, ra, rb, "1m", at, MIN);
+  assert.equal(o.inputs.length, 2);
+  const [ia, ib] = o.inputs;
+  // lookbackWindows 500, maxLag 3: A reads [t-499, t]; B additionally 3 earlier windows for negative lags.
+  assert.equal(ia.kind, "trade_aggregate_bars");
+  assert.match(ia.ref, /m-btc-spot|spot/);
+  assert.equal(ia.firstOpenTimeMs, at - 499 * MIN);
+  assert.equal(ia.lastOpenTimeMs, at);
+  assert.equal(ia.count, 500);
+  assert.equal(ib.firstOpenTimeMs, at - 502 * MIN);
+  assert.equal(ib.lastOpenTimeMs, at);
+  assert.equal(ib.count, 503);
+  assert.match(ia.hash, /^[0-9a-f]{64}$/);
+  assert.notEqual(ia.hash, ib.hash);
+  assert.equal(o.values.alignedObservations, 500);
+  assert.equal(o.values.alignedFirstOpenTimeMs, at - 499 * MIN);
+  assert.equal(o.values.alignedLastOpenTimeMs, at);
+  // Stable on replay, independent of map insertion order.
+  const again = crossMarketLeadLag(spot, eth, new Map([...ra].reverse()), new Map([...rb].reverse()), "1m", at, MIN);
+  assert.deepEqual(again.inputs, o.inputs);
+  assert.equal(again.observationHash, o.observationHash);
+  // Windows outside the read range (older, or after t) do not change provenance.
+  const extra = new Map(ra);
+  extra.set(at - 1000 * MIN, { ret: "9", barHash: "old" });
+  extra.set(at + MIN, { ret: "9", barHash: "future" });
+  assert.deepEqual(crossMarketLeadLag(spot, eth, extra, rb, "1m", at, MIN).inputs, o.inputs);
+  // A changed source bar inside the window changes that series' input hash (and the observation), not the other's.
+  const changed = new Map(ra);
+  changed.set(at - 5 * MIN, { ...ra.get(at - 5 * MIN), barHash: "corrected" });
+  const c = crossMarketLeadLag(spot, eth, changed, rb, "1m", at, MIN);
+  assert.notEqual(c.inputs[0].hash, ia.hash);
+  assert.equal(c.inputs[1].hash, ib.hash);
+  assert.notEqual(c.observationHash, o.observationHash);
+  assert.equal(c.identityHash, o.identityHash);
 });
