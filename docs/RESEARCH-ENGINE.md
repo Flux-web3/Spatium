@@ -138,12 +138,12 @@ Configuration is versioned (`s05-v1`) and SHA-256 hashed; every parameter below 
 - **Realized vs unrealized:** realized covers the closed quantity. Unrealized covers the open remainder marked at the cutoff close, and its net figure excludes not-yet-incurred exit costs.
 - Each trade also records MFE/MAE (vs entry reference), holding time, cost totals and flags.
 - `reconcileTrade` re-checks quantities and `net = gross − spread − slippage − fees − funding` exactly. The SQL `ledgerTotals` query reconciles stored totals with in-memory metrics.
-- **Metrics (`vie-metrics-v1`):** signals, not filled, open, completed, wins, losses, breakeven, win rate, average win/loss, expectancy, profit factor (null without losses), gross and net return sums, max drawdown on the non-compounded return curve, winning/losing streaks, average holding time, position-time fraction, round trips, and fee/spread/slippage/funding as fractions of notional.
-  - Open, unrealized figures are reported separately.
-  - **Sample labels:** fewer than 30 completed trades is `statistically_insufficient`, fewer than 100 is `small_sample`, otherwise `research_sample`.
-  - Grouping is by strategy, version, venue, product, symbol, timeframe and period (UTC calendar year or research window); there is no cross-key pooling.
-- All returns are fractions of normalised notional. No starting capital or dollar figure is implied, because the benchmark capital and sizing profile is an open owner decision.
-- **Not implemented:** the constrained benchmark portfolio, daily/weekly/monthly/quarterly/yearly report snapshots, and the read-only published dashboard. These depend on open capital, sizing and publication decisions in the signal-performance specification.
+- **Metrics (`vie-metrics-v2`):** signals, not filled, open, completed, wins, losses, breakeven, win rate, average win/loss, net expectancy, net profit factor, gross/net return sums, drawdown, winning/losing streaks, holding time, position-time fraction, round trips and cost components. Open/unrealized figures remain separate. Sample labels and grouping are disclosed; no cross-key pooling.
+- **Per-signal results:** returns remain fractions of normalized notional, independent of the constrained benchmark portfolio. Missing costs/funding remain unknown; no dollar starting balance is implied.
+- **Constrained benchmark portfolio:** implemented in PR #11 with immutable benchmark-policy versions, candidate admission/rejection reasons, portfolio positions/events/ledger/valuations and reconciliation. Monetary portfolio output remains `not_configured` until the owner approves benchmark currency, capital, sizing, exposure, concurrency and compounding values; perpetual eligibility also fails closed where fee/funding/margin/liquidation inputs are unavailable.
+- **Period reporting:** immutable daily, ISO-weekly, monthly, quarterly and yearly UTC report snapshots, correction lineage and durable report jobs/scheduler are implemented in PR #11.
+- **Read-only publication:** sanitized `vie_pub` projections, allowlisted GET/HEAD API/dashboard and reader-role isolation are implemented and tested. The publication service is disabled by default and not deployed; the host and viewer-access/public URL policy remain open.
+- **Status boundary:** these are merged and CI-tested code capabilities, not deployed services, a real-data track record or evidence that any strategy is profitable.
 
 ## 7. Forward shadow and worker
 

@@ -15,7 +15,7 @@
 - Docker multi-stage image for the worker.
 - No runtime dependencies in the first safe-mode scaffold. (Superseded by ADR-0005: `ws` 8.23.1 and `pg` 8.23.1 were added with the ingestion build; Zod, decimal.js and Pino were not needed — validation is hand-written, decimals use the existing BigInt implementation and logging is a small JSON-lines logger.)
 
-The researched production technology choices (PostgreSQL, ws, Zod, decimal.js, Pino and grammY) are to be introduced with the corresponding implementation milestone, exact versions and lockfile updates. This avoids shipping unused dependencies before their interfaces are implemented.
+The initial research shortlist named PostgreSQL, ws, Zod, decimal.js, Pino and grammY as possible later choices. The implemented stack deliberately diverged where the evidence did not justify an extra dependency: PostgreSQL/pg, ws, strict TypeScript, BigInt/exact-decimal domain arithmetic and a small JSON-lines logger were adopted; Zod, decimal.js and Pino were not added. The initial grammY/long-polling idea was also superseded before implementation by ADR-0011: a small typed, send-only Telegram `sendMessage` adapter with no SDK, polling, webhook or commands. See [ADR-0011](0011-transactional-outbox-and-telegram-delivery.md) and [VIE-002](../VIE-002-OPERATIONAL-DURABILITY.md).
 
 ## Deliberately excluded from the initial scaffold
 
