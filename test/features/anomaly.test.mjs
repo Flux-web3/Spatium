@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  ANOMALY_TRANSITIONS, FIXTURE_DAYS, FIXTURE_EVAL_DAY_START, FIXTURE_T0, MARKET_ANOMALY_CLASSES, anomalyPolicyHash, barsFromAggregates, evaluateClass,
+  FEATURE_DEFINITIONS, validateRegistry, ANOMALY_TRANSITIONS, FIXTURE_DAYS, FIXTURE_EVAL_DAY_START, FIXTURE_T0, MARKET_ANOMALY_CLASSES, anomalyPolicyHash, barsFromAggregates, evaluateClass,
   fixtureAggregates, fixtureIdentity, pairLookbackStartMs, proposedAnomalyPolicy, runStage7, scanAnomalies, stage7FixtureUniverse, stage7Report, validateAnomalyHistory, visibleUpTo
 } from "../../packages/features/dist/index.js";
 
@@ -158,6 +158,10 @@ test("[review 5] cross-market anomalies obey the minimum-trade severity cap: ins
 
 test("[review 6] policies and feature definitions fail closed: approved status is refused without an approval-evidence model", () => {
   assert.throws(() => anomalyPolicyHash({ ...proposedAnomalyPolicy(), status: "approved" }), /No anomaly policy is owner-approved/);
+  assert.throws(() => validateRegistry([{ ...FEATURE_DEFINITIONS[0], parameterStatus: "approved" }]), /no feature parameter is owner-approved/);
+  assert.doesNotThrow(() => validateRegistry());
+  assert.ok(FEATURE_DEFINITIONS.every(d => d.parameterStatus === "provisional"));
+  assert.throws(() => anomalyPolicyHash({ ...proposedAnomalyPolicy(), notificationAllowed: true }), /never allow notification/);
 });
 
 test("[review 7] the pair-scan lookback follows policy.maxEpisodeWindows (no hard-coded window count)", () => {
@@ -174,4 +178,26 @@ test("[review 7] the pair-scan lookback follows policy.maxEpisodeWindows (no har
     assert.ok(f, e.anomalyClass + " identity is stable under a 60-window policy");
   }
   assert.notEqual(full.policyHash, run.policyHash);
+});
+
+test("[review 7] end to end: a pair episode longer than 48 windows keeps its identity and evidence when the scan starts mid-episode under a 400-window policy", () => {
+  // 1m bars: the constructed spot/perpetual divergence runs 19:00-23:00 (240 windows), far beyond the old hard-coded 48.
+  const M = 60_000;
+  const pairSpecs = universe.filter(s => s.venue === "binance" && s.instrument === "BTCUSDT");
+  const series1m = pairSpecs.map(s => barsFromAggregates(fixtureIdentity(s), fixtureAggregates(s), "1m", range));
+  const long = { ...proposedAnomalyPolicy(), version: "vie-anomaly-v1-test-400", maxEpisodeWindows: 400 };
+  const early = runStage7({ series: series1m, fromMs: at(18), toMs: at(23), policy: long });
+  const mid = runStage7({ series: series1m, fromMs: at(21), toMs: at(22), policy: long });
+  const pick = r => r.events.find(e => e.anomalyClass === "spot_perpetual_divergence" && e.startOpenTimeMs <= at(21) && e.history.some(h => h.observationOpenTimeMs >= at(21)));
+  const e1 = pick(early);
+  const e2 = pick(mid);
+  assert.ok(e1 && e2);
+  assert.equal(e1.startOpenTimeMs, at(19));
+  assert.ok((at(21) - e2.startOpenTimeMs) / M > 48, "the walk-back reached beyond 48 windows");
+  assert.equal(e2.startOpenTimeMs, e1.startOpenTimeMs, "same episode start regardless of scan start");
+  assert.equal(e2.eventId, e1.eventId);
+  assert.deepEqual(e2.history.map(h => h.entryHash), e1.history.filter(h => h.observationOpenTimeMs < at(22)).map(h => h.entryHash).slice(0, e2.history.length));
+  const have = new Set(mid.observations.map(o => o.observationHash));
+  for (const ref of [...e2.detectionEvidence, ...e2.history.flatMap(h => h.evidence)]) assert.ok(have.has(ref.observationHash), "evidence before the range is in the result");
+  assert.equal(pairLookbackStartMs(at(21), long, M), at(21) - 400 * M);
 });

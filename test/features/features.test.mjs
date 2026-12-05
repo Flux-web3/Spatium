@@ -273,7 +273,7 @@ test("[review 1] OHLC extrema use exact decimal comparison: distinct high-precis
 test("[review 3] barsFromCandles validates range, alignment, series/timeframe and duplicates (no silent last-wins)", () => {
   const id = identity({ seriesKind: "candle", seriesRef: "c" });
   const candle = (t, o = {}) => ({ series: { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "1h", ...o.series }, openTimeMs: t, closeTimeMs: t + HOUR,
-    open: "1", high: "2", low: "1", close: o.close ?? "2", baseVolume: "1", quoteVolume: "1", tradeCount: 1, isFinal: true, source: "fixture" });
+    open: "1", high: "2", low: "1", close: o.close ?? "2", baseVolume: "1", quoteVolume: "1", tradeCount: 1, isFinal: o.isFinal ?? true, source: "fixture" });
   const range = { fromMs: EVAL, toMs: EVAL + 3 * HOUR };
   const ok = barsFromCandles(id, [candle(EVAL), candle(EVAL + 2 * HOUR)], range);
   assert.deepEqual([...ok.bars.values()].map(b => b.state), ["complete", "missing", "complete"]);
@@ -287,6 +287,8 @@ test("[review 3] barsFromCandles validates range, alignment, series/timeframe an
   assert.throws(() => barsFromCandles(id, [candle(EVAL), candle(EVAL + HOUR, { series: { timeframe: "15m" } })], range), /another series or timeframe/, "mixed timeframe");
   assert.throws(() => barsFromCandles(id, [candle(EVAL), candle(EVAL + HOUR, { series: { symbol: "ETHUSDT" } })], range), /another series or timeframe/, "other instrument");
   assert.throws(() => barsFromCandles(id, [candle(EVAL, { series: { venue: "bybit" } })], range), /another series or timeframe/, "other venue");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL), candle(EVAL + HOUR, { series: { productType: "linear_perpetual" } })], range), /another series or timeframe/, "other product");
+  assert.throws(() => barsFromCandles(id, [candle(EVAL), candle(EVAL + HOUR, { isFinal: false })], range), /Only completed candles/, "non-final candle");
   assert.throws(() => barsFromCandles(identity(), [candle(EVAL)], range), /candle series identity/);
   assert.throws(() => barsFromCandles(id, [], range), /No candles/);
 });

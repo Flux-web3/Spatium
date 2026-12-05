@@ -38,16 +38,34 @@ That made coverage-aware flow features impossible. The `OneMinuteAggregate` now 
 - buy, sell and unknown trade counts;
 - `duplicateEventCount`.
 
-Migration 011 adds these columns. The CHECK constraint `market_aggregates_aggressor_breakdown_consistent` has no NULL loophole: for `partial` and `complete`, every component (quote turnover, trade count, the three quote amounts and the three trade counts) must be non-NULL before any arithmetic, so no comparison can evaluate to UNKNOWN (which a CHECK would accept). It then enforces:
-- buy + sell + unknown quote = quote turnover, and buy + sell + unknown count = trade count, exactly;
-- `complete`: zero unknown trades **and** zero unknown amount; the legacy taker buy/sell columns are both present and equal to the aggressor buy/sell amounts (two-valued, never NULL);
-- `partial`: at least one unknown trade **and** a positive unknown amount; the legacy taker columns are both NULL;
-- `not_reported`: every breakdown column is NULL;
-- provenance must be `trade_derived` for `partial`/`complete`.
+Migration 011 adds these columns. The CHECK constraint `market_aggregates_aggressor_breakdown_consistent` is **explicitly two-valued**. The whole expression is wrapped in `COALESCE(…, false)`, so it is TRUE or FALSE and never UNKNOWN (PostgreSQL accepts a CHECK that evaluates to UNKNOWN). Inside it, every reported component is also required to be non-NULL before any arithmetic. The rules:
 
-`test/postgres/smoke_011.sql` checks this with direct SQL: 2 valid updates are accepted, and 21 invalid ones are rejected (each nullable component, inconsistent complete/partial classification by count or amount, unreconciled sums, taker columns missing or disagreeing, `not_reported` carrying a value).
+| Status | Rule |
+|---|---|
+| NULL (pre-011 row) | Every breakdown amount and count is NULL |
+| `not_reported` | Every breakdown amount and count is NULL |
+| `partial` / `complete` | Provenance `trade_derived`. Quote turnover, trade count, the three quote amounts and the three trade counts are all non-NULL. buy + sell + unknown quote = quote turnover, and buy + sell + unknown count = trade count, exactly. |
+| `complete` additionally | Unknown trade count = 0 **and** unknown amount = 0. Both legacy taker columns are non-NULL and equal to the aggressor buy/sell amounts. |
+| `partial` additionally | Unknown trade count > 0. A zero-turnover unknown trade is still an unknown trade; completeness is never inferred from a zero amount. Both legacy taker columns are NULL. |
 
-Rows written before 011 have NULL status. They replay without conflict, and the feature layer reports them as `not_reported`, never as zero.
+`test/postgres/smoke_011.sql` checks this with direct SQL against migrated test data.
+- **9 accepted cases:**
+  - complete breakdowns, including a zero known side;
+  - partial breakdowns, including a zero-turnover unknown trade;
+  - `not_reported`;
+  - a measured-zero window (no trades, all-zero breakdown, run in a rolled-back block);
+  - pre-migration rows with NULL status.
+- **31 rejected cases:**
+  - each NULL count and each NULL amount, for both statuses;
+  - unreconciled counts or amounts;
+  - `complete` with an unknown trade, with an unknown amount, or for a zero-turnover unknown trade;
+  - `partial` with no unknown trade;
+  - `partial` with either or both legacy taker columns set;
+  - `complete` with a missing or mismatched taker column;
+  - a `not_reported` or NULL-status row carrying any breakdown value;
+  - a measured-zero window labelled `partial`.
+
+Rows written before 011 have NULL status and no breakdown. They replay without conflict, and the feature layer reports them as `not_reported`, never as zero.
 
 `duplicateEventCount` is a capture statistic, not part of window identity: a REST replay sees different duplicates than the live stream did.
 
@@ -75,7 +93,7 @@ Rows written before 011 have NULL status. They replay without conflict, and the 
 
 | Item | Value |
 |---|---|
-| Registry hash (17 definitions, v1) | `0dbc0129afaa30ac3745c671bebc234b3fa39664f296aa5700c87e9238803081` |
+| Registry hash (17 definitions, v1) | `4f26b8eb489f872450ff5bbf30bf42a6eb94af101d08baecb7c11b194ed42921` |
 | Definition hash | SHA-256 of canonical JSON (sorted keys, exact decimal strings) |
 
 Every definition records:
@@ -148,12 +166,15 @@ The database enforces this mapping.
 - **Missing counterpart is not divergence.** A missing or unavailable counterpart gives `missing_counterpart` with `divergence: false`.
 - **No mixing.** Mixed data classes are refused.
 - **Allowlist:** BTCUSDT, ETHUSDT, SOLUSDT. For stored data, the CLI additionally requires approved mappings. These rules apply to every cross-market feature, `vie.xm_lead_lag` included. A refused pair reads no source windows and carries a typed reason (`incompatible_pair`, `not_in_allowlist:<instrument>`, `mixed_data_class:<a>/<b>`).
-- **Trade evidence.** `vie.xm_activity` and `vie.xm_synchronized` carry `minTradeCount`: the smallest trade count among the contributing series. It is null when any of them is unknown. `vie.rvol` carries its window's `tradeCount`.
+- **Trade evidence.** `vie.rvol` carries its window's `tradeCount`. `vie.xm_activity` carries `minTradeCount`, the smaller of the two series' counts. `vie.xm_synchronized` carries `minTradeCount` over **every qualified (contributing) series**, expanding or not. Either is null when any contributing count is unknown.
 - **Lead/lag provenance.** `vie.xm_lead_lag` records two input refs, one per series:
   - kind (`trade_aggregate_bars` or `candle_bars`), scope key, first and last source-window open time, and window count;
   - a hash of the exact `(openTime, return, source bar hash)` tuples read.
   - Series A is read over `[t − (lookbackWindows − 1), t]`; series B additionally reads `maxLag` earlier windows. Nothing after `t` is read.
-  - Values include the aligned-window count and range (`alignedObservations`, `alignedFirstOpenTimeMs`, `alignedLastOpenTimeMs`). Provenance is identical on replay and independent of input order.
+  - Values include the aligned-window count and range (`alignedObservations`, `alignedFirstOpenTimeMs`, `alignedLastOpenTimeMs`). The observation itself carries the timeframe, `identityHash` (calculation identity) and the registry definition hash. Provenance is identical on replay and independent of input order.
+  - Only complete bars become returns. Gaps are never filled: a missing window lowers the aligned count.
+  - A missing counterpart gives `insufficient_aligned_observations` with no correlations, and its input ref records zero windows.
+  - Every timestamp, and the evaluated window, must lie on the timeframe grid. An off-grid input is refused with an error, never realigned.
 
 ## 5. Anomaly engine
 
@@ -174,7 +195,7 @@ The database enforces this mapping.
 - **Confirmation.** An isolated spike is confirmed one window later. The first window of what becomes a sustained expansion is therefore not misclassified.
 - **Severity** (`low`/`medium`/`high`) and **confidence** (`limited`/`moderate`/`strong`) are **ordinal rules, not probabilities.**
   - A single window is capped at `medium` severity.
-  - Fewer than 20 trades, **or trade evidence that is not reported**, caps severity at `low`. This applies to every market class. For cross-market classes the evidence is the carried `minTradeCount` (the weakest contributing series); there is no bypass.
+  - Fewer than 20 trades, **or trade evidence that is not reported**, caps severity at `low`. This applies to every market class. For cross-market classes the evidence is the carried `minTradeCount`: the weaker series of a pair, or the weakest of every contributing series for synchronised activity. There is no bypass. Medium or high severity therefore requires demonstrated trade evidence of at least 20 in every contributing series.
   - Confidence: `moderate` needs 2 or more windows or corroboration; `strong` needs 3 or more windows and corroboration.
 - **Identity:**
   - `idempotencyKey = hash({class, scopeKey, timeframe, startOpenTimeMs, policyHash, registryHash})`.
@@ -249,30 +270,31 @@ Reference fixture hashes:
 
 | Run | Result hash |
 |---|---|
-| 1h fixture run (2,234 observations, 60 events) | `2958741b16390b63ea998aaa7d5bd52bf463bcfa31a0c67c68e7f6b0555a2f48` |
-| 15m replay (8,930 observations, 63 events; recomputed twice, identical) | `f453ab5acee046d5f61ac5c9f8e81f91316bc51af3cad9a8a408bbb6bfa67859` |
+| 1h fixture run (2,234 observations, 60 events; the container run gives the same hash) | `f998969d74dd90cc9e444f848fb4569aae79069158efd4a2446503b2900e9f72` |
+| 15m replay (8,930 observations, 63 events; recomputed twice, identical) | `945bee79a4eebb9a70679db99b78af2db09da98f5cbc1261080bfb30f7e8de42` |
 
-These hashes changed from the first PR revision because the review fixes changed values (trade evidence on cross-market outputs, lead/lag provenance) and the policy's severity definition. Event counts are unchanged.
+These hashes changed from the first PR revision because the review fixes changed values (trade evidence on cross-market outputs, lead/lag provenance), the registry's output descriptions and the policy's severity definition. The policy hash is `f4bebe0fa9acf0ff1d0bbc9d6e050c79f06f570606ff1c95939e7ba33fadf564`. Event counts are unchanged.
 
 Test evidence for the review revision:
 
 | Suite | Result |
 |---|---|
-| `npm run verify` (all unit tests, including 38 in `test/features/`) | 288 / 288 pass |
+| `npm run verify` from a clean build (all unit tests, including 41 in `test/features/`) | 291 / 291 pass |
 | PostgreSQL 17 integration (`test/postgres/run-integration.sh`, including restart/replay, concurrency, correction, the CLI database path) | 61 / 61 pass |
-| Migration validation (`test/postgres/validate-migrations.sh`, 001 → 012 and back) | pass |
+| Migration validation (`test/postgres/validate-migrations.sh`, 001 → 012 and back, with both direct-SQL smokes) | pass |
+| Docker build (`--no-cache`), container safe mode, uid 1000, publication refuses to start | pass |
 
 Each owner-review finding has a regression test:
 
-| Finding | Regression test |
-|---|---|
-| 1. Exact OHLC extrema | `features.test.mjs` `[review 1]` |
-| 2. 011 NULL loopholes | `smoke_011.sql` (21 rejections) |
-| 3. Candle input validation | `features.test.mjs` `[review 3]` |
-| 4. Lead/lag rules and provenance | `cross-market.test.mjs` `[review 4]` × 2 |
-| 5. Cross-market trade-evidence cap | `anomaly.test.mjs` `[review 5]` |
-| 6. Approval fails closed | `smoke_012.sql` (approved definition and policy rejected), `anomaly.test.mjs` `[review 6]` |
-| 7. Policy-driven pair lookback | `anomaly.test.mjs` `[review 7]` |
+| Finding | Regression test | Negative control (the test fails against the old behaviour) |
+|---|---|---|
+| 1. Exact OHLC extrema | `features.test.mjs` `[review 1]` | fails with `Number` comparison |
+| 2. 011 NULL loopholes | `smoke_011.sql` (9 accepted, 31 rejected) | fails on pre-review 011: `[complete, buy count NULL]: accepted but must be rejected` |
+| 3. Candle input validation | `features.test.mjs` `[review 3]` (14 negative cases) | n/a: these are new error paths |
+| 4. Lead/lag rules, grid and provenance | `cross-market.test.mjs` `[review 4]` × 3 | fails without the allowlist refusal |
+| 5. Cross-market trade-evidence cap | `anomaly.test.mjs` `[review 5]` (classifier) and `cross-market.test.mjs` `[review 5]` (feature evidence) | fails with the old NULL bypass |
+| 6. Approval fails closed | `smoke_012.sql` (approved definition and policy rejected) and `anomaly.test.mjs` `[review 6]` (application validators) | fails on pre-review 012: `[approved definition without approval record]: accepted but must be rejected` |
+| 7. Policy-driven pair lookback | `anomaly.test.mjs` `[review 7]` × 2, including an end-to-end 1m run: a 240-window pair episode, scanned from mid-episode under a 400-window policy, keeps the same start, `eventId`, history and evidence | fails with the old `48 * tf` guard |
 
 Not shown:
 - Any behaviour on real market data.
@@ -287,7 +309,7 @@ The fixtures are constructed so that scenarios occur. Detecting them shows that 
 - **RPI and block trades.** RPI turnover is not split by aggressor side, so flow features do not separate RPI flow. Block-trade *count* is not recorded, only turnover.
 - **Approximate statistics.** Lead/lag returns and correlations use double precision (diagnostic, 6 decimal places). The source bars they read are identified exactly by hash. All other arithmetic is exact decimal.
 - **No approval path.** Parameters and policies cannot be approved until an approval-evidence model (an immutable, attributable record) is designed and migrated.
-- **Finding 7's test** checks the lookback helper directly and runs a 60-window policy end to end. The fixtures have no pair episode longer than 48 windows, so no fixture event exercises the difference between the old constant and the policy value.
+- **Synchronisation fraction.** With the provisional `syncFraction` of 0.67, two expanding series out of three (0.667) do **not** count as synchronised; three of four do. This follows the parameter as written. Whether two-thirds was meant needs an owner decision, and changing it needs a new definition version.
 - **Thresholds and allowlist.** All thresholds and the anomaly policy are provisional and need an owner decision. The cross-market allowlist is fixed to BTC/ETH/SOL USDT.
 - **External blockers.**
   - No trade source is rights-approved for collection, and no real data has been collected.

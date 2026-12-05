@@ -144,3 +144,47 @@ test("[review 4] xm_lead_lag carries deterministic per-series input provenance w
   assert.notEqual(c.observationHash, o.observationHash);
   assert.equal(c.identityHash, o.identityHash);
 });
+
+test("[review 4] xm_lead_lag: BTC/ETH and BTC/SOL accepted when eligible; missing counterpart is unavailable (never divergence or a result); off-grid timestamps refused", () => {
+  const sol = identity({ seriesRef: "sol", instrument: "SOLUSDT" });
+  const ra = leadLagReturns(at, 600, 0, "a");
+  const rb = leadLagReturns(at, 600, 1, "b");
+  assert.equal(crossMarketLeadLag(spot, eth, ra, rb, "1m", at, MIN).availability, "available", "BTC/ETH");
+  const bs = crossMarketLeadLag(spot, sol, ra, rb, "1m", at, MIN);
+  assert.equal(bs.availability, "available", "BTC/SOL");
+  assert.equal(bs.inputs.length, 2);
+  const missing = crossMarketLeadLag(spot, sol, ra, new Map(), "1m", at, MIN);
+  assert.equal(missing.availability, "insufficient_aligned_observations");
+  assert.equal(missing.values.alignedObservations, 0);
+  assert.deepEqual(missing.values.correlations, []);
+  assert.equal(missing.values.bestLag, null);
+  assert.equal(missing.inputs[1].count, 0, "the empty counterpart is recorded, not filled");
+  // Gaps are not filled: removing windows from B lowers the aligned count by exactly that many.
+  const gappy = new Map(rb);
+  for (let k = 0; k < 10; k += 1) gappy.delete(at - k * 7 * MIN);
+  assert.equal(crossMarketLeadLag(spot, eth, ra, gappy, "1m", at, MIN).values.alignedObservations, 490);
+  const offGrid = new Map(rb);
+  offGrid.set(at - 30_000, { ret: "0", barHash: "x" });
+  assert.throws(() => crossMarketLeadLag(spot, eth, ra, offGrid, "1m", at, MIN), /not aligned/);
+  assert.throws(() => crossMarketLeadLag(spot, eth, ra, rb, "1m", at + 1, MIN), /not aligned/);
+});
+
+test("[review 5] cross-market trade evidence: pair minTradeCount is the weaker series (null if either unknown); synchronised uses every contributing series", () => {
+  const a = engine(spot, 3, { trades: 400 }).rvol(at);
+  const bLow = engine(perp, 1, { trades: 7 }).rvol(at);
+  const bHigh = engine(perp, 1, { trades: 300 }).rvol(at);
+  assert.equal(a.values.tradeCount, 400);
+  assert.equal(crossMarketActivity(spot, perp, a, bHigh, "1m", at).values.minTradeCount, 300, "both above the minimum");
+  assert.equal(crossMarketActivity(spot, perp, a, bLow, "1m", at).values.minTradeCount, 7, "one series below the minimum");
+  const unknown = { ...bHigh, values: { ...bHigh.values, tradeCount: null } };
+  assert.equal(crossMarketActivity(spot, perp, a, unknown, "1m", at).values.minTradeCount, null, "missing trade evidence");
+  const sol = identity({ seriesRef: "sol", instrument: "SOLUSDT" });
+  // Three series expand with many trades; SOL qualifies (contributes) without expanding and has only 4 trades.
+  const sync = crossMarketSynchronized([
+    { series: spot, rvol: engine(spot, 3, { trades: 400 }).rvol(at) },
+    { series: eth, rvol: engine(eth, 3, { trades: 500 }).rvol(at) },
+    { series: bybit, rvol: engine(bybit, 3, { trades: 450 }).rvol(at) },
+    { series: sol, rvol: engine(sol, 1, { trades: 4 }).rvol(at) }], "1m", at);
+  assert.equal(sync.values.pattern, "synchronised");
+  assert.equal(sync.values.minTradeCount, 4, "insufficient evidence in any contributing series bounds the whole");
+});

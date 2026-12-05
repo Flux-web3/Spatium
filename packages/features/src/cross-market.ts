@@ -134,7 +134,8 @@ export function crossMarketSynchronized(entries: readonly { series: SeriesIdenti
   const pattern = fraction >= Number(d.parameters["syncFraction"]) && expanding.length >= 2 ? "synchronised" : expanding.length === 1 ? "isolated" : "none";
   return makeObservation({ definition: d, series, timeframe, openTimeMs, availability: "available", reasons: [],
     values: { qualified: qualified.length, expanding: expanding.length, pattern, expandingSeries: expanding.map(e => scopeKeyOf([e.series])).sort(), excluded,
-      minTradeCount: expanding.length === 0 ? null : minTrades(expanding.map(e => e.obs)) }, inputs, baseline: null });
+      // Trade evidence of EVERY contributing (qualified) series, not only the expanding ones: the weakest one bounds it.
+      minTradeCount: minTrades(qualified.map(e => e.obs)) }, inputs, baseline: null });
 }
 
 /**
@@ -158,6 +159,11 @@ export function crossMarketLeadLag(sa: SeriesIdentity, sb: SeriesIdentity, retur
   const maxLag = Number(d.parameters["maxLag"]);
   const look = Number(d.parameters["lookbackWindows"]);
   const series = [sa, sb];
+  // Timestamps must lie on one timeframe grid: an off-grid window is malformed input, never silently realigned or dropped.
+  if (!Number.isInteger(tfMs) || tfMs <= 0 || openTimeMs % tfMs !== 0) throw new RangeError("Lead/lag window " + openTimeMs + " is not aligned to the " + timeframe + " grid.");
+  for (const [label, m] of [["A", returnsA], ["B", returnsB]] as const) {
+    for (const t of m.keys()) if (t % tfMs !== 0) throw new RangeError("Lead/lag series " + label + " return at " + new Date(t).toISOString() + " is not aligned to the " + timeframe + " grid.");
+  }
   const empty = { alignedObservations: 0, alignedFirstOpenTimeMs: null, alignedLastOpenTimeMs: null, correlations: [], bestLag: null, claim: "none" };
   // Same pair, allowlist and data-class rules as the other cross-market features.
   const kind = pairKind(sa, sb);

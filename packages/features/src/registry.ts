@@ -240,7 +240,7 @@ export const FEATURE_DEFINITIONS: readonly FeatureDefinition[] = [
     featureId: "vie.xm_synchronized", version: "1", name: "Synchronised vs isolated activity across series", group: "cross_market",
     interpretation: "Across a set of separately computed series at one window: how many qualified series are expanding; synchronised (market-wide) vs isolated (single series). Lists qualified and excluded series with reasons. Raw turnover is never pooled.",
     formula: "qualified = series with vie.rvol available; expanding = rvol >= expansionRvol; synchronised if qualified >= minQualified and expanding/qualified >= syncFraction; isolated if expanding = 1 and qualified >= minQualified; none otherwise",
-    outputs: { qualified: "integer", expanding: "integer", pattern: "synchronised|isolated|none", expandingSeries: "string[]", excluded: "{series, reason}[]", minTradeCount: "integer|null (smallest current-window trade count among expanding series; null if any is unknown)" },
+    outputs: { qualified: "integer", expanding: "integer", pattern: "synchronised|isolated|none", expandingSeries: "string[]", excluded: "{series, reason}[]", minTradeCount: "integer|null (smallest current-window trade count among all qualified (contributing) series; null if any is unknown)" },
     units: "counts", inputKinds: ["trade_aggregate", "candle"], requiredFields: ["vie.rvol per series"], provenance: "as vie.xm_activity",
     applicability: { venues: VENUES, products: PRODUCTS, instruments: "allowlist_btc_eth_sol" }, timeframes: ALL_TF, window: "identical window open time",
     warmup: "vie.rvol per series", eligibility: ["qualified >= minQualified", "single data class"], missingData: "unavailable series are excluded with their reason, never counted as quiet",
