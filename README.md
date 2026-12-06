@@ -39,7 +39,7 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 
 ## Current implementation
 
-The functional stack (#7 ingestion → #10 research engine → #11 portfolio/reports/publication → #14 real-data qualification → #15 VIE-002 operational durability → #16 VIE-005 lifecycle integrity → #17 VIE-001 policy framework and S05 research readiness) was integrated into `main` on 2 December 2026. Integrated-main CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) passed. The system is **not deployed or operationally active**, and **no qualified real market data has been collected** (no provider source is approved for the intended use). See [implementation status](docs/IMPLEMENTATION-STATUS.md). The implementation includes a complete **read-only ingestion vertical slice**:
+The engineering stack through PR #17 was extended by Stage 7 PR #20 (VIE-006 volume intelligence, cross-market diagnostics and the research-only anomaly engine; migrations 011–012), now merged into `main` as `955d9f8`. Stage 7 PR-head CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744) passed; post-merge `main` CI [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) is pending at this snapshot. The system is **not deployed or operationally active**, and **no qualified real market data has been collected** (no provider source is approved for the intended use). See [implementation status](docs/IMPLEMENTATION-STATUS.md). The implementation includes a complete **read-only ingestion vertical slice**:
 
 - strict TypeScript domain contracts and exact decimal arithmetic (no floating point for financial values);
 - Binance aggregate-trade and Bybit V5 public-trade parsers (WebSocket and REST), RPI and block-trade classification;
@@ -58,7 +58,8 @@ The core research engine and its Phase 5/6 follow-ups (PRs #10, #16 and #17) pro
 - the VIE-S05 Donchian ensemble as a price-only research candidate, plus its pre-registered experiment registry and research-readiness diagnostics (fixture outputs are not real-market evidence);
 - deterministic replay with explicit costs and walk-forward evaluation;
 - a per-signal SHADOW / SIMULATED ledger with metrics;
-- a forward-shadow research worker mode.
+- a forward-shadow research worker mode;
+- VIE-006 Stage 7: 17 versioned volume/flow feature definitions, cross-market diagnostics and a 15-class research-only anomaly taxonomy, with exact-decimal aggregation, append-only persistence and replay safeguards. All thresholds remain provisional and fixtures are not market evidence.
 
 The merged implementation has been tested with mocked exchange data, synthetic fixtures and PostgreSQL 17 integration tests. It has **not** been verified against live exchange connectivity or qualified real market history, deployed, or operated. No strategy has been validated. The Telegram adapter is implemented but disabled by default; no notification has been sent. See [Implementation status](docs/IMPLEMENTATION-STATUS.md), [Ingestion pipeline](docs/INGESTION-PIPELINE.md) and the [Operations runbook](docs/OPERATIONS.md).
 
