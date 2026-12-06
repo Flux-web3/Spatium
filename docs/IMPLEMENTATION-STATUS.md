@@ -5,7 +5,7 @@
 **Current `main` HEAD:** `955d9f832984a9815daa946d7ead610dd9ad07b4` (Stage 7 merge)  
 **Phase 6 implementation commit:** `ab740a075e82b2fa780cf3effc9d438f2d73078d`  
 **Stage 7 PR:** [#20](https://github.com/Flux-web3/VIE-MAVI/pull/20) — merged; PR-head CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744) passed  
-**Post-merge `main` CI:** [run 47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) — in progress at this snapshot
+**Post-merge `main` CI:** [run 47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) — passed on merge commit `955d9f8`
 
 SPATIUM is an independent crypto-only market-intelligence and informational-signal product. VIE is its Volume Intelligence Engine. Supported markets are crypto Spot and linear perpetuals only. SPATIUM is separate from FortaFlow. Repository and package identifiers containing `VIE-MAVI` remain for technical compatibility.
 
@@ -22,9 +22,9 @@ The functional engineering stack was integrated into `main` on 2 December 2026 u
 | [#15](https://github.com/Flux-web3/VIE-MAVI/pull/15) | Transactional outbox, disabled Telegram adapter, retention governance, encrypted backups and restore verification | `be1ac1e4c306f756c48a6b1b2c3057df7820d913` | [46831416491](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46831416491) — success |
 | [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) | VIE-005 lifecycle integrity, complete issuance fingerprint, series identity and migration 008 enforcement | `0b42d32ba26de442e53857108196db2ae706c95f` | PR CI [46835617968](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46835617968) — success |
 | [#17](https://github.com/Flux-web3/VIE-MAVI/pull/17) | VIE-001 hashed baseline policy framework and S05 research readiness; migrations 009–010 | `ab740a075e82b2fa780cf3effc9d438f2d73078d` | Integrated-main CI [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) — success |
-| [#20](https://github.com/Flux-web3/VIE-MAVI/pull/20) | VIE-006 Stage 7: volume/flow features, cross-market diagnostics and anomaly engine; migrations 011–012 | `955d9f832984a9815daa946d7ead610dd9ad07b4` | PR-head CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744) — success; post-merge CI pending |
+| [#20](https://github.com/Flux-web3/VIE-MAVI/pull/20) | VIE-006 Stage 7: volume/flow features, cross-market diagnostics and anomaly engine; migrations 011–012 | `955d9f832984a9815daa946d7ead610dd9ad07b4` | PR-head CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744) — success; post-merge CI [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed |
 
-Phase 6 `main` passed integrated CI [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) on `ab740a0`, covering migrations 001–010. Stage 7 PR head `8c5d996` passed CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744), including 291/291 unit tests, migrations 001–012, PostgreSQL 17 integration (61/61), safe-mode/container checks and disabled publication. The merge commit is `955d9f8`; its push-triggered `main` CI [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) remains in progress at this snapshot.
+Phase 6 `main` passed integrated CI [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) on `ab740a0`, covering migrations 001–010. Stage 7 PR head `8c5d996` passed CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744), including 291/291 unit tests, migrations 001–012, PostgreSQL 17 integration (61/61), safe-mode/container checks and disabled publication. The merge commit is `955d9f8`; its push-triggered `main` CI [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed on merge commit `955d9f8`.
 
 ### Phase 5, Phase 6 and Stage 7 follow-up PRs — merged
 
@@ -94,7 +94,7 @@ PR [#9](https://github.com/Flux-web3/VIE-MAVI/pull/9) is a separate documentatio
 
 ## Migration state
 
-Migrations **001–012 are present in `main`** after PR #20 merged as `955d9f8`. Migrations 011 (`011_trade_flow_breakdown`) and 012 (`012_vie_feature_store`) add exact aggressor-side breakdowns, a versioned feature registry and observation store, provisional-only anomaly policies, anomaly events/history/evidence and database-enforced append-only integrity. Full migration validation 001–012 and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow is still in progress at this snapshot. Migration down scripts are destructive and intended for disposable validation databases, not production rollback.
+Migrations **001–012 are present in `main`** after PR #20 merged as `955d9f8`. Migrations 011 (`011_trade_flow_breakdown`) and 012 (`012_vie_feature_store`) add exact aggressor-side breakdowns, a versioned feature registry and observation store, provisional-only anomaly policies, anomaly events/history/evidence and database-enforced append-only integrity. Full migration validation 001–012 and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed. Migration down scripts are destructive and intended for disposable validation databases, not production rollback.
 
 ## Status vocabulary
 
