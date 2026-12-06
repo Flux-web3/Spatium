@@ -3,7 +3,7 @@
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 
-**Status (7 December 2026):** Migrations 001–012 are integrated into `main` through PRs #7, #10, #11, #14, #15, #16, #17 and #20. Stage 7 PR #20 merged as `955d9f832984a9815daa946d7ead610dd9ad07b4`; PR-head CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744) passed. Post-merge `main` CI [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) is pending at this snapshot. No production database exists and nothing is deployed.
+**Status (7 December 2026):** Migrations 001–012 are integrated into `main` through PRs #7, #10, #11, #14, #15, #16, #17 and #20. Stage 7 PR #20 merged as `955d9f832984a9815daa946d7ead610dd9ad07b4`; PR-head CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744) passed. Post-merge `main` CI [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed on merge commit `955d9f8`. No production database exists and nothing is deployed.
 
 ## Scope
 
@@ -248,7 +248,7 @@ Merged via PR #20 on 7 December 2026 (`955d9f8`); not deployed. Adds immutable, 
 
 The registry contains 17 feature definitions. The anomaly taxonomy has 14 market classes plus a separate data-quality class. Notification state is constrained to `suppressed_research_only`. Approved policies and definitions are rejected until a verifiable, immutable approval-evidence model exists. All Stage 7 thresholds remain provisional.
 
-Migration validation 001–012, direct-SQL enforcement smokes and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow is pending at this documentation snapshot.
+Migration validation 001–012, direct-SQL enforcement smokes and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed.
 
 ## Still outstanding
 
