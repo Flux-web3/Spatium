@@ -2,7 +2,7 @@
 
 **Snapshot:** 7 December 2026  
 **Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)  
-**Current `main` HEAD:** `955d9f832984a9815daa946d7ead610dd9ad07b4` (Stage 7 merge)  
+**Stage 7 integration commit:** `955d9f832984a9815daa946d7ead610dd9ad07b4` (PR #20 merge)  
 **Phase 6 implementation commit:** `ab740a075e82b2fa780cf3effc9d438f2d73078d`  
 **Stage 7 PR:** [#20](https://github.com/Flux-web3/VIE-MAVI/pull/20) — merged; PR-head CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744) passed  
 **Post-merge `main` CI:** [run 47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) — passed on merge commit `955d9f8`
