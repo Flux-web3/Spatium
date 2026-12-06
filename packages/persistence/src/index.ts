@@ -28,3 +28,6 @@ export type { BackupJob } from "./governance-repository.js";
 export { BaselinePolicyRepository, BaselineConflictError } from "./baseline-policy-repository.js";
 export { ExperimentRepository, ExperimentConflictError } from "./experiment-repository.js";
 export type { ExperimentManifestLike } from "./experiment-repository.js";
+export { FeatureRepository, AnomalyRepository, FeatureConflictError } from "./feature-repository.js";
+export { AggregateReader } from "./aggregate-reader.js";
+export type { MappingSeriesInfo } from "./aggregate-reader.js";

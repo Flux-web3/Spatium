@@ -58,11 +58,11 @@ async function issueOne(signals, record, overrides = {}) {
 const entry = { type: "entry_filled", eventId: "e1", sequence: 1, occurredAtMs: T0 + DAY + 60_000, sourceCandleOpenTimeMs: T0 + DAY, referencePrice: "101", fillPrice: "101" };
 const adjust = (seq, prev, next, day) => ({ type: "stop_adjusted", eventId: "a" + seq, sequence: seq, occurredAtMs: T0 + (day + 1) * DAY + 60_000, sourceCandleOpenTimeMs: T0 + day * DAY, previousStop: prev, newStop: next, reason: "trail", rule: "s05-v1:stop", referencePrice: "120" });
 
-test("migrations 001-010 apply through the runner and validate", async () => {
+test("migrations 001-011 apply through the runner and validate", async () => {
   await fresh();
   const status = await validateSchema(db, await loadMigrationFiles(MIGRATIONS));
   assert.equal(status.status, "ok");
-  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments"]);
+  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store"]);
 });
 
 test("issuance (including the initial stop) is immutable in the database; signals are never deleted", async () => {

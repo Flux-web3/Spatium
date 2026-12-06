@@ -78,7 +78,7 @@ async function activeSpotMapping(registry, { symbol = "BTCUSDT", now = Date.now(
 }
 
 test("migration runner applies all migrations, is idempotent and detects edited migrations", async () => {
-  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments"];
+  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store"];
   const report = await freshSchema();
   assert.deepEqual(report.applied, all);
   const again = await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
@@ -264,6 +264,34 @@ test("aggregate sink: exact numerics, idempotent replay, conflict, upgrade, chec
   const late = await db.query("SELECT coverage_state, quality_status, late_event_count, quality_reasons FROM vie.market_aggregates_1m WHERE mapping_id = $1 AND window_start = $2", [mapping.mappingId, new Date(W0)]);
   assert.deepEqual(late.rows[0], { coverage_state: "incomplete", quality_status: "degraded", late_event_count: 1, quality_reasons: ["late_event_after_finalization"] });
   assert.equal((await checkpointRow(mapping.mappingId)).last_finalized_window_end.getTime(), W0 + 3 * MIN);
+});
+
+test("migration 011: aggressor breakdown persists exactly, replays idempotently, legacy rows are not conflicts, and the database enforces reconciliation", async () => {
+  await freshSchema();
+  const registry = new RegistryRepository(db);
+  const mapping = await activeSpotMapping(registry);
+  const sink = new PostgresAggregateSink(db);
+  const partial = {
+    quoteTurnover: "350.75", tradeCount: 3, takerBuyQuoteTurnover: null, takerSellQuoteTurnover: null, coverageState: "degraded", qualityReasons: ["aggressor_partially_unknown"],
+    aggressorClassificationStatus: "partial", aggressorBuyQuoteTurnover: "200", aggressorSellQuoteTurnover: "101", aggressorUnknownQuoteTurnover: "49.75",
+    aggressorBuyTradeCount: 1, aggressorSellTradeCount: 1, aggressorUnknownTradeCount: 1, duplicateEventCount: 2
+  };
+  assert.equal(await sink.commitWindow(commitFor(mapping.mappingId, partial)), "inserted");
+  const row = (await db.query(`SELECT aggressor_classification_status s, aggressor_buy_quote_turnover::text b, aggressor_sell_quote_turnover::text se,
+    aggressor_unknown_quote_turnover::text u, duplicate_event_count d, taker_buy_quote_turnover tb FROM vie.market_aggregates_1m`)).rows[0];
+  assert.deepEqual(row, { s: "partial", b: "200", se: "101", u: "49.75", d: 2, tb: null });
+  assert.equal(await sink.commitWindow(commitFor(mapping.mappingId, { ...partial, duplicateEventCount: 7 })), "identical_replay", "duplicate count is a capture statistic, not identity");
+  await assert.rejects(() => sink.commitWindow(commitFor(mapping.mappingId, { ...partial, aggressorUnknownQuoteTurnover: "49.7", aggressorBuyQuoteTurnover: "200.05" })), AggregateConflictError);
+  // Database reconciliation: buy + sell + unknown must equal quote turnover; known sides are never silently allocated.
+  await assert.rejects(() => db.query("UPDATE vie.market_aggregates_1m SET aggressor_unknown_quote_turnover = 0"), /check constraint/);
+  await assert.rejects(() => db.query("UPDATE vie.market_aggregates_1m SET aggressor_classification_status = 'complete'"), /check constraint/);
+  // A row written before 011 (status NULL) replays without conflict.
+  const legacy = commitFor(mapping.mappingId, { windowStartMs: W0 + MIN, windowEndMs: W0 + 2 * MIN });
+  assert.equal(await sink.commitWindow(legacy), "inserted");
+  assert.equal((await db.query("SELECT aggressor_classification_status s FROM vie.market_aggregates_1m WHERE window_start = $1", [new Date(W0 + MIN)])).rows[0].s, null);
+  assert.equal(await sink.commitWindow(commitFor(mapping.mappingId, { windowStartMs: W0 + MIN, windowEndMs: W0 + 2 * MIN,
+    aggressorClassificationStatus: "complete", aggressorBuyQuoteTurnover: legacy.aggregate.takerBuyQuoteTurnover, aggressorSellQuoteTurnover: "0", aggressorUnknownQuoteTurnover: "0",
+    aggressorBuyTradeCount: 3, aggressorSellTradeCount: 0, aggressorUnknownTradeCount: 0, duplicateEventCount: 0 })), "identical_replay");
 });
 
 test("aggregates cannot be written for a mapping that never passed approval", async () => {
