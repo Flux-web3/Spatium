@@ -3,7 +3,7 @@
 **Product:** SPATIUM is an independent crypto-only market-intelligence and signal product. VIE is its Volume Intelligence Engine. The only supported asset classes are crypto Spot and linear perpetual markets; FX, metals, commodities, equities and other non-crypto markets are out of scope. SPATIUM is separate from FortaFlow.
 
 
-**Status (2 December 2026):** Migrations 001–010 and their associated repository, lifecycle, baseline-policy and research-readiness layers are integrated into `main` through PRs #7, #10, #11, #14, #15, #16 and #17. PR #16 merged as `0b42d32`; PR #17 merged as `ab740a0`. Integrated-main CI run [46882704375](https://github.com/Flux-web3/VIE-MAVI/actions/runs/46882704375) passed, including migration validation and PostgreSQL 17 integration/restart tests. No production database exists and nothing is deployed.
+**Status (7 December 2026):** Migrations 001–012 are integrated into `main` through PRs #7, #10, #11, #14, #15, #16, #17 and #20. Stage 7 PR #20 merged as `955d9f832984a9815daa946d7ead610dd9ad07b4`; PR-head CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744) passed. Post-merge `main` CI [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) is pending at this snapshot. No production database exists and nothing is deployed.
 
 ## Scope
 
@@ -11,10 +11,10 @@ This schema supports SPATIUM's independent, private crypto VIE only. No non-cryp
 
 ## Migrations
 
-- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting`, `006_market_data_qualification`, `007_operational_durability`, `008_signal_lifecycle_integrity`, `009_baseline_policy_framework`, `010_s05_research_experiments` (`db/migrations/*.up.sql`)
+- Up: `001_initial`, `002_rpi_reporting`, `003_ingestion_runtime`, `004_research_engine`, `005_portfolio_reporting`, `006_market_data_qualification`, `007_operational_durability`, `008_signal_lifecycle_integrity`, `009_baseline_policy_framework`, `010_s05_research_experiments`, `011_trade_flow_breakdown`, `012_vie_feature_store` (`db/migrations/*.up.sql`)
 - Down: reverse order (lossy; disposable databases only)
 - Application runner: `node apps/worker/dist/admin.js migrate` (advisory lock, one transaction per migration, SHA-256 checksums recorded and verified); the worker validates versions/checksums at startup and never migrates implicitly
-- Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`, `smoke_007.sql`, `smoke_008.sql`, `smoke_009.sql` and `smoke_010.sql`; runner `test/postgres/validate-migrations.sh`
+- Smoke fixtures: `test/postgres/smoke.sql`, `smoke_003.sql`, `smoke_005.sql`, `smoke_006.sql`, `smoke_007.sql`, `smoke_008.sql`, `smoke_009.sql`, `smoke_010.sql`, `smoke_011.sql` and `smoke_012.sql`; runner `test/postgres/validate-migrations.sh`
 - Integration tests: `test/integration/*.integration.mjs` (ingestion, lifecycle integrity, baseline/research readiness, forward shadow, portfolio and research CLI) via `test/postgres/run-integration.sh`
 - Namespace: `vie`
 
@@ -237,6 +237,18 @@ Merged into `main` via PR #17 (`ab740a0`) on 2 December 2026; not deployed. Desi
 | `research_experiment_results` | Append-only results, contiguous `run_seq`. Fixture or synthetic data ⇔ `fixture_not_evidence`. A completed result needs a data snapshot hash. A `final_oos` experiment accepts at most one completed result (`guard_experiment_result`), alongside the existing `protocol_oos_evaluations`. |
 
 **Down (disposable databases):** drops both tables.
+
+## Migration 011: exact aggressor breakdown
+
+Merged via PR #20 on 7 December 2026 (`955d9f8`); not deployed. Adds exact buy, sell and unknown quote-turnover and trade-count components plus duplicate-event counts to one-minute trade-derived aggregates. Its two-valued database constraint enforces non-NULL components, exact turnover/count reconciliation, complete-versus-partial semantics and legacy taker-column consistency. A zero-turnover unknown trade remains unknown. Pre-011 rows retain a NULL classification status and are never inferred to contain zero flow.
+
+## Migration 012: VIE-006 feature and anomaly store
+
+Merged via PR #20 on 7 December 2026 (`955d9f8`); not deployed. Adds immutable, hashed feature definitions; append-only, content-addressed feature observations; provisional-only anomaly policies; immutable anomaly detection records; append-only lifecycle history; trigger-maintained state projections; and evidence references linking events to their supporting observations.
+
+The registry contains 17 feature definitions. The anomaly taxonomy has 14 market classes plus a separate data-quality class. Notification state is constrained to `suppressed_research_only`. Approved policies and definitions are rejected until a verifiable, immutable approval-evidence model exists. All Stage 7 thresholds remain provisional.
+
+Migration validation 001–012, direct-SQL enforcement smokes and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow is pending at this documentation snapshot.
 
 ## Still outstanding
 
