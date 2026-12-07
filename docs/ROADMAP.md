@@ -45,7 +45,9 @@ The full bot and Mini App are explicitly **not** implemented in Stage 8. Trackin
 
 **Goal:** the Telegram bot, Mini App, shared backend, access control and subscription system, built against the Stage 8 contract.
 
-**Exit:** gates 7 and 8 at `operationally_verified`, with every acceptance criterion `AC-*` in the contract met.
+**Commercial terms to implement (disabled until owner authorization):** monthly 3,000 Stars; quarterly 2,500 Stars/month billed 7,500 upfront for 3 months; annual 2,000 Stars/month billed 24,000 upfront for 12 months. New users receive either a 14-day trial followed by 25% off their first monthly purchase (2,250 Stars), or may waive the trial for 50% off their first monthly purchase (1,500 Stars). Offers are mutually exclusive, non-stackable and monthly-plan-only. Telegram recurring billing is 30-day only; quarterly/yearly plans use one-time invoices and manual renewal.
+
+**Exit:** gates 7 and 8 at `operationally_verified`, with every acceptance criterion `AC-*` in the contract met, including trial, promotion, pricing, invoice and entitlement tests.
 
 **Release:** requires all nine gates green on real database evidence, and owner authorization of deployment, Telegram delivery and publication. Payments are optional and stay disabled until separately authorized.
 
