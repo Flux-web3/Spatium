@@ -1,0 +1,2509 @@
+{
+  "schema": "spatium-product-contract-v1",
+  "contractId": "spatium-telegram-product",
+  "version": "2026-12-07.3",
+  "status": "proposed",
+  "approval": null,
+  "scope": {
+    "markets": [
+      "crypto spot",
+      "crypto linear perpetual"
+    ],
+    "venues": [
+      "binance",
+      "bybit"
+    ],
+    "tradeMonitoring": "SPATIUM-generated signals and their evidence-backed hypothetical outcomes only",
+    "excluded": [
+      "private exchange-account connections",
+      "personal position synchronization",
+      "order execution",
+      "withdrawals",
+      "non-crypto instruments",
+      "prediction markets"
+    ]
+  },
+  "telegram": {
+    "verifiedAgainst": {
+      "botApiVersion": "10.5",
+      "botApiVersionDate": "2026-11-22",
+      "checkedOn": "2026-12-07",
+      "sources": [
+        "https://core.telegram.org/bots/webapps",
+        "https://core.telegram.org/bots/payments-stars",
+        "https://core.telegram.org/bots/api",
+        "https://core.telegram.org/bots/faq"
+      ]
+    },
+    "initData": {
+      "validation": "hmac-sha256-webappdata",
+      "secretKey": "HMAC_SHA256(key=\"WebAppData\", message=bot_token)",
+      "dataCheckString": "all received fields except hash, sorted by key, key=value joined by LF",
+      "comparison": "constant_time_hex",
+      "sessionMaxAgeSeconds": 300,
+      "stepUpMaxAgeSeconds": 300,
+      "futureSkewSeconds": 30,
+      "requireUser": true,
+      "rejectBots": true,
+      "trustInitDataUnsafe": false,
+      "ed25519ThirdParty": {
+        "used": false,
+        "productionPublicKeyHex": "e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d",
+        "testPublicKeyHex": "40055058a4ee38156a06562e52eece92a771bcd8346a8c4615cb7376eddf72ec"
+      }
+    },
+    "webhook": {
+      "secretHeader": "X-Telegram-Bot-Api-Secret-Token",
+      "idempotencyKey": "update_id"
+    },
+    "sendLimits": {
+      "perChatPerSecond": 1,
+      "perGroupPerMinute": 20,
+      "broadcastPerSecond": 30
+    },
+    "launch": [
+      "menu_button",
+      "main_mini_app",
+      "startapp_direct_link",
+      "inline_button"
+    ]
+  },
+  "session": {
+    "tokenBytes": 32,
+    "storage": "sha256_hash_only",
+    "idleTtlSeconds": 3600,
+    "absoluteTtlSeconds": 43200,
+    "clientStorage": "memory_only"
+  },
+  "rateLimits": {
+    "auth": {
+      "perMinute": 10,
+      "key": "ip+telegram_user"
+    },
+    "read": {
+      "perMinute": 120,
+      "key": "user"
+    },
+    "write": {
+      "perMinute": 30,
+      "key": "user"
+    },
+    "admin": {
+      "perMinute": 30,
+      "key": "user"
+    },
+    "webhook": {
+      "perMinute": 1200,
+      "key": "global"
+    }
+  },
+  "roles": [
+    {
+      "id": "anonymous",
+      "description": "No validated Telegram identity. May reach health and the session endpoint only."
+    },
+    {
+      "id": "user",
+      "description": "Validated Telegram user with an active, non-suspended account."
+    },
+    {
+      "id": "support",
+      "description": "Operator who can read user records, entitlements and delivery state; no grants, no payments."
+    },
+    {
+      "id": "admin",
+      "description": "Operator who can grant, suspend, reinstate and revoke access; every action is audited and needs a fresh Telegram authentication."
+    },
+    {
+      "id": "owner",
+      "description": "Product owner. Admin rights plus release authorizations, which are recorded outside the app."
+    }
+  ],
+  "tiers": [
+    {
+      "id": "free",
+      "paid": false,
+      "description": "Default tier for every active user. Delayed active signals, history, reports and settings."
+    },
+    {
+      "id": "pro",
+      "paid": true,
+      "description": "Paid tier (or admin grant). Real-time active signals, lifecycle alerts and breakdowns."
+    }
+  ],
+  "features": [
+    {
+      "id": "market.overview.view",
+      "description": "Market overview of approved, publishable instruments",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "market.publication.enabled"
+      ],
+      "dataGate": "publication_rights"
+    },
+    {
+      "id": "signals.history.view",
+      "description": "Resolved SPATIUM signals and their evidence-backed hypothetical outcomes",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "signals.publication.enabled"
+      ],
+      "dataGate": "publication_rights"
+    },
+    {
+      "id": "signals.active.view",
+      "description": "Active (non-terminal) SPATIUM signals in real time",
+      "defaultEnabled": false,
+      "tiers": [
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "signals.publication.enabled"
+      ],
+      "dataGate": "publication_rights"
+    },
+    {
+      "id": "signals.active.delayed_view",
+      "description": "Active SPATIUM signals after the configured publication delay",
+      "defaultEnabled": false,
+      "tiers": [
+        "free"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "signals.publication.enabled"
+      ],
+      "dataGate": "publication_rights"
+    },
+    {
+      "id": "signals.detail.view",
+      "description": "Signal detail: entry zone, stop, targets, invalidation, status and evidence",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "signals.publication.enabled"
+      ],
+      "dataGate": "publication_rights"
+    },
+    {
+      "id": "signals.lifecycle.view",
+      "description": "Lifecycle timeline of a signal (typed VIE-005 events)",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "signals.publication.enabled"
+      ],
+      "dataGate": "publication_rights"
+    },
+    {
+      "id": "alerts.signal_lifecycle",
+      "description": "Telegram alerts for signal confirmation, modification, invalidation and resolution",
+      "defaultEnabled": false,
+      "tiers": [
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "signals.publication.enabled",
+        "telegram.delivery.enabled"
+      ],
+      "dataGate": "publication_rights"
+    },
+    {
+      "id": "alerts.reports",
+      "description": "Telegram notification when a period report is published",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "performance.publication.enabled",
+        "telegram.delivery.enabled"
+      ],
+      "dataGate": "none"
+    },
+    {
+      "id": "analytics.performance.view",
+      "description": "Shadow/simulated performance summary with the mandatory label",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "performance.publication.enabled"
+      ],
+      "dataGate": "none"
+    },
+    {
+      "id": "analytics.breakdown.view",
+      "description": "Performance breakdowns by strategy, instrument, venue and product",
+      "defaultEnabled": false,
+      "tiers": [
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "performance.publication.enabled"
+      ],
+      "dataGate": "none"
+    },
+    {
+      "id": "reports.view",
+      "description": "Daily, ISO-week, monthly, quarterly and yearly report snapshots",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "performance.publication.enabled"
+      ],
+      "dataGate": "none"
+    },
+    {
+      "id": "methodology.view",
+      "description": "Methodology, data-quality and limitation disclosures",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled"
+      ],
+      "dataGate": "none"
+    },
+    {
+      "id": "watchlists.manage",
+      "description": "Create and edit personal watchlists of approved instruments",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled"
+      ],
+      "dataGate": "none"
+    },
+    {
+      "id": "preferences.manage",
+      "description": "Notification and display preferences",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled"
+      ],
+      "dataGate": "none"
+    },
+    {
+      "id": "access.view",
+      "description": "Own tier, subscription state, dates and grant history",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled"
+      ],
+      "dataGate": "none"
+    },
+    {
+      "id": "payments.purchase",
+      "description": "Create a Telegram Stars invoice for a paid plan",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "payments.enabled"
+      ],
+      "dataGate": "none"
+    }
+  ],
+  "flags": [
+    {
+      "id": "product.enabled",
+      "default": false,
+      "description": "Master switch for the bot and Mini App. Off: every app endpoint except health returns service_disabled; the bot answers with a static notice.",
+      "authorization": "deployment"
+    },
+    {
+      "id": "registration.open",
+      "default": false,
+      "description": "New Telegram users may create accounts. Off: only users pre-granted by an admin can sign in.",
+      "authorization": "deployment"
+    },
+    {
+      "id": "market.publication.enabled",
+      "default": false,
+      "description": "Market data may be shown to users (still subject to per-instrument publication rights).",
+      "authorization": "publication"
+    },
+    {
+      "id": "signals.publication.enabled",
+      "default": false,
+      "description": "SPATIUM signals may be shown or alerted to users (requires an approved strategy and rights).",
+      "authorization": "publication"
+    },
+    {
+      "id": "performance.publication.enabled",
+      "default": false,
+      "description": "Shadow performance and reports may be shown (requires the approved benchmark policy, issue #6).",
+      "authorization": "publication"
+    },
+    {
+      "id": "telegram.delivery.enabled",
+      "default": false,
+      "description": "Outbound Telegram messages may be sent (mirrors SPATIUM_TELEGRAM_ENABLED=true and SPATIUM_TELEGRAM_DRY_RUN=false).",
+      "authorization": "telegram_delivery"
+    },
+    {
+      "id": "payments.enabled",
+      "default": false,
+      "description": "Telegram Stars invoices may be created and pre-checkout queries approved. Off: no invoice is created and every pre-checkout query is declined.",
+      "authorization": "payments"
+    },
+    {
+      "id": "commercial.automation.enabled",
+      "default": false,
+      "authorization": "payments",
+      "description": "Automatic trials, promotional offers and commercial notifications. Shares the payments (commercial activation) authorization; stays off until the owner authorizes commercial activation."
+    }
+  ],
+  "subscription": {
+    "states": [
+      "none",
+      "pending_payment",
+      "active",
+      "cancelled",
+      "expired",
+      "refunded",
+      "suspended",
+      "revoked"
+    ],
+    "terminal": [
+      "expired",
+      "refunded",
+      "revoked"
+    ],
+    "grantSources": [
+      "telegram_stars_subscription",
+      "admin_grant",
+      "promotional_grant"
+    ],
+    "transitions": [
+      {
+        "from": "none",
+        "to": "pending_payment",
+        "trigger": "invoice_created"
+      },
+      {
+        "from": "pending_payment",
+        "to": "none",
+        "trigger": "invoice_expired_or_declined"
+      },
+      {
+        "from": "pending_payment",
+        "to": "active",
+        "trigger": "successful_payment_verified"
+      },
+      {
+        "from": "none",
+        "to": "active",
+        "trigger": "admin_grant"
+      },
+      {
+        "from": "active",
+        "to": "active",
+        "trigger": "renewal_payment_verified"
+      },
+      {
+        "from": "active",
+        "to": "cancelled",
+        "trigger": "renewal_cancelled"
+      },
+      {
+        "from": "cancelled",
+        "to": "active",
+        "trigger": "renewal_reenabled"
+      },
+      {
+        "from": "active",
+        "to": "expired",
+        "trigger": "period_end_reached"
+      },
+      {
+        "from": "cancelled",
+        "to": "expired",
+        "trigger": "period_end_reached"
+      },
+      {
+        "from": "active",
+        "to": "refunded",
+        "trigger": "refund_recorded"
+      },
+      {
+        "from": "cancelled",
+        "to": "refunded",
+        "trigger": "refund_recorded"
+      },
+      {
+        "from": "active",
+        "to": "suspended",
+        "trigger": "admin_suspend"
+      },
+      {
+        "from": "cancelled",
+        "to": "suspended",
+        "trigger": "admin_suspend"
+      },
+      {
+        "from": "suspended",
+        "to": "active",
+        "trigger": "admin_reinstate"
+      },
+      {
+        "from": "active",
+        "to": "revoked",
+        "trigger": "admin_revoke"
+      },
+      {
+        "from": "cancelled",
+        "to": "revoked",
+        "trigger": "admin_revoke"
+      },
+      {
+        "from": "suspended",
+        "to": "revoked",
+        "trigger": "admin_revoke"
+      }
+    ],
+    "gracePeriodSeconds": 0,
+    "entitledStates": [
+      "active",
+      "cancelled"
+    ],
+    "commercialTerms": {
+      "status": "proposed",
+      "authorization": null,
+      "currency": "XTR",
+      "pricingBasis": "per_month_rate",
+      "telegramLimits": {
+        "recurringPeriodSeconds": 2592000,
+        "recurringMaxStars": 10000,
+        "recurringSinglePrice": true,
+        "oneTimeInvoiceMaxStars": null,
+        "source": "Bot API 10.5 reference (createInvoiceLink: subscription_period must be 2592000, subscription price <= 10000, exactly one LabeledPrice for XTR); no one-time XTR invoice maximum is stated",
+        "checkedOn": "2026-12-07"
+      },
+      "plans": [
+        {
+          "id": "monthly",
+          "billingMonths": 1,
+          "monthlyRateStars": 3000,
+          "totalStars": 3000,
+          "delivery": "recurring_subscription",
+          "subscriptionPeriodSeconds": 2592000,
+          "entitlement": {
+            "unit": "seconds",
+            "amount": 2592000
+          },
+          "renewal": "telegram_recurring_30_day",
+          "telegramAcceptance": "documented_limits_respected",
+          "verificationEvidence": null
+        },
+        {
+          "id": "quarterly",
+          "billingMonths": 3,
+          "monthlyRateStars": 2500,
+          "totalStars": 7500,
+          "delivery": "one_time_invoice",
+          "subscriptionPeriodSeconds": null,
+          "entitlement": {
+            "unit": "utc_calendar_months",
+            "amount": 3
+          },
+          "renewal": "manual_one_time_invoice",
+          "telegramAcceptance": "within_documented_stars_limits",
+          "verificationEvidence": null
+        },
+        {
+          "id": "annual",
+          "billingMonths": 12,
+          "monthlyRateStars": 2000,
+          "totalStars": 24000,
+          "delivery": "one_time_invoice",
+          "subscriptionPeriodSeconds": null,
+          "entitlement": {
+            "unit": "utc_calendar_months",
+            "amount": 12
+          },
+          "renewal": "manual_one_time_invoice",
+          "telegramAcceptance": "unverified_pending_test_environment",
+          "verificationEvidence": null
+        }
+      ],
+      "offers": {
+        "appliesToPlans": [
+          "monthly"
+        ],
+        "oneRoutePerTelegramUser": true,
+        "routeSelectionFinal": true,
+        "stacking": "not_allowed",
+        "repeatEligibility": "none: no re-entry after cancellation, refund, revocation or account recreation (keyed by Telegram user id)",
+        "routes": [
+          {
+            "id": "trial_path",
+            "trialDays": 14,
+            "firstMonthlyDiscountPercent": 25,
+            "firstMonthlyPriceStars": 2250,
+            "eligibility": "trial expired, no prior paid subscription, first monthly purchase not yet made"
+          },
+          {
+            "id": "no_trial_path",
+            "trialDays": 0,
+            "firstMonthlyDiscountPercent": 50,
+            "firstMonthlyPriceStars": 1500,
+            "eligibility": "new user who has never started a trial and waives it; no prior paid subscription"
+          }
+        ],
+        "firstMonthDelivery": {
+          "type": "one_time_invoice",
+          "entitlement": {
+            "unit": "seconds",
+            "amount": 2592000
+          },
+          "followUp": {
+            "plan": "monthly",
+            "type": "recurring_subscription",
+            "priceStars": 3000,
+            "requiresSecondPurchase": true
+          },
+          "disclosure": "Introductory price covers the first 30 days only and is a one-time purchase. It does not renew. To continue after 30 days you must make a second purchase: the 3,000 Stars monthly subscription, which renews every 30 days until cancelled.",
+          "disclosureRequiredBeforeInvoice": true
+        }
+      },
+      "trial": {
+        "grantKind": "trial",
+        "tier": "pro",
+        "durationSeconds": 1209600,
+        "states": [
+          "eligible",
+          "active",
+          "expired",
+          "waived",
+          "revoked",
+          "ineligible"
+        ],
+        "terminal": [
+          "expired",
+          "waived",
+          "revoked",
+          "ineligible"
+        ],
+        "transitions": [
+          {
+            "from": "eligible",
+            "to": "active",
+            "trigger": "trial_started"
+          },
+          {
+            "from": "eligible",
+            "to": "waived",
+            "trigger": "no_trial_route_selected"
+          },
+          {
+            "from": "eligible",
+            "to": "ineligible",
+            "trigger": "paid_subscription_without_trial"
+          },
+          {
+            "from": "active",
+            "to": "expired",
+            "trigger": "trial_period_end_reached"
+          },
+          {
+            "from": "active",
+            "to": "revoked",
+            "trigger": "admin_revoke"
+          }
+        ],
+        "eligibility": "at most one trial per Telegram user id, ever; only from state eligible (no prior trial, promotional route or paid subscription)",
+        "expiry": "half-open interval [startedAt, startedAt + durationSeconds); access denied at the end instant; no grace",
+        "automaticActivation": false,
+        "requiresFlags": [
+          "product.enabled",
+          "commercial.automation.enabled"
+        ],
+        "audit": "every trial transition writes an append-only audit row in the same transaction"
+      },
+      "notes": [
+        "All plan rates are per month; quarterly and annual totals are billed upfront as one-time invoices with manual renewal.",
+        "Introductory first-month prices are one-time invoices; continuing requires a separate 3,000 Stars recurring subscription purchase (disclosed before the invoice).",
+        "The annual 24,000 Stars invoice is unverified until a successful purchase in Telegram's official test environment is recorded; it is not split and not offered before then.",
+        "Prices, offers and trials are proposed owner terms. Payments, invoices, trials and all commercial automation stay disabled until the owner authorizes commercial activation."
+      ]
+    }
+  },
+  "paymentProviders": [
+    {
+      "id": "telegram_stars",
+      "currency": "XTR",
+      "status": "disabled",
+      "inTelegramDigitalGoods": true,
+      "subscriptionPeriodSeconds": 2592000,
+      "maxSubscriptionPriceStars": 10000,
+      "preCheckoutDeadlineSeconds": 10,
+      "environments": [
+        "production",
+        "telegram_test"
+      ]
+    },
+    {
+      "id": "fake_provider",
+      "currency": "TEST",
+      "status": "test_only",
+      "inTelegramDigitalGoods": false,
+      "environments": [
+        "test"
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "health",
+      "method": "GET",
+      "path": "/api/app/v1/health",
+      "auth": "none",
+      "roles": [
+        "anonymous"
+      ],
+      "feature": null,
+      "rateLimit": "read",
+      "request": null,
+      "response": "Health",
+      "audit": false
+    },
+    {
+      "id": "session.create",
+      "method": "POST",
+      "path": "/api/app/v1/session",
+      "auth": "telegram_init_data",
+      "roles": [
+        "anonymous"
+      ],
+      "feature": null,
+      "rateLimit": "auth",
+      "request": "SessionCreateRequest",
+      "response": "Session",
+      "audit": true
+    },
+    {
+      "id": "session.delete",
+      "method": "DELETE",
+      "path": "/api/app/v1/session",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "write",
+      "request": null,
+      "response": "Empty",
+      "audit": true
+    },
+    {
+      "id": "me.get",
+      "method": "GET",
+      "path": "/api/app/v1/me",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "read",
+      "request": null,
+      "response": "Me",
+      "audit": false
+    },
+    {
+      "id": "market.overview",
+      "method": "GET",
+      "path": "/api/app/v1/market/overview",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "market.overview.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "MarketOverview",
+      "audit": false
+    },
+    {
+      "id": "market.instruments",
+      "method": "GET",
+      "path": "/api/app/v1/market/instruments",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "market.overview.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "InstrumentList",
+      "audit": false
+    },
+    {
+      "id": "signals.list",
+      "method": "GET",
+      "path": "/api/app/v1/signals",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "signals.history.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "SignalPage",
+      "audit": false
+    },
+    {
+      "id": "signals.get",
+      "method": "GET",
+      "path": "/api/app/v1/signals/{publicId}",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "signals.detail.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "SignalDetail",
+      "audit": false
+    },
+    {
+      "id": "signals.lifecycle",
+      "method": "GET",
+      "path": "/api/app/v1/signals/{publicId}/lifecycle",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "signals.lifecycle.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "LifecycleTimeline",
+      "audit": false
+    },
+    {
+      "id": "performance.summary",
+      "method": "GET",
+      "path": "/api/app/v1/performance/summary",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "analytics.performance.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "PerformanceSummary",
+      "audit": false
+    },
+    {
+      "id": "performance.breakdown",
+      "method": "GET",
+      "path": "/api/app/v1/performance/breakdown",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "analytics.breakdown.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "PerformanceBreakdown",
+      "audit": false
+    },
+    {
+      "id": "reports.list",
+      "method": "GET",
+      "path": "/api/app/v1/reports",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "reports.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "ReportPage",
+      "audit": false
+    },
+    {
+      "id": "reports.get",
+      "method": "GET",
+      "path": "/api/app/v1/reports/{kind}/{label}",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "reports.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "ReportSnapshot",
+      "audit": false
+    },
+    {
+      "id": "methodology.get",
+      "method": "GET",
+      "path": "/api/app/v1/methodology",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "methodology.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "Methodology",
+      "audit": false
+    },
+    {
+      "id": "watchlists.list",
+      "method": "GET",
+      "path": "/api/app/v1/watchlists",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "watchlists.manage",
+      "rateLimit": "read",
+      "request": null,
+      "response": "WatchlistList",
+      "audit": false
+    },
+    {
+      "id": "watchlists.create",
+      "method": "POST",
+      "path": "/api/app/v1/watchlists",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "watchlists.manage",
+      "rateLimit": "write",
+      "request": "WatchlistUpsert",
+      "response": "Watchlist",
+      "audit": true
+    },
+    {
+      "id": "watchlists.update",
+      "method": "PUT",
+      "path": "/api/app/v1/watchlists/{watchlistId}",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "watchlists.manage",
+      "rateLimit": "write",
+      "request": "WatchlistUpsert",
+      "response": "Watchlist",
+      "audit": true
+    },
+    {
+      "id": "watchlists.delete",
+      "method": "DELETE",
+      "path": "/api/app/v1/watchlists/{watchlistId}",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "watchlists.manage",
+      "rateLimit": "write",
+      "request": null,
+      "response": "Empty",
+      "audit": true
+    },
+    {
+      "id": "preferences.get",
+      "method": "GET",
+      "path": "/api/app/v1/preferences",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "preferences.manage",
+      "rateLimit": "read",
+      "request": null,
+      "response": "Preferences",
+      "audit": false
+    },
+    {
+      "id": "preferences.update",
+      "method": "PUT",
+      "path": "/api/app/v1/preferences",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "preferences.manage",
+      "rateLimit": "write",
+      "request": "Preferences",
+      "response": "Preferences",
+      "audit": true
+    },
+    {
+      "id": "access.get",
+      "method": "GET",
+      "path": "/api/app/v1/access",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "access.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "AccessState",
+      "audit": false
+    },
+    {
+      "id": "access.plans",
+      "method": "GET",
+      "path": "/api/app/v1/access/plans",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "access.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "PlanList",
+      "audit": false
+    },
+    {
+      "id": "access.invoice",
+      "method": "POST",
+      "path": "/api/app/v1/access/invoices",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "payments.purchase",
+      "rateLimit": "write",
+      "request": "InvoiceRequest",
+      "response": "InvoiceLink",
+      "audit": true
+    },
+    {
+      "id": "admin.users.search",
+      "method": "GET",
+      "path": "/api/app/v1/admin/users",
+      "auth": "session",
+      "roles": [
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "admin",
+      "request": null,
+      "response": "AdminUserPage",
+      "audit": true
+    },
+    {
+      "id": "admin.users.get",
+      "method": "GET",
+      "path": "/api/app/v1/admin/users/{userId}",
+      "auth": "session",
+      "roles": [
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "admin",
+      "request": null,
+      "response": "AdminUser",
+      "audit": true
+    },
+    {
+      "id": "admin.grants.create",
+      "method": "POST",
+      "path": "/api/app/v1/admin/users/{userId}/grants",
+      "auth": "session_step_up",
+      "roles": [
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "admin",
+      "request": "GrantRequest",
+      "response": "Grant",
+      "audit": true
+    },
+    {
+      "id": "admin.grants.revoke",
+      "method": "POST",
+      "path": "/api/app/v1/admin/grants/{grantId}/revoke",
+      "auth": "session_step_up",
+      "roles": [
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "admin",
+      "request": "ReasonRequest",
+      "response": "Grant",
+      "audit": true
+    },
+    {
+      "id": "admin.users.suspend",
+      "method": "POST",
+      "path": "/api/app/v1/admin/users/{userId}/suspend",
+      "auth": "session_step_up",
+      "roles": [
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "admin",
+      "request": "ReasonRequest",
+      "response": "AdminUser",
+      "audit": true
+    },
+    {
+      "id": "admin.users.reinstate",
+      "method": "POST",
+      "path": "/api/app/v1/admin/users/{userId}/reinstate",
+      "auth": "session_step_up",
+      "roles": [
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "admin",
+      "request": "ReasonRequest",
+      "response": "AdminUser",
+      "audit": true
+    },
+    {
+      "id": "admin.audit.list",
+      "method": "GET",
+      "path": "/api/app/v1/admin/audit",
+      "auth": "session",
+      "roles": [
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "admin",
+      "request": null,
+      "response": "AuditPage",
+      "audit": true
+    },
+    {
+      "id": "admin.delivery.status",
+      "method": "GET",
+      "path": "/api/app/v1/admin/delivery",
+      "auth": "session",
+      "roles": [
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "admin",
+      "request": null,
+      "response": "DeliveryStatus",
+      "audit": true
+    },
+    {
+      "id": "telegram.webhook",
+      "method": "POST",
+      "path": "/telegram/webhook",
+      "auth": "webhook_secret",
+      "roles": [
+        "anonymous"
+      ],
+      "feature": null,
+      "rateLimit": "webhook",
+      "request": "TelegramUpdate",
+      "response": "Empty",
+      "audit": false
+    }
+  ],
+  "schemas": {
+    "Error": {
+      "error": "string (stable code, e.g. unauthorized, forbidden_feature, service_disabled, payments_disabled, rate_limited, not_found, invalid_request)",
+      "requestId": "string"
+    },
+    "Health": {
+      "status": "ok",
+      "label": "string"
+    },
+    "SessionCreateRequest": {
+      "initData": "string (raw Telegram.WebApp.initData query string; never initDataUnsafe)"
+    },
+    "Session": {
+      "token": "string (opaque, 256-bit, never stored in clear)",
+      "expiresAt": "iso8601",
+      "absoluteExpiresAt": "iso8601",
+      "user": "Me"
+    },
+    "Me": {
+      "userId": "string (opaque public id)",
+      "displayName": "string",
+      "languageCode": "string|null",
+      "roles": "string[]",
+      "status": "active|suspended",
+      "tier": "free|pro",
+      "features": "string[] (effective, after flags and gates)",
+      "flags": "Record<string,boolean> (public subset)",
+      "label": "string"
+    },
+    "MarketOverview": {
+      "asOf": "iso8601",
+      "dataClass": "exchange|fixture",
+      "instruments": "InstrumentSummary[]",
+      "label": "string"
+    },
+    "InstrumentSummary": {
+      "venue": "binance|bybit",
+      "productType": "spot|linear_perpetual",
+      "symbol": "string",
+      "lastClose": "decimal-string|null",
+      "change24h": "decimal-string|null",
+      "quoteVolume24h": "decimal-string|null",
+      "dataQuality": "complete|degraded|stale|unavailable"
+    },
+    "InstrumentList": {
+      "items": "InstrumentSummary[]"
+    },
+    "SignalSummary": {
+      "publicId": "sg_<24 hex>",
+      "strategy": "string",
+      "strategyVersion": "string",
+      "venue": "binance|bybit",
+      "productType": "spot|linear_perpetual",
+      "symbol": "string",
+      "timeframe": "string",
+      "direction": "long|short",
+      "status": "qualified|active|stopped|exited|expired|invalidated|cancelled",
+      "issuedAt": "iso8601",
+      "updatedAt": "iso8601",
+      "outcome": "win|loss|breakeven|open|not_filled|closed_net_unavailable",
+      "delayed": "boolean"
+    },
+    "SignalPage": {
+      "items": "SignalSummary[]",
+      "nextCursor": "string|null",
+      "label": "string"
+    },
+    "SignalDetail": {
+      "signal": "SignalSummary",
+      "entryZone": "{ low: decimal-string, high: decimal-string }",
+      "stopLoss": "decimal-string",
+      "targets": "decimal-string[]",
+      "invalidation": "{ ruleVersion: string, description: string }",
+      "riskReward": "decimal-string|null",
+      "evidence": "{ snapshotRef: string, dataClass: string, coverage: string }",
+      "outcome": "OutcomeSummary|null",
+      "label": "string"
+    },
+    "OutcomeSummary": {
+      "kind": "hypothetical_simulated",
+      "grossReturnPct": "decimal-string|null",
+      "netReturnPct": "decimal-string|null",
+      "costScenario": "string",
+      "exitReason": "string|null",
+      "resolvedAt": "iso8601|null"
+    },
+    "LifecycleTimeline": {
+      "publicId": "string",
+      "events": "{ sequence: integer, type: entry_filled|stop_adjusted|partial_exit|stop_hit|rule_exit|expired|invalidated|cancelled, at: iso8601, fields: Record<string,string> }[]"
+    },
+    "PerformanceSummary": {
+      "label": "SHADOW / SIMULATED — NOT LIVE TRADING PERFORMANCE",
+      "policy": "{ id: string, version: string, hash: string }",
+      "periods": "{ kind: string, label: string, netReturnPct: decimal-string, maxDrawdownPct: decimal-string, trades: integer, partial: boolean }[]"
+    },
+    "PerformanceBreakdown": {
+      "by": "strategy|instrument|venue|product",
+      "rows": "{ key: string, trades: integer, winRate: decimal-string, netExpectancy: decimal-string }[]",
+      "label": "string"
+    },
+    "ReportPage": {
+      "kind": "daily|iso_week|month|quarter|year",
+      "items": "ReportSnapshot[]",
+      "nextCursor": "string|null"
+    },
+    "ReportSnapshot": {
+      "kind": "string",
+      "label": "string",
+      "periodStart": "iso8601",
+      "periodEnd": "iso8601",
+      "partial": "boolean",
+      "metrics": "Record<string,decimal-string|integer|null>",
+      "snapshotHash": "string",
+      "disclosure": "SHADOW / SIMULATED — NOT LIVE TRADING PERFORMANCE"
+    },
+    "Methodology": {
+      "sections": "{ id: string, title: string, body: string }[]",
+      "versions": "Record<string,string>"
+    },
+    "Watchlist": {
+      "watchlistId": "string",
+      "name": "string (1-40)",
+      "instruments": "{ venue, productType, symbol }[] (max 50; approved instruments only)",
+      "updatedAt": "iso8601"
+    },
+    "WatchlistUpsert": {
+      "name": "string",
+      "instruments": "{ venue, productType, symbol }[]"
+    },
+    "WatchlistList": {
+      "items": "Watchlist[]",
+      "limit": "integer"
+    },
+    "Preferences": {
+      "alerts": "{ signalLifecycle: boolean, reports: boolean, watchlistOnly: boolean, quietHoursUtc: { start: integer, end: integer } | null }",
+      "display": "{ timezone: IANA string, compact: boolean }"
+    },
+    "AccessState": {
+      "tier": "free|pro",
+      "subscription": "{ state: string, source: string, startsAt: iso8601|null, endsAt: iso8601|null, renews: boolean } | null",
+      "grants": "Grant[]",
+      "paymentsEnabled": "boolean"
+    },
+    "PlanList": {
+      "plans": "{ planId: string, tier: string, priceStars: integer|null, periodSeconds: integer|null, available: boolean, reason: string|null }[]"
+    },
+    "InvoiceRequest": {
+      "planId": "string"
+    },
+    "InvoiceLink": {
+      "invoiceUrl": "string",
+      "orderId": "string",
+      "expiresAt": "iso8601"
+    },
+    "Grant": {
+      "grantId": "string",
+      "tier": "string",
+      "source": "string",
+      "state": "string",
+      "startsAt": "iso8601",
+      "endsAt": "iso8601|null",
+      "reason": "string",
+      "grantedBy": "string"
+    },
+    "GrantRequest": {
+      "tier": "pro",
+      "endsAt": "iso8601|null",
+      "reason": "string (required, 3-500)"
+    },
+    "ReasonRequest": {
+      "reason": "string (required, 3-500)"
+    },
+    "AdminUser": {
+      "userId": "string",
+      "telegramUserIdHash": "string (no raw id in admin lists)",
+      "status": "string",
+      "roles": "string[]",
+      "tier": "string",
+      "createdAt": "iso8601"
+    },
+    "AdminUserPage": {
+      "items": "AdminUser[]",
+      "nextCursor": "string|null"
+    },
+    "AuditPage": {
+      "items": "{ at: iso8601, actor: string, action: string, entity: string, entityId: string|null, requestId: string }[]",
+      "nextCursor": "string|null"
+    },
+    "DeliveryStatus": {
+      "backlog": "integer",
+      "oldestPendingAgeSeconds": "integer|null",
+      "deadLetters24h": "integer",
+      "deliveryEnabled": "boolean"
+    },
+    "TelegramUpdate": {
+      "update_id": "integer",
+      "...": "Telegram Bot API Update object (stored verbatim, processed idempotently by update_id)"
+    },
+    "Empty": {}
+  },
+  "botCommands": [
+    {
+      "command": "start",
+      "description": "Onboarding: disclaimer, consent, account creation (if registration is open) and Mini App launch button; accepts a deep-link payload",
+      "feature": null
+    },
+    {
+      "command": "help",
+      "description": "Command list and Mini App launch button",
+      "feature": null
+    },
+    {
+      "command": "signals",
+      "description": "Latest visible signals for the caller's tier (delayed for free)",
+      "feature": "signals.history.view"
+    },
+    {
+      "command": "market",
+      "description": "Market overview summary",
+      "feature": "market.overview.view"
+    },
+    {
+      "command": "report",
+      "description": "Latest report for a period: /report daily|week|month|quarter|year",
+      "feature": "reports.view"
+    },
+    {
+      "command": "watchlist",
+      "description": "Show watchlists; editing happens in the Mini App",
+      "feature": "watchlists.manage"
+    },
+    {
+      "command": "settings",
+      "description": "Alert preferences (on/off per alert type) with inline buttons",
+      "feature": "preferences.manage"
+    },
+    {
+      "command": "plan",
+      "description": "Current tier, subscription state and dates; purchase link only when payments are enabled",
+      "feature": "access.view"
+    },
+    {
+      "command": "stop",
+      "description": "Turn off every alert for the caller (always available)",
+      "feature": null
+    },
+    {
+      "command": "terms",
+      "description": "Terms of service and risk disclaimer (required before any purchase)",
+      "feature": null
+    },
+    {
+      "command": "support",
+      "description": "How to contact SPATIUM support",
+      "feature": null
+    },
+    {
+      "command": "paysupport",
+      "description": "Payment support for Telegram Stars purchases (required by Telegram for paid bots)",
+      "feature": null
+    }
+  ],
+  "notifications": [
+    {
+      "event": "signal.confirmed",
+      "template": "qualified_signal",
+      "feature": "alerts.signal_lifecycle",
+      "priority": "high",
+      "dedupeKey": "signal_id+event:issued+recipient"
+    },
+    {
+      "event": "signal.entry_filled",
+      "template": "triggered_signal",
+      "feature": "alerts.signal_lifecycle",
+      "priority": "high",
+      "dedupeKey": "signal_event_id+recipient"
+    },
+    {
+      "event": "signal.modified",
+      "template": "stop_adjusted",
+      "feature": "alerts.signal_lifecycle",
+      "priority": "medium",
+      "dedupeKey": "signal_event_id+recipient"
+    },
+    {
+      "event": "signal.partial_exit",
+      "template": "partial_exit",
+      "feature": "alerts.signal_lifecycle",
+      "priority": "high",
+      "dedupeKey": "signal_event_id+recipient"
+    },
+    {
+      "event": "signal.invalidated",
+      "template": "signal_invalidated",
+      "feature": "alerts.signal_lifecycle",
+      "priority": "high",
+      "dedupeKey": "signal_event_id+recipient"
+    },
+    {
+      "event": "signal.expired",
+      "template": "signal_expired",
+      "feature": "alerts.signal_lifecycle",
+      "priority": "medium",
+      "dedupeKey": "signal_event_id+recipient"
+    },
+    {
+      "event": "signal.stopped",
+      "template": "stop_exit",
+      "feature": "alerts.signal_lifecycle",
+      "priority": "critical",
+      "dedupeKey": "signal_event_id+recipient"
+    },
+    {
+      "event": "signal.exited",
+      "template": "rule_exit",
+      "feature": "alerts.signal_lifecycle",
+      "priority": "high",
+      "dedupeKey": "signal_event_id+recipient"
+    },
+    {
+      "event": "signal.resolved",
+      "template": "final_outcome",
+      "feature": "alerts.signal_lifecycle",
+      "priority": "medium",
+      "dedupeKey": "signal_id+event:outcome+recipient"
+    },
+    {
+      "event": "report.published",
+      "template": "report_published",
+      "feature": "alerts.reports",
+      "priority": "summary",
+      "dedupeKey": "report_snapshot_id+recipient"
+    },
+    {
+      "event": "access.granted",
+      "template": "access_changed",
+      "feature": "access.view",
+      "priority": "medium",
+      "dedupeKey": "grant_id+state+recipient"
+    },
+    {
+      "event": "access.expiring",
+      "template": "access_changed",
+      "feature": "access.view",
+      "priority": "medium",
+      "dedupeKey": "subscription_id+period_end+recipient"
+    },
+    {
+      "event": "access.ended",
+      "template": "access_changed",
+      "feature": "access.view",
+      "priority": "medium",
+      "dedupeKey": "subscription_id+state+recipient"
+    },
+    {
+      "event": "payment.received",
+      "template": "payment_receipt",
+      "feature": "access.view",
+      "priority": "high",
+      "dedupeKey": "provider_charge_id+recipient"
+    },
+    {
+      "event": "payment.refunded",
+      "template": "payment_receipt",
+      "feature": "access.view",
+      "priority": "high",
+      "dedupeKey": "provider_charge_id+refund+recipient"
+    }
+  ],
+  "screens": [
+    {
+      "id": "onboarding",
+      "route": "/welcome",
+      "endpoints": [
+        "session.create",
+        "me.get"
+      ],
+      "feature": null,
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "First launch: disclaimer (informational signals, shadow/simulated performance, not financial advice), consent, theme-aware"
+    },
+    {
+      "id": "home",
+      "route": "/",
+      "endpoints": [
+        "me.get",
+        "market.overview",
+        "signals.list",
+        "performance.summary"
+      ],
+      "feature": null,
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Dashboard: market snapshot, active signal count, latest resolutions, performance headline with label"
+    },
+    {
+      "id": "market",
+      "route": "/market",
+      "endpoints": [
+        "market.overview",
+        "market.instruments"
+      ],
+      "feature": "market.overview.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Market overview of approved instruments with data-quality badges"
+    },
+    {
+      "id": "signals",
+      "route": "/signals",
+      "endpoints": [
+        "signals.list"
+      ],
+      "feature": "signals.history.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Signal explorer: active/history tabs, filters (venue, product, symbol, strategy, outcome), keyset pagination"
+    },
+    {
+      "id": "signal_detail",
+      "route": "/signals/:publicId",
+      "endpoints": [
+        "signals.get",
+        "signals.lifecycle"
+      ],
+      "feature": "signals.detail.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Entry zone, stop-loss, targets, invalidation, status, lifecycle timeline, evidence and hypothetical outcome"
+    },
+    {
+      "id": "performance",
+      "route": "/performance",
+      "endpoints": [
+        "performance.summary",
+        "performance.breakdown"
+      ],
+      "feature": "analytics.performance.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Charts (equity/drawdown, period returns) and strategy/instrument breakdowns; SHADOW label on every chart"
+    },
+    {
+      "id": "reports",
+      "route": "/reports",
+      "endpoints": [
+        "reports.list",
+        "reports.get"
+      ],
+      "feature": "reports.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Daily, weekly, monthly, quarterly and yearly report snapshots; partial periods flagged"
+    },
+    {
+      "id": "watchlists",
+      "route": "/watchlists",
+      "endpoints": [
+        "watchlists.list",
+        "watchlists.create",
+        "watchlists.update",
+        "watchlists.delete",
+        "market.instruments"
+      ],
+      "feature": "watchlists.manage",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Personal watchlists of approved instruments"
+    },
+    {
+      "id": "settings",
+      "route": "/settings",
+      "endpoints": [
+        "preferences.get",
+        "preferences.update"
+      ],
+      "feature": "preferences.manage",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Alert and display preferences"
+    },
+    {
+      "id": "profile_access",
+      "route": "/account",
+      "endpoints": [
+        "me.get",
+        "access.get",
+        "access.plans",
+        "access.invoice"
+      ],
+      "feature": "access.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Profile, tier, subscription state and dates, grants; purchase only when payments are enabled"
+    },
+    {
+      "id": "methodology",
+      "route": "/methodology",
+      "endpoints": [
+        "methodology.get"
+      ],
+      "feature": "methodology.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Methodology, limitations and data-quality disclosures"
+    },
+    {
+      "id": "admin",
+      "route": "/admin",
+      "endpoints": [
+        "admin.users.search",
+        "admin.users.get",
+        "admin.grants.create",
+        "admin.grants.revoke",
+        "admin.users.suspend",
+        "admin.users.reinstate",
+        "admin.audit.list",
+        "admin.delivery.status"
+      ],
+      "feature": null,
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Role-gated (support/admin/owner): users, grants, suspension, audit and delivery health"
+    }
+  ],
+  "components": [
+    {
+      "id": "backend.identity",
+      "surface": "backend",
+      "title": "Users and Telegram identity mapping (one Telegram user id -> one SPATIUM user)",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-AUTH-04"
+      ]
+    },
+    {
+      "id": "security.init_data",
+      "surface": "security",
+      "title": "Server-side raw initData HMAC-SHA256 validation, freshness and replay window",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-AUTH-01",
+        "AC-AUTH-02",
+        "AC-AUTH-03"
+      ]
+    },
+    {
+      "id": "security.sessions",
+      "surface": "security",
+      "title": "Opaque hashed sessions: idle/absolute expiry, revocation on suspension",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-AUTH-05",
+        "AC-AUTH-06"
+      ]
+    },
+    {
+      "id": "security.webhook",
+      "surface": "security",
+      "title": "Telegram webhook ingress: secret-token check, update_id idempotency, body limits",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-BOT-01"
+      ]
+    },
+    {
+      "id": "security.rate_limits",
+      "surface": "security",
+      "title": "Per-user and per-IP rate limits for auth, read, write, admin and webhook classes",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-SEC-02"
+      ]
+    },
+    {
+      "id": "security.headers_and_secrets",
+      "surface": "security",
+      "title": "CSP for the Mini App, security headers, secret handling and redaction",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-SEC-01",
+        "AC-SEC-03"
+      ]
+    },
+    {
+      "id": "backend.entitlements",
+      "surface": "entitlements",
+      "title": "Fail-closed feature evaluator: flags, status, role, tier, grant/subscription validity and data gates",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-ACC-01",
+        "AC-ACC-02"
+      ]
+    },
+    {
+      "id": "backend.subscriptions",
+      "surface": "entitlements",
+      "title": "Subscription state machine, time-limited trial grants, one-route offer eligibility, expiry/renewal, admin grants, suspension and revocation",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-ACC-03",
+        "AC-ACC-04",
+        "AC-COM-01",
+        "AC-COM-02",
+        "AC-COM-06",
+        "AC-COM-07"
+      ]
+    },
+    {
+      "id": "payments.provider",
+      "surface": "payments",
+      "title": "Payment-provider interface, order/charge idempotency and audit; test provider",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-PAY-01",
+        "AC-PAY-02"
+      ]
+    },
+    {
+      "id": "payments.telegram_stars",
+      "surface": "payments",
+      "title": "Telegram Stars provider (XTR invoices, pre-checkout, successful/refunded payment, renewal) — disabled by default",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-PAY-03",
+        "AC-PAY-04",
+        "AC-COM-03",
+        "AC-COM-04",
+        "AC-COM-05"
+      ]
+    },
+    {
+      "id": "backend.app_api",
+      "surface": "backend",
+      "title": "Mini App read API over the shared publication/read models",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-API-01",
+        "AC-API-02",
+        "AC-DATA-01"
+      ]
+    },
+    {
+      "id": "backend.user_state",
+      "surface": "backend",
+      "title": "Watchlists and preferences (user-scoped writes only)",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-API-03"
+      ]
+    },
+    {
+      "id": "backend.audit",
+      "surface": "backend",
+      "title": "Append-only audit trail for auth, access, admin and payment events",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-SEC-04"
+      ]
+    },
+    {
+      "id": "backend.admin",
+      "surface": "backend",
+      "title": "Admin capabilities: search, grants, suspension, revocation, audit and delivery views",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-ACC-05"
+      ]
+    },
+    {
+      "id": "bot.ingress",
+      "surface": "bot",
+      "title": "Update processing: commands, callback queries, payments updates; exactly-once effects",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-BOT-01",
+        "AC-BOT-02"
+      ]
+    },
+    {
+      "id": "bot.onboarding",
+      "surface": "bot",
+      "title": "/start onboarding, disclaimer consent, deep-link payloads and account creation",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-BOT-03"
+      ]
+    },
+    {
+      "id": "bot.commands",
+      "surface": "bot",
+      "title": "Command set backed by the shared services (no duplicated business logic)",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-BOT-04"
+      ]
+    },
+    {
+      "id": "bot.alerts",
+      "surface": "bot",
+      "title": "Per-user lifecycle and report alerts through the transactional outbox with preference checks",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-NOT-01",
+        "AC-NOT-02",
+        "AC-NOT-03"
+      ]
+    },
+    {
+      "id": "bot.launch",
+      "surface": "bot",
+      "title": "Menu button, main Mini App and startapp deep links into specific screens",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-BOT-05"
+      ]
+    },
+    {
+      "id": "miniapp.shell",
+      "surface": "miniapp",
+      "title": "App shell: Telegram SDK, theme params, safe areas, viewport, routing, BackButton, state components",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-UI-01",
+        "AC-UI-02",
+        "AC-UI-03"
+      ]
+    },
+    {
+      "id": "miniapp.home_market",
+      "surface": "miniapp",
+      "title": "Home dashboard and market overview",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-UI-04"
+      ]
+    },
+    {
+      "id": "miniapp.signals",
+      "surface": "miniapp",
+      "title": "Signal explorer, signal detail and lifecycle monitoring",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-UI-04",
+        "AC-DATA-01"
+      ]
+    },
+    {
+      "id": "miniapp.analytics",
+      "surface": "miniapp",
+      "title": "Performance analytics, charts, breakdowns and period reports",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-UI-04",
+        "AC-DATA-02"
+      ]
+    },
+    {
+      "id": "miniapp.account",
+      "surface": "miniapp",
+      "title": "Watchlists, settings, profile and access/subscription information",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-UI-04"
+      ]
+    },
+    {
+      "id": "miniapp.admin",
+      "surface": "miniapp",
+      "title": "Role-gated admin screens",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-ACC-05"
+      ]
+    },
+    {
+      "id": "operations.monitoring",
+      "surface": "operations",
+      "title": "Product API and bot metrics, health, alerting and runbooks",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-OPS-01",
+        "AC-OPS-02"
+      ]
+    },
+    {
+      "id": "operations.delivery",
+      "surface": "operations",
+      "title": "Telegram send pacing (1/s per chat, ~30/s global), 429 retry_after handling, dead letters",
+      "stage": 10,
+      "modules": [],
+      "tests": [],
+      "acceptance": [
+        "AC-NOT-02",
+        "AC-NOT-04"
+      ]
+    }
+  ],
+  "acceptance": [
+    {
+      "id": "AC-AUTH-01",
+      "area": "auth",
+      "criterion": "Tampered initData (any field or hash changed) is rejected",
+      "metric": "rejection rate on tamper corpus",
+      "threshold": "100% of >= 200 generated cases",
+      "verification": "unit + API integration"
+    },
+    {
+      "id": "AC-AUTH-02",
+      "area": "auth",
+      "criterion": "Stale or future-dated auth_date is rejected for session creation",
+      "metric": "rejection when auth_date older than maxAgeSeconds or more than skew in the future",
+      "threshold": "100%",
+      "verification": "unit with injected clock"
+    },
+    {
+      "id": "AC-AUTH-03",
+      "area": "auth",
+      "criterion": "initDataUnsafe is never used for authentication",
+      "metric": "code paths reading initDataUnsafe on the server",
+      "threshold": "0 (static check + review)",
+      "verification": "lint rule + security review"
+    },
+    {
+      "id": "AC-AUTH-04",
+      "area": "auth",
+      "criterion": "One Telegram user id maps to exactly one SPATIUM user under concurrent first sign-ins",
+      "metric": "duplicate users after 50 concurrent session.create calls",
+      "threshold": "0",
+      "verification": "PostgreSQL integration"
+    },
+    {
+      "id": "AC-AUTH-05",
+      "area": "auth",
+      "criterion": "Every app endpoint except health and session.create requires a valid session",
+      "metric": "unauthenticated requests answered 401",
+      "threshold": "100% of endpoints in the contract",
+      "verification": "contract-driven API test"
+    },
+    {
+      "id": "AC-AUTH-06",
+      "area": "auth",
+      "criterion": "Suspension revokes live sessions",
+      "metric": "requests accepted after suspension",
+      "threshold": "0 after commit",
+      "verification": "integration"
+    },
+    {
+      "id": "AC-ACC-01",
+      "area": "access",
+      "criterion": "Feature access is default-deny and matches the entitlement matrix",
+      "metric": "matrix cells (role x tier x flag x state) evaluated correctly",
+      "threshold": "100% of generated matrix",
+      "verification": "property/unit tests"
+    },
+    {
+      "id": "AC-ACC-02",
+      "area": "access",
+      "criterion": "Paid-only features are unavailable to free users even if the UI is bypassed",
+      "metric": "403 on direct API calls",
+      "threshold": "100%",
+      "verification": "API integration"
+    },
+    {
+      "id": "AC-ACC-03",
+      "area": "access",
+      "criterion": "Expiry and renewal boundaries are exact",
+      "metric": "access at endsAt-1ms granted, at endsAt denied",
+      "threshold": "100%",
+      "verification": "unit with injected clock + integration"
+    },
+    {
+      "id": "AC-ACC-04",
+      "area": "access",
+      "criterion": "Every grant, suspension, revocation and expiry is audited",
+      "metric": "state changes without an audit row",
+      "threshold": "0",
+      "verification": "integration"
+    },
+    {
+      "id": "AC-ACC-05",
+      "area": "access",
+      "criterion": "Admin actions require admin role and fresh authentication",
+      "metric": "admin mutations accepted without step-up (auth_date <= 300 s)",
+      "threshold": "0",
+      "verification": "API integration"
+    },
+    {
+      "id": "AC-PAY-01",
+      "area": "payments",
+      "criterion": "Payment processing is idempotent",
+      "metric": "duplicate successful_payment deliveries producing duplicate entitlements",
+      "threshold": "0 of 1000 replays",
+      "verification": "integration"
+    },
+    {
+      "id": "AC-PAY-02",
+      "area": "payments",
+      "criterion": "With payments disabled no invoice is created and every pre-checkout query is declined",
+      "metric": "invoices created / pre-checkout approvals while disabled",
+      "threshold": "0 / 0",
+      "verification": "integration"
+    },
+    {
+      "id": "AC-PAY-03",
+      "area": "payments",
+      "criterion": "Pre-checkout validation answers within the Telegram deadline",
+      "metric": "p99 answer latency",
+      "threshold": "< 2 s (deadline 10 s)",
+      "verification": "load test against test provider"
+    },
+    {
+      "id": "AC-PAY-04",
+      "area": "payments",
+      "criterion": "Amount, currency, user and order are verified before entitlement",
+      "metric": "mismatched payments granting access",
+      "threshold": "0",
+      "verification": "unit + integration"
+    },
+    {
+      "id": "AC-API-01",
+      "area": "api",
+      "criterion": "Strict request validation",
+      "metric": "unknown/duplicate parameters rejected with 400",
+      "threshold": "100% of endpoints",
+      "verification": "contract-driven API test"
+    },
+    {
+      "id": "AC-API-02",
+      "area": "api",
+      "criterion": "Latency on the reference host",
+      "metric": "p95 for read endpoints at 50 req/s",
+      "threshold": "< 300 ms",
+      "verification": "load test"
+    },
+    {
+      "id": "AC-API-03",
+      "area": "api",
+      "criterion": "User-scoped writes cannot touch another user's data",
+      "metric": "cross-user writes accepted",
+      "threshold": "0",
+      "verification": "integration (IDOR suite)"
+    },
+    {
+      "id": "AC-DATA-01",
+      "area": "data",
+      "criterion": "Signal data in bot, Mini App and reports comes from the same records",
+      "metric": "field mismatches between bot message, Mini App detail and stored signal",
+      "threshold": "0 over the E2E corpus",
+      "verification": "E2E reconciliation"
+    },
+    {
+      "id": "AC-DATA-02",
+      "area": "data",
+      "criterion": "Analytics reconcile with report snapshots",
+      "metric": "decimal-string mismatches between Mini App figures and report_snapshots",
+      "threshold": "0 for every period kind",
+      "verification": "reconciliation job"
+    },
+    {
+      "id": "AC-NOT-01",
+      "area": "notifications",
+      "criterion": "No duplicate alerts",
+      "metric": "duplicates per recipient in 10 000 deliveries with injected failures and restarts",
+      "threshold": "0",
+      "verification": "integration with fault injection"
+    },
+    {
+      "id": "AC-NOT-02",
+      "area": "notifications",
+      "criterion": "Delivery latency",
+      "metric": "p95 domain event -> Telegram send for high/critical priority",
+      "threshold": "< 60 s",
+      "verification": "staging measurement"
+    },
+    {
+      "id": "AC-NOT-03",
+      "area": "notifications",
+      "criterion": "Preferences and entitlements are applied at enqueue and re-checked at send",
+      "metric": "alerts sent to opted-out or unentitled users",
+      "threshold": "0",
+      "verification": "integration"
+    },
+    {
+      "id": "AC-NOT-04",
+      "area": "notifications",
+      "criterion": "Telegram limits respected",
+      "metric": "429 responses not followed by retry_after back-off",
+      "threshold": "0; per-chat rate <= 1/s",
+      "verification": "integration with mock Bot API"
+    },
+    {
+      "id": "AC-BOT-01",
+      "area": "bot",
+      "criterion": "Webhook updates are authenticated and processed exactly once",
+      "metric": "unauthenticated updates accepted / duplicate effects on replay",
+      "threshold": "0 / 0",
+      "verification": "integration"
+    },
+    {
+      "id": "AC-BOT-02",
+      "area": "bot",
+      "criterion": "Unknown commands and malformed updates fail safely",
+      "metric": "unhandled errors in the update corpus",
+      "threshold": "0",
+      "verification": "fuzz/unit"
+    },
+    {
+      "id": "AC-BOT-03",
+      "area": "bot",
+      "criterion": "Onboarding requires disclaimer consent before any signal content",
+      "metric": "signal content shown before consent",
+      "threshold": "0",
+      "verification": "E2E"
+    },
+    {
+      "id": "AC-BOT-04",
+      "area": "bot",
+      "criterion": "Bot and Mini App use the same service functions",
+      "metric": "business-logic duplication (signal, performance, entitlement)",
+      "threshold": "0 (architecture test on imports)",
+      "verification": "static dependency test"
+    },
+    {
+      "id": "AC-BOT-05",
+      "area": "bot",
+      "criterion": "Launch integration",
+      "metric": "menu button, main Mini App and startapp deep links open the intended screen",
+      "threshold": "100% on supported clients",
+      "verification": "device test matrix"
+    },
+    {
+      "id": "AC-UI-01",
+      "area": "ui",
+      "criterion": "Supported clients",
+      "metric": "critical journeys passing on iOS, Android, Desktop and Web (current and previous major)",
+      "threshold": "100%",
+      "verification": "device test matrix with evidence"
+    },
+    {
+      "id": "AC-UI-02",
+      "area": "ui",
+      "criterion": "Theme and safe areas",
+      "metric": "screens with contrast < WCAG 2.2 AA or content under system/Telegram controls in light, dark and fullscreen",
+      "threshold": "0",
+      "verification": "visual regression + manual device checks"
+    },
+    {
+      "id": "AC-UI-03",
+      "area": "ui",
+      "criterion": "Performance budget",
+      "metric": "initial JS (gzip) / time to interactive on mid-tier Android emulation",
+      "threshold": "<= 150 KB / < 2.5 s",
+      "verification": "build budget check + lab test"
+    },
+    {
+      "id": "AC-UI-04",
+      "area": "ui",
+      "criterion": "State coverage",
+      "metric": "screens missing loading, empty, error or offline states",
+      "threshold": "0 of 12",
+      "verification": "component tests"
+    },
+    {
+      "id": "AC-SEC-01",
+      "area": "security",
+      "criterion": "No secret in client bundle, logs or repository",
+      "metric": "secret-scan findings",
+      "threshold": "0",
+      "verification": "secret scan + bundle scan"
+    },
+    {
+      "id": "AC-SEC-02",
+      "area": "security",
+      "criterion": "Rate limits enforced",
+      "metric": "requests over limit not answered 429",
+      "threshold": "0",
+      "verification": "integration"
+    },
+    {
+      "id": "AC-SEC-03",
+      "area": "security",
+      "criterion": "Mini App served with restrictive CSP and security headers",
+      "metric": "missing required headers",
+      "threshold": "0",
+      "verification": "API test"
+    },
+    {
+      "id": "AC-SEC-04",
+      "area": "security",
+      "criterion": "Audit trail is append-only",
+      "metric": "successful UPDATE/DELETE on audit rows",
+      "threshold": "0",
+      "verification": "direct-SQL smoke"
+    },
+    {
+      "id": "AC-OPS-01",
+      "area": "operations",
+      "criterion": "Backup and restore cover product tables",
+      "metric": "product tables missing from the restore integrity summary",
+      "threshold": "0",
+      "verification": "restore drill"
+    },
+    {
+      "id": "AC-OPS-02",
+      "area": "operations",
+      "criterion": "Monitoring and alerting",
+      "metric": "health, error-rate, delivery-backlog and payment-failure alerts firing in a staged drill",
+      "threshold": "all four",
+      "verification": "staging drill evidence"
+    },
+    {
+      "id": "AC-COM-01",
+      "area": "commercial",
+      "criterion": "A trial starts only for a Telegram user in trial state eligible; one trial per Telegram user id, ever",
+      "metric": "trials granted to a Telegram user with a prior trial, promotional route or paid subscription, including 50 concurrent start requests for one user",
+      "threshold": "0",
+      "verification": "eligibility matrix unit tests + PostgreSQL concurrency test on unique trial-per-identity constraint"
+    },
+    {
+      "id": "AC-COM-02",
+      "area": "commercial",
+      "criterion": "A user holds at most one promotional route; discounts never stack and apply only to the first monthly purchase",
+      "metric": "users holding more than one promotional route, a stacked discount, or a discount on quarterly/annual plans",
+      "threshold": "0",
+      "verification": "offer-state matrix tests + direct-SQL constraint test"
+    },
+    {
+      "id": "AC-COM-03",
+      "area": "commercial",
+      "criterion": "First-month prices equal the exact integer discount of the 3,000 Stars monthly price for the user's route",
+      "metric": "first-month invoice amounts that differ from the exact integer 3000 x (100 - discount%) / 100 for the user's route (2250 trial path, 1500 no-trial path)",
+      "threshold": "0",
+      "verification": "exact-integer unit tests over every route + invoice payload tests"
+    },
+    {
+      "id": "AC-COM-04",
+      "area": "commercial",
+      "criterion": "Every invoice carries exactly the contract amount for its plan or offer; the annual invoice is withheld until test-environment evidence exists",
+      "metric": "invoices whose single XTR LabeledPrice differs from the contract total for the plan (3000, 7500, 24000) or for the first-month offer; annual invoices offered without recorded test-environment evidence",
+      "threshold": "0 / 0",
+      "verification": "invoice builder tests + pre-checkout amount re-validation tests"
+    },
+    {
+      "id": "AC-COM-05",
+      "area": "commercial",
+      "criterion": "Only the monthly plan renews natively, at 3,000 Stars every 2,592,000 s; introductory prices never renew",
+      "metric": "recurring offers with subscription_period != 2592000, price > 10000 Stars, a non-monthly plan, or a discounted renewal price",
+      "threshold": "0",
+      "verification": "contract validator + invoice builder tests"
+    },
+    {
+      "id": "AC-COM-06",
+      "area": "commercial",
+      "criterion": "Trial, first-month and plan entitlements end exactly at their end instant, with an audit row",
+      "metric": "access at end - 1 ms granted and at end denied for trial (14 days), first month (30 days), monthly (30 days), quarterly and annual (UTC calendar months); expiries without an audit row",
+      "threshold": "100% / 0",
+      "verification": "boundary unit tests + PostgreSQL expiry job tests"
+    },
+    {
+      "id": "AC-COM-07",
+      "area": "commercial",
+      "criterion": "No trial, offer, invoice or pre-checkout approval happens while commercial terms are proposed or not authorized",
+      "metric": "trials started, offers shown, invoices created or pre-checkouts approved while commercial terms are proposed or commercial automation/payments are not authorized",
+      "threshold": "0",
+      "verification": "flag matrix tests + API/bot tests with all flags default"
+    }
+  ]
+}

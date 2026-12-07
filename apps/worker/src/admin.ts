@@ -21,6 +21,7 @@ import { OPERATIONS_USAGE, runOperationsCommand } from "./operations-cli.js";
 import { BASELINE_USAGE, isOfflineBaselineCommand, runBaselineCommand, runOfflineBaselineCommand } from "./baseline-cli.js";
 import { S05_RESEARCH_USAGE, isOfflineS05Command, runOfflineS05Command, runS05ResearchCommand } from "./s05-research-cli.js";
 import { VIE_USAGE, isOfflineVieCommand, runOfflineVieCommand, runVieCommand } from "./vie-cli.js";
+import { RELEASE_READINESS_USAGE, isOfflineReadinessCommand, runDatabaseReadiness, runOfflineReadiness } from "./readiness/cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
 import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
@@ -92,7 +93,8 @@ ${QUALIFICATION_USAGE}
 ${OPERATIONS_USAGE}
 ${BASELINE_USAGE}
 ${S05_RESEARCH_USAGE}
-${VIE_USAGE}`;
+${VIE_USAGE}
+${RELEASE_READINESS_USAGE}`;
 
 function parseArgs(argv: readonly string[]): { command: string; flags: Map<string, string> } {
   const [command = "help", ...rest] = argv;
@@ -460,6 +462,10 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     case "viewer:list":
       print({ grants: await new ViewerAccessRepository(db).list() });
       return;
+    case "vie:release:readiness": {
+      await runDatabaseReadiness(db, flags, migrationsDirectory());
+      return;
+    }
     default:
       if (await runQualificationCommand(config, db, logger, command, flags, { required, isoMs, print, actor, now })) return;
       if (await runOperationsCommand(config, db, command, flags, { required, print, actor, now })) return;
@@ -497,6 +503,10 @@ async function main(): Promise<void> {
   }
   if (isOfflineBaselineCommand(command, flags)) {
     if (!runOfflineBaselineCommand(command, flags, { print })) throw new Error("Unknown offline command " + command);
+    return;
+  }
+  if (isOfflineReadinessCommand(command, flags)) {
+    runOfflineReadiness(flags);
     return;
   }
   if (isOfflineVieCommand(command, flags)) {

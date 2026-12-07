@@ -32,6 +32,16 @@ PR [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) integrated the VIE-005 l
 
 **Merged does not mean deployed or activated.** The stack is now in `main`, but it is not deployed or operationally active. No real market data has been collected, no exchange source is approved, and no Telegram message has been sent.
 
+### Stage 8 — VIE-007 product architecture and release readiness (in review)
+
+Branch `feat/vie-007-release-readiness`; **open PR, not merged, not deployed** (tracking [issue #23](https://github.com/Flux-web3/VIE-MAVI/issues/23)). Stage 8 delivers specifications and checks, not the product:
+
+- the machine-readable product contract `config/spatium-product-contract.v1.json` (status `proposed`, no approval). It covers 5 roles, 2 tiers, 16 default-deny features, 8 flags defaulting to `false`, 32 endpoints, 12 bot commands, 15 notification types, 12 screens, 27 Stage 10 components and 46 acceptance criteria (version `2026-12-07.3`). It includes **proposed, unauthorized** commercial terms: Stars pricing, two mutually exclusive introductory routes, a one-time discounted first month and a 14-day trial grant with automatic activation disabled. The annual 24,000 Stars invoice is unverified until tested in Telegram's test environment;
+- [product architecture](VIE-007-PRODUCT-ARCHITECTURE.md), [security and access](VIE-007-SECURITY-AND-ACCESS.md), [ADR 0013](DECISIONS/0013-telegram-product-architecture.md) and the [10-stage roadmap](ROADMAP.md);
+- the nine-gate, read-only `vie:release:readiness` command ([release readiness](VIE-007-RELEASE-READINESS.md)): 41 readiness and 38 commercial-terms unit tests and 5 PostgreSQL 17 integration tests, passing locally.
+
+Its current verdict is **NOT_READY (0/9 gates green)**. The Telegram bot, Mini App, identity, entitlements, subscriptions and payments are **specified only**; migration 013 is planned, not written. Payments remain disabled and are not required for the product to function.
+
 ## Functional implementation status
 
 | Component | Implemented in main | Automated verification | Live / operational state | Approval state |
@@ -52,6 +62,9 @@ PR [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) integrated the VIE-005 l
 | Telegram send-only adapter | yes; disabled by default | mocked HTTP and fail-closed tests | no token/recipient configured; no real messages sent | activation and notification strategy approval outstanding |
 | Retention governance | yes | plan, dry-run, hold and deletion-gate tests | no retention deletion enabled | all retention periods remain unapproved |
 | Encrypted backup and restore framework | yes | local encrypted backup/restore and PostgreSQL restart tests | no managed provider, off-site destination or KMS; production backup refused | RPO/RTO and provider choices remain open |
+| VIE-007 product contract and architecture (Stage 8) | specification only (contract, docs, ADR 0013) | contract validator: 22 unit cases including 20 mutations | nothing implemented, deployed or activated | contract `proposed`; owner approval outstanding (#23) |
+| VIE-007 unified release readiness (`vie:release:readiness`) | yes (Stage 8 branch) | 41 unit + 5 PostgreSQL 17 integration tests, passing locally | read-only; current verdict NOT_READY | no gate is owner-approved; no approval store exists by design |
+| Telegram bot, Mini App, identity, entitlements, subscriptions, payments (Stage 10) | no (specified in the contract) | — | not built; payments disabled | pricing, offers and trial terms proposed (contract `2026-12-07.3`, not authorized; annual plan unverified in Telegram's test environment); device matrix, toolchain and security review are owner decisions (#23) |
 
 ## Research and data limitations
 
@@ -78,6 +91,8 @@ S05 remains a long-only, price-only Donchian ensemble candidate: 1d primary and 
 - Retention periods remain null/unapproved; destructive retention is not enabled.
 - Backup scheduling and production backup are disabled until a provider, destination, matching PostgreSQL client image and key-management path are approved and verified.
 - Publication service remains disabled by default.
+- `vie:release:readiness` is read-only (READ ONLY transaction, no network); it reports any capability enabled without owner authorization as a critical blocker.
+- Payments and commercial automation (trials, offers, invoices) are not implemented and remain disabled; `SPATIUM_PAYMENTS_ENABLED` or `SPATIUM_COMMERCIAL_AUTOMATION_ENABLED` set to anything except empty or `false` is reported as enabled.
 - No cloud resources or production deployment are recorded.
 
 ## Open engineering and owner decisions
@@ -89,12 +104,13 @@ S05 remains a long-only, price-only Donchian ensemble candidate: 1d primary and 
 | [#3](https://github.com/Flux-web3/VIE-MAVI/issues/3) | Public market-data adapters | Open; real feed and release gates remain outstanding |
 | [#6](https://github.com/Flux-web3/VIE-MAVI/issues/6) | VIE-004 performance and reporting | Open; benchmark/profile approval and real-data evaluation remain outstanding |
 | [#8](https://github.com/Flux-web3/VIE-MAVI/issues/8) | VIE-005 lifecycle | Open for review; core typed lifecycle merged (PR #10); integrity follow-up merged via PR #16 (`0b42d32`); open for owner review |
+| [#23](https://github.com/Flux-web3/VIE-MAVI/issues/23) | VIE-007 product architecture and release readiness | Open; contract approval, Mini App toolchain, release scope, pricing, device matrix and security review are owner decisions |
 
 PR [#9](https://github.com/Flux-web3/VIE-MAVI/pull/9) is a separate documentation-only PR based on an older main state. It remains open and non-mergeable; its still-useful requirements have been carried into the current documentation. Do not merge it blindly or let it overwrite the current implementation status.
 
 ## Migration state
 
-Migrations **001–012 are present in `main`** after PR #20 merged as `955d9f8`. Migrations 011 (`011_trade_flow_breakdown`) and 012 (`012_vie_feature_store`) add exact aggressor-side breakdowns, a versioned feature registry and observation store, provisional-only anomaly policies, anomaly events/history/evidence and database-enforced append-only integrity. Full migration validation 001–012 and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed. Migration down scripts are destructive and intended for disposable validation databases, not production rollback.
+Migrations **001–012 are present in `main`** after PR #20 merged as `955d9f8`. Migrations 011 (`011_trade_flow_breakdown`) and 012 (`012_vie_feature_store`) add exact aggressor-side breakdowns, a versioned feature registry and observation store, provisional-only anomaly policies, anomaly events/history/evidence and database-enforced append-only integrity. Full migration validation 001–012 and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed. Stage 8 adds **no migration**; migration 013 (`vie_app` product schema) is planned for Stage 10 and is not written or applied. Migration down scripts are destructive and intended for disposable validation databases, not production rollback.
 
 ## Status vocabulary
 

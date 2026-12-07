@@ -250,6 +250,17 @@ The registry contains 17 feature definitions. The anomaly taxonomy has 14 market
 
 Migration validation 001–012, direct-SQL enforcement smokes and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed.
 
+## Planned migration 013: VIE-007 product schema (Stage 10; not written or applied)
+
+Stage 8 adds no migration. Stage 10 is planned to add:
+- a `vie_app` schema: `users`, `telegram_identities` (unique Telegram user id), `user_roles`, `sessions` (SHA-256 token hash only), `entitlement_grants`, `subscriptions`, `payment_orders` and `payment_events` (unique provider charge id, append-only), `notification_preferences` and `telegram_updates` (unique `update_id`);
+- `user_id` on `vie.watchlists`;
+- an append-only trigger on `vie.audit_events`;
+- a relaxed `vie.notification_outbox` CHECK so system messages can exist without a signal reference;
+- a minimal-grant product-writer role confined to `vie_app`.
+
+See [VIE-007 product architecture](VIE-007-PRODUCT-ARCHITECTURE.md#4-data-contracts-and-database-plan).
+
 ## Still outstanding
 
 - VIE-001 owner decision on baseline parameters (implementation uses provisional, versioned values; issue #1). The legacy `baseline_snapshots` table is unused by the current slot-aligned implementation.
