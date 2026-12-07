@@ -36,6 +36,9 @@ Real-data qualification and several owner decisions (#1, #2, #3, #6, #8) remain 
 6. **Payments.**
    - A provider abstraction with Telegram Stars as the only in-Telegram option (Telegram requires Stars for digital goods) and a test-only fake provider.
    - Disabled until the owner authorizes them.
+   - Proposed XTR pricing: 3,000/month; 7,500 quarterly (2,500/month); 24,000 annually (2,000/month).
+   - Intro offers: 14-day registration trial then 25% off first monthly purchase (2,250), OR waive trial for 50% off first monthly purchase (1,500). Mutually exclusive, non-stackable, monthly-only.
+   - Telegram native recurring billing is 30 days; quarterly and annual plans are one-time invoices with manual renewal.
    - Idempotent on provider charge id; every event audited.
 7. **Machine-readable contract.** `config/spatium-product-contract.v1.json` is the single specification of roles, tiers, features, flags, endpoints, schemas, commands, notifications, screens, components and acceptance criteria. `validateProductContract` enforces its invariants.
 8. **Unified readiness.**
@@ -54,7 +57,7 @@ Real-data qualification and several owner decisions (#1, #2, #3, #6, #8) remain 
   - Stars is the only in-Telegram payment option.
   - Until an attributable approval store exists, readiness cannot turn green. This is the intended behaviour, not a defect.
 - **Not decided here:**
-  - prices and plans;
+  - device matrix;
   - the device matrix;
   - hosting;
   - security reviewer;
