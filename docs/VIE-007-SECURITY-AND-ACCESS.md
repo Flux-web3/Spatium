@@ -88,7 +88,7 @@ The boundary is exact: access is granted at `endsAt − 1 ms` and denied at `end
 | `product.enabled`, `registration.open` | deployment |
 | `market.publication.enabled`, `signals.publication.enabled`, `performance.publication.enabled` | publication |
 | `telegram.delivery.enabled` | Telegram delivery |
-| `payments.enabled` | payments |
+| `payments.enabled`, `commercial.automation.enabled` | payments |
 
 Flags are read from the database with a short cache. An unreadable flag store means every flag is off.
 
@@ -113,6 +113,18 @@ States: `none`, `pending_payment`, `active`, `cancelled`, `expired`, `refunded`,
 
 Every transition writes an append-only audit row in the same transaction (`AC-ACC-04`). The validator rejects any transition out of a terminal state.
 
+**Trial grant (separate from the subscription record):** states `eligible`, `active`, `expired`, `waived`, `revoked`, `ineligible`; all but `eligible` and `active` are terminal.
+
+| From | To | Trigger |
+|---|---|---|
+| eligible | active | trial started (14 days, tier `pro`) |
+| eligible | waived | no-trial route selected |
+| eligible | ineligible | paid subscription without a trial |
+| active | expired | trial end reached (half-open, no grace) |
+| active | revoked | admin revoke |
+
+No transition returns to `eligible`, so a trial is one-time per Telegram user (`AC-COM-01`). While `now < endsAt`, a trial grant counts toward the effective tier exactly like an admin grant. Trial activation is never automatic while the commercial terms are proposed (`AC-COM-06`).
+
 ## 6. Payments (disabled)
 
 - **Provider interface:** `createInvoice(order)`, `answerPreCheckout(query)`, `recordPayment(update)` and `refund(charge)`, behind an interface in `packages/product`.
@@ -124,24 +136,26 @@ Every transition writes an append-only audit row in the same transaction (`AC-AC
   - `POST /access/invoices` returns 403 `payments_disabled`;
   - pre-checkout queries are declined;
   - no invoice link is ever created (`AC-PAY-02`);
-  - a non-empty value other than `false` in `SPATIUM_PAYMENTS_ENABLED` counts as *enabled*, and readiness reports it as a critical blocker unless authorized.
+  - a non-empty value other than `false` in `SPATIUM_PAYMENTS_ENABLED` or `SPATIUM_COMMERCIAL_AUTOMATION_ENABLED` counts as *enabled*, and readiness reports it as a critical blocker unless authorized.
 - **When authorized (future):**
   - `payment_orders` hold the expected amount, currency, user, plan and a random payload id.
   - Pre-checkout re-validates the order (state, amount, currency, user) and answers within 10 s, with p99 under 2 s (`AC-PAY-03`).
   - `successful_payment` is matched on unique `(provider, telegram_payment_charge_id)`. Duplicates are no-ops (`AC-PAY-01`). A mismatched amount, currency, user or payload grants nothing and is flagged (`AC-PAY-04`).
   - Refunds go via `refundStarPayment` and move the subscription to `refunded`.
-- **Proposed owner pricing (XTR):**
-  | Plan | Monthly rate | Amount charged | Access period |
-  |---|---:|---:|---:|
-  | Monthly | 3,000 | 3,000 | 1 month |
-  | Quarterly | 2,500 | 7,500 upfront | 3 months |
-  | Annual | 2,000 | 24,000 upfront | 12 months |
-- **Introductory offers (mutually exclusive, one per Telegram user):**
-  - Trial path: 14 days free from registration, then 25% off the first monthly subscription (2,250 Stars).
-  - No-trial path: waive the trial and receive 50% off the first monthly subscription (1,500 Stars).
-  - Discounts apply only to the first monthly purchase; they do not apply to quarterly or annual plans and cannot be stacked or reclaimed through account recreation.
-- **Billing mechanics:** Telegram Stars recurring subscriptions are limited to 30-day periods. Monthly may use native recurring billing. Quarterly and annual plans use one-time Stars invoices for 7,500 and 24,000 respectively, grant 3 or 12 months of access, and renew manually. Do not misrepresent these as native recurring billing.
-- Prices/promotions are specified but remain proposed and disabled until owner authorization. The entitlement and payment architecture must support trial start/end, promo eligibility/consumption, invoice amount validation, billing period, expiry and audit history.
+- **Proposed commercial terms** (`subscription.commercialTerms`, status `proposed`, authorization `null`):
+  | Plan | Monthly rate | Amount charged | Delivery | Access | Renewal |
+  |---|---:|---:|---|---|---|
+  | Monthly | 3,000 | 3,000 | recurring Stars subscription, 2,592,000 s | 30 days | native, every 30 days |
+  | Quarterly | 2,500 | 7,500 upfront | one-time invoice | 3 UTC calendar months | manual |
+  | Annual | 2,000 | 24,000 upfront | one-time invoice | 12 UTC calendar months | manual |
+- **Annual plan:** kept at 24,000 Stars, but marked `unverified_pending_test_environment`. The Bot API documents a 10,000 Stars ceiling for subscription prices and states no maximum for a one-time XTR invoice, so acceptance is unproven. It is withheld from sale (`plan_unverified_in_telegram_test_environment`) until a successful invoice and payment in Telegram's official test environment is recorded as verification evidence. The payment is never split into several invoices.
+- **Introductory offers** (monthly plan only, one final route per Telegram user, no stacking, no repeat eligibility; eligibility keys on the Telegram user id, so it cannot be reclaimed through account recreation):
+  - Trial route: 14-day trial, then 25% off the first month, **2,250 Stars**.
+  - No-trial route: waive the trial for 50% off the first month, **1,500 Stars**.
+- **Discounted first month:** a one-time Stars invoice (2,250 or 1,500) granting 30 days. A recurring Stars subscription has one fixed price, so the discount cannot be its first period. Continuing needs a **second purchase**: the separate 3,000 Stars recurring monthly subscription. This is disclosed before the invoice is created (`AC-COM-04`).
+- **Exact arithmetic:** Stars have no fractional unit. Every amount is an integer. A discount must be exact (`base × (100 − pct) / 100` with no remainder), otherwise the contract is invalid (`AC-COM-03`). Plan totals must equal rate × months (`AC-COM-05`).
+- **Validation and reference rules:** `validateProductContract` enforces all of the above. The reference rules in `apps/worker/src/readiness/commercial.ts` cover trial start and waiver, offer eligibility, invoice quotes, UTC month entitlements with end-of-month clamping and half-open expiry; Stage 10 must implement them. While the terms are proposed they refuse every operation with `commercial_terms_not_authorized`, even with all flags on.
+- **Activation:** commercial automation needs (1) owner authorization of the terms, (2) `product.enabled`, (3) `commercial.automation.enabled`, and (4) `payments.enabled` for anything that invoices. `SPATIUM_COMMERCIAL_AUTOMATION_ENABLED` counts as the payments capability in readiness, so enabling it without authorization is a critical blocker.
 
 ## 7. Rate limiting and abuse protection
 

@@ -1,7 +1,7 @@
 # VIE-007 — SPATIUM product architecture (Telegram bot, Mini App, shared backend)
 
 **Status:** proposed (Stage 8 specification; Stage 10 implementation). Nothing in this document is implemented, deployed or activated.
-**Contract:** [`config/spatium-product-contract.v1.json`](../config/spatium-product-contract.v1.json), version `2026-12-07.2`, status `proposed`, approval `null`.
+**Contract:** [`config/spatium-product-contract.v1.json`](../config/spatium-product-contract.v1.json), version `2026-12-07.3`, status `proposed`, approval `null`.
 **Decision record:** [ADR 0013](DECISIONS/0013-telegram-product-architecture.md) · **Security:** [VIE-007 security and access](VIE-007-SECURITY-AND-ACCESS.md) · **Tracking:** [issue #23](https://github.com/Flux-web3/VIE-MAVI/issues/23)
 
 The contract file is authoritative for every enumerable item: roles, tiers, features, flags, endpoints, schemas, bot commands, notifications, screens, components and acceptance criteria. This document explains the structure and rules; it does not restate every field. `validateProductContract` enforces the invariants, and `vie:release:readiness` reports the contract's hash and approval state.
@@ -124,11 +124,24 @@ Restore verification must include every new table (`AC-OPS-01`).
   - `free` is the default for every active user and gives delayed active signals, history, reports and settings. **The product functions without payments.**
   - `pro` is paid, or granted by an admin, and adds real-time active signals, lifecycle alerts and breakdowns.
 - **Features:** 16 features, each default-deny. Each requires `product.enabled` plus its own flags. Signal and market features additionally require publication rights for the underlying data.
-- **Flags:** all 7 flags default to `false`. Each names the owner authorization it needs: deployment, publication, Telegram delivery or payments.
+- **Flags:** all 8 flags default to `false`. Each names the owner authorization it needs: deployment, publication, Telegram delivery or payments (`payments.enabled` and `commercial.automation.enabled`).
 
-**Proposed owner pricing (Telegram Stars, XTR):** monthly 3,000; quarterly 2,500/month billed as 7,500 upfront for 3 months; annual 2,000/month billed as 24,000 upfront for 12 months. New users receive one of two mutually exclusive introductory paths: (a) 14-day trial, then 25% off their first monthly subscription (2,250 Stars); or (b) waive the trial for 50% off the first monthly subscription (1,500 Stars). Discounts apply only to the first monthly purchase and cannot be stacked. Quarterly and annual plans are excluded from these introductory discounts.
+**Proposed commercial terms (Telegram Stars, XTR; status `proposed`, authorization `null`):**
 
-Telegram Stars auto-renewing subscriptions are 30-day only. Quarterly and annual plans therefore use one-time invoices granting 3- or 12-month access, with manual renewal. All prices and promotions remain disabled until separately authorized.
+| Plan | Monthly rate | Charged | Delivery | Access | Renewal | Telegram acceptance |
+|---|---:|---:|---|---|---|---|
+| Monthly | 3,000 | 3,000 | native recurring subscription (`subscription_period` 2,592,000 s) | 30 days | Telegram, every 30 days | within documented limits (recurring price ≤ 10,000) |
+| Quarterly | 2,500 | 7,500 upfront | one-time invoice | 3 UTC calendar months | manual | within documented limits |
+| Annual | 2,000 | 24,000 upfront | one-time invoice | 12 UTC calendar months | manual | **unverified** until a successful test in Telegram's test environment; withheld from sale until then. Not split into several payments |
+
+**Introductory offers (monthly plan only, one final route per Telegram user, no stacking, no repeat):**
+- *Trial route:* a 14-day `pro` trial grant, then 25% off the first month: **2,250 Stars**.
+- *No-trial route:* waive the trial for 50% off the first month: **1,500 Stars**.
+- The discounted first month is a **one-time invoice** granting 30 days, because a recurring Stars subscription cannot change price between periods. Continuing afterwards needs a **second purchase**: the separate 3,000 Stars recurring monthly subscription. This is disclosed before the invoice is created.
+
+**Trial:** a time-limited entitlement grant with explicit states (`eligible`, `active`, `expired`, `waived`, `revoked`, `ineligible`). Expiry is half-open with no grace period. Eligibility is one-time: no transition ever returns a user to `eligible`. **Automatic activation is disabled** (`automaticActivation: false`) and needs `commercial.automation.enabled`, which defaults to `false` and requires the payments authorization.
+
+Proposed terms are not authorized functionality. `validateProductContract` checks them in exact integer arithmetic (AC-COM-01..07), and the reference rules in `apps/worker/src/readiness/commercial.ts` refuse every trial, offer and invoice operation with `commercial_terms_not_authorized` while the terms are proposed.
 
 Full rules, eligibility, the subscription state machine and payment design are in [VIE-007 security and access](VIE-007-SECURITY-AND-ACCESS.md).
 

@@ -36,9 +36,12 @@ Real-data qualification and several owner decisions (#1, #2, #3, #6, #8) remain 
 6. **Payments.**
    - A provider abstraction with Telegram Stars as the only in-Telegram option (Telegram requires Stars for digital goods) and a test-only fake provider.
    - Disabled until the owner authorizes them.
-   - Proposed XTR pricing: 3,000/month; 7,500 quarterly (2,500/month); 24,000 annually (2,000/month).
-   - Intro offers: 14-day registration trial then 25% off first monthly purchase (2,250), OR waive trial for 50% off first monthly purchase (1,500). Mutually exclusive, non-stackable, monthly-only.
-   - Telegram native recurring billing is 30 days; quarterly and annual plans are one-time invoices with manual renewal.
+   - Proposed XTR pricing: 3,000/month (native 30-day recurring); 7,500 quarterly (2,500/month) and 24,000 annually (2,000/month) as one-time invoices with manual renewal.
+   - The annual 24,000 Stars invoice is **unverified** until tested in Telegram's test environment and is withheld from sale until then; it is never split.
+   - Intro offers: a 14-day trial then 25% off the first month (2,250), OR waive the trial for 50% off (1,500). One final route per Telegram user, monthly-only, no stacking, no repeat.
+   - The discounted first month is a one-time invoice; continuing needs a separate 3,000 Stars recurring subscription (a second purchase), disclosed before the invoice.
+   - The trial is a time-limited entitlement grant with explicit states and one-time eligibility. Automatic activation stays disabled behind `commercial.automation.enabled` until the owner authorizes commercial activation.
+   - The terms are `proposed`; the validator and reference rules keep them distinct from authorized functionality.
    - Idempotent on provider charge id; every event audited.
 7. **Machine-readable contract.** `config/spatium-product-contract.v1.json` is the single specification of roles, tiers, features, flags, endpoints, schemas, commands, notifications, screens, components and acceptance criteria. `validateProductContract` enforces its invariants.
 8. **Unified readiness.**

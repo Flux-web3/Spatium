@@ -1,4 +1,5 @@
 import { hashObject } from "@vie-mavi/research";
+import { validateCommercialTerms, type CommercialTerms } from "./commercial.js";
 
 /**
  * SPATIUM product contract (VIE-007): the machine-readable specification of
@@ -55,9 +56,10 @@ export interface ProductContract {
   readonly roles: readonly { readonly id: string }[];
   readonly tiers: readonly { readonly id: string; readonly paid: boolean }[];
   readonly features: readonly { readonly id: string; readonly defaultEnabled: boolean; readonly tiers: readonly string[]; readonly requiresFlags: readonly string[]; readonly dataGate: string }[];
-  readonly flags: readonly { readonly id: string; readonly default: boolean; readonly authorization: string }[];
+  readonly flags: readonly { readonly id: string; readonly default: boolean; readonly authorization: string; readonly description?: string }[];
   readonly subscription: { readonly states: readonly string[]; readonly terminal: readonly string[]; readonly entitledStates: readonly string[];
-    readonly transitions: readonly { readonly from: string; readonly to: string; readonly trigger: string }[]; readonly gracePeriodSeconds: number };
+    readonly transitions: readonly { readonly from: string; readonly to: string; readonly trigger: string }[]; readonly gracePeriodSeconds: number;
+    readonly commercialTerms: CommercialTerms };
   readonly paymentProviders: readonly { readonly id: string; readonly currency: string; readonly status: string; readonly environments: readonly string[];
     readonly subscriptionPeriodSeconds?: number; readonly maxSubscriptionPriceStars?: number }[];
   readonly endpoints: readonly ContractEndpoint[];
@@ -185,6 +187,9 @@ export function validateProductContract(c: ProductContract): string[] {
       need(pp.maxSubscriptionPriceStars !== undefined && pp.maxSubscriptionPriceStars <= STARS_MAX_SUBSCRIPTION_PRICE, "Telegram Stars subscription price must not exceed 10000");
     }
   }
+
+  // Commercial terms (pricing, offers, trial): exact-integer, fail-closed and distinct from authorized functionality.
+  for (const m of validateCommercialTerms(c.subscription?.commercialTerms, { flags, tiers: new Map(c.tiers.map(t => [t.id, t])), acceptanceIds: acceptance })) p.push(m);
 
   // Components and acceptance criteria.
   for (const k of c.components) {

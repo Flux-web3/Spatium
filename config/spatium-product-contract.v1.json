@@ -1,7 +1,7 @@
 {
   "schema": "spatium-product-contract-v1",
   "contractId": "spatium-telegram-product",
-  "version": "2026-12-07.2",
+  "version": "2026-12-07.3",
   "status": "proposed",
   "approval": null,
   "scope": {
@@ -393,6 +393,12 @@
       "default": false,
       "description": "Telegram Stars invoices may be created and pre-checkout queries approved. Off: no invoice is created and every pre-checkout query is declined.",
       "authorization": "payments"
+    },
+    {
+      "id": "commercial.automation.enabled",
+      "default": false,
+      "authorization": "payments",
+      "description": "Automatic trials, promotional offers and commercial notifications. Shares the payments (commercial activation) authorization; stays off until the owner authorizes commercial activation."
     }
   ],
   "subscription": {
@@ -509,60 +515,164 @@
       "cancelled"
     ],
     "commercialTerms": {
+      "status": "proposed",
+      "authorization": null,
       "currency": "XTR",
       "pricingBasis": "per_month_rate",
+      "telegramLimits": {
+        "recurringPeriodSeconds": 2592000,
+        "recurringMaxStars": 10000,
+        "recurringSinglePrice": true,
+        "oneTimeInvoiceMaxStars": null,
+        "source": "Bot API 10.5 reference (createInvoiceLink: subscription_period must be 2592000, subscription price <= 10000, exactly one LabeledPrice for XTR); no one-time XTR invoice maximum is stated",
+        "checkedOn": "2026-12-07"
+      },
       "plans": [
         {
           "id": "monthly",
           "billingMonths": 1,
           "monthlyRateStars": 3000,
           "totalStars": 3000,
-          "entitlementDays": 30,
-          "renewal": "telegram_recurring_30_day"
+          "delivery": "recurring_subscription",
+          "subscriptionPeriodSeconds": 2592000,
+          "entitlement": {
+            "unit": "seconds",
+            "amount": 2592000
+          },
+          "renewal": "telegram_recurring_30_day",
+          "telegramAcceptance": "documented_limits_respected",
+          "verificationEvidence": null
         },
         {
           "id": "quarterly",
           "billingMonths": 3,
           "monthlyRateStars": 2500,
           "totalStars": 7500,
-          "entitlementMonths": 3,
-          "renewal": "manual_one_time_invoice"
+          "delivery": "one_time_invoice",
+          "subscriptionPeriodSeconds": null,
+          "entitlement": {
+            "unit": "utc_calendar_months",
+            "amount": 3
+          },
+          "renewal": "manual_one_time_invoice",
+          "telegramAcceptance": "within_documented_stars_limits",
+          "verificationEvidence": null
         },
         {
           "id": "annual",
           "billingMonths": 12,
           "monthlyRateStars": 2000,
           "totalStars": 24000,
-          "entitlementMonths": 12,
-          "renewal": "manual_one_time_invoice"
+          "delivery": "one_time_invoice",
+          "subscriptionPeriodSeconds": null,
+          "entitlement": {
+            "unit": "utc_calendar_months",
+            "amount": 12
+          },
+          "renewal": "manual_one_time_invoice",
+          "telegramAcceptance": "unverified_pending_test_environment",
+          "verificationEvidence": null
         }
       ],
-      "promotions": {
-        "registrationTrial": {
-          "durationDays": 14,
-          "automatic": true,
-          "eligibility": "new_registered_users_once"
-        },
-        "trialPath": {
-          "afterTrialFirstMonthlyDiscountPercent": 25,
-          "firstMonthlyPriceStars": 2250,
-          "eligibility": "trial_completed_no_prior_paid_subscription"
-        },
-        "noTrialPath": {
-          "firstMonthlyDiscountPercent": 50,
-          "firstMonthlyPriceStars": 1500,
-          "eligibility": "new_user_waives_trial_and_purchases_monthly"
-        },
+      "offers": {
+        "appliesToPlans": [
+          "monthly"
+        ],
+        "oneRoutePerTelegramUser": true,
+        "routeSelectionFinal": true,
         "stacking": "not_allowed",
-        "scope": "first_monthly_subscription_only; quarterly_and_annual_plans_excluded",
-        "repeatUse": "one promotional path per Telegram user; no re-entry after cancellation, refund or account recreation"
+        "repeatEligibility": "none: no re-entry after cancellation, refund, revocation or account recreation (keyed by Telegram user id)",
+        "routes": [
+          {
+            "id": "trial_path",
+            "trialDays": 14,
+            "firstMonthlyDiscountPercent": 25,
+            "firstMonthlyPriceStars": 2250,
+            "eligibility": "trial expired, no prior paid subscription, first monthly purchase not yet made"
+          },
+          {
+            "id": "no_trial_path",
+            "trialDays": 0,
+            "firstMonthlyDiscountPercent": 50,
+            "firstMonthlyPriceStars": 1500,
+            "eligibility": "new user who has never started a trial and waives it; no prior paid subscription"
+          }
+        ],
+        "firstMonthDelivery": {
+          "type": "one_time_invoice",
+          "entitlement": {
+            "unit": "seconds",
+            "amount": 2592000
+          },
+          "followUp": {
+            "plan": "monthly",
+            "type": "recurring_subscription",
+            "priceStars": 3000,
+            "requiresSecondPurchase": true
+          },
+          "disclosure": "Introductory price covers the first 30 days only and is a one-time purchase. It does not renew. To continue after 30 days you must make a second purchase: the 3,000 Stars monthly subscription, which renews every 30 days until cancelled.",
+          "disclosureRequiredBeforeInvoice": true
+        }
+      },
+      "trial": {
+        "grantKind": "trial",
+        "tier": "pro",
+        "durationSeconds": 1209600,
+        "states": [
+          "eligible",
+          "active",
+          "expired",
+          "waived",
+          "revoked",
+          "ineligible"
+        ],
+        "terminal": [
+          "expired",
+          "waived",
+          "revoked",
+          "ineligible"
+        ],
+        "transitions": [
+          {
+            "from": "eligible",
+            "to": "active",
+            "trigger": "trial_started"
+          },
+          {
+            "from": "eligible",
+            "to": "waived",
+            "trigger": "no_trial_route_selected"
+          },
+          {
+            "from": "eligible",
+            "to": "ineligible",
+            "trigger": "paid_subscription_without_trial"
+          },
+          {
+            "from": "active",
+            "to": "expired",
+            "trigger": "trial_period_end_reached"
+          },
+          {
+            "from": "active",
+            "to": "revoked",
+            "trigger": "admin_revoke"
+          }
+        ],
+        "eligibility": "at most one trial per Telegram user id, ever; only from state eligible (no prior trial, promotional route or paid subscription)",
+        "expiry": "half-open interval [startedAt, startedAt + durationSeconds); access denied at the end instant; no grace",
+        "automaticActivation": false,
+        "requiresFlags": [
+          "product.enabled",
+          "commercial.automation.enabled"
+        ],
+        "audit": "every trial transition writes an append-only audit row in the same transaction"
       },
       "notes": [
-        "All stated plan rates are per month; quarterly and annual totals are billed upfront.",
-        "14-day trial path and 50%-off no-trial path are mutually exclusive.",
-        "After trial completion, the eligible first monthly purchase is 25% off.",
-        "Telegram Stars recurring subscriptions are 30-day only; quarterly and annual purchases are one-time invoices with 3- or 12-month entitlement and manual renewal.",
-        "Prices and promotions are proposed owner-defined terms; payment activation remains disabled."
+        "All plan rates are per month; quarterly and annual totals are billed upfront as one-time invoices with manual renewal.",
+        "Introductory first-month prices are one-time invoices; continuing requires a separate 3,000 Stars recurring subscription purchase (disclosed before the invoice).",
+        "The annual 24,000 Stars invoice is unverified until a successful purchase in Telegram's official test environment is recorded; it is not split and not offered before then.",
+        "Prices, offers and trials are proposed owner terms. Payments, invoices, trials and all commercial automation stay disabled until the owner authorizes commercial activation."
       ]
     }
   },
@@ -1787,13 +1897,17 @@
     {
       "id": "backend.subscriptions",
       "surface": "entitlements",
-      "title": "Subscription state machine, expiry/renewal, admin grants, suspension and revocation",
+      "title": "Subscription state machine, time-limited trial grants, one-route offer eligibility, expiry/renewal, admin grants, suspension and revocation",
       "stage": 10,
       "modules": [],
       "tests": [],
       "acceptance": [
         "AC-ACC-03",
-        "AC-ACC-04"
+        "AC-ACC-04",
+        "AC-COM-01",
+        "AC-COM-02",
+        "AC-COM-06",
+        "AC-COM-07"
       ]
     },
     {
@@ -1817,7 +1931,10 @@
       "tests": [],
       "acceptance": [
         "AC-PAY-03",
-        "AC-PAY-04"
+        "AC-PAY-04",
+        "AC-COM-03",
+        "AC-COM-04",
+        "AC-COM-05"
       ]
     },
     {
@@ -2331,6 +2448,62 @@
       "metric": "health, error-rate, delivery-backlog and payment-failure alerts firing in a staged drill",
       "threshold": "all four",
       "verification": "staging drill evidence"
+    },
+    {
+      "id": "AC-COM-01",
+      "area": "commercial",
+      "criterion": "A trial starts only for a Telegram user in trial state eligible; one trial per Telegram user id, ever",
+      "metric": "trials granted to a Telegram user with a prior trial, promotional route or paid subscription, including 50 concurrent start requests for one user",
+      "threshold": "0",
+      "verification": "eligibility matrix unit tests + PostgreSQL concurrency test on unique trial-per-identity constraint"
+    },
+    {
+      "id": "AC-COM-02",
+      "area": "commercial",
+      "criterion": "A user holds at most one promotional route; discounts never stack and apply only to the first monthly purchase",
+      "metric": "users holding more than one promotional route, a stacked discount, or a discount on quarterly/annual plans",
+      "threshold": "0",
+      "verification": "offer-state matrix tests + direct-SQL constraint test"
+    },
+    {
+      "id": "AC-COM-03",
+      "area": "commercial",
+      "criterion": "First-month prices equal the exact integer discount of the 3,000 Stars monthly price for the user's route",
+      "metric": "first-month invoice amounts that differ from the exact integer 3000 x (100 - discount%) / 100 for the user's route (2250 trial path, 1500 no-trial path)",
+      "threshold": "0",
+      "verification": "exact-integer unit tests over every route + invoice payload tests"
+    },
+    {
+      "id": "AC-COM-04",
+      "area": "commercial",
+      "criterion": "Every invoice carries exactly the contract amount for its plan or offer; the annual invoice is withheld until test-environment evidence exists",
+      "metric": "invoices whose single XTR LabeledPrice differs from the contract total for the plan (3000, 7500, 24000) or for the first-month offer; annual invoices offered without recorded test-environment evidence",
+      "threshold": "0 / 0",
+      "verification": "invoice builder tests + pre-checkout amount re-validation tests"
+    },
+    {
+      "id": "AC-COM-05",
+      "area": "commercial",
+      "criterion": "Only the monthly plan renews natively, at 3,000 Stars every 2,592,000 s; introductory prices never renew",
+      "metric": "recurring offers with subscription_period != 2592000, price > 10000 Stars, a non-monthly plan, or a discounted renewal price",
+      "threshold": "0",
+      "verification": "contract validator + invoice builder tests"
+    },
+    {
+      "id": "AC-COM-06",
+      "area": "commercial",
+      "criterion": "Trial, first-month and plan entitlements end exactly at their end instant, with an audit row",
+      "metric": "access at end - 1 ms granted and at end denied for trial (14 days), first month (30 days), monthly (30 days), quarterly and annual (UTC calendar months); expiries without an audit row",
+      "threshold": "100% / 0",
+      "verification": "boundary unit tests + PostgreSQL expiry job tests"
+    },
+    {
+      "id": "AC-COM-07",
+      "area": "commercial",
+      "criterion": "No trial, offer, invoice or pre-checkout approval happens while commercial terms are proposed or not authorized",
+      "metric": "trials started, offers shown, invoices created or pre-checkouts approved while commercial terms are proposed or commercial automation/payments are not authorized",
+      "threshold": "0",
+      "verification": "flag matrix tests + API/bot tests with all flags default"
     }
   ]
 }

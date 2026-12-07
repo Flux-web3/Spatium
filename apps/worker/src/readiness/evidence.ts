@@ -79,13 +79,16 @@ export function environmentCapabilities(env: Env): Record<Capability, { enabled:
   } catch {
     telegram = { enabled: true, detail: "Telegram configuration is invalid; delivery cannot be confirmed disabled" };
   }
+  const on = (v: string | undefined): boolean => v !== undefined && v !== "" && v !== "false";
   const payments = env.SPATIUM_PAYMENTS_ENABLED;
+  const commercial = env.SPATIUM_COMMERCIAL_AUTOMATION_ENABLED;
   const environment = env.SPATIUM_ENVIRONMENT ?? env.VIE_ENVIRONMENT ?? "development";
   return {
     collection: { enabled: mode !== "safe", detail: "VIE_MODE=" + mode },
     telegram_delivery: telegram,
     publication: { enabled: env.VIE_PUBLICATION_ENABLED === "true", detail: "VIE_PUBLICATION_ENABLED=" + (env.VIE_PUBLICATION_ENABLED ?? "unset") },
-    payments: { enabled: payments !== undefined && payments !== "" && payments !== "false", detail: "SPATIUM_PAYMENTS_ENABLED=" + (payments ?? "unset") + " (no payment implementation exists)" },
+    // Commercial automation (trials, offers, invoices) is part of the payments capability.
+    payments: { enabled: on(payments) || on(commercial), detail: "SPATIUM_PAYMENTS_ENABLED=" + (payments ?? "unset") + ", SPATIUM_COMMERCIAL_AUTOMATION_ENABLED=" + (commercial ?? "unset") + " (no payment or commercial implementation exists)" },
     deployment: { enabled: environment === "production", detail: "SPATIUM_ENVIRONMENT=" + environment }
   };
 }

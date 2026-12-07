@@ -45,9 +45,14 @@ The full bot and Mini App are explicitly **not** implemented in Stage 8. Trackin
 
 **Goal:** the Telegram bot, Mini App, shared backend, access control and subscription system, built against the Stage 8 contract.
 
-**Commercial terms to implement (disabled until owner authorization):** monthly 3,000 Stars; quarterly 2,500 Stars/month billed 7,500 upfront for 3 months; annual 2,000 Stars/month billed 24,000 upfront for 12 months. New users receive either a 14-day trial followed by 25% off their first monthly purchase (2,250 Stars), or may waive the trial for 50% off their first monthly purchase (1,500 Stars). Offers are mutually exclusive, non-stackable and monthly-plan-only. Telegram recurring billing is 30-day only; quarterly/yearly plans use one-time invoices and manual renewal.
+**Commercial terms to implement (proposed in contract `2026-12-07.3`; disabled until owner authorization):**
+- monthly 3,000 Stars, native 30-day recurring subscription;
+- quarterly 2,500 Stars/month, billed 7,500 upfront as a one-time invoice for 3 months, manual renewal;
+- annual 2,000 Stars/month, billed 24,000 upfront as a one-time invoice for 12 months, manual renewal. **Unverified** until tested in Telegram's test environment and withheld from sale until then;
+- introductory offers on the monthly plan only, one final route per Telegram user: a 14-day trial then 2,250 Stars (25% off), or waive the trial for 1,500 Stars (50% off). The discounted first month is a one-time invoice; continuing is a separate 3,000 Stars recurring purchase, disclosed up front;
+- the trial is a time-limited entitlement grant with one-time eligibility; automatic activation stays off behind `commercial.automation.enabled`.
 
-**Exit:** gates 7 and 8 at `operationally_verified`, with every acceptance criterion `AC-*` in the contract met, including trial, promotion, pricing, invoice and entitlement tests.
+**Exit:** gates 7 and 8 at `operationally_verified`, with every acceptance criterion `AC-*` in the contract met, including `AC-COM-01..07` (trial eligibility, mutually exclusive offers, exact discounts, invoice totals, recurring price/period limits, entitlement expiry and disclosure).
 
 **Release:** requires all nine gates green on real database evidence, and owner authorization of deployment, Telegram delivery and publication. Payments are optional and stay disabled until separately authorized.
 

@@ -384,6 +384,31 @@ const CAPABILITY_ISSUES: Readonly<Record<Capability, readonly string[]>> = {
 /** Capabilities the release does not need. Payments stay disabled until explicitly authorized; the product must work without them. */
 const OPTIONAL_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>(["payments"]);
 
+/**
+ * Proposed commercial terms are never authorized functionality. They only matter once payments are
+ * enabled or authorized: then the terms themselves must be authorized and every plan offered must have
+ * passed Telegram's test environment where its acceptance is unverified.
+ */
+function commercialBlockers(e: ReadinessEvidence, g: GateBuilder): void {
+  const a = e.authorization;
+  if (!a.capabilities.payments.enabled && a.authorizations.payments === null) return;
+  g.check();
+  const terms = e.product.contract?.subscription?.commercialTerms;
+  if (terms === undefined || terms === null) {
+    g.add("evidence_missing", "commercial_terms_missing", "commercial terms", "Payments are enabled or authorized but the contract defines no commercial terms.", "Commercial terms in the product contract.", [ISSUE_PRODUCT], true);
+    return;
+  }
+  if (terms.status !== "authorized" || terms.authorization === null) {
+    g.add("blocked", "commercial_terms_not_authorized", "commercial terms", "Payments are enabled or authorized while pricing, offers and trial terms are " + terms.status + ".", "Attributable owner authorization of the commercial terms.", [ISSUE_PRODUCT], true);
+  }
+  for (const plan of terms.plans ?? []) {
+    g.check();
+    if (plan.telegramAcceptance === "unverified_pending_test_environment") {
+      g.add("evidence_missing", "plan_" + plan.id + "_unverified_in_telegram_test_environment", "plan " + plan.id, "A " + plan.totalStars + " Stars " + plan.delivery.replaceAll("_", " ") + " has not been accepted in Telegram's test environment; it is withheld from sale.", "A successful test-environment invoice and payment for this plan, recorded as verification evidence.", [ISSUE_PRODUCT]);
+    }
+  }
+}
+
 function gateAuthorization(e: ReadinessEvidence, g: GateBuilder): void {
   const a = e.authorization;
   for (const cap of CAPABILITIES) {
@@ -393,6 +418,7 @@ function gateAuthorization(e: ReadinessEvidence, g: GateBuilder): void {
     if (c.enabled && auth === null) g.add("blocked", cap + "_enabled_without_authorization", cap, "Capability is ENABLED (" + c.detail + ") without an owner authorization.", "Disable it, or record an attributable owner authorization.", CAPABILITY_ISSUES[cap], true);
     else if (auth === null && !OPTIONAL_CAPABILITIES.has(cap)) g.add("blocked", cap + "_not_authorized", cap, "No owner authorization exists (currently " + c.detail + ").", "Attributable owner authorization for " + cap.replace("_", " ") + ".", CAPABILITY_ISSUES[cap]);
   }
+  commercialBlockers(e, g);
   g.check();
   if (a.lifecycleAcceptance === null) g.add("blocked", "signal_lifecycle_not_accepted", "VIE-005", "Signal-lifecycle integrity has not been accepted by the owner.", "Owner acceptance recorded on issue #8.", [ISSUE_LIFECYCLE]);
   g.check();
