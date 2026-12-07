@@ -27,7 +27,7 @@ const db = new Database({ connectionString: url, sslMode: "disable", maxConnecti
 test.after(async () => { await db.close(); });
 
 async function fresh() {
-  await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
+  await db.query("DROP SCHEMA IF EXISTS vie_app CASCADE; DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
 }
 
@@ -62,7 +62,7 @@ test("migrations 001-011 apply through the runner and validate", async () => {
   await fresh();
   const status = await validateSchema(db, await loadMigrationFiles(MIGRATIONS));
   assert.equal(status.status, "ok");
-  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store"]);
+  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store", "013_spatium_product"]);
 });
 
 test("issuance (including the initial stop) is immutable in the database; signals are never deleted", async () => {

@@ -51,7 +51,7 @@ test("[37][38][39][40][41][43] encrypted backup: reproducible manifest, authenti
   for (const field of ["backupId", "database", "schemas", "migrations", "createdAt", "buildCommit", "format", "encryption", "artifact", "integrity", "completion", "destination", "restoreTest", "requiredRoles"]) {
     assert.ok(field in m, "manifest has " + field);
   }
-  assert.deepEqual(m.schemas, ["vie", "vie_pub"]);
+  assert.deepEqual(m.schemas, ["vie", "vie_app", "vie_pub"]);
   assert.equal(m.encryption.algorithm, "AES-256-GCM");
   assert.equal(m.encryption.keyReference, "test-key");
   assert.equal(m.recordClass, "test_only");

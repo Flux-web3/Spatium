@@ -1,5 +1,5 @@
 import { hashObject } from "@vie-mavi/research";
-import { validateCommercialTerms, type CommercialTerms } from "./commercial.js";
+import { validateCommercialTerms, type CommercialTerms } from "@vie-mavi/product";
 
 /**
  * SPATIUM product contract (VIE-007): the machine-readable specification of

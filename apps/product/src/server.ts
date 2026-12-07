@@ -1,0 +1,266 @@
+import { timingSafeEqual } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import {
+  FixedWindowLimiter, QUERY_ALLOWLISTS, RequestValidationError, SHADOW_DISCLOSURE, ServiceError, matchEndpoint, newRequestId, parseEmpty, parseGrantRequest, parseInvoiceRequest,
+  parsePreferences, parseReason, parseSessionCreate, parseStrictJson, parseWatchlistUpsert, strictQuery, type Authenticated, type EndpointDef, type ProductService
+} from "@vie-mavi/product";
+
+/**
+ * SPATIUM product HTTP surface: the Mini App API (/api/app/v1, contract-driven),
+ * the Telegram webhook (/telegram/webhook, secret header, store-then-ack) and
+ * the static Mini App bundle. Default-deny: a path that is not in the contract
+ * or the bundle is a 404; a method not in the contract is a 405.
+ */
+export const API_HEADERS: Readonly<Record<string, string>> = {
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "cross-origin-resource-policy": "same-origin",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  "cache-control": "no-store",
+  "x-vie-record-class": "SHADOW-SIMULATED"
+};
+
+/** The Mini App runs inside Telegram clients (web clients embed it in an iframe), so frame-ancestors names Telegram Web only. */
+export const MINIAPP_HEADERS: Readonly<Record<string, string>> = {
+  "content-security-policy": "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "cross-origin-resource-policy": "same-origin",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()"
+};
+
+const MIME: Readonly<Record<string, string>> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MAX_WEBHOOK_BYTES = 65_536;
+
+export interface StaticAsset { readonly body: Buffer; readonly type: string; readonly immutable: boolean }
+
+/** Load the built bundle once into an allowlisted map (no filesystem path is ever derived from a request). */
+export function loadStaticBundle(dir: string | null): ReadonlyMap<string, StaticAsset> {
+  const out = new Map<string, StaticAsset>();
+  if (dir === null) return out;
+  const walk = (d: string, prefix: string): void => {
+    for (const name of readdirSync(d)) {
+      const full = path.join(d, name);
+      if (statSync(full).isDirectory()) walk(full, prefix + name + "/");
+      else {
+        const type = MIME[path.extname(name)];
+        if (type !== undefined) out.set("/" + prefix + name, { body: readFileSync(full), type, immutable: prefix.startsWith("assets/") });
+      }
+    }
+  };
+  walk(dir, "");
+  const index = out.get("/index.html");
+  if (index !== undefined) out.set("/", index);
+  return out;
+}
+
+export interface ServerDeps {
+  readonly service: ProductService;
+  readonly limiter: FixedWindowLimiter;
+  readonly webhookSecret: string | null;
+  readonly bundle: ReadonlyMap<string, StaticAsset>;
+  readonly trustProxy: boolean;
+  readonly onUpdateStored?: () => void;
+  readonly log: (event: string, detail: Record<string, unknown>) => void;
+  readonly now?: () => number;
+}
+
+function secretEquals(given: string | undefined, expected: string | null): boolean {
+  if (expected === null || given === undefined) return false;
+  const a = Buffer.from(given, "utf8"), b = Buffer.from(expected, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function readBody(req: http.IncomingMessage, max: number): Promise<string> {
+  const chunks: Buffer[] = [];
+  let n = 0;
+  for await (const c of req) {
+    n += (c as Buffer).length;
+    if (n > max) throw new RequestValidationError("body_too_large");
+    chunks.push(c as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export function createProductServer(deps: ServerDeps): http.Server {
+  const { service, limiter, log } = deps;
+  const now = deps.now ?? Date.now;
+  const endpoints = service.contract.endpoints;
+
+  const send = (res: http.ServerResponse, status: number, body: string | Buffer, type: string, headers: Readonly<Record<string, string>>, head: boolean, extra: Record<string, string> = {}): void => {
+    res.writeHead(status, { ...headers, "content-type": type, "content-length": String(Buffer.byteLength(body)), ...extra });
+    res.end(head ? undefined : body);
+  };
+  const json = (res: http.ServerResponse, status: number, payload: unknown, head = false, extra: Record<string, string> = {}): void =>
+    send(res, status, JSON.stringify(payload), "application/json; charset=utf-8", API_HEADERS, head, extra);
+
+  const clientIp = (req: http.IncomingMessage): string => {
+    if (deps.trustProxy) {
+      const fwd = req.headers["x-forwarded-for"];
+      const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
+      if (first !== undefined && first !== "") return first;
+    }
+    return req.socket.remoteAddress ?? "unknown";
+  };
+
+  const bearer = (req: http.IncomingMessage): string | null => {
+    const h = req.headers.authorization;
+    if (h === undefined) return null;
+    const m = /^Bearer ([A-Za-z0-9_-]{43})$/u.exec(h);
+    return m === null ? null : m[1]!;
+  };
+
+  const body = async (req: http.IncomingMessage, e: EndpointDef): Promise<unknown> => {
+    const raw = await readBody(req, 16_384);
+    if (e.request === null) {
+      if (raw.length > 0) throw new RequestValidationError("unexpected_body");
+      return null;
+    }
+    if (!/^application\/json(;\s*charset=utf-8)?$/iu.test(req.headers["content-type"] ?? "")) throw new RequestValidationError("content_type_must_be_json");
+    return parseStrictJson(raw);
+  };
+
+  const rate = (res: http.ServerResponse, cls: string, key: string): boolean => {
+    const d = limiter.check(cls, key, now());
+    if (!d.allowed) {
+      json(res, 429, { error: "rate_limited", requestId: newRequestId() }, false, { "retry-after": String(d.retryAfterSeconds) });
+      return false;
+    }
+    return true;
+  };
+
+  const dispatch = async (e: EndpointDef, params: Readonly<Record<string, string>>, q: Readonly<Record<string, string>>, b: unknown, a: Authenticated | null, requestId: string): Promise<{ status: number; payload: unknown }> => {
+    const u = a?.user!;
+    const ok = (payload: unknown, status = 200): { status: number; payload: unknown } => ({ status, payload });
+    switch (e.id) {
+      case "session.create": return ok(await service.createSession(parseSessionCreate(b).initData), 201);
+      case "session.delete": await service.logout(a!); return ok({}, 200);
+      case "me.get": return ok(await service.me(u));
+      case "market.overview": return ok(await service.market(u));
+      case "market.instruments": return ok(await service.instruments(u));
+      case "signals.list": return ok(await service.signals(u, q));
+      case "signals.get": return ok(await service.signal(u, params["publicId"]!));
+      case "signals.lifecycle": return ok(await service.lifecycle(u, params["publicId"]!));
+      case "performance.summary": return ok(await service.performance(u));
+      case "performance.breakdown": return ok(await service.breakdown(u, q["by"]));
+      case "reports.list": return ok(await service.reports(u, q));
+      case "reports.get": return ok(await service.report(u, params["kind"]!, params["label"]!));
+      case "methodology.get": return ok(await service.methodology(u));
+      case "watchlists.list": return ok(await service.watchlists(u));
+      case "watchlists.create": return ok(await service.createWatchlist(u, parseWatchlistUpsert(b)), 201);
+      case "watchlists.update": return ok(await service.updateWatchlist(u, params["watchlistId"]!, parseWatchlistUpsert(b)));
+      case "watchlists.delete": await service.deleteWatchlist(u, params["watchlistId"]!); return ok({});
+      case "preferences.get": return ok(await service.preferences(u));
+      case "preferences.update": return ok(await service.savePreferences(u, parsePreferences(b)));
+      case "access.get": return ok(await service.access(u));
+      case "access.plans": return ok(await service.plans(u));
+      case "access.invoice": return ok(await service.createInvoice(u, parseInvoiceRequest(b)), 201);
+      case "access.trial.start": parseEmpty(b); return ok(await service.startTrial(u), 201);
+      case "access.trial.waive": parseEmpty(b); return ok(await service.waiveTrial(u));
+      case "consent.accept": parseEmpty(b); await service.acceptConsent(u); return ok(await service.me((await service.store.loadUser(u.userId))!));
+      case "admin.users.search": return ok(await service.adminUsers(a!, q, requestId));
+      case "admin.users.get": return ok(await service.adminUser(a!, params["userId"]!, requestId));
+      case "admin.grants.create": return ok(await service.adminGrant(a!, params["userId"]!, parseGrantRequest(b, now()), requestId), 201);
+      case "admin.grants.revoke": return ok(await service.adminRevokeGrant(a!, params["grantId"]!, parseReason(b).reason, requestId));
+      case "admin.users.suspend": return ok(await service.adminSetStatus(a!, params["userId"]!, "suspended", parseReason(b).reason, requestId));
+      case "admin.users.reinstate": return ok(await service.adminSetStatus(a!, params["userId"]!, "active", parseReason(b).reason, requestId));
+      case "admin.audit.list": return ok(await service.adminAudit(a!, q));
+      case "admin.delivery.status": return ok(await service.adminDelivery(a!));
+      default: throw new ServiceError("not_found", 404);
+    }
+  };
+
+  const handleWebhook = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
+    const given = req.headers["x-telegram-bot-api-secret-token"];
+    if (!secretEquals(Array.isArray(given) ? given[0] : given, deps.webhookSecret)) {
+      json(res, 401, { error: "unauthorized", requestId: newRequestId() });
+      return;
+    }
+    if (!rate(res, "webhook", "global")) return;
+    let update: unknown;
+    try {
+      update = JSON.parse(await readBody(req, MAX_WEBHOOK_BYTES));
+    } catch {
+      json(res, 400, { error: "invalid_request", requestId: newRequestId() });
+      return;
+    }
+    const id = (update as { update_id?: unknown } | null)?.update_id;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 0) {
+      json(res, 400, { error: "invalid_request", requestId: newRequestId() });
+      return;
+    }
+    // Store first, then acknowledge: a crash after the insert is recovered by the processor; a replay is a no-op (AC-BOT-01).
+    const inserted = await service.store.storeUpdate(id, update, now());
+    if (inserted) deps.onUpdateStored?.();
+    json(res, 200, {});
+  };
+
+  return http.createServer((req, res) => {
+    const requestId = newRequestId();
+    const started = now();
+    const method = req.method ?? "GET";
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://localhost");
+    } catch {
+      json(res, 400, { error: "invalid_request", requestId });
+      return;
+    }
+    const finish = (status: number, endpoint: string): void => log("request", { requestId, method, endpoint, status, ms: now() - started });
+    void (async () => {
+      try {
+        if (url.pathname === "/telegram/webhook") {
+          if (method !== "POST") { json(res, 405, { error: "method_not_allowed", requestId }, false, { allow: "POST" }); return; }
+          await handleWebhook(req, res);
+          finish(res.statusCode, "telegram.webhook");
+          return;
+        }
+        if (!url.pathname.startsWith("/api/")) {
+          const asset = (method === "GET" || method === "HEAD") ? deps.bundle.get(url.pathname) : undefined;
+          if (asset === undefined) { json(res, 404, { error: "not_found", requestId }); return; }
+          send(res, 200, asset.body, asset.type, MINIAPP_HEADERS, method === "HEAD", { "cache-control": asset.immutable ? "public, max-age=31536000, immutable" : "no-cache" });
+          return;
+        }
+        const m = matchEndpoint(endpoints, method === "HEAD" ? "GET" : method, url.pathname);
+        if (m === null) { json(res, 404, { error: "not_found", requestId }); finish(404, "unknown"); return; }
+        if (m === "method_not_allowed") { json(res, 405, { error: "method_not_allowed", requestId }); finish(405, "unknown"); return; }
+        const e = m.endpoint;
+        const q = strictQuery(url.searchParams, QUERY_ALLOWLISTS[e.id] ?? {});
+        if (e.id === "health") {
+          json(res, 200, { status: "ok", label: SHADOW_DISCLOSURE });
+          return;
+        }
+        let a: Authenticated | null = null;
+        if (e.auth === "telegram_init_data") {
+          if (!rate(res, "auth", clientIp(req))) { finish(429, e.id); return; }
+        } else if (e.auth === "session" || e.auth === "session_step_up") {
+          a = await service.authenticate(bearer(req));
+          if (!rate(res, e.rateLimit, a.user.userId)) { finish(429, e.id); return; }
+          if (!e.roles?.some(r => a!.user.roles.includes(r as never))) throw new ServiceError("forbidden_role", 403);
+        }
+        const b = await body(req, e);
+        const r = await dispatch(e, m.params, q, b, a, requestId);
+        json(res, r.status, r.payload, method === "HEAD");
+        finish(r.status, e.id);
+      } catch (err) {
+        if (err instanceof ServiceError) {
+          json(res, err.status, { error: err.code, ...(err.detail !== null && err.status < 500 ? { detail: err.detail } : {}), requestId });
+          finish(err.status, "error:" + err.code);
+        } else if (err instanceof RequestValidationError) {
+          json(res, 400, { error: "invalid_request", detail: err.detail, requestId });
+          finish(400, "invalid_request");
+        } else {
+          log("internal_error", { requestId, error: (err instanceof Error ? err.name + ": " + err.message : String(err)).replace(/\d{5,15}:[A-Za-z0-9_-]{30,64}/gu, "<redacted>").slice(0, 300) });
+          if (!res.headersSent) json(res, 500, { error: "internal_error", requestId });
+          finish(500, "internal_error");
+        }
+      }
+    })();
+  });
+}

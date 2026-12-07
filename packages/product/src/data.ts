@@ -1,0 +1,75 @@
+import type { Queryable } from "@vie-mavi/persistence";
+import type { Rec } from "./views.js";
+
+/**
+ * Read access to the sanitized publication (vie_pub views) for the product.
+ * These are the same records the read-only publication API serves, so the
+ * bot, the Mini App and reports agree (AC-DATA-01/02). Parameterised SQL,
+ * bounded LIMITs, read-only.
+ */
+export interface SignalQuery {
+  readonly view: "active" | "history" | "all";
+  readonly venue?: string | undefined; readonly productType?: string | undefined; readonly symbol?: string | undefined; readonly strategy?: string | undefined; readonly outcome?: string | undefined;
+  readonly cursor: { readonly at: string; readonly id: string } | null;
+  readonly limit: number;
+}
+
+export interface ProductData {
+  status(): Promise<{ readonly mode: string; readonly asOf: string; readonly publishedAt: string } | null>;
+  signals(q: SignalQuery): Promise<readonly Rec[]>;
+  signal(publicId: string): Promise<Rec | null>;
+  allSignals(max: number): Promise<readonly Rec[]>;
+  reports(kind: string, limit: number, cursor: { readonly at: string; readonly id: string } | null): Promise<readonly Rec[]>;
+  report(kind: string, label: string): Promise<Rec | null>;
+  latestReports(): Promise<readonly Rec[]>;
+  methodology(): Promise<Rec | null>;
+}
+
+export const MAX_PAGE = 50;
+
+export class PostgresProductData implements ProductData {
+  public constructor(private readonly db: Queryable) {}
+
+  public async status(): Promise<{ readonly mode: string; readonly asOf: string; readonly publishedAt: string } | null> {
+    const r = (await this.db.query<{ mode: string; as_of: Date; published_at: Date }>("SELECT mode, as_of, published_at FROM vie_pub.v_status")).rows[0];
+    return r === undefined ? null : { mode: r.mode, asOf: r.as_of.toISOString(), publishedAt: r.published_at.toISOString() };
+  }
+
+  public async signals(q: SignalQuery): Promise<readonly Rec[]> {
+    const rows = (await this.db.query<{ record: Rec }>(
+      `SELECT record FROM vie_pub.v_signals
+        WHERE ($1::text = 'all' OR ($1 = 'active') = (record->>'lifecycleState' IN ('qualified', 'active')))
+          AND ($2::text IS NULL OR venue = $2) AND ($3::text IS NULL OR product_type = $3) AND ($4::text IS NULL OR symbol = $4)
+          AND ($5::text IS NULL OR strategy_id = $5) AND ($6::text IS NULL OR outcome = $6)
+          AND ($7::timestamptz IS NULL OR (issued_at, public_id) < ($7::timestamptz, $8::text))
+        ORDER BY issued_at DESC, public_id DESC LIMIT $9`,
+      [q.view, q.venue ?? null, q.productType ?? null, q.symbol ?? null, q.strategy ?? null, q.outcome ?? null, q.cursor?.at ?? null, q.cursor?.id ?? null, Math.min(q.limit, MAX_PAGE)])).rows;
+    return rows.map(r => r.record);
+  }
+
+  public async signal(publicId: string): Promise<Rec | null> {
+    return (await this.db.query<{ record: Rec }>("SELECT record FROM vie_pub.v_signals WHERE public_id = $1", [publicId])).rows[0]?.record ?? null;
+  }
+
+  public async allSignals(max: number): Promise<readonly Rec[]> {
+    return (await this.db.query<{ record: Rec }>("SELECT record FROM vie_pub.v_signals ORDER BY issued_at DESC, public_id DESC LIMIT $1", [max])).rows.map(r => r.record);
+  }
+
+  public async reports(kind: string, limit: number, cursor: { readonly at: string; readonly id: string } | null): Promise<readonly Rec[]> {
+    return (await this.db.query<{ record: Rec }>(
+      `SELECT record FROM vie_pub.v_snapshots WHERE period_kind = $1 AND ($2::timestamptz IS NULL OR (period_start, snapshot_public_id) < ($2::timestamptz, $3::text))
+        ORDER BY period_start DESC, snapshot_public_id DESC LIMIT $4`, [kind, cursor?.at ?? null, cursor?.id ?? null, Math.min(limit, MAX_PAGE)])).rows.map(r => r.record);
+  }
+
+  public async report(kind: string, label: string): Promise<Rec | null> {
+    return (await this.db.query<{ record: Rec }>("SELECT record FROM vie_pub.v_snapshots WHERE period_kind = $1 AND period_label = $2 ORDER BY revision DESC LIMIT 1", [kind, label])).rows[0]?.record ?? null;
+  }
+
+  public async latestReports(): Promise<readonly Rec[]> {
+    return (await this.db.query<{ record: Rec }>("SELECT DISTINCT ON (period_kind) record FROM vie_pub.v_snapshots ORDER BY period_kind, period_start DESC, snapshot_public_id DESC")).rows.map(r => r.record);
+  }
+
+  public async methodology(): Promise<Rec | null> {
+    return (await this.db.query<{ document: Rec }>("SELECT document FROM vie_pub.v_methodology")).rows[0]?.document ?? null;
+  }
+}

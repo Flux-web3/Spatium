@@ -1,0 +1,831 @@
+import { randomBytes } from "node:crypto";
+import type { Queryable } from "@vie-mavi/persistence";
+import {
+  effectiveFeatures, effectiveFlags, effectiveTier, entitled, grantActive, grantState, hasRole, newSessionToken, sessionTokenHash, sessionValid, stepUpFresh,
+  SESSION_ABSOLUTE_TTL_SECONDS, SESSION_IDLE_TTL_SECONDS, SESSION_TOKEN_PATTERN, type DataGates, type FeatureDef, type UserFacts
+} from "./access.js";
+import {
+  type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMarket, renderPaySupport, renderPlan, renderRefusal, renderReport,
+  renderSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
+} from "./bot.js";
+import {
+  effectiveTrialState, entitlementEndMs, firstMonthOffer, planInvoice, recurringEnabled, sellablePlanIds, startTrial, waiveTrial, type CommercialHistory, type CommercialTerms, type InvoiceQuote
+} from "./commercial.js";
+import { featureMap, PUBLIC_FLAGS, type NotificationDef, type ProductContract } from "./contract.js";
+import type { ProductData } from "./data.js";
+import { verifyInitData } from "./init-data.js";
+import { dedupeKey, eligible, notBefore, renderNotification, signalTransitionEvent, type ProductEvent, type RecipientFacts } from "./notifications.js";
+import { decidePreCheckout, matchPayment, orderFromQuote, starsInvoiceLinkParams, type PaymentProvider, type PreCheckoutQuery, type SuccessfulPayment } from "./payments.js";
+import type { PostgresProductStore, UserRecord } from "./store.js";
+import { MAX_WATCHLISTS_PER_USER, type GrantRequest, type InvoiceRequest, type Preferences, type WatchlistUpsert } from "./validation.js";
+import {
+  SHADOW_DISCLOSURE, decodeCursor, encodeCursor, isActive, lifecycleTimeline, marketOverview, performanceBreakdown, performanceSummary, reportSnapshot, signalDetail, signalSummary, visibleTo, type Rec
+} from "./views.js";
+
+export class ServiceError extends Error {
+  public constructor(public readonly code: string, public readonly status: number, public readonly detail: string | null = null) {
+    super(code + (detail === null ? "" : ": " + detail));
+    this.name = "ServiceError";
+  }
+}
+
+export interface ProductConfig {
+  readonly environment: "production" | "telegram_test" | "test";
+  /** Bot token from the runtime secret store; never logged or returned. */
+  readonly botToken: string | null;
+  readonly botUsername: string | null;
+  readonly miniAppUrl: string | null;
+  readonly freeActiveDelaySeconds: number;
+  readonly publicationRights: boolean;
+  readonly termsUrl: string | null;
+  readonly supportContact: string | null;
+  readonly paySupportContact: string | null;
+}
+
+/** Outbound Bot API surface used for synchronous answers (callback and pre-checkout queries must be answered promptly). */
+export interface BotAnswers {
+  answerCallbackQuery(callbackId: string, text: string | null): Promise<void>;
+}
+
+export interface Authenticated { readonly user: UserRecord; readonly tokenHash: string; readonly authDateMs: number }
+
+const PLAN_LABELS: Readonly<Record<string, string>> = { monthly: "Pro — 30 days", quarterly: "Pro — 3 months (one-time)", annual: "Pro — 12 months (one-time)" };
+
+export class ProductService {
+  public readonly features: ReadonlyMap<string, FeatureDef>;
+  public readonly terms: CommercialTerms;
+  private readonly notificationDefs: ReadonlyMap<string, NotificationDef>;
+
+  public constructor(
+    public readonly contract: ProductContract,
+    public readonly store: PostgresProductStore,
+    public readonly data: ProductData,
+    public readonly payments: PaymentProvider | null,
+    public readonly config: ProductConfig,
+    private readonly answers: BotAnswers | null,
+    public readonly now: () => number = Date.now
+  ) {
+    this.features = featureMap(contract);
+    this.terms = contract.subscription.commercialTerms;
+    this.notificationDefs = new Map(contract.notifications.map(n => [n.event, n]));
+  }
+
+  // -------------------------------------------------------------------------
+  // Flags, entitlements, identity
+  // -------------------------------------------------------------------------
+  /** Effective flags. If the override store cannot be read every flag is off (fail closed). */
+  public async flags(): Promise<ReadonlySet<string>> {
+    try {
+      return effectiveFlags(this.contract.flags, await this.store.flagOverrides());
+    } catch {
+      return effectiveFlags(this.contract.flags, null);
+    }
+  }
+
+  public gates(): DataGates {
+    return { publicationRights: this.config.publicationRights };
+  }
+
+  public facts(u: UserRecord): UserFacts {
+    return { status: u.status, roles: u.roles, grants: u.grants, subscriptions: u.subscriptions };
+  }
+
+  public async requireEnabled(flags?: ReadonlySet<string>): Promise<ReadonlySet<string>> {
+    const f = flags ?? (await this.flags());
+    if (!f.has("product.enabled")) throw new ServiceError("service_disabled", 503);
+    return f;
+  }
+
+  public async requireFeature(u: UserRecord, featureId: string, flags?: ReadonlySet<string>): Promise<void> {
+    const f = flags ?? (await this.flags());
+    const r = entitled(this.features, f, this.gates(), this.facts(u), featureId, this.now());
+    if (!r.ok) throw new ServiceError(r.reason === "tier_required" ? "forbidden_feature" : r.reason.startsWith("flag_disabled:") ? "feature_disabled" : r.reason === "user_suspended" ? "user_suspended" : "forbidden_feature", 403, r.reason);
+  }
+
+  public can(u: UserRecord, featureId: string, flags: ReadonlySet<string>): boolean {
+    return entitled(this.features, flags, this.gates(), this.facts(u), featureId, this.now()).ok;
+  }
+
+  public async createSession(initData: string): Promise<{ readonly token: string; readonly expiresAt: string; readonly absoluteExpiresAt: string; readonly user: Record<string, unknown> }> {
+    const flags = await this.requireEnabled();
+    const nowMs = this.now();
+    const tg = this.contract.telegram["initData"] as { sessionMaxAgeSeconds: number; futureSkewSeconds: number };
+    const v = verifyInitData(initData, this.config.botToken, { nowSeconds: Math.floor(nowMs / 1000), maxAgeSeconds: tg.sessionMaxAgeSeconds, futureSkewSeconds: tg.futureSkewSeconds });
+    if (!v.ok) throw new ServiceError("unauthorized", 401, v.reason);
+    const ensured = await this.store.ensureUser(v.user, { registrationOpen: flags.has("registration.open"), nowMs });
+    if ("refused" in ensured) throw new ServiceError("registration_closed", 403);
+    const user = await this.loadUser(ensured.userId);
+    if (user.status !== "active") throw new ServiceError("user_suspended", 403);
+    const { token, tokenHash } = newSessionToken();
+    await this.store.createSession(user.userId, tokenHash, nowMs, v.authDate * 1000);
+    await this.store.audit({ actorKind: "user", actorId: user.userId, action: "session.created", entity: "session", entityId: tokenHash.slice(0, 12), requestId: null }, undefined, nowMs);
+    return { token, expiresAt: new Date(nowMs + SESSION_IDLE_TTL_SECONDS * 1000).toISOString(), absoluteExpiresAt: new Date(nowMs + SESSION_ABSOLUTE_TTL_SECONDS * 1000).toISOString(), user: await this.me(user, flags) };
+  }
+
+  /** Resolve a bearer token. Suspended users and revoked or expired sessions are refused (AC-AUTH-05/06). */
+  public async authenticate(token: string | null): Promise<Authenticated> {
+    if (token === null || !SESSION_TOKEN_PATTERN.test(token)) throw new ServiceError("unauthorized", 401);
+    const tokenHash = sessionTokenHash(token);
+    const s = await this.store.session(tokenHash);
+    const nowMs = this.now();
+    if (s === null || !sessionValid(s, nowMs)) throw new ServiceError("unauthorized", 401);
+    const user = await this.store.loadUser(s.userId);
+    if (user === null) throw new ServiceError("unauthorized", 401);
+    if (user.status !== "active") throw new ServiceError("user_suspended", 403);
+    await this.store.touchSession(tokenHash, nowMs);
+    return { user, tokenHash, authDateMs: s.authDateMs };
+  }
+
+  public async logout(a: Authenticated): Promise<void> {
+    await this.store.revokeSession(a.tokenHash, "logout", this.now());
+  }
+
+  private async loadUser(userId: string): Promise<UserRecord> {
+    const u = await this.store.loadUser(userId);
+    if (u === null) throw new ServiceError("not_found", 404);
+    return u;
+  }
+
+  public async me(u: UserRecord, flags?: ReadonlySet<string>): Promise<Record<string, unknown>> {
+    const f = flags ?? (await this.flags());
+    const nowMs = this.now();
+    return {
+      userId: u.userId, displayName: u.displayName, languageCode: u.languageCode, roles: u.roles, status: u.status, tier: effectiveTier(this.facts(u), nowMs),
+      features: effectiveFeatures(this.features, f, this.gates(), this.facts(u), nowMs),
+      flags: Object.fromEntries(PUBLIC_FLAGS.map(id => [id, f.has(id)])),
+      consented: u.consentVersion !== null, consentVersion: CONSENT_VERSION, label: SHADOW_DISCLOSURE
+    };
+  }
+
+  public async acceptConsent(u: UserRecord): Promise<void> {
+    await this.store.setConsent(u.userId, CONSENT_VERSION, this.now());
+  }
+
+  private requireConsent(u: UserRecord): void {
+    if (u.consentVersion === null) throw new ServiceError("consent_required", 403);
+  }
+
+  // -------------------------------------------------------------------------
+  // Signals, market, performance, reports (shared by API and bot)
+  // -------------------------------------------------------------------------
+  public async signals(u: UserRecord, q: Readonly<Record<string, string>>): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "signals.history.view", flags);
+    const realTime = this.can(u, "signals.active.view", flags);
+    const delayedAllowed = realTime || this.can(u, "signals.active.delayed_view", flags);
+    const view = (q["view"] ?? "history") as "active" | "history";
+    if (view === "active" && !delayedAllowed) throw new ServiceError("forbidden_feature", 403, "signals.active");
+    const limit = Number(q["limit"] ?? "20");
+    const cursor = decodeCursor(q["cursor"]);
+    if (q["cursor"] !== undefined && cursor === null) throw new ServiceError("invalid_request", 400, "invalid_cursor");
+    const nowMs = this.now();
+    const out: ReturnType<typeof signalSummary>[] = [];
+    let next: { at: string; id: string } | null = cursor;
+    let lastRow: Rec | null = null;
+    // Delayed active signals are filtered after the read; page until the page is full or the source is exhausted.
+    for (let round = 0; round < 5 && out.length < limit; round++) {
+      const rows = await this.data.signals({ view, venue: q["venue"], productType: q["productType"], symbol: q["symbol"], strategy: q["strategy"], outcome: q["outcome"], cursor: next, limit });
+      for (const r of rows) {
+        lastRow = r;
+        const v = visibleTo(r, realTime, this.config.freeActiveDelaySeconds, nowMs);
+        if (v.visible && out.length < limit) out.push(signalSummary(r, v.delayed));
+      }
+      if (rows.length < limit) { lastRow = null; break; }
+      const last = rows.at(-1)!;
+      next = { at: String(last["issuedAt"]), id: String(last["publicId"]) };
+    }
+    const tail = out.at(-1);
+    return { items: out, nextCursor: lastRow !== null && tail !== undefined ? encodeCursor(tail.issuedAt, tail.publicId) : null, label: SHADOW_DISCLOSURE, realTime };
+  }
+
+  private async visibleSignal(u: UserRecord, publicId: string, feature: string): Promise<{ readonly r: Rec; readonly delayed: boolean }> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, feature, flags);
+    const r = await this.data.signal(publicId);
+    if (r === null) throw new ServiceError("not_found", 404);
+    const v = visibleTo(r, this.can(u, "signals.active.view", flags), this.config.freeActiveDelaySeconds, this.now());
+    if (!v.visible) throw new ServiceError("not_found", 404);
+    return { r, delayed: v.delayed };
+  }
+
+  public async signal(u: UserRecord, publicId: string): Promise<Record<string, unknown>> {
+    const { r, delayed } = await this.visibleSignal(u, publicId, "signals.detail.view");
+    return signalDetail(r, delayed);
+  }
+
+  public async lifecycle(u: UserRecord, publicId: string): Promise<Record<string, unknown>> {
+    const { r } = await this.visibleSignal(u, publicId, "signals.lifecycle.view");
+    return lifecycleTimeline(r);
+  }
+
+  public async market(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "market.overview.view", flags);
+    const status = await this.data.status();
+    const rows = await this.data.allSignals(1000);
+    const realTime = this.can(u, "signals.active.view", flags);
+    const nowMs = this.now();
+    const visible = rows.filter(r => visibleTo(r, realTime, this.config.freeActiveDelaySeconds, nowMs).visible);
+    return marketOverview(visible, status?.asOf ?? null, status?.mode === "production" ? "exchange" : "fixture");
+  }
+
+  public async instruments(u: UserRecord): Promise<Record<string, unknown>> {
+    const m = await this.market(u);
+    return { instruments: (m["instruments"] as readonly Record<string, unknown>[]).map(i => ({ venue: i["venue"], productType: i["productType"], symbol: i["symbol"] })), label: m["label"] };
+  }
+
+  public async performance(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "analytics.performance.view", flags);
+    return performanceSummary(await this.data.latestReports());
+  }
+
+  public async breakdown(u: UserRecord, by: string | undefined): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "analytics.breakdown.view", flags);
+    return performanceBreakdown(await this.data.allSignals(5000), (by ?? "strategy") as "strategy" | "instrument" | "venue" | "productType");
+  }
+
+  public async reports(u: UserRecord, q: Readonly<Record<string, string>>): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "reports.view", flags);
+    const kind = q["kind"] ?? "daily";
+    const limit = Number(q["limit"] ?? "20");
+    const c = q["cursor"] === undefined ? null : Buffer.from(q["cursor"], "base64url").toString("utf8").split("|");
+    const cursor = c === null ? null : c.length === 2 && Number.isFinite(Date.parse(c[0]!)) && /^rp_[0-9a-f]{24}$/u.test(c[1]!) ? { at: c[0]!, id: c[1]! } : undefined;
+    if (cursor === undefined) throw new ServiceError("invalid_request", 400, "invalid_cursor");
+    const rows = await this.data.reports(kind, limit, cursor);
+    const items = rows.map(reportSnapshot);
+    const last = rows.at(-1);
+    return { kind, items, nextCursor: rows.length === limit && last !== undefined ? encodeCursor(String(last["periodStart"]), String(last["snapshotPublicId"])) : null };
+  }
+
+  public async report(u: UserRecord, kind: string, label: string): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "reports.view", flags);
+    const r = await this.data.report(kind, label);
+    if (r === null) throw new ServiceError("not_found", 404);
+    return reportSnapshot(r);
+  }
+
+  public async methodology(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    await this.requireFeature(u, "methodology.view", flags);
+    const doc = await this.data.methodology();
+    const sections = doc === null ? [] : Object.entries(doc).filter(([, v]) => typeof v === "string").map(([id, body]) => ({ id, title: id.replace(/([A-Z])/gu, " $1").replace(/^./u, c => c.toUpperCase()), body }));
+    return { sections, versions: doc === null ? {} : Object.fromEntries(Object.entries(doc).filter(([k, v]) => /version/iu.test(k) && typeof v === "string")), label: SHADOW_DISCLOSURE };
+  }
+
+  // -------------------------------------------------------------------------
+  // Preferences and watchlists
+  // -------------------------------------------------------------------------
+  public async preferences(u: UserRecord): Promise<Preferences> {
+    await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
+    return this.store.preferences(u.userId);
+  }
+
+  public async savePreferences(u: UserRecord, p: Preferences): Promise<Preferences> {
+    await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
+    await this.store.savePreferences(u.userId, p, this.now());
+    return p;
+  }
+
+  public async watchlists(u: UserRecord): Promise<Record<string, unknown>> {
+    await this.requireFeature(u, "watchlists.manage", await this.requireEnabled());
+    return { items: await this.store.watchlists(u.userId), max: MAX_WATCHLISTS_PER_USER };
+  }
+
+  public async createWatchlist(u: UserRecord, w: WatchlistUpsert): Promise<Record<string, unknown>> {
+    await this.requireFeature(u, "watchlists.manage", await this.requireEnabled());
+    const r = await this.store.createWatchlist(u.userId, w, MAX_WATCHLISTS_PER_USER, this.now());
+    if (r === "limit_reached") throw new ServiceError("conflict", 409, "watchlist_limit_reached");
+    if (r === "duplicate_name") throw new ServiceError("conflict", 409, "duplicate_name");
+    return (await this.store.watchlists(u.userId)).find(x => x.watchlistId === r)!;
+  }
+
+  public async updateWatchlist(u: UserRecord, id: string, w: WatchlistUpsert): Promise<Record<string, unknown>> {
+    await this.requireFeature(u, "watchlists.manage", await this.requireEnabled());
+    const r = await this.store.updateWatchlist(u.userId, id, w, this.now());
+    if (r === "not_found") throw new ServiceError("not_found", 404);
+    if (r === "duplicate_name") throw new ServiceError("conflict", 409, "duplicate_name");
+    return (await this.store.watchlists(u.userId)).find(x => x.watchlistId === id)!;
+  }
+
+  public async deleteWatchlist(u: UserRecord, id: string): Promise<void> {
+    await this.requireFeature(u, "watchlists.manage", await this.requireEnabled());
+    if (!(await this.store.deleteWatchlist(u.userId, id, this.now()))) throw new ServiceError("not_found", 404);
+  }
+
+  // -------------------------------------------------------------------------
+  // Access, trials, offers and invoices
+  // -------------------------------------------------------------------------
+  public async access(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    await this.requireFeature(u, "access.view", flags);
+    const nowMs = this.now();
+    const h = await this.store.commercial(u.userId, this.store.db, false);
+    const active = u.grants.filter(g => grantActive(g, nowMs));
+    const until = active.reduce<number | null>((m, g) => (g.endsAtMs === null ? m : Math.max(m ?? 0, g.endsAtMs)), null);
+    return {
+      tier: effectiveTier(this.facts(u), nowMs),
+      proUntil: until === null ? null : new Date(until).toISOString(),
+      subscription: null,
+      recurringSubscriptions: { enabled: recurringEnabled(this.terms), note: recurringEnabled(this.terms) ? null : "Recurring subscriptions are not offered at this time. Purchases are one-time and do not renew automatically." },
+      grants: u.grants.map(g => ({ grantId: g.grantId, tier: g.tier, source: g.kind, state: grantState(g, nowMs), startsAt: new Date(g.startsAtMs).toISOString(),
+        endsAt: g.endsAtMs === null ? null : new Date(g.endsAtMs).toISOString(), reason: g.kind === "admin_grant" ? "admin grant" : g.reason, grantedBy: g.kind === "admin_grant" ? "admin" : "system" })),
+      trial: { state: effectiveTrialState(h, nowMs), endsAt: h.trial.endsAtMs === null ? null : new Date(h.trial.endsAtMs).toISOString() },
+      route: h.route,
+      offer: this.offerView(h, flags, nowMs),
+      orders: await this.store.ordersOf(u.userId, 10),
+      paymentsEnabled: flags.has("payments.enabled"),
+      commercialEnabled: flags.has("commercial.automation.enabled") && this.terms.status === "authorized"
+    };
+  }
+
+  private offerView(h: CommercialHistory, flags: ReadonlySet<string>, nowMs: number): Record<string, unknown> | null {
+    const q = firstMonthOffer(this.terms, h, { nowMs, flags });
+    if (!q.ok) return { available: false, reason: q.reason };
+    return { available: true, planId: q.planId, priceStars: q.amountStars, route: q.route, disclosure: q.disclosure, continuation: q.continuation };
+  }
+
+  public async plans(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    await this.requireFeature(u, "access.view", flags);
+    const nowMs = this.now();
+    const sellable = new Set(sellablePlanIds(this.terms));
+    return {
+      plans: this.terms.plans.map(p => {
+        const q = planInvoice(this.terms, p.id, { nowMs, flags });
+        return { planId: p.id, tier: "pro", label: PLAN_LABELS[p.id] ?? p.id, priceStars: p.totalStars, billingMonths: p.billingMonths,
+          delivery: p.delivery, renews: false, available: q.ok && sellable.has(p.id), reason: q.ok ? null : q.reason };
+      }),
+      offer: this.offerView(await this.store.commercial(u.userId, this.store.db, false), flags, nowMs),
+      currency: "XTR"
+    };
+  }
+
+  public async startTrial(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    const nowMs = this.now();
+    const r = await this.store.tx(async q => {
+      const h = await this.store.commercial(u.userId, q, true);
+      const s = startTrial(this.terms, h, { nowMs, flags });
+      if (!s.ok) return s;
+      await this.store.saveCommercial(u.userId, s.history, q, nowMs);
+      const grantId = await this.store.insertGrant(u.userId, { kind: "trial", startsAtMs: s.grant.startsAtMs, endsAtMs: s.grant.endsAtMs, reason: "14-day trial", grantedBy: "system", orderId: null }, q, nowMs);
+      await this.store.audit({ actorKind: "user", actorId: u.userId, action: "trial.started", entity: "grant", entityId: grantId, requestId: null, detail: { endsAt: new Date(s.grant.endsAtMs).toISOString() } }, q, nowMs);
+      return { ok: true as const, grantId, endsAtMs: s.grant.endsAtMs };
+    });
+    if (!r.ok) throw new ServiceError("commercial_refused", 409, r.reason);
+    await this.notifyUser(u.userId, { event: "access.granted", grantId: r.grantId, state: "active", endsAt: new Date(r.endsAtMs).toISOString(), tier: "pro" });
+    return this.access((await this.store.loadUser(u.userId))!);
+  }
+
+  public async waiveTrial(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    const nowMs = this.now();
+    const r = await this.store.tx(async q => {
+      const h = await this.store.commercial(u.userId, q, true);
+      const w = waiveTrial(this.terms, h, { nowMs, flags });
+      if (!w.ok) return w;
+      await this.store.saveCommercial(u.userId, w.history, q, nowMs);
+      await this.store.audit({ actorKind: "user", actorId: u.userId, action: "trial.waived", entity: "user", entityId: u.userId, requestId: null, detail: { route: "no_trial_path" } }, q, nowMs);
+      return { ok: true as const };
+    });
+    if (!r.ok) throw new ServiceError("commercial_refused", 409, r.reason);
+    return this.access((await this.store.loadUser(u.userId))!);
+  }
+
+  /** Create a one-time Telegram Stars invoice. Recurring plans are refused in this build. */
+  public async createInvoice(u: UserRecord, req: InvoiceRequest): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "payments.purchase", flags);
+    if (this.payments === null || u.telegram === null) throw new ServiceError("payments_disabled", 503, this.payments === null ? "no_payment_provider" : "no_telegram_identity");
+    const nowMs = this.now();
+    const prepared = await this.store.tx(async q => {
+      const h = await this.store.commercial(u.userId, q, true);
+      const quote: InvoiceQuote | { ok: false; reason: string } = req.offer === "first_month" ? firstMonthOffer(this.terms, h, { nowMs, flags }) : planInvoice(this.terms, req.planId, { nowMs, flags });
+      if (!quote.ok) return quote;
+      const order = orderFromQuote(quote, { userId: u.userId, telegramUserId: u.telegram!.telegramUserId, nowMs, provider: this.payments!.id });
+      await this.store.insertOrder(order, quote.entitlement, q);
+      await this.store.paymentEvent({ orderId: order.orderId, kind: "invoice_created", chargeId: null, amountStars: order.amountStars, detail: { planId: order.planId, kind: order.kind } }, q, nowMs);
+      await this.store.audit({ actorKind: "user", actorId: u.userId, action: "invoice.created", entity: "order", entityId: order.orderId, requestId: null, detail: { amountStars: order.amountStars, planId: order.planId, kind: order.kind } }, q, nowMs);
+      return { ok: true as const, order, quote };
+    });
+    if (!prepared.ok) throw new ServiceError(prepared.reason === "flag_disabled:payments.enabled" ? "payments_disabled" : "commercial_refused", prepared.reason === "flag_disabled:payments.enabled" ? 503 : 409, prepared.reason);
+    const url = await this.payments.createInvoiceLink(prepared.order);
+    await this.store.setInvoiceUrl(prepared.order.orderId, url);
+    return { invoiceUrl: url, orderId: prepared.order.orderId, expiresAt: new Date(prepared.order.expiresAtMs).toISOString(), amountStars: prepared.order.amountStars,
+      disclosure: prepared.quote.disclosure, continuation: prepared.quote.continuation, invoice: starsInvoiceLinkParams(prepared.order) };
+  }
+
+  /** Answer a pre-checkout query: payments must be on and the stored order must match exactly (AC-PAY-02/04). */
+  public async preCheckout(q: PreCheckoutQuery): Promise<{ readonly ok: boolean; readonly reason: string | null }> {
+    const nowMs = this.now();
+    const flags = await this.flags();
+    const paymentsOn = flags.has("product.enabled") && flags.has("payments.enabled") && this.terms.status === "authorized";
+    const order = /^ord_[0-9a-f]{32}$/u.test(q.invoicePayload) ? await this.store.order(q.invoicePayload) : null;
+    const decision = decidePreCheckout(q, order, nowMs, paymentsOn);
+    await this.store.paymentEvent({ orderId: order?.orderId ?? null, kind: decision.ok ? "pre_checkout_approved" : "pre_checkout_declined", chargeId: null, amountStars: q.totalAmount, detail: decision.ok ? {} : { reason: decision.reason } }, this.store.db, nowMs);
+    if (this.payments !== null) await this.payments.answerPreCheckout(q.id, decision);
+    return { ok: decision.ok, reason: decision.ok ? null : decision.reason };
+  }
+
+  /** Fulfil a successful payment exactly once (AC-PAY-01): unique charge id, order row lock, exact match. */
+  public async successfulPayment(p: SuccessfulPayment): Promise<{ readonly granted: boolean; readonly reason: string | null; readonly grantId: string | null }> {
+    const nowMs = this.now();
+    const r = await this.store.tx(async q => {
+      const already = await this.store.orderIdByCharge(p.telegramPaymentChargeId, q);
+      if (already !== null) return { granted: false, reason: "duplicate_charge", grantId: null, notify: null };
+      const order = /^ord_[0-9a-f]{32}$/u.test(p.invoicePayload) ? await this.store.order(p.invoicePayload, q, true) : null;
+      const m = matchPayment(p, order);
+      if (!m.ok) {
+        if (order !== null && order.state === "pending_payment") await this.store.setOrderState(order.orderId, "flagged", q, nowMs);
+        await this.store.paymentEvent({ orderId: order?.orderId ?? null, kind: "flagged", chargeId: p.telegramPaymentChargeId, amountStars: p.totalAmount, detail: { reason: m.reason, currency: p.currency } }, q, nowMs);
+        await this.store.audit({ actorKind: "telegram", actorId: order?.userId ?? null, action: "payment.flagged", entity: "order", entityId: order?.orderId ?? null, requestId: null, detail: { reason: m.reason } }, q, nowMs);
+        return { granted: false, reason: m.reason, grantId: null, notify: null };
+      }
+      const o = order!;
+      await this.store.setOrderState(o.orderId, "paid", q, nowMs, p.telegramPaymentChargeId);
+      await this.store.paymentEvent({ orderId: o.orderId, kind: "paid", chargeId: p.telegramPaymentChargeId, amountStars: p.totalAmount }, q, nowMs);
+      // Entitlement starts at the later of now and the end of the user's current paid access, so no purchased time is lost.
+      const user = (await this.store.loadUser(o.userId, q))!;
+      const start = user.grants.filter(g => g.kind !== "trial" && grantActive(g, nowMs) && g.endsAtMs !== null).reduce((mx, g) => Math.max(mx, g.endsAtMs!), nowMs);
+      const end = entitlementEndMs(start, o.entitlement);
+      const grantId = await this.store.insertGrant(o.userId, { kind: "purchase", startsAtMs: start, endsAtMs: end, reason: o.kind === "first_month_offer" ? "introductory first month" : "plan " + o.planId, grantedBy: "telegram_stars", orderId: o.orderId }, q, nowMs);
+      const h = await this.store.commercial(o.userId, q, true);
+      await this.store.saveCommercial(o.userId, { ...h, firstMonthlyPurchased: h.firstMonthlyPurchased || o.kind === "first_month_offer", paidSubscriptions: h.paidSubscriptions + 1,
+        trial: h.trial.state === "eligible" ? { ...h.trial, state: "ineligible" } : h.trial }, q, nowMs);
+      await this.store.audit({ actorKind: "telegram", actorId: o.userId, action: "payment.received", entity: "grant", entityId: grantId, requestId: null, detail: { orderId: o.orderId, amountStars: o.amountStars, endsAt: new Date(end).toISOString() } }, q, nowMs);
+      return { granted: true, reason: null, grantId, notify: { userId: o.userId, orderId: o.orderId, amount: o.amountStars, planId: o.planId, kind: o.kind, end } };
+    });
+    if (r.notify !== null) {
+      await this.notifyUser(r.notify.userId, { event: "payment.received", chargeId: p.telegramPaymentChargeId, amountStars: r.notify.amount, orderId: r.notify.orderId, description: r.notify.kind === "first_month_offer" ? "your introductory first month" : PLAN_LABELS[r.notify.planId] ?? r.notify.planId });
+      await this.notifyUser(r.notify.userId, { event: "access.granted", grantId: r.grantId!, state: "active", endsAt: new Date(r.notify.end).toISOString(), tier: "pro" });
+    }
+    return { granted: r.granted, reason: r.reason, grantId: r.grantId };
+  }
+
+  /** Record a refund (from a refunded_payment update or an operator refund): order refunded, purchase grant revoked, audited. */
+  public async refundRecorded(chargeId: string, source: "telegram" | "operator_cli", actor: string | null): Promise<{ readonly ok: boolean; readonly reason: string | null }> {
+    const nowMs = this.now();
+    const r = await this.store.tx(async q => {
+      const orderId = await this.store.orderIdByCharge(chargeId, q);
+      if (orderId === null) return { ok: false, reason: "unknown_charge", notify: null };
+      const o = (await this.store.order(orderId, q, true))!;
+      if (o.state === "refunded") return { ok: true, reason: "already_refunded", notify: null };
+      await this.store.setOrderState(orderId, "refunded", q, nowMs);
+      await this.store.paymentEvent({ orderId, kind: "refunded", chargeId, amountStars: o.amountStars, detail: { source } }, q, nowMs);
+      const g = (await q.query<{ grant_id: string }>("SELECT grant_id FROM vie_app.entitlement_grants WHERE order_id = $1", [orderId])).rows[0];
+      if (g !== undefined) await this.store.revokeGrant(g.grant_id, "refund", q, nowMs);
+      await this.store.audit({ actorKind: source, actorId: actor, action: "payment.refunded", entity: "order", entityId: orderId, requestId: null, detail: { grantId: g?.grant_id ?? null } }, q, nowMs);
+      return { ok: true, reason: null, notify: { userId: o.userId, orderId, amount: o.amountStars } };
+    });
+    if (r.notify !== null) await this.notifyUser(r.notify.userId, { event: "payment.refunded", chargeId, amountStars: r.notify.amount, orderId: r.notify.orderId, description: "refund" });
+    return { ok: r.ok, reason: r.reason };
+  }
+
+  /** Operator refund: Telegram refunds the Stars first, then the refund is recorded. */
+  public async refundOrder(orderId: string, actor: string): Promise<{ readonly ok: boolean; readonly reason: string | null }> {
+    const o = await this.store.order(orderId);
+    if (o === null || o.chargeId === null || o.state !== "paid") return { ok: false, reason: "order_not_refundable" };
+    if (this.payments === null) return { ok: false, reason: "no_payment_provider" };
+    await this.payments.refund(o.telegramUserId, o.chargeId);
+    return this.refundRecorded(o.chargeId, "operator_cli", actor);
+  }
+
+  // -------------------------------------------------------------------------
+  // Admin (roles and step-up enforced here as well as in the router)
+  // -------------------------------------------------------------------------
+  private requireAdmin(a: Authenticated, mutation: boolean): void {
+    const facts = this.facts(a.user);
+    if (!hasRole(facts, ...(mutation ? (["admin", "owner"] as const) : (["support", "admin", "owner"] as const)))) throw new ServiceError("forbidden_role", 403);
+    if (mutation && !stepUpFresh({ createdAtMs: 0, lastSeenAtMs: 0, authDateMs: a.authDateMs, revokedAtMs: null }, this.now())) throw new ServiceError("step_up_required", 401);
+  }
+
+  private adminUserView(u: UserRecord): Record<string, unknown> {
+    const nowMs = this.now();
+    return { userId: u.userId, telegramUserIdHash: u.telegram === null ? null : sessionTokenHash("tg:" + u.telegram.telegramUserId).slice(0, 16), status: u.status, roles: u.roles,
+      tier: effectiveTier(this.facts(u), nowMs), createdAt: new Date(u.createdAtMs).toISOString(),
+      grants: u.grants.map(g => ({ grantId: g.grantId, source: g.kind, state: grantState(g, nowMs), endsAt: g.endsAtMs === null ? null : new Date(g.endsAtMs).toISOString(), reason: g.reason })) };
+  }
+
+  public async adminUsers(a: Authenticated, q: Readonly<Record<string, string>>, requestId: string): Promise<Record<string, unknown>> {
+    this.requireAdmin(a, false);
+    const limit = Number(q["limit"] ?? "20");
+    const rows = await this.store.searchUsers(q["q"] ?? null, limit, q["cursor"] ?? null);
+    await this.store.audit({ actorKind: "admin", actorId: a.user.userId, action: "admin.users.search", entity: "user", entityId: null, requestId }, undefined, this.now());
+    const items = [];
+    for (const r of rows) items.push(this.adminUserView((await this.store.loadUser(r.userId))!));
+    return { items, nextCursor: rows.length === limit ? rows.at(-1)!.userId : null };
+  }
+
+  public async adminUser(a: Authenticated, userId: string, requestId: string): Promise<Record<string, unknown>> {
+    this.requireAdmin(a, false);
+    const u = await this.loadUser(userId);
+    await this.store.audit({ actorKind: "admin", actorId: a.user.userId, action: "admin.users.get", entity: "user", entityId: userId, requestId }, undefined, this.now());
+    return this.adminUserView(u);
+  }
+
+  public async adminGrant(a: Authenticated, userId: string, g: GrantRequest, requestId: string): Promise<Record<string, unknown>> {
+    this.requireAdmin(a, true);
+    await this.loadUser(userId);
+    const nowMs = this.now();
+    const endsAtMs = g.endsAt === null ? null : Date.parse(g.endsAt);
+    const grantId = await this.store.tx(async q => {
+      const id = await this.store.insertGrant(userId, { kind: "admin_grant", startsAtMs: nowMs, endsAtMs, reason: g.reason, grantedBy: a.user.userId, orderId: null }, q, nowMs);
+      await this.store.audit({ actorKind: "admin", actorId: a.user.userId, action: "grant.created", entity: "grant", entityId: id, requestId, detail: { userId, endsAt: g.endsAt, reason: g.reason } }, q, nowMs);
+      return id;
+    });
+    await this.notifyUser(userId, { event: "access.granted", grantId, state: "active", endsAt: g.endsAt, tier: "pro" });
+    return { grantId, tier: "pro", source: "admin_grant", state: "active", startsAt: new Date(nowMs).toISOString(), endsAt: g.endsAt, reason: g.reason, grantedBy: a.user.userId };
+  }
+
+  public async adminRevokeGrant(a: Authenticated, grantId: string, reason: string, requestId: string): Promise<Record<string, unknown>> {
+    this.requireAdmin(a, true);
+    const nowMs = this.now();
+    const g = await this.store.grant(grantId);
+    if (g === null) throw new ServiceError("not_found", 404);
+    const changed = await this.store.tx(async q => {
+      const ok = await this.store.revokeGrant(grantId, reason, q, nowMs);
+      if (ok) await this.store.audit({ actorKind: "admin", actorId: a.user.userId, action: "grant.revoked", entity: "grant", entityId: grantId, requestId, detail: { reason, userId: g.userId } }, q, nowMs);
+      return ok;
+    });
+    if (!changed) throw new ServiceError("conflict", 409, "already_revoked");
+    await this.notifyUser(g.userId, { event: "access.ended", grantId, state: "revoked", endsAt: new Date(nowMs).toISOString(), tier: "pro" });
+    return { grantId, state: "revoked", revokedAt: new Date(nowMs).toISOString() };
+  }
+
+  public async adminSetStatus(a: Authenticated, userId: string, status: "active" | "suspended", reason: string, requestId: string): Promise<Record<string, unknown>> {
+    this.requireAdmin(a, true);
+    if (userId === a.user.userId) throw new ServiceError("conflict", 409, "cannot_change_own_status");
+    await this.loadUser(userId);
+    const nowMs = this.now();
+    const changed = await this.store.tx(async q => {
+      const ok = await this.store.setUserStatus(userId, status, q, nowMs);
+      if (!ok) return false;
+      // Suspension revokes live sessions in the same transaction (AC-AUTH-06).
+      const revoked = status === "suspended" ? await this.store.revokeUserSessions(userId, "suspended", nowMs, q) : 0;
+      await this.store.audit({ actorKind: "admin", actorId: a.user.userId, action: status === "suspended" ? "user.suspended" : "user.reinstated", entity: "user", entityId: userId, requestId, detail: { reason, sessionsRevoked: revoked } }, q, nowMs);
+      return true;
+    });
+    if (!changed) throw new ServiceError("conflict", 409, "status_unchanged");
+    return this.adminUserView(await this.loadUser(userId));
+  }
+
+  public async adminAudit(a: Authenticated, q: Readonly<Record<string, string>>): Promise<Record<string, unknown>> {
+    this.requireAdmin(a, false);
+    return this.store.auditPage(Number(q["limit"] ?? "50"), q["cursor"] ?? null);
+  }
+
+  public async adminDelivery(a: Authenticated): Promise<Record<string, unknown>> {
+    this.requireAdmin(a, false);
+    const flags = await this.flags();
+    return { ...(await this.store.deliveryStatus(this.now())), deliveryEnabled: flags.has("telegram.delivery.enabled") };
+  }
+
+  // -------------------------------------------------------------------------
+  // Notifications: enqueue with eligibility; re-checked at send
+  // -------------------------------------------------------------------------
+  public async recipientFacts(userId: string, feature: string, flags: ReadonlySet<string>): Promise<{ readonly facts: RecipientFacts; readonly user: UserRecord } | null> {
+    const u = await this.store.loadUser(userId);
+    if (u === null) return null;
+    const prefs = await this.store.preferences(userId);
+    const lists = prefs.alerts.watchlistOnly ? await this.store.watchlists(userId) : [];
+    const keys = new Set(lists.flatMap(l => l.instruments.map(i => i.venue + ":" + i.productType + ":" + i.symbol)));
+    return { user: u, facts: { userId, chatId: u.telegram?.chatId ?? null, consented: u.consentVersion !== null, botBlocked: u.telegram?.botBlocked ?? true,
+      entitledToFeature: u.status === "active" && this.can(u, feature, flags), preferences: prefs, watchlistKeys: keys } };
+  }
+
+  /** Enqueue one event for one user if eligible. Returns whether a new message was queued. */
+  public async notifyUser(userId: string, e: ProductEvent, q?: Queryable): Promise<boolean> {
+    const def = this.notificationDefs.get(e.event);
+    if (def === undefined) return false;
+    const flags = await this.flags();
+    const r = await this.recipientFacts(userId, def.feature, flags);
+    if (r === null) return false;
+    if (!eligible(e, r.facts).ok) return false;
+    const reply = renderNotification(def, e, this.config.miniAppUrl);
+    return this.store.enqueue({ dedupeKey: dedupeKey(def, e, userId), userId, chatId: r.facts.chatId!, event: e.event, feature: def.feature, priority: def.priority,
+      body: { reply, event: e.event, signalPublicId: "signal" in e ? e.signal["publicId"] : null,
+        instrument: "signal" in e ? { venue: e.signal["venue"], productType: e.signal["productType"], symbol: e.signal["symbol"] } : null },
+      notBeforeMs: notBefore(def, r.facts.preferences, this.now()) }, q);
+  }
+
+  /** Re-check an alert at send time (AC-NOT-03): preferences, entitlement, consent and reachability may have changed since enqueue. */
+  public async stillEligible(m: { readonly userId: string | null; readonly event: string; readonly feature: string | null; readonly body: Record<string, unknown> }): Promise<{ readonly ok: boolean; readonly reason: string | null }> {
+    if (m.event === "bot.reply") return { ok: true, reason: null };
+    if (m.userId === null || m.feature === null) return { ok: false, reason: "no_recipient" };
+    const flags = await this.flags();
+    if (!flags.has("product.enabled")) return { ok: false, reason: "service_disabled" };
+    const r = await this.recipientFacts(m.userId, m.feature, flags);
+    if (r === null) return { ok: false, reason: "user_missing" };
+    const instrument = (m.body["instrument"] ?? null) as Rec | null;
+    const pseudo = (instrument === null
+      ? { event: m.event, grantId: "", state: "", endsAt: null, tier: "pro" }
+      : { event: m.event, signal: instrument, signalEventId: "" }) as unknown as ProductEvent;
+    const e = eligible(pseudo, r.facts);
+    return e.ok ? { ok: true, reason: null } : { ok: false, reason: e.reason };
+  }
+
+  /** Compare the current publication with alerted state and fan signal and report events out to eligible users. */
+  public async fanOut(): Promise<{ readonly signalEvents: number; readonly reportEvents: number; readonly queued: number }> {
+    const flags = await this.flags();
+    if (!flags.has("product.enabled")) return { signalEvents: 0, reportEvents: 0, queued: 0 };
+    const known = await this.store.signalStates();
+    const signals = await this.data.allSignals(5000);
+    const candidates = await this.store.alertCandidates();
+    let signalEvents = 0, reportEvents = 0, queued = 0;
+    for (const r of signals) {
+      const id = String(r["publicId"]);
+      const state = String(r["lifecycleState"]);
+      const prev = known.get(id) ?? null;
+      const ev = signalTransitionEvent(prev, state);
+      if (ev !== null && (prev !== null || isActive(r))) {
+        signalEvents++;
+        const e: ProductEvent = { event: ev as Extract<ProductEvent, { signal: Rec }>["event"], signal: r, signalEventId: id + ":" + state };
+        for (const userId of candidates) if (await this.notifyUser(userId, e)) queued++;
+      }
+      if (prev !== state) await this.store.setSignalState(id, state);
+    }
+    const alerted = await this.store.alertedReports();
+    for (const s of await this.data.latestReports()) {
+      const id = String(s["snapshotPublicId"]);
+      if (alerted.has(id)) continue;
+      reportEvents++;
+      for (const userId of candidates) if (await this.notifyUser(userId, { event: "report.published", snapshot: s })) queued++;
+      await this.store.markReportAlerted(id);
+    }
+    return { signalEvents, reportEvents, queued };
+  }
+
+  /** Periodic housekeeping: expire orders and trials, warn about ending access, prune processed updates. */
+  public async sweep(): Promise<Record<string, number>> {
+    const nowMs = this.now();
+    const expiredOrders = await this.store.expireStaleOrders(nowMs);
+    const expiredTrials = await this.store.expireTrials(nowMs);
+    let warned = 0;
+    for (const g of await this.store.grantsEndingBetween(nowMs, nowMs + 3 * 86_400_000)) {
+      if (await this.notifyUser(g.userId, { event: "access.expiring", grantId: g.grantId, state: "expiring", endsAt: new Date(g.endsAtMs).toISOString(), tier: "pro" })) warned++;
+    }
+    let ended = 0;
+    for (const g of await this.store.grantsEndingBetween(nowMs - 86_400_000, nowMs)) {
+      if (await this.notifyUser(g.userId, { event: "access.ended", grantId: g.grantId, state: "expired", endsAt: new Date(g.endsAtMs).toISOString(), tier: "pro" })) ended++;
+    }
+    for (const userId of expiredTrials) await this.store.audit({ actorKind: "system", actorId: null, action: "trial.expired", entity: "user", entityId: userId, requestId: null }, undefined, nowMs);
+    const prunedUpdates = await this.store.pruneUpdates(nowMs - 14 * 86_400_000);
+    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates };
+  }
+
+  // -------------------------------------------------------------------------
+  // Bot: one update → effects. Replies go through the outbox; callback and
+  // pre-checkout answers are immediate.
+  // -------------------------------------------------------------------------
+  private async reply(updateId: number, n: number, chatId: string, userId: string | null, r: BotReply): Promise<void> {
+    await this.store.enqueue({ dedupeKey: "reply|update:" + updateId + "|" + n, userId, chatId, event: "bot.reply", feature: null, priority: "reply", body: { reply: r }, notBeforeMs: this.now() });
+  }
+
+  public async handleUpdate(raw: unknown): Promise<{ readonly outcome: string }> {
+    const u: BotUpdate = parseUpdate(raw, this.config.botUsername);
+    if (u.kind === "ignored") return { outcome: "ignored:" + u.reason };
+    const nowMs = this.now();
+    if (u.kind === "pre_checkout") {
+      const r = await this.preCheckout(u.query);
+      return { outcome: r.ok ? "pre_checkout_approved" : "pre_checkout_declined:" + String(r.reason) };
+    }
+    if (u.kind === "successful_payment") {
+      const r = await this.successfulPayment(u.payment);
+      return { outcome: r.granted ? "payment_granted" : "payment_not_granted:" + String(r.reason) };
+    }
+    if (u.kind === "refunded_payment") {
+      const r = await this.refundRecorded(u.telegramPaymentChargeId, "telegram", null);
+      return { outcome: r.ok ? "refund_recorded" : "refund_unmatched:" + String(r.reason) };
+    }
+    if (u.kind === "chat_member") {
+      await this.store.setBotBlocked(u.from.telegramUserId, u.blocked, nowMs);
+      return { outcome: u.blocked ? "bot_blocked" : "bot_unblocked" };
+    }
+    const flags = await this.flags();
+    if (u.kind === "callback") {
+      const userId = await this.store.userIdByTelegram(u.from.telegramUserId);
+      const user = userId === null ? null : await this.store.loadUser(userId);
+      if (!flags.has("product.enabled") || user === null || user.status !== "active" || u.data.action === "invalid") {
+        await this.answers?.answerCallbackQuery(u.callbackId, null);
+        return { outcome: "callback_refused" };
+      }
+      if (u.data.action === "consent") {
+        await this.acceptConsent(user);
+        await this.answers?.answerCallbackQuery(u.callbackId, "Thank you.");
+        if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderWelcome(this.config.miniAppUrl, user.displayName));
+        return { outcome: "consent_accepted" };
+      }
+      const prefs = await this.store.preferences(user.userId);
+      const next: Preferences = u.data.action === "stop"
+        ? { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false } }
+        : { ...prefs, alerts: { ...prefs.alerts, [u.data.key]: u.data.on } };
+      await this.store.savePreferences(user.userId, next, nowMs);
+      await this.answers?.answerCallbackQuery(u.callbackId, "Saved.");
+      if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderSettings(next.alerts));
+      return { outcome: "preferences_updated" };
+    }
+    // Messages: the bot converses only in private chats.
+    if (u.chatType !== "private") return { outcome: "ignored:non_private_chat" };
+    if (!flags.has("product.enabled")) {
+      await this.reply(u.updateId, 0, u.chatId, null, renderRefusal("service_disabled", null));
+      return { outcome: "service_disabled" };
+    }
+    if (u.kind === "text") {
+      await this.reply(u.updateId, 0, u.chatId, null, { text: "Send /help to see what SPATIUM can do.", buttons: [] });
+      return { outcome: "text_hint" };
+    }
+    return this.handleCommand(u, flags);
+  }
+
+  private async handleCommand(u: Extract<BotUpdate, { kind: "command" }>, flags: ReadonlySet<string>): Promise<{ readonly outcome: string }> {
+    const nowMs = this.now();
+    const app = this.config.miniAppUrl;
+    const send = (r: BotReply, userId: string | null = null): Promise<void> => this.reply(u.updateId, 0, u.chatId, userId, r);
+    // Commands that need no account.
+    if (u.command === "terms") { await send(renderTerms(this.config.termsUrl)); return { outcome: "terms" }; }
+    if (u.command === "support") { await send(renderSupport(this.config.supportContact)); return { outcome: "support" }; }
+    if (u.command === "paysupport") { await send(renderPaySupport(this.config.paySupportContact)); return { outcome: "paysupport" }; }
+    if (u.command === "help") { await send(renderHelp(app, this.contract.botCommands)); return { outcome: "help" }; }
+
+    let userId = await this.store.userIdByTelegram(u.from.telegramUserId);
+    if (u.command === "start") {
+      const ensured = await this.store.ensureUser(tgUser(u.from), { registrationOpen: flags.has("registration.open"), nowMs });
+      if ("refused" in ensured) { await send(renderRefusal("registration_closed", null)); return { outcome: "registration_closed" }; }
+      userId = ensured.userId;
+    }
+    if (userId === null) { await send(renderRefusal("consent_required", null)); return { outcome: "no_account" }; }
+    await this.store.setChat(u.from.telegramUserId, u.chatId, nowMs);
+    const user = (await this.store.loadUser(userId))!;
+    if (user.status !== "active") { await send(renderRefusal("user_suspended", null), userId); return { outcome: "suspended" }; }
+    if (u.command === "stop") {
+      const prefs = await this.store.preferences(userId);
+      await this.store.savePreferences(userId, { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false } }, nowMs);
+      await send(renderStop(), userId);
+      return { outcome: "stopped" };
+    }
+    // Consent before any signal content (AC-BOT-03).
+    if (user.consentVersion === null) { await send(renderConsentRequest(app), userId); return { outcome: "consent_requested" }; }
+    try {
+      switch (u.command) {
+        case "start": await send(renderWelcome(app, user.displayName), userId); return { outcome: "welcome" };
+        case "signals": {
+          const page = await this.signals(user, { view: "history", limit: "10" });
+          const active = this.can(user, "signals.active.delayed_view", flags) || this.can(user, "signals.active.view", flags) ? await this.signals(user, { view: "active", limit: "5" }) : { items: [] };
+          const items = [...(active["items"] as ReturnType<typeof signalSummary>[]), ...(page["items"] as ReturnType<typeof signalSummary>[])].slice(0, 10);
+          await send(renderSignals(items, app, page["realTime"] !== true), userId);
+          return { outcome: "signals" };
+        }
+        case "market": await send(renderMarket(await this.market(user) as Parameters<typeof renderMarket>[0], app), userId); return { outcome: "market" };
+        case "report": {
+          const kind = REPORT_KIND_ALIASES[u.args.toLowerCase() || "daily"];
+          if (kind === undefined) { await send({ text: "Usage: /report daily|week|month|quarter|year", buttons: [] }, userId); return { outcome: "report_usage" }; }
+          const page = await this.reports(user, { kind, limit: "1" });
+          await send(renderReport((page["items"] as Record<string, unknown>[])[0] ?? null, kind, app), userId);
+          return { outcome: "report" };
+        }
+        case "watchlist": await send(renderWatchlists((await this.watchlists(user))["items"] as { name: string; instruments: unknown[] }[], app), userId); return { outcome: "watchlist" };
+        case "settings": await send(renderSettings((await this.preferences(user)).alerts), userId); return { outcome: "settings" };
+        case "plan": {
+          const acc = await this.access(user);
+          const plans = (await this.plans(user))["plans"] as { label: string; priceStars: number; available: boolean }[];
+          const offer = acc["offer"] as { available: boolean; priceStars?: number } | null;
+          const purchasable = [...(offer?.available === true ? [{ label: "Introductory first 30 days", priceStars: offer.priceStars! }] : []), ...plans.filter(p => p.available).map(p => ({ label: p.label, priceStars: p.priceStars }))];
+          await send(renderPlan({ tier: String(acc["tier"]), until: acc["proUntil"] as string | null, trialState: String((acc["trial"] as { state: string }).state), purchasable,
+            paymentsEnabled: acc["paymentsEnabled"] === true && acc["commercialEnabled"] === true, recurringNote: (acc["recurringSubscriptions"] as { note: string | null }).note }, app), userId);
+          return { outcome: "plan" };
+        }
+        default: await send(renderRefusal("unknown_command", null), userId); return { outcome: "unknown_command" };
+      }
+    } catch (e) {
+      if (e instanceof ServiceError) {
+        const reason = e.detail !== null && (e.detail.startsWith("flag_disabled:") || e.detail === "tier_required" || e.detail.startsWith("data_gate:")) ? e.detail : e.code;
+        await send(renderRefusal(reason, app), userId);
+        return { outcome: "refused:" + reason };
+      }
+      throw e;
+    }
+  }
+}
+
+function tgUser(f: TgFrom): { telegramUserId: string; firstName: string; lastName: null; username: string | null; languageCode: string | null; isPremium: false } {
+  return { telegramUserId: f.telegramUserId, firstName: f.firstName.length > 0 ? f.firstName : "Telegram user", lastName: null, username: f.username, languageCode: f.languageCode, isPremium: false };
+}
+
+/** Request ids for logs and error bodies. */
+export function newRequestId(): string {
+  return "req_" + randomBytes(8).toString("hex");
+}

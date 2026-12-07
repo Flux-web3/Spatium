@@ -79,7 +79,7 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
     // Artifact checksum, authenticated decryption, readability.
     const manifest = JSON.parse(await o.destination.readManifest(o.backupId + ".manifest.json")) as {
       artifact: { name: string; sha256: string; plaintextSha256: string }; migrations: { version: string; checksum: string | null }[];
-      integrity: IntegritySummary; requiredRoles: { name: string; login: boolean }[]; recordClass: string };
+      integrity: IntegritySummary; requiredRoles: { name: string; login: boolean }[]; recordClass: string; schemas?: string[] };
     const local = path.join(work, "artifact");
     await o.destination.fetch(manifest.artifact.name, local);
     checks["artifact_checksum"] = { ok: (await sha256File(local)) === manifest.artifact.sha256, detail: "sha256 vs manifest" };
@@ -102,8 +102,10 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
     checks["restore"] = { ok: true, detail: "pg_restore --single-transaction completed" };
     const restored = new Database({ connectionString: targetUrl(o.adminUrl, target), sslMode: "disable", maxConnections: 2 });
     try {
-      const schemas = (await restored.query<{ n: string }>("SELECT nspname AS n FROM pg_namespace WHERE nspname IN ('vie', 'vie_pub') ORDER BY 1")).rows.map(r => r.n);
-      checks["schemas"] = { ok: schemas.join(",") === "vie,vie_pub", detail: schemas.join(",") };
+      // Backups taken before migration 013 hold vie and vie_pub only; the manifest says which schemas to expect.
+      const expectedSchemas = [...(manifest.schemas ?? ["vie", "vie_pub"])].sort();
+      const schemas = (await restored.query<{ n: string }>("SELECT nspname AS n FROM pg_namespace WHERE nspname IN ('vie', 'vie_app', 'vie_pub') ORDER BY 1")).rows.map(r => r.n);
+      checks["schemas"] = { ok: schemas.join(",") === expectedSchemas.join(","), detail: schemas.join(",") };
       const migrations = (await restored.query<{ version: string; checksum: string | null }>("SELECT version, checksum FROM vie.schema_migrations ORDER BY version")).rows;
       const files = await loadMigrationFiles(o.migrationsDir);
       const fileSums = new Map(files.map(f => [f.version, f.checksum]));
