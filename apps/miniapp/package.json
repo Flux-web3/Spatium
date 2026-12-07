@@ -1,0 +1,11 @@
+{
+  "name": "@vie-mavi/miniapp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SPATIUM Telegram Mini App: dependency-free TypeScript compiled to ES modules; served by @vie-mavi/product-app from SPATIUM_MINIAPP_DIR.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/assemble.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}
