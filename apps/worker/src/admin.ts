@@ -22,6 +22,7 @@ import { BASELINE_USAGE, isOfflineBaselineCommand, runBaselineCommand, runOfflin
 import { S05_RESEARCH_USAGE, isOfflineS05Command, runOfflineS05Command, runS05ResearchCommand } from "./s05-research-cli.js";
 import { VIE_USAGE, isOfflineVieCommand, runOfflineVieCommand, runVieCommand } from "./vie-cli.js";
 import { RELEASE_READINESS_USAGE, isOfflineReadinessCommand, runDatabaseReadiness, runOfflineReadiness } from "./readiness/cli.js";
+import { VIE008_USAGE, isVie008Command, runVie008 } from "./vie008/cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
 import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
@@ -94,7 +95,9 @@ ${OPERATIONS_USAGE}
 ${BASELINE_USAGE}
 ${S05_RESEARCH_USAGE}
 ${VIE_USAGE}
-${RELEASE_READINESS_USAGE}`;
+${RELEASE_READINESS_USAGE}
+
+${VIE008_USAGE}`;
 
 function parseArgs(argv: readonly string[]): { command: string; flags: Map<string, string> } {
   const [command = "help", ...rest] = argv;
@@ -507,6 +510,10 @@ async function main(): Promise<void> {
   }
   if (isOfflineReadinessCommand(command, flags)) {
     runOfflineReadiness(flags);
+    return;
+  }
+  if (isVie008Command(command)) {
+    runVie008(flags);
     return;
   }
   if (isOfflineVieCommand(command, flags)) {

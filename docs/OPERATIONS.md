@@ -237,6 +237,17 @@ Backup configuration (all unset by default): `SPATIUM_BACKUP_DESTINATION_DIR`, `
 
 The command never contacts exchanges or Telegram, publishes, enables payments or records an approval. See [VIE-007-RELEASE-READINESS.md](VIE-007-RELEASE-READINESS.md).
 
+## Historical qualification (VIE-008)
+
+`npm run admin -- vie:history:qualify --fixture <name>`, or `--price-manifest/--price-rows` with optional `--volume-manifest/--volume-rows` (VIE-001, 1h candles) and `--trades-manifest/--trades-rows` (VIE-006, trade-derived one-minute aggregates), assesses the datasets and the S05, VIE-001 and VIE-006 research on them against the proposed acceptance thresholds. Each manifest and rows file must be given as a pair; an absent volume or trades input is reported `missing`.
+- **Validation:** manifests, rows, registers and thresholds are validated at runtime; malformed inputs are rejected or exit 1, never evaluated.
+- **Acceptance:** `--acceptance <file>` is assessed against the report's `evidenceHash` and reported; it never qualifies a report (no trusted verifier exists).
+- **Offline:** runs before configuration loading; reads tracked config and owner-supplied local files only; no network, database, Telegram or payments. It never collects data, and the one-shot final OOS is disabled in code (`finalOosExecutionEnabled: false`).
+- **Output:** `--at <ISO UTC>` for reproducible output, `--format text|json|both`, `--output <file>` (mode 0600). A full fixture run takes about 20 seconds (the S05 matrix runs twice).
+- **Exit codes:** 0 = qualified (unreachable in this build), 3 = not qualified, 1 = error.
+
+See [VIE-008-HISTORICAL-QUALIFICATION.md](VIE-008-HISTORICAL-QUALIFICATION.md).
+
 ## Render notes (not executed)
 
 - Service type: Background Worker. Docker image from this repository. Start command: default `CMD`.

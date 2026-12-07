@@ -8,8 +8,8 @@ SPATIUM is delivered in ten stages. A stage being *complete* means its engineeri
 |---|---|---|---|
 | 1–6 | Foundation through VIE-005/VIE-001/S05 | Crypto-only boundary and persistence (ADR 0001–0005); read-only ingestion (PR #7); research engine, typed lifecycle, S05 candidate (PR #10); VIE-004 portfolio, reports, read-only publication (PR #11); market-data rights and qualification (PR #14); VIE-002 outbox, disabled Telegram adapter, retention, encrypted backup/restore (PR #15); VIE-005 lifecycle integrity (PR #16); VIE-001 policy framework and S05 readiness (PR #17). Per-PR history: [implementation status](IMPLEMENTATION-STATUS.md) | complete |
 | 7 | VIE-006 | Volume intelligence, cross-market diagnostics, research-only anomaly engine (PR #20) | complete |
-| **8** | **VIE-007** | **Product architecture, security and access design, product contract, unified release-readiness command** | **in review (this stage)** |
-| 9 | VIE-008 | Historical data qualification and research validation | not started; blocked by owner decisions |
+| 8 | VIE-007 | Product architecture, security and access design, product contract, unified release-readiness command (PR #24, merged `4309d3c`) | complete |
+| **9** | **VIE-008** | **Historical data qualification and research validation: offline pipeline, proposed thresholds, `vie:history:qualify`** | **pipeline in review (this stage); NOT qualified — real-data qualification blocked by owner decisions** |
 | 10 | VIE-009 | Complete SPATIUM product delivery: Telegram bot, Mini App, shared backend, access and subscriptions | not started; specified in Stage 8 |
 
 ## Stage 8 — VIE-007 Product architecture and release readiness
@@ -22,11 +22,13 @@ Delivers specifications and checks, not the product:
 - [ADR 0013](DECISIONS/0013-telegram-product-architecture.md);
 - the nine-gate, fail-closed `vie:release:readiness` command and its tests.
 
-The full bot and Mini App are explicitly **not** implemented in Stage 8. Tracking: [issue #23](https://github.com/Flux-web3/VIE-MAVI/issues/23).
+The full bot and Mini App are explicitly **not** implemented in Stage 8. Tracking: [issue #23](https://github.com/Flux-web3/VIE-MAVI/issues/23). Merged as `4309d3c` (PR #24); post-merge `main` CI [47794715010](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47794715010) passed.
 
 ## Stage 9 — VIE-008 Historical data qualification and research validation
 
 **Goal:** turn the frozen S05 protocol and the VIE-001/VIE-006 policies into accepted evidence on real, rights-cleared exchange history.
+
+**Delivered in this stage (engineering only):** the offline, fail-closed qualification pipeline and `vie:history:qualify` command ([VIE-008](VIE-008-HISTORICAL-QUALIFICATION.md), [ADR 0014](DECISIONS/0014-historical-qualification-evidence-model.md)): evidence-class separation, dataset completeness/continuity/integrity/timestamp/mapping/rights/provenance checks, cost/funding/margin/liquidation assessment, frozen-protocol enforcement with reproducibility and a one-shot OOS that is disabled pending owner authorization, robustness/regime/overfitting gates, VIE-001/VIE-006 validation on separately supplied volume and trade-derived datasets, runtime validation of every external input, evidence-hash-bound acceptance that cannot qualify without a trusted verifier, hashed reports and proposed acceptance thresholds (`config/vie008-qualification-thresholds.proposed.v1.json`). Current result on every input: **not qualified** (fixtures `fixture_only`/`blocked`, defective fixture `rejected`, row-less real declaration `blocked`). No data was collected and no provider was contacted.
 
 **Prerequisites (owner decisions):**
 - rights approvals and an operating territory ([#3](https://github.com/Flux-web3/VIE-MAVI/issues/3));
@@ -39,7 +41,9 @@ The full bot and Mini App are explicitly **not** implemented in Stage 8. Trackin
 - coverage on exchange-class data;
 - one-shot out-of-sample evaluations under the frozen protocol hash;
 - every cost item approved;
-- an attributable acceptance record of the results.
+- approved Stage 9 acceptance thresholds and VIE-001 policy;
+- authorization to enable the one-shot final OOS;
+- a trusted verification mechanism for an attributable acceptance bound to the evidence hash.
 
 ## Stage 10 — VIE-009 Complete SPATIUM product delivery
 
