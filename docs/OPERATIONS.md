@@ -237,6 +237,15 @@ Backup configuration (all unset by default): `SPATIUM_BACKUP_DESTINATION_DIR`, `
 
 The command never contacts exchanges or Telegram, publishes, enables payments or records an approval. See [VIE-007-RELEASE-READINESS.md](VIE-007-RELEASE-READINESS.md).
 
+## Historical qualification (VIE-008)
+
+`npm run admin -- vie:history:qualify --fixture <name>` or `--manifest <dataset.json> --candles <rows.json>` assesses a dataset and the S05, VIE-001 and VIE-006 research on it against the proposed acceptance thresholds.
+- **Offline:** runs before configuration loading; reads tracked config and owner-supplied local files only; no network, database, Telegram or payments. It never collects data and never runs the one-shot final OOS.
+- **Output:** `--at <ISO UTC>` for reproducible output, `--format text|json|both`, `--output <file>` (mode 0600). A full fixture run takes about 20 seconds (the S05 matrix runs twice).
+- **Exit codes:** 0 = qualified (needs accepted real-data evidence; unreachable today), 3 = not qualified, 1 = error.
+
+See [VIE-008-HISTORICAL-QUALIFICATION.md](VIE-008-HISTORICAL-QUALIFICATION.md).
+
 ## Render notes (not executed)
 
 - Service type: Background Worker. Docker image from this repository. Start command: default `CMD`.
