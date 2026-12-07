@@ -8,12 +8,13 @@ import { fileURLToPath } from "node:url";
 
 import { hashObject, protocolHash, s05ProtocolV1, syntheticS05Fixture } from "../../packages/research/dist/index.js";
 import { assessCosts, roundTripBps } from "../../apps/worker/dist/vie008/costs.js";
-import { qualifyDataset } from "../../apps/worker/dist/vie008/dataset.js";
-import { manifestFor, vie008Fixture, VIE008_FIXTURES } from "../../apps/worker/dist/vie008/fixtures.js";
+import { aggregateContentHash, qualifyDataset } from "../../apps/worker/dist/vie008/dataset.js";
+import { manifestFor, syntheticTrades, vie008Fixture, VIE008_FIXTURES } from "../../apps/worker/dist/vie008/fixtures.js";
+import { validateAggregateRow, validateCandleRow, validateCostRegister, validateManifest, validateRightsRegister } from "../../apps/worker/dist/vie008/inputs.js";
 import { QUALIFICATION_STATES, loadThresholds, stateOfChecks, validateThresholds, worstState } from "../../apps/worker/dist/vie008/model.js";
-import { buildVie008Report } from "../../apps/worker/dist/vie008/report.js";
+import { TRUSTED_ACCEPTANCE_VERIFIER, Vie008InputError, assessAcceptance, buildVie008Report } from "../../apps/worker/dist/vie008/report.js";
 import { runVie008 } from "../../apps/worker/dist/vie008/cli.js";
-import { validateS05 } from "../../apps/worker/dist/vie008/validation.js";
+import { FINAL_OOS_EXECUTION_ENABLED, validateS05, validateVie006 } from "../../apps/worker/dist/vie008/validation.js";
 
 /**
  * Stage 9 (VIE-008) historical data qualification and research validation.
@@ -208,7 +209,8 @@ test("[V08] provenance: delivered rows must reproduce the declared row count, co
   const fewer = qualifyDataset({ ...syntheticManifest(all), declaredRowCount: 2890 }, all, t, rights());
   assert.equal(check(fewer, "provenance.row_count").outcome, "fail");
   const noFiles = qualifyDataset({ ...syntheticManifest(all), files: [] }, all, t, rights());
-  assert.equal(check(noFiles, "provenance.files").outcome, "fail");
+  assert.equal(noFiles.state, "rejected");
+  assert.equal(check(noFiles, "manifest.valid").outcome, "fail", "a manifest without files fails runtime validation");
   const traversal = qualifyDataset({ ...syntheticManifest(all), files: [{ path: "../x", sha256: "a".repeat(64) }] }, all, t, rights());
   assert.equal(check(traversal, "provenance.files").outcome, "fail");
 });
@@ -273,8 +275,8 @@ test("[V11] instrument mapping must be approved, consistent and complete for per
 
 test("[V12] a real archive declared without rows is blocked/missing, never rejected and never qualified", () => {
   const { price } = vie008Fixture("real-unapproved");
-  assert.equal(price.candles.length, 0);
-  const q = qualifyDataset(price.manifest, price.candles, thresholds(), rights());
+  assert.equal(price.rows.length, 0);
+  const q = qualifyDataset(price.manifest, price.rows, thresholds(), rights());
   assert.equal(q.state, "blocked");
   assert.ok(!q.checks.some(c => c.outcome === "fail"), "no data-quality failure is invented");
   assert.equal(check(q, "completeness.coverage").outcome, "missing");
@@ -319,7 +321,7 @@ test("[V14] S05: an edited, unfrozen or out-of-scope protocol is rejected before
   const t = thresholds();
   const rows = cycles();
   const dataset = qualifyDataset(syntheticManifest(rows), rows, t, rights());
-  const base = { protocolFileHash: t.protocol.protocolHash, thresholds: t, dataset, evidenceClass: "synthetic", sourceKind: "synthetic_fixture", candles: rows, priorOosEvaluations: [], runFinalOos: false };
+  const base = { protocolFileHash: t.protocol.protocolHash, thresholds: t, dataset, evidenceClass: "synthetic", sourceKind: "synthetic_fixture", candles: rows, priorOosEvaluations: [] };
   const edited = s05ProtocolV1();
   edited.windows.warmupCandles += 1;
   const r1 = validateS05({ ...base, protocol: edited });
@@ -338,10 +340,10 @@ test("[V14] S05: an edited, unfrozen or out-of-scope protocol is rejected before
 test("[V15] S05 never runs on a rejected dataset", () => {
   const { price } = vie008Fixture("synthetic-defective");
   const t = thresholds();
-  const dataset = qualifyDataset(price.manifest, price.candles, t, rights());
+  const dataset = qualifyDataset(price.manifest, price.rows, t, rights());
   assert.equal(dataset.state, "rejected");
   const r = validateS05({ protocol: s05ProtocolV1(), protocolFileHash: t.protocol.protocolHash, thresholds: t, dataset, evidenceClass: "synthetic", sourceKind: "synthetic_fixture",
-    candles: price.candles, priorOosEvaluations: [], runFinalOos: false });
+    candles: price.rows, priorOosEvaluations: [] });
   for (const d of [r.s05, r.oos, r.robustness]) {
     assert.equal(d.state, "blocked");
     assert.equal(d.outputs.reason, "dataset_rejected");
@@ -351,14 +353,18 @@ test("[V15] S05 never runs on a rejected dataset", () => {
 // ---------------------------------------------------------------------------
 // End-to-end reports (each full run executes the pre-registered S05 matrix twice)
 // ---------------------------------------------------------------------------
-test("[V16] synthetic end-to-end: fixture_only research, suppressed OOS, gated metrics not applicable, never qualified", () => {
+const boundAcceptance = (evidenceHash, extra = {}) => ({ acceptedBy: "fixture-owner", acceptedAt: AT, evidenceRef: "fixture://vie008-acceptance", evidenceHash, ...extra });
+
+test("[V16] synthetic end-to-end: price, volume and trade inputs; fixture_only research, suppressed OOS, never qualified", () => {
   const inputs = vie008Fixture("synthetic-cycles");
-  const ctx = { root: ROOT, at: AT, thresholds: thresholds(), costRegister: costRegister(), rightsRegister: rights(),
-    acceptance: { acceptedBy: "fixture-owner", acceptedAt: AT, evidenceRef: "fixture://x", reportHash: "0".repeat(64) } };
+  const ctx = { root: ROOT, at: AT, thresholds: thresholds(), costRegister: costRegister(), rightsRegister: rights() };
   const r = buildVie008Report(inputs, ctx);
   assert.equal(r.qualified, false);
+  assert.equal(r.finalOosExecutionEnabled, false);
   assert.equal(r.state, "blocked");
   assert.equal(r.evidenceClass, "synthetic");
+  assert.deepEqual(r.datasets.map(d => d.datasetKind), ["candles", "candles", "trade_aggregates_1m"]);
+  for (const d of r.datasets) assert.equal(d.state, "fixture_only", d.datasetId);
   assert.deepEqual(r.evidenceByClass.historical, []);
   assert.deepEqual(r.evidenceByClass.out_of_sample, []);
   assert.deepEqual(r.evidenceByClass.live, []);
@@ -368,48 +374,68 @@ test("[V16] synthetic end-to-end: fixture_only research, suppressed OOS, gated m
   assert.equal(dim("s05_protocol_and_validation").outputs.evidenceLabel, "fixture_not_evidence");
   assert.equal(dim("s05_protocol_and_validation").checks.find(c => c.id === "reproducibility.identical_results").outcome, "pass");
   for (const c of dim("robustness_and_overfitting").checks) assert.equal(c.outcome, "not_applicable", c.id);
-  assert.equal(dim("vie001_baseline").checks.find(c => c.id === "vie001.policy_approved").outcome, "blocked");
-  assert.equal(dim("vie006_features_anomalies").checks.find(c => c.id === "vie006.deterministic").outcome, "pass");
-  assert.equal(dim("vie006_features_anomalies").checks.find(c => c.id === "vie006.fixture_labelled").outcome, "pass");
+  const v1 = dim("vie001_baseline");
+  assert.equal(v1.checks.find(c => c.id === "vie001.policy_approved").outcome, "blocked");
+  assert.equal(v1.checks.find(c => c.id === "vie001.deterministic").outcome, "pass");
+  assert.equal(v1.outputs.evaluated, 30);
+  const v6 = dim("vie006_features_anomalies");
+  for (const id of ["vie006.deterministic", "vie006.evidence_labelled", "vie006.research_only", "vie006.registry_identity", "vie006.observations"]) assert.equal(v6.checks.find(c => c.id === id).outcome, "pass", id);
+  assert.equal(v6.outputs.evidenceLabel, "fixture_not_evidence");
+  assert.ok(v6.outputs.observations > 0);
   // The regime split is exact and reported even on fixtures.
   const regimes = dim("robustness_and_overfitting").outputs.volatilityRegimes;
   assert.equal(regimes.regimes.length, 3);
   assert.equal(regimes.cutpoints.length, 2);
-  // Hashes pin every input; the report hash covers the body.
+  // Hashes pin every input; evidenceHash covers the evidence, reportHash covers evidence + acceptance.
   assert.equal(r.hashes.policies.s05Protocol, thresholds().protocol.protocolHash);
   assert.equal(r.hashes.policies.thresholds, hashObject(thresholds()));
   assert.equal(r.hashes.code.basis, "source");
   assert.match(r.hashes.code.hash, /^[0-9a-f]{64}$/u);
-  const { reportHash, ...body } = r;
-  assert.equal(reportHash, hashObject(body));
+  const { reportHash, evidenceHash, acceptance, ...evidence } = r;
+  assert.equal(evidenceHash, hashObject(evidence));
+  assert.equal(reportHash, hashObject({ ...evidence, evidenceHash, acceptance }));
+  assert.equal(acceptance.status, "missing");
   assert.match(r.label, /not a performance claim/u);
   assert.deepEqual(r.blockers.map(b => b.check).sort(), ["thresholds.approved", "vie001.policy_approved", "vie006.policy_approved"]);
+  // An acceptance bound to this exact evidence still cannot qualify a synthetic run, and does not change the evidence.
+  const again = buildVie008Report(inputs, { ...ctx, acceptance: boundAcceptance(r.evidenceHash) });
+  assert.equal(again.evidenceHash, r.evidenceHash);
+  assert.equal(again.acceptance.status, "not_applicable_synthetic");
+  assert.equal(again.qualified, false);
+  assert.notEqual(again.reportHash, r.reportHash);
 });
 
-test("[V17] real-data path with forged approvals: one-shot OOS consumed, VIE-006 evidence missing, acceptance cannot qualify", () => {
+test("[V17] real-data path with forged approvals: final OOS disabled, VIE-001/VIE-006 inputs missing, acceptance cannot qualify", () => {
   const { rows, manifest, register } = forgedHistorical();
   const approvedCosts = costRegister();
   for (const s of approvedCosts.sources) s.status = "approved";
-  const series = "binance:spot:BTCUSDT:1d";
-  const r = buildVie008Report({ label: "forged historical (test-only; not evidence)", price: { manifest, candles: rows }, volume: null }, {
-    root: ROOT, at: AT, thresholds: approvedThresholds(), costRegister: approvedCosts, rightsRegister: register,
-    priorOosEvaluations: [{ protocolHash: thresholds().protocol.protocolHash, series }],
-    acceptance: { acceptedBy: "fixture-owner", acceptedAt: AT, evidenceRef: "fixture://x", reportHash: "0".repeat(64) }
-  });
+  const ctx = { root: ROOT, at: AT, thresholds: approvedThresholds(), costRegister: approvedCosts, rightsRegister: register };
+  const inputs = { label: "forged historical (test-only; not evidence)", price: { manifest, rows }, volume: null, trades: null };
+  const r = buildVie008Report(inputs, ctx);
   assert.equal(r.qualified, false);
   assert.notEqual(r.state, "qualified");
   assert.equal(r.evidenceClass, "historical");
   assert.equal(r.datasets[0].state, "evidence_complete_pending_acceptance");
   const dim = id => r.dimensions.find(d => d.id === id);
   assert.equal(dim("s05_final_oos").evidenceClass, "out_of_sample", "the final OOS is reported in its own class");
-  assert.equal(dim("s05_final_oos").checks.find(c => c.id === "oos.one_shot").outcome, "blocked");
-  assert.equal(dim("vie006_features_anomalies").checks.find(c => c.id === "vie006.trade_derived_real_data").outcome, "missing");
+  const oos = dim("s05_final_oos").checks.find(c => c.id === "oos.final_evaluation");
+  assert.equal(oos.outcome, "blocked");
+  assert.match(oos.detail, /disabled in this build pending explicit owner authorization/u);
+  assert.equal(dim("vie006_features_anomalies").checks.find(c => c.id === "vie006.trade_derived_data").outcome, "missing");
   assert.equal(dim("vie001_baseline").checks.find(c => c.id === "vie001.dataset").outcome, "missing");
-  // Real metric gates are evaluated (pass or fail), never marked not_applicable.
+  // Real metric gates are evaluated (pass, fail or missing), never marked not_applicable.
   for (const c of dim("robustness_and_overfitting").checks) assert.notEqual(c.outcome, "not_applicable", c.id);
   assert.deepEqual(r.evidenceByClass.synthetic, []);
   assert.deepEqual(r.evidenceByClass.out_of_sample, ["s05_final_oos"]);
-  assert.equal(r.dimensions.find(d => d.id === "s05_protocol_and_validation").outputs.evidenceLabel, "real_data_research_not_validated");
+  assert.equal(dim("s05_protocol_and_validation").outputs.evidenceLabel, "real_data_research_not_validated");
+  // Even an acceptance bound to this evidence cannot lift a state that is not complete.
+  const accepted = buildVie008Report(inputs, { ...ctx, acceptance: boundAcceptance(r.evidenceHash) });
+  assert.equal(accepted.acceptance.status, "evidence_not_complete");
+  assert.equal(accepted.state, r.state);
+  assert.equal(accepted.qualified, false);
+  // A recorded one-shot evaluation for this protocol and series blocks the OOS as consumed.
+  const consumed = buildVie008Report(inputs, { ...ctx, priorOosEvaluations: [{ protocolHash: thresholds().protocol.protocolHash, series: "binance:spot:BTCUSDT:1d" }] });
+  assert.equal(consumed.dimensions.find(d => d.id === "s05_final_oos").checks.find(c => c.id === "oos.one_shot").outcome, "blocked");
 });
 
 // ---------------------------------------------------------------------------
@@ -417,7 +443,7 @@ test("[V17] real-data path with forged approvals: one-shot OOS consumed, VIE-006
 // ---------------------------------------------------------------------------
 const quietOut = () => { const out = { text: "", err: "" }; return { out, sink: { stdout: s => { out.text += s; }, stderr: s => { out.err += s; } } }; };
 
-test("[V18] CLI: flags are validated and the real-unapproved declaration is blocked, deterministic and written 0600", () => {
+test("[V18] CLI: flags are validated and the real-unapproved declarations are blocked, deterministic and written 0600", () => {
   const prior = process.exitCode;
   try {
     const dir = mkdtempSync(path.join(tmpdir(), "vie008-"));
@@ -433,38 +459,49 @@ test("[V18] CLI: flags are validated and the real-unapproved declaration is bloc
       assert.equal(JSON.parse(a.out.text).reportHash, r1.reportHash);
       const r2 = runVie008(new Map([["fixture", "real-unapproved"], ["format", "text"], ["repo-root", ROOT]]), quietOut().sink);
       assert.equal(r2.reportHash, r1.reportHash, "identical inputs and --at give an identical report");
+      assert.deepEqual(r1.datasets.map(d => [d.datasetKind, d.state]), [["candles", "blocked"], ["candles", "blocked"], ["trade_aggregates_1m", "blocked"]]);
       for (const id of ["s05_protocol_and_validation", "robustness_and_overfitting"]) assert.equal(r1.dimensions.find(d => d.id === id).state, "evidence_missing");
-      assert.ok(r1.blockers.some(b => b.check === "rights.approved"));
+      assert.ok(r1.blockers.some(b => b.check === "rights.approved" && b.scope === "dataset:vie006-trades-binance-spot-btcusdt-1m"));
       assert.ok(r1.blockers.some(b => b.check === "costs.spot_maker_taker_fees"));
     } finally { rmSync(dir, { recursive: true, force: true }); }
     const bad = [
       [["fixture", "real-unapproved"], ["unknown", "x"]],
-      [["fixture", "real-unapproved"], ["manifest", "m.json"]],
+      [["fixture", "real-unapproved"], ["price-manifest", "m.json"], ["price-rows", "r.json"]],
       [],
       [["fixture", "nope"]],
       [["fixture", "real-unapproved"], ["at", "yesterday"]],
       [["fixture", "real-unapproved"], ["format", "xml"]],
-      [["manifest", "m.json"]]
+      [["price-manifest", "m.json"]],
+      [["volume-manifest", "m.json"], ["volume-rows", "r.json"]],
+      [["manifest", "m.json"], ["candles", "c.json"]]
     ];
     for (const flags of bad) assert.throws(() => runVie008(new Map(flags), quietOut().sink), JSON.stringify(flags));
     assert.deepEqual([...VIE008_FIXTURES], ["synthetic-cycles", "synthetic-whipsaw", "synthetic-perpetual", "synthetic-defective", "real-unapproved"]);
   } finally { process.exitCode = prior; }
 });
 
-test("[V19] CLI: a locally supplied dataset is evaluated offline from files; admin exit codes are 3 and 1", () => {
+test("[V19] CLI: local price, volume and trade files are evaluated offline; malformed files fail closed with exit 1", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "vie008-"));
   try {
     const { price } = vie008Fixture("synthetic-defective");
     writeFileSync(path.join(dir, "m.json"), JSON.stringify(price.manifest));
-    writeFileSync(path.join(dir, "c.json"), JSON.stringify(price.candles));
+    writeFileSync(path.join(dir, "c.json"), JSON.stringify(price.rows));
+    writeFileSync(path.join(dir, "bad.json"), "{not json");
+    writeFileSync(path.join(dir, "acc.json"), JSON.stringify(boundAcceptance("0".repeat(64))));
     const admin = path.join(ROOT, "apps/worker/dist/admin.js");
     const env = { PATH: process.env.PATH ?? "", HOME: dir };
-    const ok = spawnSync(process.execPath, [admin, "vie:history:qualify", "--manifest", path.join(dir, "m.json"), "--candles", path.join(dir, "c.json"), "--format", "text"], { env, encoding: "utf8" });
+    const run = args => spawnSync(process.execPath, [admin, "vie:history:qualify", ...args], { env, encoding: "utf8" });
+    const ok = run(["--price-manifest", path.join(dir, "m.json"), "--price-rows", path.join(dir, "c.json"), "--acceptance", path.join(dir, "acc.json"), "--format", "text"]);
     assert.equal(ok.status, 3, ok.stderr);
     assert.match(ok.stdout, /REJECTED \(not qualified\)/u);
     assert.match(ok.stdout, /integrity\.ordered_unique/u);
-    const err = spawnSync(process.execPath, [admin, "vie:history:qualify", "--fixture", "synthetic-cycles", "--bogus", "1"], { env, encoding: "utf8" });
-    assert.equal(err.status, 1);
+    assert.match(ok.stdout, /acceptance: evidence_hash_mismatch/u);
+    assert.match(ok.stdout, /vie001\.dataset/u, "absent VIE-001 input is reported missing");
+    assert.match(ok.stdout, /vie006\.trade_derived_data/u, "absent VIE-006 input is reported missing");
+    assert.equal(run(["--price-manifest", path.join(dir, "bad.json"), "--price-rows", path.join(dir, "c.json")]).status, 1);
+    assert.equal(run(["--price-manifest", path.join(dir, "m.json"), "--price-rows", path.join(dir, "missing.json")]).status, 1);
+    assert.equal(run(["--price-manifest", path.join(dir, "m.json"), "--price-rows", path.join(dir, "c.json"), "--acceptance", path.join(dir, "bad.json")]).status, 1);
+    assert.equal(run(["--fixture", "synthetic-cycles", "--bogus", "1"]).status, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -475,5 +512,255 @@ test("[V20] the Stage 9 code is offline: no network, database, Telegram or payme
     for (const forbidden of [/\bfetch\(/u, /https?:\/\//u, /from "pg"/u, /@vie-mavi\/(persistence|exchange-adapters|ingestion|notifications|publication)/u, /node:(http|https|net|dgram|tls)/u, /from "[^"]*telegram/iu, /api\.telegram/iu, /sendInvoice|createInvoiceLink/u]) {
       assert.ok(!forbidden.test(src), f + " must not match " + forbidden);
     }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Remediation: acceptance integrity, runtime validation, supplied VIE-001/VIE-006 inputs
+// ---------------------------------------------------------------------------
+const ctxFor = (extra = {}) => ({ root: ROOT, at: AT, thresholds: thresholds(), costRegister: costRegister(), rightsRegister: rights(), ...extra });
+const H = "a".repeat(64), H2 = "b".repeat(64);
+/** synthetic-cycles with the price rows withheld: S05 is skipped, so report-level checks run in milliseconds. */
+const fastCycles = () => { const f = vie008Fixture("synthetic-cycles"); return { ...f, price: { ...f.price, rows: [] } }; };
+
+test("[V21] acceptance: missing, malformed, forged, incomplete and mismatched approvals never qualify; no trusted verifier exists", () => {
+  assert.equal(TRUSTED_ACCEPTANCE_VERIFIER, null);
+  const good = { acceptedBy: "owner", acceptedAt: "2027-01-01T00:00:00Z", evidenceRef: "ref://x", evidenceHash: H };
+  const S = "evidence_complete_pending_acceptance";
+  assert.equal(assessAcceptance(undefined, H, S, false).status, "missing");
+  assert.equal(assessAcceptance(null, H, S, false).status, "missing");
+  const malformed = {
+    "array": [good],
+    "string": "accepted",
+    "incomplete (no evidenceHash)": (({ evidenceHash, ...rest }) => rest)(good),
+    "incomplete (no acceptedBy)": (({ acceptedBy, ...rest }) => rest)(good),
+    "extra field (qualified:true)": { ...good, qualified: true },
+    "legacy reportHash binding": { acceptedBy: "owner", acceptedAt: good.acceptedAt, evidenceRef: "ref://x", reportHash: H },
+    "blank acceptedBy": { ...good, acceptedBy: "  " },
+    "non-ISO date": { ...good, acceptedAt: "yesterday" },
+    "impossible date": { ...good, acceptedAt: "2027-13-45T00:00:00Z" },
+    "short hash": { ...good, evidenceHash: "abc" },
+    "uppercase hash": { ...good, evidenceHash: H.toUpperCase() },
+    "numeric acceptedBy": { ...good, acceptedBy: 7 },
+    "blank evidenceRef": { ...good, evidenceRef: "" }
+  };
+  for (const [name, rec] of Object.entries(malformed)) assert.equal(assessAcceptance(rec, H, S, false).status, "malformed", name);
+  assert.equal(assessAcceptance({ ...good, evidenceHash: H2 }, H, S, false).status, "evidence_hash_mismatch");
+  assert.equal(assessAcceptance(good, H, S, true).status, "not_applicable_synthetic");
+  for (const st of QUALIFICATION_STATES.filter(s => s !== S)) assert.equal(assessAcceptance(good, H, st, false).status, "evidence_not_complete", st);
+  // Perfectly formed and bound to complete evidence: still unverifiable, never "verified".
+  const bound = assessAcceptance(good, H, S, false);
+  assert.equal(bound.status, "unverifiable_no_trusted_verifier");
+  assert.equal(bound.boundEvidenceHash, H);
+  // Through the report: no acceptance value can make a report qualified or change its evidence.
+  const inputs = fastCycles();
+  const base = buildVie008Report(inputs, ctxFor());
+  for (const acc of [...Object.values(malformed), { ...good, evidenceHash: base.evidenceHash }, { ...good, evidenceHash: H2 }]) {
+    const r = buildVie008Report(inputs, ctxFor({ acceptance: acc }));
+    assert.equal(r.qualified, false);
+    assert.equal(r.state, base.state);
+    assert.equal(r.evidenceHash, base.evidenceHash);
+  }
+  assert.equal(buildVie008Report(inputs, ctxFor({ acceptance: { ...good, evidenceHash: H2 } })).acceptance.status, "evidence_hash_mismatch");
+});
+
+test("[V22] manifests and rows are validated at runtime; malformed inputs are rejected, never evaluated", () => {
+  const { price, trades } = vie008Fixture("synthetic-cycles");
+  assert.deepEqual(validateManifest(price.manifest), []);
+  assert.deepEqual(validateManifest(trades.manifest), []);
+  const m = () => structuredClone(price.manifest);
+  const mutations = {
+    "not an object": () => 42,
+    "null": () => null,
+    "array": () => [m()],
+    "wrong schema": () => ({ ...m(), schema: "spatium-vie008-dataset-v1" }),
+    "unknown field": () => ({ ...m(), approved: true }),
+    "missing field": () => { const x = m(); delete x.files; return x; },
+    "bad datasetId": () => ({ ...m(), datasetId: "../etc/passwd" }),
+    "unknown datasetKind": () => ({ ...m(), datasetKind: "orderbook" }),
+    "unknown evidence class": () => ({ ...m(), evidenceClass: "validated" }),
+    "venue out of scope": () => { const x = m(); x.series.venue = "kraken"; return x; },
+    "options product": () => { const x = m(); x.series.productType = "options"; return x; },
+    "bad symbol": () => { const x = m(); x.series.symbol = "btc/usdt"; return x; },
+    "reversed window": () => { const x = m(); x.window = { from: "2026-01-02", to: "2026-01-01" }; return x; },
+    "bad date": () => { const x = m(); x.window.from = "2026-02-30"; return x; },
+    "empty files": () => ({ ...m(), files: [] }),
+    "bad file hash": () => { const x = m(); x.files[0].sha256 = "zz"; return x; },
+    "negative row count": () => ({ ...m(), declaredRowCount: -1 }),
+    "fractional row count": () => ({ ...m(), declaredRowCount: 1.5 }),
+    "bad content hash": () => ({ ...m(), declaredContentHash: "not-a-hash" }),
+    "rights approval wrong shape": () => { const x = m(); x.source.rightsApproval = { approvedBy: "x" }; return x; },
+    "aggregates without mapping id": () => { const x = structuredClone(trades.manifest); x.instrument.mappingId = null; return x; },
+    "aggregates not 1m": () => { const x = structuredClone(trades.manifest); x.series.timeframe = "1h"; return x; }
+  };
+  for (const [name, mk] of Object.entries(mutations)) {
+    const bad = mk();
+    assert.ok(validateManifest(bad).length > 0, name);
+    const q = qualifyDataset(bad, price.rows, thresholds(), rights());
+    assert.equal(q.state, "rejected", name);
+    assert.equal(q.datasetKind, "invalid", name);
+    assert.deepEqual(q.checks.map(c => [c.id, c.outcome]), [["manifest.valid", "fail"]], name);
+  }
+  // Rows: not an array, or structurally invalid rows, are rejected before any arithmetic.
+  for (const rows of [null, {}, "rows", 5]) {
+    const q = qualifyDataset(price.manifest, rows, thresholds(), rights());
+    assert.equal(q.state, "rejected");
+    assert.equal(check(q, "rows.array").outcome, "fail");
+  }
+  for (const junk of [null, 1, "x", { openTimeMs: "0" }, { ...price.rows[0], close: 5 }, { ...price.rows[0], extra: 1 }]) {
+    assert.notEqual(validateCandleRow(junk), null, JSON.stringify(junk)?.slice(0, 40));
+    const q = qualifyDataset(price.manifest, [junk, ...price.rows.slice(1)], thresholds(), rights());
+    assert.equal(q.state, "rejected");
+    assert.equal(check(q, "integrity.valid_rows").outcome, "fail");
+  }
+  assert.equal(validateCandleRow(price.rows[0]), null);
+  assert.equal(validateAggregateRow(trades.rows[0], trades.manifest), null);
+});
+
+test("[V23] registers and thresholds are validated at runtime and fail closed", () => {
+  assert.deepEqual(validateRightsRegister(rights()), []);
+  assert.deepEqual(validateCostRegister(costRegister()), []);
+  const inputs = fastCycles();
+  const runCheck = (r, id) => r.run.checks.find(c => c.id === id);
+  for (const bad of [{ malformed: true }, [], "x", { sources: "nope" }, { ...rights(), sources: [{ sourceId: 5 }] }]) {
+    assert.ok(validateRightsRegister(bad).length > 0);
+    const r = buildVie008Report(inputs, ctxFor({ rightsRegister: bad }));
+    assert.equal(runCheck(r, "registers.rights_valid").outcome, "fail");
+    assert.equal(r.state, "rejected");
+    assert.equal(r.qualified, false);
+  }
+  for (const bad of [{ malformed: true }, [], { ...costRegister(), sources: [{}] }]) {
+    assert.ok(validateCostRegister(bad).length > 0);
+    assert.equal(runCheck(buildVie008Report(inputs, ctxFor({ costRegister: bad })), "registers.costs_valid").outcome, "fail");
+  }
+  const absent = buildVie008Report(inputs, ctxFor({ rightsRegister: null, costRegister: null }));
+  assert.equal(runCheck(absent, "registers.rights_valid").outcome, "missing");
+  assert.equal(runCheck(absent, "registers.costs_valid").outcome, "missing");
+  // Thresholds missing whole sections cannot be evaluated at all.
+  for (const drop of ["dataset", "protocol", "costs", "vie006", "tradeAggregates"]) {
+    const t = thresholds(); delete t[drop];
+    assert.throws(() => buildVie008Report(inputs, ctxFor({ thresholds: t })), Vie008InputError, drop);
+  }
+  assert.throws(() => buildVie008Report(inputs, ctxFor({ thresholds: null })), Vie008InputError);
+  const t = thresholds(); t.tradeAggregates.minCompleteMinutePercent = "90";
+  assert.ok(validateThresholds(t).length > 0, "trade aggregate completeness cannot be relaxed below 95%");
+});
+
+test("[V24] trade-derived one-minute datasets: completeness, coverage, mapping, aggressor sums, history and provenance", () => {
+  const t = thresholds();
+  const { rows, manifest } = syntheticTrades("v24");
+  const ok = qualifyDataset(manifest, rows, t, rights());
+  assert.equal(ok.state, "fixture_only");
+  assert.equal(ok.datasetKind, "trade_aggregates_1m");
+  assert.equal(ok.metrics.completeMinutePercent, "100");
+  const requalify = (mut, declared, days = 8) => {
+    const r = mut(structuredClone(rows));
+    const m = manifestFor(r, { datasetId: "v24", datasetKind: "trade_aggregates_1m", evidenceClass: "synthetic", series: manifest.series, kind: "synthetic_fixture",
+      fromMs: Date.parse(manifest.window.from), toMs: Date.parse(manifest.window.from) + days * 86_400_000, mapping: { id: manifest.instrument.mappingId, version: manifest.instrument.mappingVersion }, declared: declared ?? r });
+    return qualifyDataset(m, r, t, rights());
+  };
+  // 61 missing minutes exceed maxMissingMinutes (60) and the single-gap limit (15).
+  const gap = requalify(r => r.filter((_, i) => i < 1000 || i >= 1061));
+  assert.equal(check(gap, "completeness.missing").outcome, "fail");
+  assert.equal(check(gap, "continuity.largest_gap").outcome, "fail");
+  // Partial coverage is a row-level defect for a "complete" minute.
+  const partial = requalify(r => { r[5].coveredDurationMs = 30_000; return r; });
+  assert.equal(check(partial, "integrity.valid_rows").outcome, "fail");
+  // Honest incomplete minutes reduce the complete-minute share below 99.5%.
+  const incomplete = requalify(r => { for (let i = 0; i < 100; i += 1) { r[i].coverageState = "partial"; r[i].coveredDurationMs = 30_000; } return r; });
+  assert.equal(check(incomplete, "completeness.complete_minutes").outcome, "fail");
+  // A row for a different instrument mapping.
+  const foreign = requalify(r => { r[7].series = { ...r[7].series, venueInstrumentId: "ETHUSDT" }; return r; });
+  assert.equal(foreign.state, "rejected");
+  // Aggressor turnover must sum exactly to quote turnover when classified.
+  const aggressor = requalify(r => { r[9].aggressorBuyQuoteTurnover = "1"; return r; });
+  assert.equal(check(aggressor, "integrity.valid_rows").outcome, "fail");
+  // Misaligned window.
+  const misaligned = requalify(r => { r[11].windowStartMs += 1; r[11].windowEndMs += 1; return r; });
+  assert.equal(misaligned.state, "rejected");
+  // A declared window shorter than minHistoryDays (8) fails even when every minute in it is present.
+  const short = requalify(r => r.slice(0, 1440 * 3), undefined, 3);
+  assert.equal(check(short, "completeness.missing").outcome, "pass");
+  assert.equal(check(short, "completeness.history_days").outcome, "fail");
+  // Rows cut short inside an 8-day declared window are missing minutes, never a shorter history.
+  assert.equal(check(requalify(r => r.slice(0, 1440 * 3)), "completeness.missing").outcome, "fail");
+  // Delivered rows that do not reproduce the declared content hash.
+  const tampered = (() => { const r = structuredClone(rows); r[3].tradeCount += 0; r[3].quoteTurnover = r[3].quoteTurnover; const m = structuredClone(manifest); m.declaredContentHash = aggregateContentHash(rows.slice(1)); return qualifyDataset(m, r, t, rights()); })();
+  assert.equal(check(tampered, "provenance.content_hash").outcome, "fail");
+  // Synthetic rows (fixture: mapping) cannot be relabelled as historical.
+  const relabel = structuredClone(manifest); relabel.evidenceClass = "historical"; relabel.source = { ...relabel.source, kind: "exchange_archive" };
+  assert.equal(check(qualifyDataset(relabel, rows, t, rights()), "evidence_class.rows_match").outcome, "fail");
+});
+
+/** Fixture aggregates relabelled as a Binance Vision trade archive with forged approvals (test-only; not evidence). */
+function forgedTrades() {
+  const { rows: fx, manifest: fm } = syntheticTrades("forged");
+  const rows = fx.map(a => ({ ...a, series: { ...a.series, mappingId: "binance-spot-btcusdt", mappingVersion: "forged-v1" } }));
+  const register = rights();
+  const entry = register.sources.find(s => s.sourceId === "B8-binance-vision-trade-archives");
+  entry.permissionState = "approved_private_historical_research";
+  const m = manifestFor(rows, { datasetId: "forged-trades", datasetKind: "trade_aggregates_1m", evidenceClass: "historical", series: fm.series, kind: "exchange_archive",
+    fromMs: Date.parse(fm.window.from), toMs: Date.parse(fm.window.to) + 86_400_000, mapping: { id: "binance-spot-btcusdt", version: "forged-v1" } });
+  const manifest = { ...m, source: { ...m.source, rightsState: entry.permissionState, rightsApproval: APPROVAL },
+    instrument: { ...m.instrument, mappingStatus: "approved", mappingEvidence: "fixture://mapping" } };
+  return { rows, manifest, register };
+}
+
+test("[V25] VIE-006 replays the supplied trade dataset; absent, rejected or wrong-kind inputs never pass", () => {
+  const t = thresholds();
+  const v6 = (dataset, manifest, rows, ec = "synthetic") => validateVie006({ thresholds: t, evidenceClass: ec, dataset, manifest, rows });
+  const c6 = (d, id) => d.checks.find(c => c.id === id)?.outcome;
+  const absent = v6(null, null, null);
+  assert.equal(c6(absent, "vie006.trade_derived_data"), "missing");
+  assert.notEqual(absent.state, "qualified");
+  const { rows, manifest } = syntheticTrades("v25");
+  const fixture = v6(qualifyDataset(manifest, rows, t, rights()), manifest, rows);
+  assert.equal(fixture.state, "blocked", "the provisional anomaly policy blocks; fixtures never exceed fixture_only");
+  assert.equal(c6(fixture, "vie006.policy_approved"), "blocked");
+  assert.ok(fixture.outputs.observations > 0);
+  assert.equal(fixture.outputs.evidenceLabel, "fixture_not_evidence");
+  assert.equal(c6(fixture, "vie006.deterministic"), "pass");
+  const bad = structuredClone(rows); bad[0].windowStartMs += 1;
+  const rejected = v6(qualifyDataset(manifest, bad, t, rights()), manifest, bad);
+  assert.equal(c6(rejected, "vie006.dataset_state"), "fail");
+  assert.equal(rejected.outputs.observations, undefined, "a rejected dataset is never replayed");
+  const { price } = vie008Fixture("synthetic-cycles");
+  assert.equal(c6(v6(qualifyDataset(price.manifest, price.rows, t, rights()), price.manifest, price.rows), "vie006.dataset_kind"), "fail");
+  // Real-data code path (forged approvals): labelled as unvalidated research, never as evidence of performance.
+  const f = forgedTrades();
+  const q = qualifyDataset(f.manifest, f.rows, t, f.register);
+  assert.notEqual(q.state, "rejected", JSON.stringify(q.checks.filter(c => c.outcome === "fail")));
+  const real = v6(q, f.manifest, f.rows, "historical");
+  assert.equal(real.outputs.evidenceLabel, "real_data_research_not_validated");
+  assert.equal(c6(real, "vie006.policy_approved"), "blocked");
+  assert.notEqual(real.state, "qualified");
+  // Tracked register: B8 still requires owner acceptance, so the same rows are blocked on rights.
+  assert.equal(check(qualifyDataset(f.manifest, f.rows, t, rights()), "rights.approved").outcome, "blocked");
+});
+
+test("[V26] cross-input checks: one instrument, fixed role kinds, one evidence class", () => {
+  const base = fastCycles();
+  const runCheck = (r, id) => r.run.checks.find(c => c.id === id)?.outcome;
+  const eth = structuredClone(base.volume); eth.manifest.series.symbol = "ETHUSDT";
+  const r1 = buildVie008Report({ ...base, volume: eth }, ctxFor());
+  assert.equal(runCheck(r1, "inputs.same_instrument"), "fail");
+  assert.equal(r1.state, "rejected");
+  const r2 = buildVie008Report({ ...base, volume: base.trades }, ctxFor());
+  assert.equal(runCheck(r2, "inputs.volume.kind"), "fail");
+  assert.equal(r2.dimensions.find(d => d.id === "vie001_baseline").checks.find(c => c.id === "vie001.dataset_state").outcome, "fail");
+  const r3 = buildVie008Report({ ...base, trades: base.volume }, ctxFor());
+  assert.equal(runCheck(r3, "inputs.trades.kind"), "fail");
+  const mixed = structuredClone(base.volume); mixed.manifest.evidenceClass = "historical";
+  const r4 = buildVie008Report({ ...base, volume: mixed }, ctxFor());
+  assert.equal(runCheck(r4, "evidence.single_class"), "fail");
+  for (const r of [r1, r2, r3, r4]) assert.equal(r.qualified, false);
+});
+
+test("[V27] final OOS execution is disabled in this build and reported as such", () => {
+  assert.equal(FINAL_OOS_EXECUTION_ENABLED, false);
+  for (const inputs of [fastCycles(), vie008Fixture("real-unapproved")]) {
+    const r = buildVie008Report(inputs, ctxFor());
+    assert.equal(r.finalOosExecutionEnabled, false);
+    assert.equal(r.qualified, false);
   }
 });

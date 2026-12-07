@@ -7,13 +7,26 @@
   "preparedAt": "2026-12-07",
   "note": "Engineering proposal, written before any real data exists in VIE and never tuned on it. Not owner-approved: no historical qualification can be accepted while status is proposed.",
   "evidenceClasses": {
-    "accepted": ["historical", "out_of_sample"],
-    "neverQualifying": ["synthetic", "live"],
+    "accepted": [
+      "historical",
+      "out_of_sample"
+    ],
+    "neverQualifying": [
+      "synthetic",
+      "live"
+    ],
     "rule": "One evidence class per dataset and per report; classes are never mixed, pooled or relabelled."
   },
   "dataset": {
-    "allowedProductTypes": ["spot", "linear_perpetual"],
-    "allowedSourceKinds": ["exchange_archive", "exchange_rest", "local_import"],
+    "allowedProductTypes": [
+      "spot",
+      "linear_perpetual"
+    ],
+    "allowedSourceKinds": [
+      "exchange_archive",
+      "exchange_rest",
+      "local_import"
+    ],
     "minCoveragePercent": "99.9",
     "maxMissingCandles": 2,
     "maxSingleGapCandles": 1,
@@ -57,10 +70,29 @@
     "requireDeterministicReplay": true,
     "requireTradeDerivedRealData": true
   },
+  "tradeAggregates": {
+    "minCompleteMinutePercent": "99.5",
+    "maxMissingMinutes": 60,
+    "maxSingleGapMinutes": 15,
+    "minHistoryDays": 8,
+    "note": "Trade-derived one-minute aggregates for VIE-006: a minute counts as complete only with coverageState complete; measured zero turnover in a covered minute is valid."
+  },
   "costs": {
     "requiredItems": {
-      "spot": ["spot_maker_taker_fees", "spread_assumption", "slippage_assumption"],
-      "linear_perpetual": ["perpetual_maker_taker_fees", "spread_assumption", "slippage_assumption", "funding_history", "margin_tiers", "maintenance_margin_rules_and_liquidation_semantics", "mark_and_index_prices"]
+      "spot": [
+        "spot_maker_taker_fees",
+        "spread_assumption",
+        "slippage_assumption"
+      ],
+      "linear_perpetual": [
+        "perpetual_maker_taker_fees",
+        "spread_assumption",
+        "slippage_assumption",
+        "funding_history",
+        "margin_tiers",
+        "maintenance_margin_rules_and_liquidation_semantics",
+        "mark_and_index_prices"
+      ]
     },
     "requiredStatus": "approved"
   }

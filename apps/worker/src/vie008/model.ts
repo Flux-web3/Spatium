@@ -34,11 +34,24 @@ export interface Check {
 }
 
 export type SourceKind = "exchange_archive" | "exchange_rest" | "local_import" | "synthetic_fixture";
+export const SOURCE_KINDS: readonly SourceKind[] = ["exchange_archive", "exchange_rest", "local_import", "synthetic_fixture"];
+
+/**
+ * candles: OHLCV candles (S05 price input, VIE-001 volume input);
+ * trade_aggregates_1m: trade-derived one-minute aggregates (VIE-006 input).
+ */
+export type DatasetKind = "candles" | "trade_aggregates_1m";
+export const DATASET_KINDS: readonly DatasetKind[] = ["candles", "trade_aggregates_1m"];
+/** Rights-register dataset that licenses each dataset kind. */
+export const RIGHTS_DATASET: Readonly<Record<DatasetKind, string>> = { candles: "klines", trade_aggregates_1m: "trades" };
+export const DATASET_SCHEMA = "spatium-vie008-dataset-v2" as const;
 
 export interface DatasetManifest {
-  readonly schema: "spatium-vie008-dataset-v1";
+  readonly schema: typeof DATASET_SCHEMA;
   readonly datasetId: string;
+  readonly datasetKind: DatasetKind;
   readonly evidenceClass: EvidenceClass;
+  /** Trade aggregates use timeframe "1m". */
   readonly series: CandleSeriesKey;
   readonly source: {
     readonly kind: SourceKind;
@@ -59,11 +72,14 @@ export interface DatasetManifest {
     /** Linear perpetuals: exact contract size in base units; null for spot. */
     readonly contractSize: string | null;
     readonly settlementAsset: string | null;
+    /** Trade aggregates: the ingestion mapping and version every row must carry; null for candles. */
+    readonly mappingId: string | null;
+    readonly mappingVersion: string | null;
   };
   readonly window: { readonly from: string; readonly to: string };
   readonly files: readonly { readonly path: string; readonly sha256: string }[];
   readonly declaredRowCount: number;
-  /** candleSnapshot content hash the provider delivery is expected to reproduce. */
+  /** Content hash the delivery must reproduce: candleSnapshot for candles, hashObject(rows) for trade aggregates. */
   readonly declaredContentHash: string;
   readonly fetchEvidence: { readonly invalidRows: number; readonly conflicts: number } | null;
 }
@@ -107,6 +123,7 @@ export interface Thresholds {
   };
   readonly vie001: { readonly requireApprovedPolicy: boolean; readonly maxInsufficientSampleShare: string; readonly evaluationPoints: number };
   readonly vie006: { readonly requireApprovedPolicy: boolean; readonly requireDeterministicReplay: boolean; readonly requireTradeDerivedRealData: boolean };
+  readonly tradeAggregates: { readonly minCompleteMinutePercent: string; readonly maxMissingMinutes: number; readonly maxSingleGapMinutes: number; readonly minHistoryDays: number };
   readonly costs: { readonly requiredItems: Readonly<Record<ProductType, readonly string[]>>; readonly requiredStatus: string };
 }
 
@@ -121,7 +138,10 @@ const fraction = (v: unknown): boolean => isDec(v) && decCmp(v, "1") <= 0;
 export function validateThresholds(t: Thresholds): string[] {
   const p: string[] = [];
   const need = (ok: boolean, m: string): void => { if (!ok) p.push(m); };
-  if (t === null || typeof t !== "object") return ["thresholds are not an object"];
+  if (t === null || typeof t !== "object" || Array.isArray(t)) return ["thresholds are not an object"];
+  for (const k of ["evidenceClasses", "dataset", "protocol", "validation", "vie001", "vie006", "tradeAggregates", "costs"] as const) {
+    if (t[k] === null || typeof t[k] !== "object") return ["thresholds section " + k + " is missing or not an object"];
+  }
   need(t.schema === VIE008_THRESHOLDS_SCHEMA, "unknown thresholds schema");
   need(t.status === "proposed" || t.status === "approved", "status must be proposed or approved");
   need(t.status !== "approved" || (t.approval !== null && typeof t.approval === "object"), "approved thresholds need an attributable approval record");
@@ -148,6 +168,11 @@ export function validateThresholds(t: Thresholds): string[] {
   need(typeof v?.primaryCostScenario === "string" && typeof v.stressCostScenario === "string", "cost scenarios are required");
   need(t.vie001?.requireApprovedPolicy === true && t.vie006?.requireApprovedPolicy === true, "VIE-001 and VIE-006 policies must be approved to qualify");
   need(fraction(t.vie001?.maxInsufficientSampleShare) && isCount(t.vie001.evaluationPoints) && t.vie001.evaluationPoints > 0, "VIE-001 thresholds are invalid");
+  need(t.vie006?.requireApprovedPolicy === true && t.vie006.requireDeterministicReplay === true && t.vie006.requireTradeDerivedRealData === true, "VIE-006 requirements cannot be relaxed");
+  const ta = t.tradeAggregates;
+  need(isDec(ta?.minCompleteMinutePercent) && decCmp(ta.minCompleteMinutePercent, "100") <= 0 && decCmp(ta.minCompleteMinutePercent, "95") >= 0, "minCompleteMinutePercent must be 95..100");
+  need(isCount(ta?.maxMissingMinutes) && isCount(ta.maxSingleGapMinutes) && ta.maxSingleGapMinutes <= ta.maxMissingMinutes, "trade-aggregate gap limits are inconsistent");
+  need(isCount(ta?.minHistoryDays) && ta.minHistoryDays >= 8, "VIE-006 needs at least 8 days (7-day baseline + evaluation day)");
   need(t.costs?.requiredStatus === "approved", "cost items must be approved to qualify");
   for (const pt of ["spot", "linear_perpetual"] as const) need(Array.isArray(t.costs?.requiredItems?.[pt]) && t.costs.requiredItems[pt].length > 0, "required cost items for " + pt + " are missing");
   for (const item of ["funding_history", "margin_tiers", "maintenance_margin_rules_and_liquidation_semantics"]) {

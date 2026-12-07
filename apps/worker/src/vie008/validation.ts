@@ -1,14 +1,11 @@
-import { TIMEFRAME_MS, decAdd, decCmp, decDiv, decMul, decSub, decSum, type Candle } from "@vie-mavi/domain";
+import { TIMEFRAME_MS, decAdd, decCmp, decDiv, decMul, decSub, decSum, type Candle, type OneMinuteAggregate } from "@vie-mavi/domain";
 import {
   BASELINE_ENGINE_VERSION, buildS05ExperimentMatrix, computeBaselineV2, fundingSourceFor, hashObject, indexObservations, matrixHash, observationsFromCandles,
   protocolHash, protocolWindows, runS05Experiment, runS05Replay, baselinePolicyHash, proposedBaselinePolicy,
   type BaselinePolicyDocument, type CostModel, type DataClass, type ExperimentResult, type S05Protocol
 } from "@vie-mavi/research";
-import {
-  FEATURE_DEFINITIONS, FIXTURE_DAYS, FIXTURE_EVAL_DAY_START, FIXTURE_T0, anomalyPolicyHash, barsFromAggregates, featureRegistryHash, fixtureAggregates, fixtureIdentity, proposedAnomalyPolicy, runStage7,
-  stage7FixtureUniverse, type AnomalyPolicy
-} from "@vie-mavi/features";
-import { stateOfChecks, type Check, type EvidenceClass, type QualificationState, type SourceKind, type Thresholds } from "./model.js";
+import { FEATURE_DEFINITIONS, anomalyPolicyHash, barsFromAggregates, featureRegistryHash, proposedAnomalyPolicy, runStage7, type AnomalyPolicy } from "@vie-mavi/features";
+import { stateOfChecks, type Check, type DatasetManifest, type EvidenceClass, type QualificationState, type SourceKind, type Thresholds } from "./model.js";
 import type { DatasetQualification } from "./dataset.js";
 
 /** Research dimensions of a Stage 9 run. Fixture metrics are computed and reported, but never accepted as evidence. */
@@ -54,8 +51,14 @@ export interface S05ValidationInput {
   readonly candles: readonly Candle[];
   /** Recorded one-shot evaluations (vie.protocol_oos_evaluations) for this series. */
   readonly priorOosEvaluations: readonly { readonly protocolHash: string; readonly series: string }[];
-  readonly runFinalOos: boolean;
 }
+
+/**
+ * Final out-of-sample execution is disabled in this build: the one-shot evaluation needs explicit owner
+ * authorization and a recorded evaluation (vie.protocol_oos_evaluations). There is no flag, option or
+ * parameter that runs it; enabling it is a code change that requires that authorization.
+ */
+export const FINAL_OOS_EXECUTION_ENABLED = false as const;
 
 export function validateS05(input: S05ValidationInput): { s05: DimensionResult; oos: DimensionResult; robustness: DimensionResult } {
   const { protocol, thresholds: t } = input;
@@ -64,6 +67,12 @@ export function validateS05(input: S05ValidationInput): { s05: DimensionResult; 
   const oosChecks: Check[] = [];
   const ec = input.evidenceClass;
   const oosClass: EvidenceClass = synthetic ? "synthetic" : "out_of_sample";
+  if (input.dataset.state === "rejected") {
+    // Never run research on a dataset that failed qualification; the dataset rejection is the finding.
+    const blocked = (id: DimensionResult["id"], ecl: EvidenceClass): DimensionResult => ({ id, evidenceClass: ecl, state: "blocked",
+      checks: [{ id: id + ".input_dataset", outcome: "blocked", detail: "Input dataset " + input.dataset.datasetId + " was rejected; S05 not run." }], outputs: { reason: "dataset_rejected" } });
+    return { s05: blocked("s05_protocol_and_validation", ec), oos: blocked("s05_final_oos", oosClass), robustness: blocked("robustness_and_overfitting", ec) };
+  }
   let pHash: string | null = null;
   try { pHash = protocolHash(protocol); } catch (e) { checks.push({ id: "protocol.valid", outcome: "fail", detail: "Protocol failed validation: " + (e instanceof Error ? e.message : String(e)) }); }
   checks.push({ id: "protocol.frozen", outcome: protocol.status === "frozen" ? "pass" : "fail", detail: "Protocol status " + protocol.status + ".", observed: protocol.status, threshold: "frozen" });
@@ -75,13 +84,6 @@ export function validateS05(input: S05ValidationInput): { s05: DimensionResult; 
     return { s05: { id: "s05_protocol_and_validation", evidenceClass: ec, state: "rejected", checks, outputs: {} },
       oos: { id: "s05_final_oos", evidenceClass: oosClass, state: "evidence_missing", checks: [], outputs: { reason: "protocol_rejected" } },
       robustness: { id: "robustness_and_overfitting", evidenceClass: ec, state: "evidence_missing", checks: [], outputs: { reason: "protocol_rejected" } } };
-  }
-
-  if (input.dataset.state === "rejected") {
-    // Never run research on a dataset that failed qualification; the dataset rejection is the finding.
-    const blocked = (id: DimensionResult["id"], ecl: EvidenceClass): DimensionResult => ({ id, evidenceClass: ecl, state: "blocked",
-      checks: [{ id: id + ".input_dataset", outcome: "blocked", detail: "Input dataset " + input.dataset.datasetId + " was rejected; S05 not run." }], outputs: { reason: "dataset_rejected" } });
-    return { s05: { ...blocked("s05_protocol_and_validation", ec), checks: [...checks, ...blocked("s05_protocol_and_validation", ec).checks] }, oos: blocked("s05_final_oos", oosClass), robustness: blocked("robustness_and_overfitting", ec) };
   }
 
   const integrityFailures = input.dataset.checks.filter(c => c.outcome === "fail" && /^(integrity|timestamps|completeness|continuity)\./u.test(c.id)).map(c => c.id);
@@ -99,8 +101,7 @@ export function validateS05(input: S05ValidationInput): { s05: DimensionResult; 
   for (const manifest of matrix) {
     if (manifest.phase === "final_oos" && !synthetic) {
       if (consumed) { oosChecks.push({ id: "oos.one_shot", outcome: "blocked", detail: "The one-shot final OOS for this series and protocol was already consumed; read the recorded evaluation, never re-run it." }); continue; }
-      if (!input.runFinalOos) { oosChecks.push({ id: "oos.final_evaluation", outcome: "missing", detail: "Final OOS not run: it is a one-shot evaluation that needs owner authorization, a dataset whose qualification is otherwise complete and a recorded evaluation (vie.protocol_oos_evaluations). The offline command never runs it." }); continue; }
-      if (input.dataset.state !== "evidence_complete_pending_acceptance") { oosChecks.push({ id: "oos.final_evaluation", outcome: "blocked", detail: "Final OOS refused: dataset state is " + input.dataset.state + "." }); continue; }
+      if (!FINAL_OOS_EXECUTION_ENABLED) { oosChecks.push({ id: "oos.final_evaluation", outcome: "blocked", detail: "Final OOS execution is disabled in this build pending explicit owner authorization; it needs a dataset whose qualification is otherwise complete and a recorded one-shot evaluation." }); continue; }
     }
     const once = (): ExperimentResult => runS05Experiment({ manifest, protocol, candles: input.candles, dataClass, funding, fill, integrity: { status: integrityFailures.length === 0 ? "pass" : "fail", failures: integrityFailures } });
     const results = Array.from({ length: t.protocol.reproducibilityRuns }, once);
@@ -218,6 +219,11 @@ export function validateVie001(input: { readonly thresholds: Thresholds; readonl
   const checks: Check[] = [];
   const hash = baselinePolicyHash(policy);
   checks.push({ id: "vie001.policy_approved", outcome: policy.status === "approved" && policy.approval !== null ? "pass" : "blocked", detail: "VIE-001 policy " + policy.version + " is " + policy.status + " (issue #1).", observed: policy.status, threshold: "approved" });
+  if (input.dataset !== null && (input.dataset.state === "rejected" || input.dataset.datasetKind !== "candles")) {
+    // Never evaluate the baseline on rejected or wrong-kind input.
+    checks.push({ id: "vie001.dataset_state", outcome: "fail", detail: "Volume dataset " + input.dataset.datasetId + " is " + input.dataset.state + " (" + input.dataset.datasetKind + "); VIE-001 not evaluated.", observed: input.dataset.state });
+    return { id: "vie001_baseline", evidenceClass: input.evidenceClass, state: stateOfChecks(checks, synthetic), checks, outputs: { policyVersion: policy.version, policyHash: hash } };
+  }
   if (input.dataset === null || input.candles.length === 0) {
     checks.push({ id: "vie001.dataset", outcome: "missing", detail: "No volume dataset on a VIE-001-supported timeframe." });
     return { id: "vie001_baseline", evidenceClass: input.evidenceClass, state: stateOfChecks(checks, synthetic), checks, outputs: { policyVersion: policy.version, policyHash: hash } };
@@ -239,7 +245,7 @@ export function validateVie001(input: { readonly thresholds: Thresholds; readonl
   const insufficient = a.filter(x => x.status === "insufficient_sample" || x.status === "warmup").length;
   const share = a.length === 0 ? null : decDiv(String(insufficient), String(a.length), 6, "ceil");
   gate(checks, "vie001.insufficient_sample_share", share, "<=", t.vie001.maxInsufficientSampleShare, "Share of evaluation points without enough eligible samples.", synthetic);
-  checks.push({ id: "vie001.dataset_state", outcome: input.dataset.state === "rejected" ? "fail" : input.dataset.state === "blocked" ? "blocked" : "pass", detail: "Volume dataset qualification state " + input.dataset.state + ".", observed: input.dataset.state });
+  checks.push({ id: "vie001.dataset_state", outcome: input.dataset.state === "blocked" ? "blocked" : input.dataset.state === "evidence_missing" ? "missing" : "pass", detail: "Volume dataset qualification state " + input.dataset.state + ".", observed: input.dataset.state });
   return { id: "vie001_baseline", evidenceClass: input.evidenceClass, state: stateOfChecks(checks, synthetic), checks,
     outputs: { engine: BASELINE_ENGINE_VERSION, policyVersion: policy.version, policyHash: hash, provisional: policy.status !== "approved", evaluated: a.length, statusCounts: counts, observationsHash: hashObject(a) } };
 }
@@ -248,33 +254,57 @@ export function validateVie001(input: { readonly thresholds: Thresholds; readonl
 // VIE-006 feature and anomaly validation
 // ---------------------------------------------------------------------------
 /**
- * Real VIE-006 validation needs rights-cleared trade-derived one-minute aggregates, which do not exist.
- * Synthetic runs replay the Stage 7 fixture universe twice and verify determinism, registry and policy
- * identity and that every observation and event stays labelled fixture_not_evidence.
+ * VIE-006 is validated on the SUPPLIED trade-derived one-minute aggregates (one mapping), rolled up to
+ * 1h bars over the declared window; the first `minHistoryDays - 1` days are the baseline history and the
+ * rest is evaluated. Two replays must produce the same result hash; every observation and event must
+ * carry the evidence label of its class (fixture_not_evidence / real_data_research_not_validated); no
+ * event may be eligible for notification. Absent or unusable input is missing evidence, never a pass.
  */
-export function validateVie006(input: { readonly thresholds: Thresholds; readonly evidenceClass: EvidenceClass; readonly policy?: AnomalyPolicy }): DimensionResult {
+export function validateVie006(input: {
+  readonly thresholds: Thresholds; readonly evidenceClass: EvidenceClass; readonly dataset: DatasetQualification | null; readonly manifest: unknown; readonly rows: unknown; readonly policy?: AnomalyPolicy;
+}): DimensionResult {
   const policy = input.policy ?? proposedAnomalyPolicy();
   const synthetic = input.evidenceClass === "synthetic";
   const checks: Check[] = [];
   checks.push({ id: "vie006.policy_approved", outcome: policy.status === "approved" ? "pass" : "blocked", detail: "Anomaly policy " + policy.version + " is " + policy.status + ".", observed: policy.status, threshold: "approved" });
   const outputs: Record<string, unknown> = { registryHash: featureRegistryHash(), featureDefinitions: FEATURE_DEFINITIONS.length, anomalyPolicyHash: anomalyPolicyHash(policy), policyVersion: policy.version };
-  if (!synthetic) {
-    checks.push({ id: "vie006.trade_derived_real_data", outcome: "missing", detail: "No rights-cleared trade-derived one-minute aggregates exist for VIE-006 validation (issue #3)." });
-    return { id: "vie006_features_anomalies", evidenceClass: input.evidenceClass, state: stateOfChecks(checks, false), checks, outputs };
+  const done = (): DimensionResult => ({ id: "vie006_features_anomalies", evidenceClass: input.evidenceClass, state: stateOfChecks(checks, synthetic), checks, outputs });
+  if (input.dataset === null) {
+    checks.push({ id: "vie006.trade_derived_data", outcome: "missing", detail: "No trade-derived one-minute aggregate dataset supplied" + (synthetic ? "." : "; none is rights-cleared (issue #3).") });
+    return done();
   }
-  const run = (): ReturnType<typeof runStage7> => {
-    const tf = TIMEFRAME_MS["1h"];
-    const range = { fromMs: FIXTURE_T0, toMs: FIXTURE_T0 + FIXTURE_DAYS * tf * 24 };
-    const series = stage7FixtureUniverse().map(s => barsFromAggregates(fixtureIdentity(s), fixtureAggregates(s), "1h", range));
-    return runStage7({ series, fromMs: FIXTURE_EVAL_DAY_START, toMs: range.toMs, policy });
-  };
-  const a = run(), b = run();
-  checks.push({ id: "vie006.deterministic", outcome: a.resultHash === b.resultHash ? "pass" : "fail", detail: "Two replays of the fixture universe produce the same result hash.", observed: a.resultHash.slice(0, 16) });
-  const mislabelled = a.observations.filter(o => o.evidenceClass !== "fixture_not_evidence").length + a.events.filter(e => e.evidenceClass !== "fixture_not_evidence").length;
-  checks.push({ id: "vie006.fixture_labelled", outcome: mislabelled === 0 ? "pass" : "fail", detail: "Every fixture observation and anomaly event is labelled fixture_not_evidence.", observed: mislabelled, threshold: 0 });
+  checks.push({ id: "vie006.dataset_state", outcome: input.dataset.state === "rejected" ? "fail" : input.dataset.state === "blocked" ? "blocked" : input.dataset.state === "evidence_missing" ? "missing" : "pass",
+    detail: "Trade-aggregate dataset qualification state " + input.dataset.state + ".", observed: input.dataset.state });
+  if (input.dataset.state === "rejected" || input.dataset.datasetKind !== "trade_aggregates_1m" || !Array.isArray(input.rows) || input.rows.length === 0) {
+    if (input.dataset.datasetKind !== "trade_aggregates_1m") checks.push({ id: "vie006.dataset_kind", outcome: "fail", detail: "VIE-006 needs a trade_aggregates_1m dataset, got " + input.dataset.datasetKind + "." });
+    return done();
+  }
+  const m = input.manifest as DatasetManifest;
+  const rows = input.rows as OneMinuteAggregate[];
+  const day = 86_400_000;
+  const fromMs = Date.parse(m.window.from + "T00:00:00.000Z"), toMs = Date.parse(m.window.to + "T00:00:00.000Z") + day;
+  const evalFrom = fromMs + (input.thresholds.tradeAggregates.minHistoryDays - 1) * day;
+  if (evalFrom >= toMs) {
+    checks.push({ id: "vie006.history", outcome: "missing", detail: "Declared window is shorter than the baseline history plus one evaluation day." });
+    return done();
+  }
+  const identity = { seriesKind: "trade_aggregate" as const, seriesRef: m.instrument.mappingId!, venue: m.series.venue, productType: m.series.productType, instrument: m.series.symbol,
+    quoteAsset: m.instrument.quoteAsset, mappingVersion: m.instrument.mappingVersion, dataClass: (synthetic ? "fixture" : m.source.kind === "local_import" ? "local_import" : "exchange") as DataClass };
+  const run = (): ReturnType<typeof runStage7> => runStage7({ series: [barsFromAggregates(identity, rows, "1h", { fromMs, toMs })], fromMs: evalFrom, toMs, policy });
+  let a: ReturnType<typeof runStage7>, b: ReturnType<typeof runStage7>;
+  try { a = run(); b = run(); } catch (e) {
+    checks.push({ id: "vie006.replay", outcome: "fail", detail: "Feature replay refused the input: " + (e instanceof Error ? e.message : String(e)) });
+    return done();
+  }
+  checks.push({ id: "vie006.deterministic", outcome: a.resultHash === b.resultHash ? "pass" : "fail", detail: "Two replays of the supplied aggregates produce the same result hash.", observed: a.resultHash.slice(0, 16) });
+  const label = synthetic ? "fixture_not_evidence" : "real_data_research_not_validated";
+  const mislabelled = a.observations.filter(o => o.evidenceClass !== label).length + a.events.filter(e => e.evidenceClass !== label).length;
+  checks.push({ id: "vie006.evidence_labelled", outcome: mislabelled === 0 ? "pass" : "fail", detail: "Every observation and anomaly event is labelled " + label + ".", observed: mislabelled, threshold: 0 });
   const notified = a.events.filter(e => e.notificationState !== "suppressed_research_only").length;
   checks.push({ id: "vie006.research_only", outcome: notified === 0 ? "pass" : "fail", detail: "No anomaly event is eligible for notification.", observed: notified, threshold: 0 });
   checks.push({ id: "vie006.registry_identity", outcome: a.registryHash === featureRegistryHash() && a.policyHash === anomalyPolicyHash(policy) ? "pass" : "fail", detail: "Results carry the current registry and policy hashes." });
-  return { id: "vie006_features_anomalies", evidenceClass: "synthetic", state: stateOfChecks(checks, true), checks,
-    outputs: { ...outputs, resultHash: a.resultHash, observations: a.observations.length, events: a.events.length, eventsByClass: a.events.reduce<Record<string, number>>((m, e) => { m[e.anomalyClass] = (m[e.anomalyClass] ?? 0) + 1; return m; }, {}) } };
+  checks.push({ id: "vie006.observations", outcome: a.observations.length > 0 ? "pass" : "missing", detail: "Observations were computed for the evaluation window.", observed: a.observations.length });
+  Object.assign(outputs, { evidenceLabel: label, resultHash: a.resultHash, evaluatedFrom: new Date(evalFrom).toISOString(), observations: a.observations.length, events: a.events.length,
+    eventsByClass: a.events.reduce<Record<string, number>>((acc, e) => { acc[e.anomalyClass] = (acc[e.anomalyClass] ?? 0) + 1; return acc; }, {}) });
+  return done();
 }

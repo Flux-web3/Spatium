@@ -28,7 +28,7 @@ The full bot and Mini App are explicitly **not** implemented in Stage 8. Trackin
 
 **Goal:** turn the frozen S05 protocol and the VIE-001/VIE-006 policies into accepted evidence on real, rights-cleared exchange history.
 
-**Delivered in this stage (engineering only):** the offline, fail-closed qualification pipeline and `vie:history:qualify` command ([VIE-008](VIE-008-HISTORICAL-QUALIFICATION.md), [ADR 0014](DECISIONS/0014-historical-qualification-evidence-model.md)): evidence-class separation, dataset completeness/continuity/integrity/timestamp/mapping/rights/provenance checks, cost/funding/margin/liquidation assessment, frozen-protocol enforcement with reproducibility and one-shot OOS, robustness/regime/overfitting gates, VIE-001/VIE-006 validation, hashed reports and proposed acceptance thresholds (`config/vie008-qualification-thresholds.proposed.v1.json`). Current result on every input: **not qualified** (fixtures `fixture_only`/`blocked`, defective fixture `rejected`, row-less real declaration `blocked`). No data was collected and no provider was contacted.
+**Delivered in this stage (engineering only):** the offline, fail-closed qualification pipeline and `vie:history:qualify` command ([VIE-008](VIE-008-HISTORICAL-QUALIFICATION.md), [ADR 0014](DECISIONS/0014-historical-qualification-evidence-model.md)): evidence-class separation, dataset completeness/continuity/integrity/timestamp/mapping/rights/provenance checks, cost/funding/margin/liquidation assessment, frozen-protocol enforcement with reproducibility and a one-shot OOS that is disabled pending owner authorization, robustness/regime/overfitting gates, VIE-001/VIE-006 validation on separately supplied volume and trade-derived datasets, runtime validation of every external input, evidence-hash-bound acceptance that cannot qualify without a trusted verifier, hashed reports and proposed acceptance thresholds (`config/vie008-qualification-thresholds.proposed.v1.json`). Current result on every input: **not qualified** (fixtures `fixture_only`/`blocked`, defective fixture `rejected`, row-less real declaration `blocked`). No data was collected and no provider was contacted.
 
 **Prerequisites (owner decisions):**
 - rights approvals and an operating territory ([#3](https://github.com/Flux-web3/VIE-MAVI/issues/3));
@@ -42,7 +42,8 @@ The full bot and Mini App are explicitly **not** implemented in Stage 8. Trackin
 - one-shot out-of-sample evaluations under the frozen protocol hash;
 - every cost item approved;
 - approved Stage 9 acceptance thresholds and VIE-001 policy;
-- an attributable acceptance record of the results.
+- authorization to enable the one-shot final OOS;
+- a trusted verification mechanism for an attributable acceptance bound to the evidence hash.
 
 ## Stage 10 — VIE-009 Complete SPATIUM product delivery
 
