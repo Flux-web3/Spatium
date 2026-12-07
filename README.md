@@ -35,6 +35,8 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 - [VIE-004 constrained portfolio, reports and publication](docs/VIE-004-PORTFOLIO-REPORTING.md)
 - [VIE-002 operational durability: outbox, Telegram (disabled), retention, encrypted backups, restore verification, DR runbook](docs/VIE-002-OPERATIONAL-DURABILITY.md)
 - [Market-data rights register](docs/MARKET-DATA-RIGHTS-REGISTER.md), [real-data qualification](docs/REAL-DATA-QUALIFICATION.md) and [frozen S05 real-data protocol](docs/S05-REAL-DATA-PROTOCOL.md)
+- [Master 10-stage roadmap](docs/ROADMAP.md)
+- VIE-007 (Stage 8, in review): [product architecture](docs/VIE-007-PRODUCT-ARCHITECTURE.md), [security and access](docs/VIE-007-SECURITY-AND-ACCESS.md), [release readiness](docs/VIE-007-RELEASE-READINESS.md), [product contract](config/spatium-product-contract.v1.json)
 - Decision records: [docs/DECISIONS](docs/DECISIONS)
 
 ## Current implementation

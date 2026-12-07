@@ -228,6 +228,15 @@ Full design and runbook: [VIE-002-OPERATIONAL-DURABILITY.md](VIE-002-OPERATIONAL
 
 Backup configuration (all unset by default): `SPATIUM_BACKUP_DESTINATION_DIR`, `SPATIUM_BACKUP_KEY_REFERENCE` + `SPATIUM_BACKUP_KEY_<REF>` (32-byte base64, from the secret store), `SPATIUM_BACKUP_KEY_PROVIDER` (`environment`), `SPATIUM_BACKUP_PG_BIN_DIR` (client tools ≥ server major), `SPATIUM_BACKUP_SCHEDULE_ENABLED`, `SPATIUM_BACKUP_RETENTION_DAYS` (≥7), `SPATIUM_BACKUP_MAX_AGE_HOURS` (26). Production backups are refused in this build until a destination, KMS and backup image are approved. Thresholds: `SPATIUM_OUTBOX_BACKLOG_MAX`, `SPATIUM_DEAD_LETTER_MAX` (unset = not evaluated; no invented values).
 
+## Release readiness (VIE-007)
+
+`npm run admin -- vie:release:readiness` evaluates the nine release gates (rights, instruments, feed, research policy, historical/statistical validation, operations, bot and Mini App, security and entitlements, authorization).
+- **Modes:** database mode uses one READ ONLY transaction; `--offline true` uses tracked config and the environment; `--fixture <partial|qualified>` uses labelled synthetic evidence that never passes.
+- **Output:** use `--at <ISO UTC>` for reproducible output and `--output <file>` to write the JSON report (mode 0600).
+- **Exit codes:** 0 = ready, 3 = evaluated but not ready, 1 = evaluation error.
+
+The command never contacts exchanges or Telegram, publishes, enables payments or records an approval. See [VIE-007-RELEASE-READINESS.md](VIE-007-RELEASE-READINESS.md).
+
 ## Render notes (not executed)
 
 - Service type: Background Worker. Docker image from this repository. Start command: default `CMD`.
