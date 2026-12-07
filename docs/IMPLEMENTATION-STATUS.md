@@ -64,7 +64,7 @@ Its current verdict is **NOT_READY (0/9 gates green)**. The Telegram bot, Mini A
 | Encrypted backup and restore framework | yes | local encrypted backup/restore and PostgreSQL restart tests | no managed provider, off-site destination or KMS; production backup refused | RPO/RTO and provider choices remain open |
 | VIE-007 product contract and architecture (Stage 8) | specification only (contract, docs, ADR 0013) | contract validator: 22 unit cases including 20 mutations | nothing implemented, deployed or activated | contract `proposed`; owner approval outstanding (#23) |
 | VIE-007 unified release readiness (`vie:release:readiness`) | yes (Stage 8 branch) | 41 unit + 5 PostgreSQL 17 integration tests, passing locally | read-only; current verdict NOT_READY | no gate is owner-approved; no approval store exists by design |
-| Telegram bot, Mini App, identity, entitlements, subscriptions, payments (Stage 10) | no (specified in the contract) | — | not built; payments disabled | prices, device matrix, toolchain and security review are owner decisions (#23) |
+| Telegram bot, Mini App, identity, entitlements, subscriptions, payments (Stage 10) | no (specified in the contract) | — | not built; payments disabled | pricing and trial terms proposed (contract `2026-12-07.2`, not authorized); device matrix, toolchain and security review are owner decisions (#23) |
 
 ## Research and data limitations
 

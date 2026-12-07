@@ -58,7 +58,6 @@ Real-data qualification and several owner decisions (#1, #2, #3, #6, #8) remain 
   - Until an attributable approval store exists, readiness cannot turn green. This is the intended behaviour, not a defect.
 - **Not decided here:**
   - device matrix;
-  - the device matrix;
   - hosting;
   - security reviewer;
   - approval-record storage;

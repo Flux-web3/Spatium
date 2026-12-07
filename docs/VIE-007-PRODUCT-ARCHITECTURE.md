@@ -1,7 +1,7 @@
 # VIE-007 — SPATIUM product architecture (Telegram bot, Mini App, shared backend)
 
 **Status:** proposed (Stage 8 specification; Stage 10 implementation). Nothing in this document is implemented, deployed or activated.
-**Contract:** [`config/spatium-product-contract.v1.json`](../config/spatium-product-contract.v1.json), version `2026-12-07.1`, status `proposed`, approval `null`.
+**Contract:** [`config/spatium-product-contract.v1.json`](../config/spatium-product-contract.v1.json), version `2026-12-07.2`, status `proposed`, approval `null`.
 **Decision record:** [ADR 0013](DECISIONS/0013-telegram-product-architecture.md) · **Security:** [VIE-007 security and access](VIE-007-SECURITY-AND-ACCESS.md) · **Tracking:** [issue #23](https://github.com/Flux-web3/VIE-MAVI/issues/23)
 
 The contract file is authoritative for every enumerable item: roles, tiers, features, flags, endpoints, schemas, bot commands, notifications, screens, components and acceptance criteria. This document explains the structure and rules; it does not restate every field. `validateProductContract` enforces the invariants, and `vie:release:readiness` reports the contract's hash and approval state.
