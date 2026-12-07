@@ -126,7 +126,11 @@ Restore verification must include every new table (`AC-OPS-01`).
 - **Features:** 16 features, each default-deny. Each requires `product.enabled` plus its own flags. Signal and market features additionally require publication rights for the underlying data.
 - **Flags:** all 7 flags default to `false`. Each names the owner authorization it needs: deployment, publication, Telegram delivery or payments.
 
-Full rules, the subscription state machine and the payment design are in [VIE-007 security and access](VIE-007-SECURITY-AND-ACCESS.md).
+**Proposed owner pricing (Telegram Stars, XTR):** monthly 3,000; quarterly 2,500/month billed as 7,500 upfront for 3 months; annual 2,000/month billed as 24,000 upfront for 12 months. New users receive one of two mutually exclusive introductory paths: (a) 14-day trial, then 25% off their first monthly subscription (2,250 Stars); or (b) waive the trial for 50% off the first monthly subscription (1,500 Stars). Discounts apply only to the first monthly purchase and cannot be stacked. Quarterly and annual plans are excluded from these introductory discounts.
+
+Telegram Stars auto-renewing subscriptions are 30-day only. Quarterly and annual plans therefore use one-time invoices granting 3- or 12-month access, with manual renewal. All prices and promotions remain disabled until separately authorized.
+
+Full rules, eligibility, the subscription state machine and payment design are in [VIE-007 security and access](VIE-007-SECURITY-AND-ACCESS.md).
 
 ## 8. User flows
 
