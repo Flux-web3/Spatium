@@ -130,7 +130,18 @@ Every transition writes an append-only audit row in the same transaction (`AC-AC
   - Pre-checkout re-validates the order (state, amount, currency, user) and answers within 10 s, with p99 under 2 s (`AC-PAY-03`).
   - `successful_payment` is matched on unique `(provider, telegram_payment_charge_id)`. Duplicates are no-ops (`AC-PAY-01`). A mismatched amount, currency, user or payload grants nothing and is flagged (`AC-PAY-04`).
   - Refunds go via `refundStarPayment` and move the subscription to `refunded`.
-- **Not prices:** plan prices, periods and renewal policy are owner decisions recorded on issue #23.
+- **Proposed owner pricing (XTR):**
+  | Plan | Monthly rate | Amount charged | Access period |
+  |---|---:|---:|---:|
+  | Monthly | 3,000 | 3,000 | 1 month |
+  | Quarterly | 2,500 | 7,500 upfront | 3 months |
+  | Annual | 2,000 | 24,000 upfront | 12 months |
+- **Introductory offers (mutually exclusive, one per Telegram user):**
+  - Trial path: 14 days free from registration, then 25% off the first monthly subscription (2,250 Stars).
+  - No-trial path: waive the trial and receive 50% off the first monthly subscription (1,500 Stars).
+  - Discounts apply only to the first monthly purchase; they do not apply to quarterly or annual plans and cannot be stacked or reclaimed through account recreation.
+- **Billing mechanics:** Telegram Stars recurring subscriptions are limited to 30-day periods. Monthly may use native recurring billing. Quarterly and annual plans use one-time Stars invoices for 7,500 and 24,000 respectively, grant 3 or 12 months of access, and renew manually. Do not misrepresent these as native recurring billing.
+- Prices/promotions are specified but remain proposed and disabled until owner authorization. The entitlement and payment architecture must support trial start/end, promo eligibility/consumption, invoice amount validation, billing period, expiry and audit history.
 
 ## 7. Rate limiting and abuse protection
 
