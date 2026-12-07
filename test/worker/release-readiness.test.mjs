@@ -40,14 +40,19 @@ function expectBlocker(e, gateId, code, { kind, critical = false, nowMs = NOW } 
 // ---------------------------------------------------------------------------
 // Product contract
 // ---------------------------------------------------------------------------
-test("[R01] the tracked product contract is valid, proposed and fail-closed", () => {
+test("[R01] the tracked product contract is valid, proposed and fail-closed (only the owner-authorized commercial flags default on)", () => {
   const c = contract();
   assert.deepEqual(validateProductContract(c), []);
   assert.equal(c.status, "proposed");
   assert.equal(c.approval, null);
-  assert.ok(c.flags.every(f => f.default === false));
+  assert.equal(c.subscription.commercialTerms.status, "authorized");
+  const on = c.flags.filter(f => f.default === true).map(f => f.id).sort();
+  assert.deepEqual(on, ["commercial.automation.enabled", "payments.enabled"]);
+  assert.equal(c.flags.find(f => f.id === "product.enabled").default, false, "the product itself stays off until release is authorized");
+  assert.equal(c.flags.find(f => f.id === "subscriptions.recurring.enabled").default, false);
   assert.ok(c.features.every(f => f.defaultEnabled === false));
-  assert.ok(c.paymentProviders.every(p => p.status === "disabled" || p.status === "test_only"));
+  assert.ok(c.features.every(f => f.requiresFlags.includes("product.enabled")), "every feature is inert while product.enabled is false");
+  assert.deepEqual(c.paymentProviders.map(p => [p.id, p.status]), [["telegram_stars", "enabled"], ["fake_provider", "test_only"]]);
   assert.ok(c.tiers.some(t => !t.paid), "free tier");
   assert.equal(c.telegram.initData.trustInitDataUnsafe, false);
   for (const ex of ["private exchange-account connections", "personal position synchronization", "order execution", "withdrawals"]) assert.ok(c.scope.excluded.includes(ex));
@@ -56,6 +61,11 @@ test("[R01] the tracked product contract is valid, proposed and fail-closed", ()
 
 const mutations = [
   ["flag defaulting to true", c => { c.flags[0].default = true; }, /must default to false/u],
+  ["product.enabled defaulting to true", c => { c.flags.find(f => f.id === "product.enabled").default = true; }, /product\.enabled must default to false/u],
+  ["recurring subscriptions flag defaulting to true", c => { c.flags.find(f => f.id === "subscriptions.recurring.enabled").default = true; }, /subscriptions\.recurring\.enabled must default to false/u],
+  ["commercial flag on while the terms are proposed", c => { c.subscription.commercialTerms.status = "proposed"; c.subscription.commercialTerms.authorization = null; c.subscription.commercialTerms.trial.automaticActivation = false; }, /payments\.enabled must default to false until the commercial terms are authorized/u],
+  ["enabled payment provider while the terms are proposed", c => { c.subscription.commercialTerms.status = "proposed"; c.subscription.commercialTerms.authorization = null; }, /telegram_stars must be disabled or test-only until the commercial terms are authorized/u],
+  ["enabled fake provider", c => { c.paymentProviders.find(p => p.id === "fake_provider").status = "enabled"; }, /fake_provider must be disabled or test-only/u],
   ["feature defaulting to enabled", c => { c.features[0].defaultEnabled = true; }, /default-deny/u],
   ["unauthenticated non-health endpoint", c => { c.endpoints.find(e => e.id === "me.get").auth = "none"; }, /me\.get/u],
   ["initDataUnsafe trusted", c => { c.telegram.initData.trustInitDataUnsafe = true; }, /initDataUnsafe/u],
@@ -67,7 +77,7 @@ const mutations = [
   ["unaudited mutation", c => { c.endpoints.find(e => e.id === "admin.grants.create").audit = false; }, /audit/u],
   ["screen without offline state", c => { c.screens[0].states = c.screens[0].states.filter(s => s !== "offline"); }, /offline/u],
   ["Stars period other than 30 days", c => { c.paymentProviders.find(p => p.id === "telegram_stars").subscriptionPeriodSeconds = 86_400; }, /2592000|period/u],
-  ["enabled payment provider", c => { c.paymentProviders.find(p => p.id === "telegram_stars").status = "enabled"; }, /telegram_stars/u],
+  ["live payment provider status", c => { c.paymentProviders.find(p => p.id === "telegram_stars").status = "live"; }, /telegram_stars/u],
   ["no free tier", c => { for (const t of c.tiers) t.paid = true; }, /free tier/u],
   ["dropped exchange-account exclusion", c => { c.scope.excluded = c.scope.excluded.filter(x => x !== "order execution"); }, /order execution/u],
   ["approved without approval record", c => { c.status = "approved"; }, /approval record/u],

@@ -1,7 +1,7 @@
 {
   "schema": "spatium-product-contract-v1",
   "contractId": "spatium-telegram-product",
-  "version": "2026-12-07.3",
+  "version": "2026-12-07.4",
   "status": "proposed",
   "approval": null,
   "scope": {
@@ -390,15 +390,23 @@
     },
     {
       "id": "payments.enabled",
-      "default": false,
+      "default": true,
       "description": "Telegram Stars invoices may be created and pre-checkout queries approved. Off: no invoice is created and every pre-checkout query is declined.",
-      "authorization": "payments"
+      "authorization": "payments",
+      "defaultBasis": "commercial terms authorized by the owner on 2026-12-07; inert while product.enabled is false"
     },
     {
       "id": "commercial.automation.enabled",
+      "default": true,
+      "authorization": "payments",
+      "description": "Automatic trials, promotional offers and commercial notifications. Shares the payments (commercial activation) authorization; stays off until the owner authorizes commercial activation.",
+      "defaultBasis": "commercial terms authorized by the owner on 2026-12-07; inert while product.enabled is false"
+    },
+    {
+      "id": "subscriptions.recurring.enabled",
       "default": false,
       "authorization": "payments",
-      "description": "Automatic trials, promotional offers and commercial notifications. Shares the payments (commercial activation) authorization; stays off until the owner authorizes commercial activation."
+      "description": "Recurring Telegram Stars subscriptions (createInvoiceLink with subscription_period). Disabled by owner instruction; the code constant RECURRING_SUBSCRIPTIONS_ENABLED=false and the database CHECK refuse recurring orders regardless of this flag."
     }
   ],
   "subscription": {
@@ -515,8 +523,13 @@
       "cancelled"
     ],
     "commercialTerms": {
-      "status": "proposed",
-      "authorization": null,
+      "status": "authorized",
+      "authorization": {
+        "approvedBy": "owner",
+        "approvedAt": "2026-12-07",
+        "scope": "trials, introductory first-month one-time invoices (2,250 / 1,500 Stars) and the quarterly 7,500 Stars one-time invoice; the annual plan stays withheld until verified in Telegram's test environment; recurring subscriptions are excluded",
+        "evidenceRef": "Owner instruction in the Stage 10 session, 2026-12-07: \"Don't disable commercial. only disable subscription for now.\""
+      },
       "currency": "XTR",
       "pricingBasis": "per_month_rate",
       "telegramLimits": {
@@ -661,7 +674,7 @@
         ],
         "eligibility": "at most one trial per Telegram user id, ever; only from state eligible (no prior trial, promotional route or paid subscription)",
         "expiry": "half-open interval [startedAt, startedAt + durationSeconds); access denied at the end instant; no grace",
-        "automaticActivation": false,
+        "automaticActivation": true,
         "requiresFlags": [
           "product.enabled",
           "commercial.automation.enabled"
@@ -670,17 +683,21 @@
       },
       "notes": [
         "All plan rates are per month; quarterly and annual totals are billed upfront as one-time invoices with manual renewal.",
-        "Introductory first-month prices are one-time invoices; continuing requires a separate 3,000 Stars recurring subscription purchase (disclosed before the invoice).",
+        "Introductory first-month prices are one-time invoices. The intended follow-up, the 3,000 Stars recurring monthly subscription, is disabled by owner instruction (2026-12-07); continuing after 30 days is a separate quarterly one-time purchase, disclosed before the invoice.",
         "The annual 24,000 Stars invoice is unverified until a successful purchase in Telegram's official test environment is recorded; it is not split and not offered before then.",
-        "Prices, offers and trials are proposed owner terms. Payments, invoices, trials and all commercial automation stay disabled until the owner authorizes commercial activation."
-      ]
+        "Commercial terms are authorized by the owner (2026-12-07) for trials, introductory offers and the quarterly plan. Nothing is deployed: the product itself stays off (product.enabled=false) until the owner authorizes release."
+      ],
+      "recurringSubscriptions": {
+        "status": "disabled",
+        "reason": "Owner instruction 2026-12-07: recurring Telegram Stars subscriptions are disabled for now. Enforced by RECURRING_SUBSCRIPTIONS_ENABLED=false in code, the payment_orders CHECK (recurring = false) and the subscriptions.recurring.enabled flag (default false). Re-enabling needs a new owner authorization and test-environment verification."
+      }
     }
   },
   "paymentProviders": [
     {
       "id": "telegram_stars",
       "currency": "XTR",
-      "status": "disabled",
+      "status": "enabled",
       "inTelegramDigitalGoods": true,
       "subscriptionPeriodSeconds": 2592000,
       "maxSubscriptionPriceStars": 10000,
@@ -688,7 +705,8 @@
       "environments": [
         "production",
         "telegram_test"
-      ]
+      ],
+      "recurring": "disabled"
     },
     {
       "id": "fake_provider",
@@ -762,6 +780,23 @@
       "request": null,
       "response": "Me",
       "audit": false
+    },
+    {
+      "id": "consent.accept",
+      "method": "POST",
+      "path": "/api/app/v1/consent",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "write",
+      "request": "Empty",
+      "response": "Me",
+      "audit": true
     },
     {
       "id": "market.overview",
@@ -1087,6 +1122,40 @@
       "audit": true
     },
     {
+      "id": "access.trial.start",
+      "method": "POST",
+      "path": "/api/app/v1/access/trial",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "write",
+      "request": "Empty",
+      "response": "AccessState",
+      "audit": true
+    },
+    {
+      "id": "access.trial.waive",
+      "method": "POST",
+      "path": "/api/app/v1/access/trial/waive",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": null,
+      "rateLimit": "write",
+      "request": "Empty",
+      "response": "AccessState",
+      "audit": true
+    },
+    {
       "id": "admin.users.search",
       "method": "GET",
       "path": "/api/app/v1/admin/users",
@@ -1372,7 +1441,8 @@
       "plans": "{ planId: string, tier: string, priceStars: integer|null, periodSeconds: integer|null, available: boolean, reason: string|null }[]"
     },
     "InvoiceRequest": {
-      "planId": "string"
+      "planId": "string",
+      "offer": "optional:first_month"
     },
     "InvoiceLink": {
       "invoiceUrl": "string",
