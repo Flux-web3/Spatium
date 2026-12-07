@@ -1,7 +1,7 @@
 {
   "schema": "spatium-product-contract-v1",
   "contractId": "spatium-telegram-product",
-  "version": "2026-12-07.1",
+  "version": "2026-12-07.2",
   "status": "proposed",
   "approval": null,
   "scope": {
@@ -507,7 +507,64 @@
     "entitledStates": [
       "active",
       "cancelled"
-    ]
+    ],
+    "commercialTerms": {
+      "currency": "XTR",
+      "pricingBasis": "per_month_rate",
+      "plans": [
+        {
+          "id": "monthly",
+          "billingMonths": 1,
+          "monthlyRateStars": 3000,
+          "totalStars": 3000,
+          "entitlementDays": 30,
+          "renewal": "telegram_recurring_30_day"
+        },
+        {
+          "id": "quarterly",
+          "billingMonths": 3,
+          "monthlyRateStars": 2500,
+          "totalStars": 7500,
+          "entitlementMonths": 3,
+          "renewal": "manual_one_time_invoice"
+        },
+        {
+          "id": "annual",
+          "billingMonths": 12,
+          "monthlyRateStars": 2000,
+          "totalStars": 24000,
+          "entitlementMonths": 12,
+          "renewal": "manual_one_time_invoice"
+        }
+      ],
+      "promotions": {
+        "registrationTrial": {
+          "durationDays": 14,
+          "automatic": true,
+          "eligibility": "new_registered_users_once"
+        },
+        "trialPath": {
+          "afterTrialFirstMonthlyDiscountPercent": 25,
+          "firstMonthlyPriceStars": 2250,
+          "eligibility": "trial_completed_no_prior_paid_subscription"
+        },
+        "noTrialPath": {
+          "firstMonthlyDiscountPercent": 50,
+          "firstMonthlyPriceStars": 1500,
+          "eligibility": "new_user_waives_trial_and_purchases_monthly"
+        },
+        "stacking": "not_allowed",
+        "scope": "first_monthly_subscription_only; quarterly_and_annual_plans_excluded",
+        "repeatUse": "one promotional path per Telegram user; no re-entry after cancellation, refund or account recreation"
+      },
+      "notes": [
+        "All stated plan rates are per month; quarterly and annual totals are billed upfront.",
+        "14-day trial path and 50%-off no-trial path are mutually exclusive.",
+        "After trial completion, the eligible first monthly purchase is 25% off.",
+        "Telegram Stars recurring subscriptions are 30-day only; quarterly and annual purchases are one-time invoices with 3- or 12-month entitlement and manual renewal.",
+        "Prices and promotions are proposed owner-defined terms; payment activation remains disabled."
+      ]
+    }
   },
   "paymentProviders": [
     {
