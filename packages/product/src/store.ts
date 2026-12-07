@@ -125,7 +125,7 @@ export class PostgresProductStore {
 
   /** Slide the idle window, at most once a minute per session. */
   public async touchSession(tokenHash: string, nowMs: number): Promise<void> {
-    await this.db.query("UPDATE vie_app.sessions SET last_seen_at = $2 WHERE token_hash = $1 AND revoked_at IS NULL AND last_seen_at < $2 - interval '60 seconds'", [tokenHash, d(nowMs)]);
+    await this.db.query("UPDATE vie_app.sessions SET last_seen_at = $2 WHERE token_hash = $1 AND revoked_at IS NULL AND last_seen_at < $2::timestamptz - interval '60 seconds'", [tokenHash, d(nowMs)]);
   }
 
   public async revokeSession(tokenHash: string, reason: string, nowMs: number): Promise<void> {
@@ -328,7 +328,7 @@ export class PostgresProductStore {
   }
 
   public async finishUpdate(updateId: number, state: "done" | "ignored" | "failed" | "pending", error: string | null, nowMs: number): Promise<void> {
-    await this.db.query("UPDATE vie_app.telegram_updates SET state = $2, last_error = $3, processed_at = CASE WHEN $2 IN ('done', 'ignored', 'failed') THEN $4 ELSE NULL END, locked_until = NULL WHERE update_id = $1",
+    await this.db.query("UPDATE vie_app.telegram_updates SET state = $2, last_error = $3, processed_at = CASE WHEN $2 IN ('done', 'ignored', 'failed') THEN $4::timestamptz ELSE NULL END, locked_until = NULL WHERE update_id = $1",
       [updateId, state, error === null ? null : error.slice(0, 500), d(nowMs)]);
   }
 
