@@ -8,7 +8,7 @@ import { validateProductContract } from "../../apps/worker/dist/readiness/contra
 import {
   COMMERCIAL_FLAG, NEW_USER, RECURRING_MAX_STARS, RECURRING_PERIOD_SECONDS, discountedStars, effectiveTrialState, entitlementEndMs,
   firstMonthOffer, planInvoice, startTrial, waiveTrial, withinEntitlement
-} from "../../apps/worker/dist/readiness/commercial.js";
+} from "../../packages/product/dist/commercial.js";
 import { evaluateReadiness } from "../../apps/worker/dist/readiness/engine.js";
 import { environmentCapabilities, fixtureEvidence, repositoryEvidence } from "../../apps/worker/dist/readiness/evidence.js";
 
@@ -212,10 +212,11 @@ test("[C10] one route per user: routes are mutually exclusive, not stackable and
   }
 });
 
-test("[C11] plan invoices: full price, monthly recurring, quarterly one-time, annual withheld until test-environment evidence", () => {
+test("[C11] plan invoices: monthly recurring not sold (owner instruction), quarterly one-time, annual withheld until test-environment evidence", () => {
   const t = authorized();
-  const m = planInvoice(t, "monthly", ctx());
-  assert.deepEqual([m.amountStars, m.recurring, m.subscriptionPeriodSeconds], [3000, true, RECURRING_PERIOD_SECONDS]);
+  // Owner instruction 2026-12-07 ("only disable subscription for now"): the 30-day recurring plan is refused in code.
+  assert.deepEqual(planInvoice(t, "monthly", ctx()), { ok: false, reason: "recurring_subscriptions_disabled" });
+  assert.equal(t.plans.find(p => p.id === "monthly").subscriptionPeriodSeconds, RECURRING_PERIOD_SECONDS, "the documented period stays in the terms");
   const q = planInvoice(t, "quarterly", ctx());
   assert.deepEqual([q.amountStars, q.recurring, q.subscriptionPeriodSeconds, q.entitlement.amount], [7500, false, null, 3]);
   assert.deepEqual(planInvoice(t, "annual", ctx()), { ok: false, reason: "plan_unverified_in_telegram_test_environment" });
