@@ -26,6 +26,15 @@ export interface RuntimeConfig {
   readonly host: string;
   readonly port: number;
   readonly webhookSecret: string | null;
+  /**
+   * Where Telegram delivers updates. "edge" (free hosting): a Supabase Edge Function stores them through
+   * public.spatium_telegram_intake and this server's /telegram/webhook is disabled; the operator CLI generates
+   * the secret at webhook-set and only its hash is stored. "direct": this server receives them with
+   * SPATIUM_WEBHOOK_SECRET.
+   */
+  readonly webhookIntake: "edge" | "direct";
+  /** The Edge Function URL registered with Telegram in edge mode (SPATIUM_WEBHOOK_URL). */
+  readonly webhookUrl: string | null;
   readonly staticDir: string | null;
   readonly loops: { readonly updates: boolean; readonly delivery: boolean; readonly fanOut: boolean; readonly sweep: boolean };
   readonly trustProxy: boolean;
@@ -65,9 +74,16 @@ export function loadRuntimeConfig(env: Env): RuntimeConfig {
   if (environment === "staging" && sslMode === "disable") throw new ProductConfigError("Staging requires VIE_DATABASE_SSL_MODE=require or verify-full.");
   const botToken = secret(env, "SPATIUM_BOT_TOKEN");
   if (botToken !== null && !/^\d{5,15}:[A-Za-z0-9_-]{30,64}$/u.test(botToken)) throw new ProductConfigError("SPATIUM_BOT_TOKEN has an invalid format.");
+  const webhookIntake = env.SPATIUM_WEBHOOK_INTAKE ?? "direct";
+  if (webhookIntake !== "edge" && webhookIntake !== "direct") throw new ProductConfigError("SPATIUM_WEBHOOK_INTAKE must be edge or direct.");
   const webhookSecret = normalizeWebhookSecret(secret(env, "SPATIUM_WEBHOOK_SECRET"));
   if (webhookSecret !== null && !/^[A-Za-z0-9_-]{32,256}$/u.test(webhookSecret)) throw new ProductConfigError("SPATIUM_WEBHOOK_SECRET must be 32-256 characters of A-Z, a-z, 0-9, _ and -.");
-  if (environment !== "test" && (botToken === null || webhookSecret === null)) throw new ProductConfigError("SPATIUM_BOT_TOKEN and SPATIUM_WEBHOOK_SECRET are required outside the test environment.");
+  if (webhookIntake === "edge" && webhookSecret !== null) throw new ProductConfigError("SPATIUM_WEBHOOK_SECRET is not used with SPATIUM_WEBHOOK_INTAKE=edge: the secret is generated at webhook-set and only its hash is stored. Remove it.");
+  if (environment !== "test" && (botToken === null || (webhookIntake === "direct" && webhookSecret === null))) {
+    throw new ProductConfigError(webhookIntake === "direct" ? "SPATIUM_BOT_TOKEN and SPATIUM_WEBHOOK_SECRET are required outside the test environment." : "SPATIUM_BOT_TOKEN is required outside the test environment.");
+  }
+  const webhookUrl = edgeWebhookUrl(env.SPATIUM_WEBHOOK_URL);
+  if (webhookUrl !== null && webhookIntake !== "edge") throw new ProductConfigError("SPATIUM_WEBHOOK_URL is used only with SPATIUM_WEBHOOK_INTAKE=edge.");
   const miniAppUrl = env.SPATIUM_MINIAPP_URL ?? null;
   if (miniAppUrl !== null && !/^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~/-]*)?$/u.test(miniAppUrl)) throw new ProductConfigError("SPATIUM_MINIAPP_URL must be an https URL.");
   const publicationRights = bool(env, "SPATIUM_PUBLICATION_RIGHTS_APPROVED", false);
@@ -87,7 +103,7 @@ export function loadRuntimeConfig(env: Env): RuntimeConfig {
       publicationRights, commercialRelease,
       termsUrl: contact("SPATIUM_TERMS_URL"), supportContact: contact("SPATIUM_SUPPORT_CONTACT"), paySupportContact: contact("SPATIUM_PAYSUPPORT_CONTACT")
     },
-    databaseUrl, sslMode, sslRootCertificate: rootCertificate(env), host: env.SPATIUM_PRODUCT_HOST ?? "127.0.0.1", port, webhookSecret,
+    databaseUrl, sslMode, sslRootCertificate: rootCertificate(env), host: env.SPATIUM_PRODUCT_HOST ?? "127.0.0.1", port, webhookSecret, webhookIntake, webhookUrl,
     staticDir: env.SPATIUM_MINIAPP_DIR ?? null,
     loops: { updates: bool(env, "SPATIUM_LOOP_UPDATES", true), delivery: bool(env, "SPATIUM_LOOP_DELIVERY", true), fanOut: bool(env, "SPATIUM_LOOP_FANOUT", true), sweep: bool(env, "SPATIUM_LOOP_SWEEP", true) },
     trustProxy: bool(env, "SPATIUM_TRUST_PROXY", false),
@@ -132,6 +148,22 @@ export function productDatabaseUrl(env: Env): string {
   u.pathname = "/" + name;
   u.username = user;
   u.password = password;
+  return u.href;
+}
+
+export const EDGE_WEBHOOK_PATH = "/functions/v1/telegram-webhook";
+
+/**
+ * The Supabase Edge Function URL Telegram posts to in edge mode: https://<ref>.supabase.co/functions/v1/telegram-webhook
+ * (or a custom domain with the same path), default port, no credentials, query or fragment.
+ */
+export function edgeWebhookUrl(raw: string | undefined): string | null {
+  if (raw === undefined || raw === "") return null;
+  let u: URL;
+  try { u = new URL(raw); } catch { throw new ProductConfigError("SPATIUM_WEBHOOK_URL is not a valid URL."); }
+  if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "" || u.port !== "" || u.pathname !== EDGE_WEBHOOK_PATH) {
+    throw new ProductConfigError("SPATIUM_WEBHOOK_URL must be https://<project-ref>.supabase.co" + EDGE_WEBHOOK_PATH + " with no port, credentials, query or fragment.");
+  }
   return u.href;
 }
 

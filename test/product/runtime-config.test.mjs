@@ -70,11 +70,22 @@ test("[P-CFG-04] production on Supabase: URL assembled from parts (pooler user, 
   refused({ ...staging, SPATIUM_PUBLICATION_RIGHTS_APPROVED: "true" }, /never publishes/u);
   refused({ ...staging, VIE_DATABASE_SSL_MODE: "disable" }, /require or verify-full/u);
   // Provider-generated base64 webhook secrets are normalized to Telegram's secret_token alphabet.
+  // Edge intake (free hosting): no webhook secret on the web service; the Edge Function URL is validated.
+  const edge = { ...production(), SPATIUM_WEBHOOK_SECRET_FILE: undefined, SPATIUM_WEBHOOK_INTAKE: "edge" };
+  const e = loadRuntimeConfig({ ...edge, SPATIUM_WEBHOOK_URL: "https://xvlahjereqrwamjhnqhc.supabase.co/functions/v1/telegram-webhook" });
+  assert.deepEqual([e.webhookIntake, e.webhookSecret, e.webhookUrl], ["edge", null, "https://xvlahjereqrwamjhnqhc.supabase.co/functions/v1/telegram-webhook"]);
+  refused({ ...edge, SPATIUM_WEBHOOK_SECRET_FILE: file("edge-secret", SECRET) }, /not used with SPATIUM_WEBHOOK_INTAKE=edge/u);
+  refused({ ...edge, SPATIUM_WEBHOOK_INTAKE: "poll" }, /edge or direct/u);
+  for (const bad of ["http://x.supabase.co/functions/v1/telegram-webhook", "https://x.supabase.co/functions/v1/other", "https://x.supabase.co:8443/functions/v1/telegram-webhook", "https://x.supabase.co/functions/v1/telegram-webhook?a=1"]) {
+    refused({ ...edge, SPATIUM_WEBHOOK_URL: bad }, /SPATIUM_WEBHOOK_URL/u);
+  }
+  refused({ ...production(), SPATIUM_WEBHOOK_URL: "https://x.supabase.co/functions/v1/telegram-webhook" }, /only with SPATIUM_WEBHOOK_INTAKE=edge/u);
+  refused({ ...edge, SPATIUM_BOT_TOKEN_FILE: undefined }, /SPATIUM_BOT_TOKEN is required/u);
   const b64 = "ab+cd/ef".repeat(5) + "==";
   assert.equal(loadRuntimeConfig({ ...production(), SPATIUM_WEBHOOK_SECRET_FILE: file("b64", b64) }).webhookSecret, "ab-cd_ef".repeat(5));
 });
 
-test("[P-CFG-05] render.yaml: production, one instance, no secret values, every commercial and publication lock off, every key read by the runtime", () => {
+test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake, no secret values, every commercial and publication lock off, every key read by the runtime", () => {
   const text = readFileSync(path.join(ROOT, "render.yaml"), "utf8");
   const entries = [...text.matchAll(/- key: ([A-Z0-9_]+)\n\s+(value|sync|generateValue): (.+)/gu)].map(m => ({ key: m[1], kind: m[2], value: m[3].replace(/^"|"$/gu, "") }));
   const vars = Object.fromEntries(entries.map(e => [e.key, e]));
@@ -86,7 +97,14 @@ test("[P-CFG-05] render.yaml: production, one instance, no secret values, every 
   assert.equal(vars.SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED.value, "false");
   assert.equal(vars.DATABASE_URL, undefined, "the web service never holds the database owner's credentials");
   for (const k of ["SPATIUM_BOT_TOKEN", "SPATIUM_PRODUCT_DB_PASSWORD", "SPATIUM_PRODUCT_DB_USER", "SPATIUM_PRODUCT_DB_HOST"]) assert.equal(vars[k].kind, "sync", k + " is entered in the dashboard");
-  assert.equal(vars.SPATIUM_WEBHOOK_SECRET.kind, "generateValue");
+  // Free plan only: no paid plan, disk, worker, cron or database service; deploys only after CI passes.
+  assert.match(text, /\n    plan: free\n/u);
+  assert.equal((text.match(/plan:/gu) ?? []).length, 1, "exactly one service, on the free plan");
+  for (const paid of [/plan: (starter|standard|pro)/u, /\bdisk:/u, /type: (worker|cron|pserv)/u, /databases:/u, /preDeployCommand/u]) assert.doesNotMatch(text, paid);
+  assert.match(text, /autoDeployTrigger: checksPass\n/u);
+  assert.equal(vars.SPATIUM_WEBHOOK_INTAKE.value, "edge", "Telegram updates go to the Supabase Edge Function, not the sleeping web service");
+  assert.equal(vars.SPATIUM_WEBHOOK_SECRET, undefined, "no webhook secret on the web service in edge mode");
+  assert.doesNotThrow(() => loadRuntimeConfig({ ...production(), SPATIUM_WEBHOOK_SECRET_FILE: undefined, SPATIUM_WEBHOOK_INTAKE: "edge" }));
   for (const e of entries) {
     if (e.kind === "value") assert.equal(/\d{5,15}:[A-Za-z0-9_-]{30,64}/u.test(e.value) || /:\/\/[^/\s]*:[^@/\s]+@/u.test(e.value), false, e.key + " carries a secret");
   }

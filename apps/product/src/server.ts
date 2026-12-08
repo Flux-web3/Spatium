@@ -220,6 +220,8 @@ export function createProductServer(deps: ServerDeps): http.Server {
     void (async () => {
       try {
         if (url.pathname === "/telegram/webhook") {
+          // Edge intake (free hosting): Telegram posts to the Supabase Edge Function; this route does not exist.
+          if (deps.webhookSecret === null) { json(res, 404, { error: "not_found", requestId }); finish(404, "telegram.webhook.disabled"); return; }
           if (method !== "POST") { json(res, 405, { error: "method_not_allowed", requestId }, false, { allow: "POST" }); return; }
           await handleWebhook(req, res);
           finish(res.statusCode, "telegram.webhook");

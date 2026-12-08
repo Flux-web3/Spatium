@@ -8,7 +8,9 @@ Free plan.
 
 | Who | Role | Endpoint | Where the credential lives |
 | --- | --- | --- | --- |
-| Product runtime (Render) | `spatium_app` (login role, member of `vie_product_app`, no access to schema `vie`) | Session pooler (Supavisor), port 5432, user `spatium_app.xvlahjereqrwamjhnqhc` | Render dashboard: `SPATIUM_PRODUCT_DB_PASSWORD` |
+| Product runtime (Render Free) | `spatium_app` (login role, member of `vie_product_app`, no access to schema `vie`) | Session pooler (Supavisor), port 5432, user `spatium_app.xvlahjereqrwamjhnqhc` | Render dashboard: `SPATIUM_PRODUCT_DB_PASSWORD` |
+| Operator commands (GitHub Actions, `spatium-admin.yml`) | `spatium_app` | Session pooler, as above | GitHub environment `spatium-production`: `SPATIUM_PRODUCT_DB_PASSWORD` |
+| Edge Function `telegram-webhook` | Supabase `service_role` through the Data API; it can execute only `public.spatium_telegram_intake` | `https://xvlahjereqrwamjhnqhc.supabase.co/rest/v1/rpc/…` | Supabase's own default function secrets (nothing to configure) |
 | Migrations, login role, backups (GitHub Actions) | `postgres` (database owner, not a superuser) | Session pooler, port 5432, user `postgres.xvlahjereqrwamjhnqhc` | GitHub environment `spatium-production`: `SPATIUM_DATABASE_URL` |
 
 - Use the **session** pooler (port 5432), never the transaction pooler (6543). The runtime holds a session
@@ -22,6 +24,8 @@ Free plan.
 - The web service never holds the `postgres` credential. Startup refuses a superuser, a role that can use
   schema `vie`, or a role outside `vie_product_app` (`verifyRuntimeRole`).
 - Supabase's API roles (`anon`, `authenticated`, `service_role`) get no access to `vie`, `vie_app` or `vie_pub`.
+  The only object they can reach is `public.spatium_telegram_intake(text, jsonb)`, executable by `service_role`
+  alone (migration 014).
   The default privileges checked on 2026-12-08 cover only `public`, `storage` and `graphql`. Every workflow
   run re-checks this, and fails if any of those roles can use a SPATIUM schema.
 
@@ -35,13 +39,24 @@ yourself as a required reviewer. Then add these secrets:
 | `SPATIUM_DATABASE_URL` | Supabase → Connect → **Session pooler** URI, with your database password filled in and no `sslmode` parameter: `postgresql://postgres.xvlahjereqrwamjhnqhc:<password>@aws-<n>-eu-central-1.pooler.supabase.com:5432/postgres` |
 | `SPATIUM_PRODUCT_DB_PASSWORD` | A new random password (at least 32 characters) for `spatium_app`. Enter the same value in Render. |
 | `SPATIUM_BACKUP_KEY_PRODUCTION` | 32 random bytes, base64 (`openssl rand -base64 32`). Keep an offline copy: losing it makes every backup unreadable. |
+| `SPATIUM_BOT_TOKEN` | Token from BotFather (admin workflow only; the runtime's copy is in Render) |
+
+Variables (same page, **Environment variables**), used by the admin workflow:
+
+| Variable | Value |
+| --- | --- |
+| `SPATIUM_PRODUCT_DB_HOST` | `aws-<n>-eu-central-1.pooler.supabase.com` |
+| `SPATIUM_BOT_USERNAME` | Bot username without `@` |
+| `SPATIUM_MINIAPP_URL` | `https://<service>.onrender.com/` |
+| `SPATIUM_PRODUCT_DB_ROLE`, `SUPABASE_PROJECT_REF` | Optional; default `spatium_app` and `xvlahjereqrwamjhnqhc` |
 
 ## Workflow `.github/workflows/spatium-database.yml`
 
 Actions → SPATIUM database → Run workflow, with one of these operations:
 
 - `migrate` applies pending migrations, creates or re-keys `spatium_app` (only a SCRAM verifier is sent),
-  then checks schema status and isolation.
+  applies `deploy/supabase/platform.sql` (enables `pg_net` and `pg_cron`, schedules the jobs below), then
+  checks schema status and isolation.
 - `status` checks schema status and isolation only.
 - `backup` runs the daily schedule step on demand. It takes an encrypted `pg_dump` of `vie`, `vie_app` and
   `vie_pub` (AES-256-GCM) from a single snapshot, and verifies it. It then restores the dump into a new,
@@ -65,3 +80,20 @@ Daily backups do not store passwords for custom roles. After any restore, run `m
   the bot down.
 - Shared pooler connection limits apply. The runtime uses at most 8 connections, plus 1 for the singleton
   lock.
+
+## Platform jobs and Edge Function (free-tier intake)
+
+`deploy/supabase/platform.sql` is idempotent and runs on every `migrate`:
+
+| Job | Schedule (UTC) | What it does |
+| --- | --- | --- |
+| `spatium-wake-backstop` | every minute | `vie_app.wake_if_work_due()`: when updates or outbox messages are due, asks pg_net to `GET` the service's health URL (at most once per 50 s). With no work, no request is sent. |
+| `spatium-retention` | hourly at :23 | `vie_app.retention_prune()`: processed updates 14 d, sessions 7 d, finished messages 30 d |
+| `spatium-cron-history` | daily 04:41 | Deletes `cron.job_run_details` older than 3 days |
+
+The Edge Function `supabase/functions/telegram-webhook` receives Telegram updates. It is deployed with
+`verify_jwt = false` (`supabase/config.toml`), because Telegram authenticates with its secret-token header
+instead. It rejects anything without a well-formed secret before touching the database. It answers 200 only
+after the update is stored (or already was), and answers 503 otherwise, so that Telegram retries. Deploy or
+redeploy it with `supabase functions deploy telegram-webhook --project-ref xvlahjereqrwamjhnqhc`. Design and
+limits are described in [docs/FREE-TIER-DEPLOYMENT.md](../../docs/FREE-TIER-DEPLOYMENT.md).

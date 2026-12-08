@@ -1,0 +1,9 @@
+# Supabase CLI configuration for the SPATIUM production project (spatium-prod, ref xvlahjereqrwamjhnqhc).
+# Only the Edge Function settings are used; the database schema is managed by db/migrations and
+# .github/workflows/spatium-database.yml, never by `supabase db push`.
+project_id = "xvlahjereqrwamjhnqhc"
+
+[functions.telegram-webhook]
+# Telegram cannot present a Supabase JWT. The function authorizes each request with the webhook secret,
+# which the database checks against its stored hash (migration 014).
+verify_jwt = false

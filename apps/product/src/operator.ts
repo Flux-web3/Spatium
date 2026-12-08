@@ -1,6 +1,7 @@
+import { createHash, randomBytes } from "node:crypto";
 import { lockedFlags, type ProductService } from "@vie-mavi/product";
 import type { BotApi } from "./bot-api.js";
-import type { Env, RuntimeConfig } from "./config.js";
+import { edgeWebhookUrl, ProductConfigError, type Env, type RuntimeConfig } from "./config.js";
 
 /**
  * SPATIUM operator CLI (audited as operator_cli). Every write needs SPATIUM_OPERATOR; personal-data
@@ -14,11 +15,16 @@ import type { Env, RuntimeConfig } from "./config.js";
  *   role <userId> support|admin on|off --owner-telegram-id <id> --reason "<text>"
  *                                                           owner-authorized role change (owner role is never set here)
  *   refund <orderId> --reason "<text>"                      refund Stars via Telegram, then revoke the purchase grant
- *   delivery | sweep | fanout                               outbox backlog / one housekeeping or fan-out pass
+ *   delivery | queue | sweep | fanout                       outbox backlog / queued work / one housekeeping or fan-out pass
  *   telegram status                                         getMe + getWebhookInfo (read-only)
  *   telegram preflight                                      configuration and Telegram checks; exit 3 if any check fails
  *   telegram webhook-set --confirm <bot_username> [--url <https URL>] [--drop-pending-updates] [--release-authorization "<ref>"]
  *   telegram webhook-remove --confirm <bot_username> [--drop-pending-updates] [--release-authorization "<ref>"]
+ *
+ * With SPATIUM_WEBHOOK_INTAKE=edge (free hosting) webhook-set registers the Supabase Edge Function URL
+ * (SPATIUM_WEBHOOK_URL), generates a new random secret token, stores only its SHA-256 hash for the database
+ * intake, sets the wake URL (<Mini App origin>/api/app/v1/health) and then calls setWebhook. The secret is
+ * never printed or stored in plain text; running webhook-set again rotates it.
  *
  * Exit codes: 0 done, 1 error, 2 usage, 3 refused or a failed check.
  */
@@ -26,6 +32,25 @@ import type { Env, RuntimeConfig } from "./config.js";
 /** The update types the product handles (refunded_payment and successful_payment arrive inside `message`). */
 export const WEBHOOK_ALLOWED_UPDATES: readonly string[] = ["message", "callback_query", "pre_checkout_query", "my_chat_member"];
 export const WEBHOOK_PATH = "/telegram/webhook";
+export const WAKE_PATH = "/api/app/v1/health";
+
+/** The URL pg_net requests to wake the web service: the health endpoint on the Mini App origin. */
+export function wakeUrl(miniAppUrl: string | null): string {
+  if (miniAppUrl === null) throw new OperatorError(2, "SPATIUM_MINIAPP_URL is required to derive the wake URL");
+  return new URL(WAKE_PATH, miniAppUrl).href;
+}
+
+/** The Edge Function URL for edge intake, from --url or SPATIUM_WEBHOOK_URL. */
+export function edgeUrl(configured: string | null, explicit: string | null): string {
+  try {
+    const u = explicit === null ? configured : edgeWebhookUrl(explicit);
+    if (u === null) throw new OperatorError(2, "SPATIUM_WEBHOOK_URL (or --url) is required with SPATIUM_WEBHOOK_INTAKE=edge");
+    return u;
+  } catch (e) {
+    if (e instanceof ProductConfigError) throw new OperatorError(2, e.message);
+    throw e;
+  }
+}
 const TELEGRAM_ID = /^[1-9][0-9]{0,15}$/u;
 const OPERATOR = /^[A-Za-z0-9_.@-]{2,64}$/u;
 
@@ -175,11 +200,12 @@ export async function runOperator(argv: readonly string[], deps: OperatorDeps): 
         return r.ok ? 0 : 3;
       }
       case "delivery": out(await service.store.deliveryStatus(now())); return 0;
+      case "queue": out({ ...(await service.store.dueWork()), delivery: await service.store.deliveryStatus(now()) }); return 0;
       case "sweep": out(await service.sweep()); return 0;
       case "fanout": out(await service.fanOut()); return 0;
       case "telegram": return await telegram();
       default:
-        deps.err("commands: flags | flag | user | erase-user | bootstrap-owner | role | refund | delivery | sweep | fanout | telegram status|preflight|webhook-set|webhook-remove\n");
+        deps.err("commands: flags | flag | user | erase-user | bootstrap-owner | role | refund | delivery | queue | sweep | fanout | telegram status|preflight|webhook-set|webhook-remove\n");
         return 2;
     }
   } catch (e) {
@@ -208,10 +234,17 @@ export async function runOperator(argv: readonly string[], deps: OperatorDeps): 
         }
         const drop = argv.includes("--drop-pending-updates");
         // Local checks first: nothing reaches Telegram until the URL and the secret are valid.
+        const edge = config.webhookIntake === "edge";
         let url: string | null = null;
+        let wake: string | null = null;
         if (a1 === "webhook-set") {
-          if (config.webhookSecret === null) throw new OperatorError(3, "SPATIUM_WEBHOOK_SECRET_FILE is required: the webhook is always registered with a secret token");
-          url = webhookUrl(config.product.miniAppUrl, option(argv, "--url"));
+          if (edge) {
+            url = edgeUrl(config.webhookUrl, option(argv, "--url"));
+            wake = wakeUrl(config.product.miniAppUrl);
+          } else {
+            if (config.webhookSecret === null) throw new OperatorError(3, "SPATIUM_WEBHOOK_SECRET_FILE is required: the webhook is always registered with a secret token");
+            url = webhookUrl(config.product.miniAppUrl, option(argv, "--url"));
+          }
         }
         const me = await bot.getMe();
         if (!me.ok || me.bot.username === null) throw new OperatorError(3, "getMe failed: " + (me.ok ? "bot has no username" : me.description));
@@ -220,13 +253,24 @@ export async function runOperator(argv: readonly string[], deps: OperatorDeps): 
           throw new OperatorError(3, "SPATIUM_BOT_USERNAME does not match this token's bot (@" + me.bot.username + "); nothing changed");
         }
         if (a1 === "webhook-set") {
-          if (url === null || config.webhookSecret === null) throw new OperatorError(3, "internal: webhook URL or secret missing");
-          const r = await bot.setWebhook({ url, secretToken: config.webhookSecret, allowedUpdates: WEBHOOK_ALLOWED_UPDATES, dropPendingUpdates: drop, maxConnections: 10 });
+          let secretToken = config.webhookSecret;
+          let previousHash: string | null = null;
+          if (edge) {
+            // A fresh 256-bit token for every registration; the database keeps only its hash.
+            secretToken = randomBytes(32).toString("base64url");
+            secrets.push(secretToken);
+            previousHash = await service.store.rotateWebhookSecretHash(createHash("sha256").update(secretToken, "utf8").digest("hex"), op, now());
+            await service.store.setWakeUrl(wake, op, now());
+          }
+          if (url === null || secretToken === null) throw new OperatorError(3, "internal: webhook URL or secret missing");
+          const r = await bot.setWebhook({ url, secretToken, allowedUpdates: WEBHOOK_ALLOWED_UPDATES, dropPendingUpdates: drop, maxConnections: 10 });
+          // Telegram did not take the new token: keep accepting the one it still uses.
+          if (!r.ok && edge) await service.store.restoreWebhookSecretHash(previousHash, op, now());
           await service.store.audit({ actorKind: "operator_cli", actorId: op, action: r.ok ? "telegram.webhook_set" : "telegram.webhook_set_failed", entity: "telegram_webhook", entityId: me.bot.username, requestId: null,
-            detail: { url, allowedUpdates: WEBHOOK_ALLOWED_UPDATES, dropPendingUpdates: drop, environment: config.product.environment, releaseAuthorization: release } }, undefined, now());
+            detail: { url, intake: config.webhookIntake, wakeUrl: wake, secretRotated: edge && r.ok, allowedUpdates: WEBHOOK_ALLOWED_UPDATES, dropPendingUpdates: drop, environment: config.product.environment, releaseAuthorization: release } }, undefined, now());
           if (!r.ok) { out({ webhookSet: false, error: r.description }); return 3; }
           const after = await bot.getWebhookInfo();
-          out({ webhookSet: true, bot: "@" + me.bot.username, endpoint, url, allowedUpdates: WEBHOOK_ALLOWED_UPDATES, droppedPendingUpdates: drop, secretToken: "set (not shown)", verify: after.ok ? after.webhook : { error: after.description } });
+          out({ webhookSet: true, bot: "@" + me.bot.username, endpoint, intake: config.webhookIntake, url, ...(edge ? { wakeUrl: wake, secretToken: "new token set (not shown; only its hash is stored)" } : { secretToken: "set (not shown)" }), allowedUpdates: WEBHOOK_ALLOWED_UPDATES, droppedPendingUpdates: drop, verify: after.ok ? after.webhook : { error: after.description } });
           return after.ok && after.webhook.url === url ? 0 : 3;
         }
         const r = await bot.deleteWebhook(drop);
@@ -249,9 +293,26 @@ export async function runOperator(argv: readonly string[], deps: OperatorDeps): 
         : env === "staging" ? "staging on the main Telegram Bot API: payments, trials, recurring billing and publication are disabled in code"
           : env === "production" ? "production on the main Telegram Bot API (single environment)" : "test environment has no Telegram connection");
     add("bot_token", config.product.botToken !== null ? "pass" : "fail", config.product.botToken !== null ? "configured (not shown)" : "SPATIUM_BOT_TOKEN_FILE is not set");
-    add("webhook_secret", config.webhookSecret !== null ? "pass" : "fail", config.webhookSecret !== null ? "configured (not shown)" : "SPATIUM_WEBHOOK_SECRET_FILE is not set");
     let expected: string | null = null;
-    try { expected = webhookUrl(config.product.miniAppUrl, null); add("miniapp_url", "pass", config.product.miniAppUrl!); } catch (e) { add("miniapp_url", "fail", e instanceof Error ? e.message : "invalid"); }
+    if (config.webhookIntake === "edge") {
+      add("webhook_intake", "pass", "Supabase Edge Function stores updates in the database; the web service may sleep (free hosting)");
+      const settings = await service.store.runtimeSettings();
+      const hash = settings.get("telegram_webhook_secret_sha256") ?? null;
+      add("webhook_secret", hash !== null ? "pass" : "warn", hash !== null ? "stored as a SHA-256 hash (rotated by webhook-set)" : "no secret yet (run telegram webhook-set)");
+      if (config.webhookUrl === null) add("webhook_url", "fail", "SPATIUM_WEBHOOK_URL is not set");
+      else { expected = config.webhookUrl; add("webhook_url", "pass", config.webhookUrl); }
+      let wake: string | null = null;
+      try { wake = wakeUrl(config.product.miniAppUrl); add("miniapp_url", "pass", config.product.miniAppUrl!); } catch (e) { add("miniapp_url", "fail", e instanceof Error ? e.message : "invalid"); }
+      const storedWake = settings.get("wake_url") ?? null;
+      add("wake_url", storedWake === null ? "warn" : storedWake === wake ? "pass" : "fail",
+        storedWake === null ? "not set (run telegram webhook-set)" : storedWake === wake ? storedWake : "stored " + storedWake + ", expected " + String(wake));
+      const due = await service.store.dueWork();
+      add("queue", due.updates === 0 && due.messages === 0 ? "pass" : "warn", "due updates " + String(due.updates) + ", due messages " + String(due.messages));
+    } else {
+      add("webhook_intake", env === "production" ? "warn" : "pass", "direct: this web service receives updates and must stay reachable (not for a sleeping free instance)");
+      add("webhook_secret", config.webhookSecret !== null ? "pass" : "fail", config.webhookSecret !== null ? "configured (not shown)" : "SPATIUM_WEBHOOK_SECRET_FILE is not set");
+      try { expected = webhookUrl(config.product.miniAppUrl, null); add("miniapp_url", "pass", config.product.miniAppUrl!); } catch (e) { add("miniapp_url", "fail", e instanceof Error ? e.message : "invalid"); }
+    }
     if (api !== null) {
       const me = await api.getMe();
       if (!me.ok) add("get_me", "fail", me.description);

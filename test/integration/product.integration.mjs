@@ -972,3 +972,220 @@ test("[PI27] behind a trusted proxy the client is counted from the right of X-Fo
     assert.equal(statuses.at(-1), 429, "rotating the spoofable leftmost entry must not reset the per-client limit");
   } finally { await new Promise(r => server.close(r)); }
 });
+
+// ---------------------------------------------------------------------------
+// Free hosting (migration 014): Edge Function intake, wake requests, backstop, retention, shell-free admin
+// ---------------------------------------------------------------------------
+const { createWebhookHandler } = await import("../../supabase/functions/telegram-webhook/handler.ts");
+const { startRuntime } = await import("../../apps/product/dist/index.js");
+const EDGE_URL = "https://xvlahjereqrwamjhnqhc.supabase.co/functions/v1/telegram-webhook";
+const WAKE_URL = "https://spatium-fixture.onrender.com/api/app/v1/health";
+const sha = t => createHash("sha256").update(t, "utf8").digest("hex");
+const dbIntake = async (secret, update) => (await db.query("SELECT public.spatium_telegram_intake($1, $2::jsonb) AS r", [secret, JSON.stringify(update)])).rows[0].r;
+/** A stand-in for Supabase's pg_net with the same signature: records requests instead of sending them. */
+async function fakePgNet() {
+  await db.query(`DROP SCHEMA IF EXISTS net CASCADE; CREATE SCHEMA net;
+    CREATE TABLE net.calls (id BIGSERIAL PRIMARY KEY, url TEXT NOT NULL, headers JSONB NOT NULL, timeout_ms INTEGER NOT NULL);
+    CREATE FUNCTION net.http_get(url TEXT, params JSONB DEFAULT '{}', headers JSONB DEFAULT '{}', timeout_milliseconds INTEGER DEFAULT 2000) RETURNS BIGINT
+      LANGUAGE sql AS $$ INSERT INTO net.calls (url, headers, timeout_ms) VALUES (url, headers, timeout_milliseconds) RETURNING id $$;`);
+  return { calls: async () => (await db.query("SELECT url, headers, timeout_ms FROM net.calls ORDER BY id")).rows, drop: () => db.query("DROP SCHEMA IF EXISTS net CASCADE") };
+}
+const ageWake = () => db.query("UPDATE vie_app.runtime_settings SET value = '2000-01-01T00:00:00.000Z' WHERE key = 'wake_last_requested_at'");
+
+test("[PI28] intake: the webhook secret is checked against its stored hash; updates are validated, stored once, and a rotated secret stays valid only for its grace period", async () => {
+  const { store } = await fresh();
+  const secret = randomBytes(32).toString("base64url"), next = randomBytes(32).toString("base64url");
+  const upd = id => ({ update_id: id, message: { message_id: 1, chat: { id: 1, type: "private" }, from: { id: 1, first_name: "A" }, text: "/myid" } });
+  assert.equal(await dbIntake(secret, upd(1)), "unauthorized", "no hash stored yet: nothing is accepted");
+  assert.equal(await store.rotateWebhookSecretHash(sha(secret), "ops.fixture", clock), null);
+  for (const bad of [null, "", "short", secret + "!", next]) assert.equal(await dbIntake(bad, upd(1)), "unauthorized", String(bad));
+  for (const bad of [[1], { no: "id" }, { update_id: -1 }, { update_id: 1.5 }, { update_id: "7" }, { update_id: 2 ** 53 }, { update_id: 3, pad: "x".repeat(70_000) }]) {
+    assert.equal(await dbIntake(secret, bad), "invalid", JSON.stringify(bad).slice(0, 40));
+  }
+  assert.equal(await dbIntake(secret, upd(10)), "stored");
+  for (let i = 0; i < 5; i++) assert.equal(await dbIntake(secret, upd(10)), "duplicate", "Telegram retries are idempotent");
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.telegram_updates"), 1);
+  const settings = await store.runtimeSettings();
+  assert.equal(settings.get("telegram_webhook_secret_sha256"), sha(secret));
+  assert.ok(![...settings.values()].includes(secret), "the secret itself is never stored");
+  // Rotation: the previous secret keeps working for the grace period only.
+  assert.equal(await store.rotateWebhookSecretHash(sha(next), "ops.fixture", clock), sha(secret));
+  assert.equal(await dbIntake(next, upd(11)), "stored");
+  assert.equal(await dbIntake(secret, upd(12)), "stored", "previous secret accepted during the grace period");
+  await db.query("UPDATE vie_app.runtime_settings SET value = '2000-01-01T00:00:00.000Z' WHERE key = 'telegram_webhook_secret_previous_until'");
+  assert.equal(await dbIntake(secret, upd(13)), "unauthorized", "and refused after it");
+  // A failed setWebhook restores the secret Telegram still uses.
+  await store.restoreWebhookSecretHash(sha(secret), "ops.fixture", clock);
+  assert.equal(await dbIntake(secret, upd(14)), "stored");
+  assert.equal(await dbIntake(next, upd(15)), "unauthorized");
+  await assert.rejects(db.query("UPDATE vie_app.runtime_settings SET value = 'not-a-hash' WHERE key = 'telegram_webhook_secret_sha256'"), /check/u);
+  await assert.rejects(db.query("UPDATE vie_app.runtime_settings SET value = 'http://evil.example/x' WHERE key = 'wake_url'"), /check/u, "the wake URL can only be an https health URL");
+});
+
+test("[PI29] Edge Function handler: rejects before the database without a well-formed secret, bounds the body, acknowledges only stored updates, and asks Telegram to retry on failure", async () => {
+  const { store } = await fresh();
+  const secret = randomBytes(32).toString("base64url");
+  await store.rotateWebhookSecretHash(sha(secret), "ops.fixture", clock);
+  const logs = [];
+  let calls = 0, failNext = false;
+  const handler = createWebhookHandler({ intake: async (s, u) => { calls++; if (failNext) { failNext = false; throw new Error("connection reset"); } return dbIntake(s, u); }, log: (e, d) => logs.push(JSON.stringify([e, d])) });
+  const post = (body, headers = { "x-telegram-bot-api-secret-token": secret }) => handler(new Request(EDGE_URL, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) }));
+  const upd = id => ({ update_id: id, message: { message_id: id, chat: { id: 7, type: "private" }, from: { id: 7, first_name: "A" }, text: "/myid" } });
+  assert.equal((await handler(new Request(EDGE_URL, { method: "GET" }))).status, 405);
+  assert.equal((await post(upd(1), {})).status, 401);
+  assert.equal((await post(upd(1), { "x-telegram-bot-api-secret-token": "bad secret" })).status, 401);
+  assert.equal(calls, 0, "malformed or missing secrets never reach the database");
+  assert.equal((await post(upd(1), { "x-telegram-bot-api-secret-token": randomBytes(32).toString("base64url") })).status, 401, "wrong secret refused by the database");
+  assert.equal((await post("{not json")).status, 400);
+  assert.equal((await post({ update_id: "x" })).status, 400);
+  assert.equal((await post({ update_id: 1, pad: "x".repeat(70_000) })).status, 413);
+  failNext = true;
+  const failed = await post(upd(2));
+  assert.equal(failed.status, 503, "not stored: Telegram must retry");
+  assert.equal(failed.headers.get("retry-after"), "5");
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.telegram_updates WHERE update_id = 2"), 0);
+  assert.equal((await post(upd(2))).status, 200, "the retry is stored");
+  assert.equal((await post(upd(2))).status, 200, "a duplicate is acknowledged");
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.telegram_updates"), 1);
+  for (const l of logs) assert.equal(l.includes(secret), false, "logs never contain the secret");
+  for (const l of logs) assert.equal(l.includes("/myid"), false, "logs never contain message content");
+});
+
+test("[PI30] sleep and wake: updates arrive while the web service is down, a wake request is queued once, the backstop repeats it only while work is due, and the woken runtime processes each update exactly once, including one abandoned mid-processing", async () => {
+  const { store, service } = await fresh({ flags: ["product.enabled", "registration.open"] });
+  const net = await fakePgNet();
+  try {
+    const secret = randomBytes(32).toString("base64url");
+    await store.rotateWebhookSecretHash(sha(secret), "ops.fixture", clock);
+    assert.equal((await db.query("SELECT vie_app.request_wake('test') AS r")).rows[0].r, false, "no wake URL yet: nothing sent");
+    await store.setWakeUrl(WAKE_URL, "ops.fixture", clock);
+    const handler = createWebhookHandler({ intake: dbIntake, log: () => undefined });
+    const post = u => handler(new Request(EDGE_URL, { method: "POST", headers: { "x-telegram-bot-api-secret-token": secret }, body: JSON.stringify(u) }));
+    // Asleep: two users write; Telegram retries one of them.
+    assert.equal((await post(privateMsg(7001, 8601, "/start"))).status, 200);
+    assert.equal((await post(privateMsg(7001, 8601, "/start"))).status, 200);
+    assert.equal((await post(privateMsg(7002, 8602, "/myid"))).status, 200);
+    let calls = await net.calls();
+    assert.equal(calls.length, 1, "one wake request for a burst (debounced)");
+    assert.equal(calls[0].url, WAKE_URL);
+    assert.equal(calls[0].timeout_ms, 60000, "long enough for a cold start");
+    assert.deepEqual(await store.dueWork(), { updates: 2, messages: 0 });
+    // Backstop (pg_cron, every minute): debounced right after a wake, repeated once the debounce passes.
+    assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^debounced:updates=2,messages=0$/u);
+    await ageWake();
+    assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^woken:updates=2,messages=0$/u);
+    // A runtime that claimed 7001 and then went to sleep (Render stops the instance) leaves a lease.
+    const claimed = await store.claimUpdates(1, Date.now());
+    assert.equal(claimed[0].updateId, 7001);
+    assert.deepEqual(await store.dueWork(), { updates: 1, messages: 0 }, "a leased update is not due until its lease expires");
+    await db.query("UPDATE vie_app.telegram_updates SET locked_until = now() - interval '1 second' WHERE update_id = 7001");
+    assert.deepEqual(await store.dueWork(), { updates: 2, messages: 0 });
+    // Wake: a fresh runtime (cold start) takes the singleton and drains the queue.
+    const events = [];
+    const cfg = { product: { ...CONFIG, botToken: null }, databaseUrl: url, sslMode: "disable", sslRootCertificate: undefined, host: "127.0.0.1", port: 0, webhookSecret: null,
+      webhookIntake: "edge", webhookUrl: null, staticDir: null, loops: { updates: true, delivery: false, fanOut: false, sweep: false }, trustProxy: false, proxyHops: 1 };
+    let runtime = startRuntime(cfg, (e, d) => events.push([e, d]), () => undefined);
+    try {
+      for (let i = 0; i < 100 && (await count("SELECT count(*)::text AS n FROM vie_app.telegram_updates WHERE state = 'done'")) < 2; i++) await new Promise(r => setTimeout(r, 100));
+    } finally { await runtime.stop(); }
+    assert.ok(events.some(([e]) => e === "singleton_acquired"));
+    const rows = (await db.query("SELECT update_id::int AS id, state, attempts FROM vie_app.telegram_updates ORDER BY update_id")).rows;
+    assert.deepEqual(rows, [{ id: 7001, state: "done", attempts: 2 }, { id: 7002, state: "done", attempts: 1 }], "the abandoned update is reclaimed after its lease, once");
+    assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages"), 2, "one reply per update");
+    // Replies are queued but not yet sent: the backstop keeps waking the service for them.
+    assert.deepEqual(await store.dueWork(), { updates: 0, messages: 2 });
+    await ageWake();
+    assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^woken:updates=0,messages=2$/u);
+    clock = Date.now() + 1000; // the test service's clock catches up with the runtime's
+    await deliver(service, mockSender(), new SendPacer(), () => undefined);
+    assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE state IN ('sent', 'skipped')"), 2);
+    // Nothing due: the backstop sends nothing, so it never keeps the free service awake.
+    await ageWake();
+    const before = (await net.calls()).length;
+    assert.equal((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, "idle");
+    assert.equal((await net.calls()).length, before);
+    // A retry or outbox message scheduled in the future is not due yet.
+    await store.enqueue({ dedupeKey: "later|1", userId: null, chatId: "8601", event: "bot.reply", feature: null, priority: "reply", body: { reply: { text: "x" } }, notBeforeMs: Date.now() + 60_000 });
+    assert.equal((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, "idle");
+    // Restart: a second cold start reprocesses nothing.
+    runtime = startRuntime(cfg, () => undefined, () => undefined);
+    await new Promise(r => setTimeout(r, 1500));
+    await runtime.stop();
+    assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE dedupe_key LIKE 'reply|%'"), 2);
+  } finally { await net.drop(); }
+});
+
+test("[PI31] without pg_net (any non-Supabase database) wake requests are a no-op and never fail the intake", async () => {
+  const { store } = await fresh();
+  await db.query("DROP SCHEMA IF EXISTS net CASCADE");
+  const secret = randomBytes(32).toString("base64url");
+  await store.rotateWebhookSecretHash(sha(secret), "ops.fixture", clock);
+  await store.setWakeUrl(WAKE_URL, "ops.fixture", clock);
+  assert.equal(await dbIntake(secret, { update_id: 1 }), "stored");
+  assert.equal((await db.query("SELECT vie_app.request_wake('x') AS r")).rows[0].r, false);
+  assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^debounced:updates=1/u);
+});
+
+test("[PI32] scheduled retention (pg_cron) prunes exactly what the runtime sweep prunes, without the web service", async () => {
+  const { service, store } = await fresh();
+  const old = await signIn(service, 8701);
+  await signIn(service, 8702);
+  await service.handleUpdate(privateMsg(8703, 8701, "/myid"));
+  for (const id of [9_100_001, 9_100_002]) await store.storeUpdate(id, { update_id: id }, clock);
+  await db.query("UPDATE vie_app.telegram_updates SET state = 'done', processed_at = now() - interval '15 days' WHERE update_id = 9100001");
+  await db.query("UPDATE vie_app.telegram_updates SET state = 'done', processed_at = now() - interval '13 days' WHERE update_id = 9100002");
+  await db.query("UPDATE vie_app.sessions SET created_at = now() - interval '8 days', last_seen_at = now() - interval '8 days' WHERE token_hash = $1", [createHash("sha256").update(old.token).digest("hex")]);
+  await db.query("UPDATE vie_app.bot_messages SET state = 'sent', sent_at = now() - interval '31 days', created_at = now() - interval '31 days'");
+  assert.deepEqual((await db.query("SELECT vie_app.retention_prune() AS r")).rows[0].r, { prunedUpdates: 1, prunedSessions: 1, prunedMessages: 1 });
+  assert.deepEqual((await db.query("SELECT vie_app.retention_prune() AS r")).rows[0].r, { prunedUpdates: 0, prunedSessions: 0, prunedMessages: 0 });
+  const platform = (await import("node:fs")).readFileSync(path.join(ROOT, "deploy/supabase/platform.sql"), "utf8");
+  assert.match(platform, /cron\.schedule\('spatium-retention', '23 \* \* \* \*', \$\$SELECT vie_app\.retention_prune\(\)\$\$\)/u);
+  assert.match(platform, /cron\.schedule\('spatium-wake-backstop', '\* \* \* \* \*', \$\$SELECT vie_app\.wake_if_work_due\(\)\$\$\)/u);
+});
+
+test("[PI33] shell-free administration: webhook-set (edge intake) registers the Edge Function, generates a secret that is never printed, stores only its hash and the wake URL, rolls back on failure, and preflight verifies it", async () => {
+  const { service, store } = await fresh();
+  const cfg = { ...runtimeConfig("production", { miniAppUrl: "https://spatium-fixture.onrender.com/" }), webhookSecret: null, webhookIntake: "edge", webhookUrl: EDGE_URL };
+  const auth = ["--release-authorization", "owner authorization 2026-12-08 (fixture)"];
+  // A failed registration keeps the secret Telegram already uses.
+  const failing = fakeTelegram({ setWebhookError: "Bad Request: bad webhook" });
+  const r0 = await operatorRun(service, ["telegram", "webhook-set", "--confirm", "spatium_fixture_bot", ...auth], { config: cfg, api: new BotApi(TOKEN, false, failing.fetchImpl) });
+  assert.equal(r0.code, 3);
+  assert.equal((await store.runtimeSettings()).get("telegram_webhook_secret_sha256"), null, "rolled back");
+  const tg = fakeTelegram();
+  const api = new BotApi(TOKEN, false, tg.fetchImpl);
+  const r1 = await operatorRun(service, ["telegram", "webhook-set", "--confirm", "spatium_fixture_bot", ...auth], { config: cfg, api });
+  assert.equal(r1.code, 0, r1.err);
+  const set = tg.calls.find(c => c.method === "setWebhook").params;
+  assert.equal(set.url, EDGE_URL);
+  assert.match(set.secret_token, /^[A-Za-z0-9_-]{43}$/u);
+  assert.equal(r1.text.includes(set.secret_token) || r1.err.includes(set.secret_token), false, "the secret is never printed");
+  const settings = await store.runtimeSettings();
+  assert.equal(settings.get("telegram_webhook_secret_sha256"), sha(set.secret_token));
+  assert.equal(settings.get("wake_url"), WAKE_URL);
+  assert.equal(await dbIntake(set.secret_token, { update_id: 1 }), "stored", "the database accepts what Telegram will send");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie_app.audit_log WHERE action = 'telegram.webhook_set' AND detail::text LIKE '%' || $1 || '%'", [set.secret_token])).rows[0].n, 0);
+  assert.equal(await auditCount("telegram.webhook_set"), 1);
+  // Rotation: a second run issues a different secret; the old one stays valid for the grace period.
+  const r2 = await operatorRun(service, ["telegram", "webhook-set", "--confirm", "spatium_fixture_bot", ...auth], { config: cfg, api });
+  assert.equal(r2.code, 0);
+  const second = tg.calls.filter(c => c.method === "setWebhook").at(-1).params.secret_token;
+  assert.notEqual(second, set.secret_token);
+  assert.equal(await dbIntake(set.secret_token, { update_id: 2 }), "stored");
+  // Preflight verifies the edge configuration end to end.
+  const pre = await operatorRun(service, ["telegram", "preflight"], { config: cfg, api });
+  const check = id => pre.json.checks.find(c => c.id === id);
+  assert.equal(check("webhook_intake").status, "pass");
+  assert.equal(check("webhook_secret").status, "pass");
+  assert.equal(check("webhook_url").status, "pass");
+  assert.equal(check("wake_url").status, "pass");
+  assert.equal(check("webhook").status, "pass", JSON.stringify(check("webhook")));
+  assert.equal(check("queue").status, "warn", "two stored updates are waiting");
+  const q = await operatorRun(service, ["queue"], { config: cfg });
+  assert.equal(q.json.updates, 2);
+  // An edge configuration without its URL refuses before Telegram is contacted.
+  const before = tg.calls.length;
+  assert.equal((await operatorRun(service, ["telegram", "webhook-set", "--confirm", "spatium_fixture_bot", ...auth], { config: { ...cfg, webhookUrl: null }, api })).code, 2);
+  assert.equal((await operatorRun(service, ["telegram", "webhook-set", "--confirm", "spatium_fixture_bot", "--url", "https://evil.example/telegram/webhook", ...auth], { config: cfg, api })).code, 2);
+  assert.equal(tg.calls.length, before);
+});

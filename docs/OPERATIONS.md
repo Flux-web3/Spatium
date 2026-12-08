@@ -250,13 +250,14 @@ See [VIE-008-HISTORICAL-QUALIFICATION.md](VIE-008-HISTORICAL-QUALIFICATION.md).
 
 ## SPATIUM product runtime (VIE-009)
 
-Production is the only environment for now: Render web service (`render.yaml`) plus Supabase Postgres (`spatium-prod`). Setup, owner registration and the runbook are in [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md); database connections, secrets, migrations and backups are in [deploy/supabase/README.md](../deploy/supabase/README.md).
+Production is the only environment for now, on free hosting only: one Render Free web service (`render.yaml`) plus the Supabase Free project `spatium-prod`. Telegram updates arrive through the Supabase Edge Function `telegram-webhook`; the web service sleeps when idle and is woken by the database ([FREE-TIER-DEPLOYMENT.md](FREE-TIER-DEPLOYMENT.md)). Setup, owner registration and the runbook are in [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md); database connections, secrets, migrations and backups are in [deploy/supabase/README.md](../deploy/supabase/README.md).
 
 - **Database identities.** Migrations and backups run as the database owner from `.github/workflows/spatium-database.yml`. The runtime logs in as `spatium_app`, created by `node apps/worker/dist/admin.js product:login-role` (SCRAM verifier only). That role is a member of `vie_product_app`, with no access to `vie`. Startup refuses any other kind of role (`product_role_refused`, exit 3).
 - **Release locks.** In production, payments, trials and billing are forced off until `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=true`. Publication flags are forced off until `SPATIUM_PUBLICATION_RIGHTS_APPROVED=true`. Only production-mode (exchange) publications are ever displayed.
-- **Retention.** Processed Telegram updates: 14 days. Revoked or idle sessions: 7 days. Sent, skipped or dead outbox messages: 30 days. Personal data is removed on request with `erase-user`.
+- **Retention.** Runs in the database every hour (pg_cron `spatium-retention`), and also in the runtime sweep while awake. Processed Telegram updates: 14 days. Revoked or idle sessions: 7 days. Sent, skipped or dead outbox messages: 30 days. Personal data is removed on request with `erase-user`.
 - **Single instance.** A session advisory lock guards the loops and the in-process rate limiter. Keep `numInstances: 1`.
-- **Operator CLI** (`node apps/product/dist/admin.js`). Writes need `SPATIUM_OPERATOR` and are audited:
+- **Sleep and wake.** The Edge Function stores each update, then `vie_app.request_wake` asks pg_net to request the health URL (debounced 30 s). The pg_cron backstop `spatium-wake-backstop` repeats the request every minute only while `vie_app.due_work()` reports due updates or messages. Expired leases are reclaimed after a restart. `queue` shows the due work.
+- **Operator CLI** (`node apps/product/dist/admin.js`). In production it runs only from the GitHub Actions workflow **SPATIUM admin** (`.github/workflows/spatium-admin.yml`, operator `gh-<GitHub user>`), because Render Free has no Shell. Writes need `SPATIUM_OPERATOR` and are audited:
   - `flags`;
   - `flag <id> on|off --reason`;
   - `user --telegram-id`;
@@ -264,12 +265,12 @@ Production is the only environment for now: Render web service (`render.yaml`) p
   - `role <userId> support|admin on|off --owner-telegram-id --reason`;
   - `erase-user --telegram-id --reason`;
   - `refund <orderId> --reason`;
-  - `delivery`, `sweep`, `fanout`;
-  - `telegram status|preflight|webhook-set --confirm <bot>|webhook-remove --confirm <bot>`.
+  - `delivery`, `queue`, `sweep`, `fanout`;
+  - `telegram status|preflight|webhook-set --confirm <bot>|webhook-remove --confirm <bot>`. With `SPATIUM_WEBHOOK_INTAKE=edge`, `webhook-set` registers the Edge Function URL, generates a new secret and stores only its hash, plus the wake URL.
 
   Exit codes: 0 done, 1 error, 2 usage, 3 refused or a failed check.
 
-## Render notes (not executed)
+## Render notes for the VIE worker (not executed; not part of the SPATIUM free deployment)
 
 - Service type: Background Worker. Docker image from this repository. Start command: default `CMD`.
 - Pre-deploy command: `node apps/worker/dist/admin.js migrate`.

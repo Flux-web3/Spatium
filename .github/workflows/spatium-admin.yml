@@ -1,0 +1,147 @@
+name: SPATIUM admin (production)
+
+# Operator commands for production without a server shell (Render Free has none). Every run:
+# - runs only by manual dispatch, in the "spatium-production" environment (add yourself as a required
+#   reviewer there to approve each run);
+# - connects as the least-privilege runtime role (spatium_app), never the database owner;
+# - passes every input through environment variables and validates it before use (no expression is
+#   expanded inside a script);
+# - records the change in vie_app.audit_log under operator "gh-<GitHub user>" with a link to this run.
+# Output never contains the bot token or the webhook secret (the CLI redacts them).
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "Command"
+        type: choice
+        options: [preflight, status, flags, queue, flag, webhook-set, webhook-remove, bootstrap-owner, user, role, erase-user]
+        default: preflight
+      arg:
+        description: "flag: <flag id>=on|off   role: <usr_…>:support|admin:on|off"
+        type: string
+        default: ""
+      telegram_id:
+        description: "bootstrap-owner, user, erase-user: numeric Telegram user id (/myid)"
+        type: string
+        default: ""
+      owner_telegram_id:
+        description: "role: the owner's numeric Telegram user id"
+        type: string
+        default: ""
+      reason:
+        description: "Reason (required for every change, 3-300 characters)"
+        type: string
+        default: ""
+      confirm_bot:
+        description: "webhook-set, webhook-remove: the bot's username, to confirm which bot changes"
+        type: string
+        default: ""
+      release_authorization:
+        description: "webhook-set, webhook-remove: who authorized the production change, and when"
+        type: string
+        default: ""
+      drop_pending_updates:
+        description: "webhook-set, webhook-remove: discard updates Telegram has not delivered yet"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spatium-admin
+  cancel-in-progress: false
+
+jobs:
+  admin:
+    name: ${{ inputs.command }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: spatium-production
+    env:
+      COMMAND: ${{ inputs.command }}
+      ARG: ${{ inputs.arg }}
+      TELEGRAM_ID: ${{ inputs.telegram_id }}
+      OWNER_TELEGRAM_ID: ${{ inputs.owner_telegram_id }}
+      REASON: ${{ inputs.reason }}
+      CONFIRM_BOT: ${{ inputs.confirm_bot }}
+      RELEASE_AUTHORIZATION: ${{ inputs.release_authorization }}
+      DROP_PENDING: ${{ inputs.drop_pending_updates }}
+      SPATIUM_OPERATOR: gh-${{ github.actor }}
+      SPATIUM_PRODUCT_ENABLED: "true"
+      SPATIUM_PRODUCT_ENVIRONMENT: production
+      SPATIUM_PRODUCT_DB_HOST: ${{ vars.SPATIUM_PRODUCT_DB_HOST }}
+      SPATIUM_PRODUCT_DB_PORT: "5432"
+      SPATIUM_PRODUCT_DB_NAME: postgres
+      SPATIUM_PRODUCT_DB_USER: ${{ vars.SPATIUM_PRODUCT_DB_ROLE || 'spatium_app' }}.${{ vars.SUPABASE_PROJECT_REF || 'xvlahjereqrwamjhnqhc' }}
+      SPATIUM_PRODUCT_DB_PASSWORD: ${{ secrets.SPATIUM_PRODUCT_DB_PASSWORD }}
+      VIE_DATABASE_SSL_MODE: verify-full
+      VIE_DATABASE_SSL_ROOT_CERT_PATH: ${{ github.workspace }}/deploy/supabase/prod-ca-2021.crt
+      SPATIUM_BOT_TOKEN: ${{ secrets.SPATIUM_BOT_TOKEN }}
+      SPATIUM_BOT_USERNAME: ${{ vars.SPATIUM_BOT_USERNAME }}
+      SPATIUM_MINIAPP_URL: ${{ vars.SPATIUM_MINIAPP_URL }}
+      SPATIUM_WEBHOOK_INTAKE: edge
+      SPATIUM_WEBHOOK_URL: https://${{ vars.SUPABASE_PROJECT_REF || 'xvlahjereqrwamjhnqhc' }}.supabase.co/functions/v1/telegram-webhook
+      SPATIUM_PUBLICATION_RIGHTS_APPROVED: "false"
+      SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate inputs and configuration
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 2; }
+          [ -n "$SPATIUM_PRODUCT_DB_HOST" ] || fail "Set the environment variable SPATIUM_PRODUCT_DB_HOST (Supabase session pooler host)"
+          [ -n "$SPATIUM_PRODUCT_DB_PASSWORD" ] || fail "Set the environment secret SPATIUM_PRODUCT_DB_PASSWORD"
+          [ -n "$SPATIUM_BOT_TOKEN" ] || fail "Set the environment secret SPATIUM_BOT_TOKEN"
+          [ -n "$SPATIUM_BOT_USERNAME" ] || fail "Set the environment variable SPATIUM_BOT_USERNAME"
+          [ -n "$SPATIUM_MINIAPP_URL" ] || fail "Set the environment variable SPATIUM_MINIAPP_URL (https://<service>.onrender.com/)"
+          reason_ok() { [ "${#REASON}" -ge 3 ] && [ "${#REASON}" -le 300 ]; }
+          id_ok() { [[ "$1" =~ ^[1-9][0-9]{0,15}$ ]]; }
+          case "$COMMAND" in
+            preflight|status|flags|queue) ;;
+            flag) [[ "$ARG" =~ ^[a-z][a-z0-9._]{2,80}=(on|off)$ ]] || fail "arg must be <flag id>=on|off"; reason_ok || fail "reason is required" ;;
+            role) [[ "$ARG" =~ ^usr_[0-9a-f]{24}:(support|admin):(on|off)$ ]] || fail "arg must be <usr_…>:support|admin:on|off"
+                  id_ok "$OWNER_TELEGRAM_ID" || fail "owner_telegram_id must be numeric"; reason_ok || fail "reason is required" ;;
+            bootstrap-owner|erase-user) id_ok "$TELEGRAM_ID" || fail "telegram_id must be numeric"; reason_ok || fail "reason is required" ;;
+            user) id_ok "$TELEGRAM_ID" || fail "telegram_id must be numeric" ;;
+            webhook-set|webhook-remove) [[ "$CONFIRM_BOT" =~ ^@?[A-Za-z0-9_]{5,64}$ ]] || fail "confirm_bot must be the bot username"
+                  [ "${#RELEASE_AUTHORIZATION}" -ge 8 ] && [ "${#RELEASE_AUTHORIZATION}" -le 200 ] || fail "release_authorization is required (8-200 characters)" ;;
+            *) fail "unknown command" ;;
+          esac
+          echo "ok: $COMMAND by $SPATIUM_OPERATOR"
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install and build
+        run: npm ci --include=dev && npm run build
+
+      - name: Run
+        run: |
+          set -euo pipefail
+          run_ref="run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          reason="$REASON [$run_ref]"
+          args=()
+          case "$COMMAND" in
+            preflight|status) args=(telegram "$COMMAND") ;;
+            flags|queue) args=("$COMMAND") ;;
+            flag) args=(flag "${ARG%%=*}" "${ARG##*=}" --reason "$reason") ;;
+            role) IFS=: read -r user role state <<<"$ARG"; args=(role "$user" "$role" "$state" --owner-telegram-id "$OWNER_TELEGRAM_ID" --reason "$reason") ;;
+            bootstrap-owner|erase-user) args=("$COMMAND" --telegram-id "$TELEGRAM_ID" --reason "$reason") ;;
+            user) args=(user --telegram-id "$TELEGRAM_ID") ;;
+            webhook-set|webhook-remove)
+              args=(telegram "$COMMAND" --confirm "$CONFIRM_BOT" --release-authorization "$RELEASE_AUTHORIZATION [$run_ref]")
+              if [ "$DROP_PENDING" = true ]; then args+=(--drop-pending-updates); fi ;;
+          esac
+          set +e
+          node apps/product/dist/admin.js "${args[@]}"
+          code=$?
+          set -e
+          echo "exit code $code (0 done, 1 error, 2 usage, 3 refused or a failed check)"
+          exit "$code"
