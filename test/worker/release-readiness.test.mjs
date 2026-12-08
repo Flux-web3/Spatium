@@ -157,9 +157,15 @@ test("[R08] the real repository state fails closed on every gate with the open o
   for (const code of ["mapping_evidence_unavailable", "feed_evidence_unavailable", "coverage_evidence_unavailable", "oos_evaluations_unavailable", "backup_evidence_unavailable", "schema_unverified"]) assert.ok(c.has(code), code);
   // Every blocker names the evidence that would clear it and links an issue.
   assert.ok(r.blockers.every(b => b.evidenceNeeded.length > 0 && b.issues.length > 0));
-  // Stage 10 product work is specified, not implemented.
-  assert.equal(gate(r, "product_implementation").implementation.state, "specified");
-  assert.equal(gate(r, "security_and_entitlements").implementation.state, "specified");
+  // Stage 10: product and security components declare existing modules and tests ("tested" means the declared
+  // test files exist, not that acceptance thresholds are met); the gates stay blocked on owner approval and review.
+  assert.equal(gate(r, "product_implementation").implementation.state, "tested");
+  assert.equal(gate(r, "security_and_entitlements").implementation.state, "tested");
+  for (const id of ["product_implementation", "security_and_entitlements"]) assert.equal(gate(r, id).state, "blocked", id);
+  // Monitoring has a health endpoint and delivery status but no alert rules or drills (AC-OPS-02): implemented, not tested.
+  assert.equal(gate(r, "operational_durability").implementation.state, "implemented");
+  assert.ok(r.blockers.some(b => b.code === "component_not_implemented" && b.scope === "operations.monitoring"));
+  assert.ok(!r.blockers.some(b => b.code === "component_files_missing"));
   // Perpetual cost items are evaluated separately from spot.
   assert.ok(r.blockers.some(b => b.code === "cost_evidence_not_approved" && b.scope.includes(":linear_perpetual:funding_history")));
 });

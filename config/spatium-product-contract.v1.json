@@ -1887,8 +1887,16 @@
       "surface": "backend",
       "title": "Users and Telegram identity mapping (one Telegram user id -> one SPATIUM user)",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/service.ts",
+        "packages/product/src/store.ts",
+        "db/migrations/013_spatium_product.up.sql"
+      ],
+      "tests": [
+        "test/product/init-data.test.mjs",
+        "test/integration/product.integration.mjs",
+        "test/postgres/smoke_013.sql"
+      ],
       "acceptance": [
         "AC-AUTH-04"
       ]
@@ -1898,8 +1906,14 @@
       "surface": "security",
       "title": "Server-side raw initData HMAC-SHA256 validation, freshness and replay window",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/init-data.ts",
+        "packages/product/src/service.ts"
+      ],
+      "tests": [
+        "test/product/init-data.test.mjs",
+        "test/integration/product.integration.mjs"
+      ],
       "acceptance": [
         "AC-AUTH-01",
         "AC-AUTH-02",
@@ -1911,8 +1925,15 @@
       "surface": "security",
       "title": "Opaque hashed sessions: idle/absolute expiry, revocation on suspension",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/service.ts",
+        "packages/product/src/store.ts",
+        "db/migrations/013_spatium_product.up.sql"
+      ],
+      "tests": [
+        "test/integration/product.integration.mjs",
+        "test/postgres/smoke_013.sql"
+      ],
       "acceptance": [
         "AC-AUTH-05",
         "AC-AUTH-06"
@@ -1923,8 +1944,15 @@
       "surface": "security",
       "title": "Telegram webhook ingress: secret-token check, update_id idempotency, body limits",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/product/src/server.ts",
+        "packages/product/src/bot.ts",
+        "packages/product/src/store.ts"
+      ],
+      "tests": [
+        "test/integration/product.integration.mjs",
+        "test/product/bot-notifications-validation.test.mjs"
+      ],
       "acceptance": [
         "AC-BOT-01"
       ]
@@ -1934,8 +1962,15 @@
       "surface": "security",
       "title": "Per-user and per-IP rate limits for auth, read, write, admin and webhook classes",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/rate-limit.ts",
+        "apps/product/src/server.ts"
+      ],
+      "tests": [
+        "test/product/bot-notifications-validation.test.mjs",
+        "test/integration/product.integration.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-SEC-02"
       ]
@@ -1945,8 +1980,17 @@
       "surface": "security",
       "title": "CSP for the Mini App, security headers, secret handling and redaction",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/product/src/server.ts",
+        "apps/product/src/config.ts",
+        "apps/miniapp/static/index.html",
+        "apps/miniapp/scripts/assemble.mjs"
+      ],
+      "tests": [
+        "test/integration/product.integration.mjs",
+        "test/miniapp/miniapp.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-SEC-01",
         "AC-SEC-03"
@@ -1957,8 +2001,14 @@
       "surface": "entitlements",
       "title": "Fail-closed feature evaluator: flags, status, role, tier, grant/subscription validity and data gates",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/access.ts",
+        "packages/product/src/service.ts"
+      ],
+      "tests": [
+        "test/product/access-commercial-payments.test.mjs",
+        "test/integration/product.integration.mjs"
+      ],
       "acceptance": [
         "AC-ACC-01",
         "AC-ACC-02"
@@ -1969,8 +2019,17 @@
       "surface": "entitlements",
       "title": "Subscription state machine, time-limited trial grants, one-route offer eligibility, expiry/renewal, admin grants, suspension and revocation",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/access.ts",
+        "packages/product/src/commercial.ts",
+        "packages/product/src/service.ts",
+        "db/migrations/013_spatium_product.up.sql"
+      ],
+      "tests": [
+        "test/product/access-commercial-payments.test.mjs",
+        "test/integration/product.integration.mjs",
+        "test/postgres/smoke_013.sql"
+      ],
       "acceptance": [
         "AC-ACC-03",
         "AC-ACC-04",
@@ -1985,8 +2044,16 @@
       "surface": "payments",
       "title": "Payment-provider interface, order/charge idempotency and audit; test provider",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/payments.ts",
+        "packages/product/src/store.ts",
+        "db/migrations/013_spatium_product.up.sql"
+      ],
+      "tests": [
+        "test/product/access-commercial-payments.test.mjs",
+        "test/integration/product.integration.mjs",
+        "test/postgres/smoke_013.sql"
+      ],
       "acceptance": [
         "AC-PAY-01",
         "AC-PAY-02"
@@ -1997,8 +2064,16 @@
       "surface": "payments",
       "title": "Telegram Stars provider (XTR invoices, pre-checkout, successful/refunded payment, renewal) — disabled by default",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/payments.ts",
+        "packages/product/src/commercial.ts",
+        "packages/product/src/bot.ts"
+      ],
+      "tests": [
+        "test/product/access-commercial-payments.test.mjs",
+        "test/integration/product.integration.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-PAY-03",
         "AC-PAY-04",
@@ -2012,8 +2087,18 @@
       "surface": "backend",
       "title": "Mini App read API over the shared publication/read models",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/product/src/server.ts",
+        "packages/product/src/service.ts",
+        "packages/product/src/data.ts",
+        "packages/product/src/views.ts",
+        "packages/product/src/validation.ts"
+      ],
+      "tests": [
+        "test/integration/product.integration.mjs",
+        "test/product/bot-notifications-validation.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-API-01",
         "AC-API-02",
@@ -2025,8 +2110,17 @@
       "surface": "backend",
       "title": "Watchlists and preferences (user-scoped writes only)",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/service.ts",
+        "packages/product/src/store.ts",
+        "packages/product/src/validation.ts",
+        "db/migrations/013_spatium_product.up.sql"
+      ],
+      "tests": [
+        "test/integration/product.integration.mjs",
+        "test/product/bot-notifications-validation.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-API-03"
       ]
@@ -2036,8 +2130,15 @@
       "surface": "backend",
       "title": "Append-only audit trail for auth, access, admin and payment events",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/store.ts",
+        "packages/product/src/service.ts",
+        "db/migrations/013_spatium_product.up.sql"
+      ],
+      "tests": [
+        "test/integration/product.integration.mjs",
+        "test/postgres/smoke_013.sql"
+      ],
       "acceptance": [
         "AC-SEC-04"
       ]
@@ -2047,8 +2148,15 @@
       "surface": "backend",
       "title": "Admin capabilities: search, grants, suspension, revocation, audit and delivery views",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/product/src/admin.ts",
+        "packages/product/src/service.ts",
+        "packages/product/src/store.ts"
+      ],
+      "tests": [
+        "test/integration/product.integration.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-ACC-05"
       ]
@@ -2058,8 +2166,15 @@
       "surface": "bot",
       "title": "Update processing: commands, callback queries, payments updates; exactly-once effects",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/bot.ts",
+        "apps/product/src/bot-api.ts",
+        "apps/product/src/workers.ts"
+      ],
+      "tests": [
+        "test/product/bot-notifications-validation.test.mjs",
+        "test/integration/product.integration.mjs"
+      ],
       "acceptance": [
         "AC-BOT-01",
         "AC-BOT-02"
@@ -2070,8 +2185,14 @@
       "surface": "bot",
       "title": "/start onboarding, disclaimer consent, deep-link payloads and account creation",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/bot.ts",
+        "packages/product/src/service.ts"
+      ],
+      "tests": [
+        "test/product/bot-notifications-validation.test.mjs",
+        "test/integration/product.integration.mjs"
+      ],
       "acceptance": [
         "AC-BOT-03"
       ]
@@ -2081,8 +2202,14 @@
       "surface": "bot",
       "title": "Command set backed by the shared services (no duplicated business logic)",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/bot.ts",
+        "packages/product/src/views.ts"
+      ],
+      "tests": [
+        "test/product/bot-notifications-validation.test.mjs",
+        "test/integration/product.integration.mjs"
+      ],
       "acceptance": [
         "AC-BOT-04"
       ]
@@ -2092,8 +2219,15 @@
       "surface": "bot",
       "title": "Per-user lifecycle and report alerts through the transactional outbox with preference checks",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/notifications.ts",
+        "apps/product/src/workers.ts",
+        "packages/product/src/store.ts"
+      ],
+      "tests": [
+        "test/product/bot-notifications-validation.test.mjs",
+        "test/integration/product.integration.mjs"
+      ],
       "acceptance": [
         "AC-NOT-01",
         "AC-NOT-02",
@@ -2105,8 +2239,16 @@
       "surface": "bot",
       "title": "Menu button, main Mini App and startapp deep links into specific screens",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/bot.ts",
+        "apps/miniapp/src/router.ts",
+        "apps/miniapp/src/telegram.ts"
+      ],
+      "tests": [
+        "test/product/bot-notifications-validation.test.mjs",
+        "test/miniapp/miniapp.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-BOT-05"
       ]
@@ -2116,8 +2258,21 @@
       "surface": "miniapp",
       "title": "App shell: Telegram SDK, theme params, safe areas, viewport, routing, BackButton, state components",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/miniapp/src/main.ts",
+        "apps/miniapp/src/shell.ts",
+        "apps/miniapp/src/app.ts",
+        "apps/miniapp/src/router.ts",
+        "apps/miniapp/src/telegram.ts",
+        "apps/miniapp/src/api.ts",
+        "apps/miniapp/src/vdom.ts",
+        "apps/miniapp/src/icons.ts",
+        "apps/miniapp/static/styles.css"
+      ],
+      "tests": [
+        "test/miniapp/miniapp.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-UI-01",
         "AC-UI-02",
@@ -2129,8 +2284,14 @@
       "surface": "miniapp",
       "title": "Home dashboard and market overview",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/miniapp/src/screens-core.ts",
+        "apps/miniapp/src/format.ts"
+      ],
+      "tests": [
+        "test/miniapp/miniapp.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-UI-04"
       ]
@@ -2140,8 +2301,13 @@
       "surface": "miniapp",
       "title": "Signal explorer, signal detail and lifecycle monitoring",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/miniapp/src/screens-core.ts"
+      ],
+      "tests": [
+        "test/miniapp/miniapp.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-UI-04",
         "AC-DATA-01"
@@ -2152,8 +2318,14 @@
       "surface": "miniapp",
       "title": "Performance analytics, charts, breakdowns and period reports",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/miniapp/src/screens-core.ts",
+        "packages/product/src/views.ts"
+      ],
+      "tests": [
+        "test/miniapp/miniapp.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-UI-04",
         "AC-DATA-02"
@@ -2164,8 +2336,13 @@
       "surface": "miniapp",
       "title": "Watchlists, settings, profile and access/subscription information",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/miniapp/src/screens-account.ts"
+      ],
+      "tests": [
+        "test/miniapp/miniapp.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-UI-04"
       ]
@@ -2175,8 +2352,14 @@
       "surface": "miniapp",
       "title": "Role-gated admin screens",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "apps/miniapp/src/screens-admin.ts",
+        "apps/product/src/admin.ts"
+      ],
+      "tests": [
+        "test/miniapp/miniapp.test.mjs",
+        "test/e2e/miniapp.e2e.mjs"
+      ],
       "acceptance": [
         "AC-ACC-05"
       ]
@@ -2186,7 +2369,10 @@
       "surface": "operations",
       "title": "Product API and bot metrics, health, alerting and runbooks",
       "stage": 10,
-      "modules": [],
+      "modules": [
+        "apps/product/src/server.ts",
+        "apps/product/src/admin.ts"
+      ],
       "tests": [],
       "acceptance": [
         "AC-OPS-01",
@@ -2198,8 +2384,15 @@
       "surface": "operations",
       "title": "Telegram send pacing (1/s per chat, ~30/s global), 429 retry_after handling, dead letters",
       "stage": 10,
-      "modules": [],
-      "tests": [],
+      "modules": [
+        "packages/product/src/notifications.ts",
+        "apps/product/src/workers.ts",
+        "apps/product/src/bot-api.ts"
+      ],
+      "tests": [
+        "test/product/bot-notifications-validation.test.mjs",
+        "test/integration/product.integration.mjs"
+      ],
       "acceptance": [
         "AC-NOT-02",
         "AC-NOT-04"
