@@ -82,8 +82,10 @@ CREATE TABLE vie_app.payment_orders (
   CHECK (state <> 'refunded' OR refunded_at IS NOT NULL)
 );
 CREATE INDEX payment_orders_user_idx ON vie_app.payment_orders (user_id, created_at DESC);
--- One discounted first month per user, ever (AC-COM-02).
-CREATE UNIQUE INDEX payment_orders_one_first_month_paid ON vie_app.payment_orders (user_id) WHERE kind = 'first_month_offer' AND state IN ('paid', 'refunded');
+-- At most one fulfilled discounted first month per user (AC-COM-02). "Once ever" is also held by
+-- commercial_state.first_monthly_purchased, which cannot be reset; a duplicate charge that was never
+-- fulfilled is flagged and then refunded, so refunded orders are not counted here.
+CREATE UNIQUE INDEX payment_orders_one_first_month_paid ON vie_app.payment_orders (user_id) WHERE kind = 'first_month_offer' AND state = 'paid';
 
 CREATE TABLE vie_app.entitlement_grants (
   grant_id TEXT PRIMARY KEY CHECK (grant_id ~ '^gr_[0-9a-f]{24}$'),

@@ -416,6 +416,7 @@ export class ProductService {
       const h = await this.store.commercial(u.userId, q, true);
       const quote: InvoiceQuote | { ok: false; reason: string } = req.offer === "first_month" ? firstMonthOffer(this.terms, h, { nowMs, flags }) : planInvoice(this.terms, req.planId, { nowMs, flags });
       if (!quote.ok) return quote;
+      if (req.offer === "first_month") await this.store.supersedePendingOffers(u.userId, q, nowMs);
       const order = orderFromQuote(quote, { userId: u.userId, telegramUserId: u.telegram!.telegramUserId, nowMs, provider: this.payments!.id });
       await this.store.insertOrder(order, quote.entitlement, q);
       await this.store.paymentEvent({ orderId: order.orderId, kind: "invoice_created", chargeId: null, amountStars: order.amountStars, detail: { planId: order.planId, kind: order.kind } }, q, nowMs);
@@ -435,7 +436,11 @@ export class ProductService {
     const flags = await this.flags();
     const paymentsOn = flags.has("product.enabled") && flags.has("payments.enabled") && this.terms.status === "authorized";
     const order = /^ord_[0-9a-f]{32}$/u.test(q.invoicePayload) ? await this.store.order(q.invoicePayload) : null;
-    const decision = decidePreCheckout(q, order, nowMs, paymentsOn);
+    let decision = decidePreCheckout(q, order, nowMs, paymentsOn);
+    // The introductory offer is once per user: re-check at pre-checkout so a second open invoice cannot be paid.
+    if (decision.ok && order !== null && order.kind === "first_month_offer" && offerUsed(await this.store.commercial(order.userId, this.store.db, false))) {
+      decision = { ok: false, reason: "offer_already_used", message: "This introductory offer has already been used." };
+    }
     await this.store.paymentEvent({ orderId: order?.orderId ?? null, kind: decision.ok ? "pre_checkout_approved" : "pre_checkout_declined", chargeId: null, amountStars: q.totalAmount, detail: decision.ok ? {} : { reason: decision.reason } }, this.store.db, nowMs);
     if (this.payments !== null) await this.payments.answerPreCheckout(q.id, decision);
     return { ok: decision.ok, reason: decision.ok ? null : decision.reason };
@@ -446,16 +451,24 @@ export class ProductService {
     const nowMs = this.now();
     const r = await this.store.tx(async q => {
       const already = await this.store.orderIdByCharge(p.telegramPaymentChargeId, q);
-      if (already !== null) return { granted: false, reason: "duplicate_charge", grantId: null, notify: null };
+      if (already !== null) return { granted: false, reason: "duplicate_charge", grantId: null, notify: null, refund: null };
       const order = /^ord_[0-9a-f]{32}$/u.test(p.invoicePayload) ? await this.store.order(p.invoicePayload, q, true) : null;
       const m = matchPayment(p, order);
       if (!m.ok) {
-        if (order !== null && order.state === "pending_payment") await this.store.setOrderState(order.orderId, "flagged", q, nowMs);
+        // Telegram has taken the Stars: keep the charge on the order (if it has none yet) so an operator can refund it.
+        if (order !== null && order.chargeId === null && order.state !== "paid" && order.state !== "refunded") await this.store.setOrderState(order.orderId, "flagged", q, nowMs, p.telegramPaymentChargeId);
         await this.store.paymentEvent({ orderId: order?.orderId ?? null, kind: "flagged", chargeId: p.telegramPaymentChargeId, amountStars: p.totalAmount, detail: { reason: m.reason, currency: p.currency } }, q, nowMs);
         await this.store.audit({ actorKind: "telegram", actorId: order?.userId ?? null, action: "payment.flagged", entity: "order", entityId: order?.orderId ?? null, requestId: null, detail: { reason: m.reason } }, q, nowMs);
-        return { granted: false, reason: m.reason, grantId: null, notify: null };
+        return { granted: false, reason: m.reason, grantId: null, notify: null, refund: null };
       }
       const o = order!;
+      if (o.kind === "first_month_offer" && offerUsed(await this.store.commercial(o.userId, q, true))) {
+        // Two introductory invoices both passed pre-checkout: grant nothing and refund the second charge.
+        await this.store.setOrderState(o.orderId, "flagged", q, nowMs, p.telegramPaymentChargeId);
+        await this.store.paymentEvent({ orderId: o.orderId, kind: "flagged", chargeId: p.telegramPaymentChargeId, amountStars: p.totalAmount, detail: { reason: "offer_already_used" } }, q, nowMs);
+        await this.store.audit({ actorKind: "telegram", actorId: o.userId, action: "payment.flagged", entity: "order", entityId: o.orderId, requestId: null, detail: { reason: "offer_already_used" } }, q, nowMs);
+        return { granted: false, reason: "offer_already_used", grantId: null, notify: null, refund: { telegramUserId: o.telegramUserId, orderId: o.orderId } };
+      }
       await this.store.setOrderState(o.orderId, "paid", q, nowMs, p.telegramPaymentChargeId);
       await this.store.paymentEvent({ orderId: o.orderId, kind: "paid", chargeId: p.telegramPaymentChargeId, amountStars: p.totalAmount }, q, nowMs);
       // Entitlement starts at the later of now and the end of the user's current paid access, so no purchased time is lost.
@@ -467,8 +480,9 @@ export class ProductService {
       await this.store.saveCommercial(o.userId, { ...h, firstMonthlyPurchased: h.firstMonthlyPurchased || o.kind === "first_month_offer", paidSubscriptions: h.paidSubscriptions + 1,
         trial: h.trial.state === "eligible" ? { ...h.trial, state: "ineligible" } : h.trial }, q, nowMs);
       await this.store.audit({ actorKind: "telegram", actorId: o.userId, action: "payment.received", entity: "grant", entityId: grantId, requestId: null, detail: { orderId: o.orderId, amountStars: o.amountStars, endsAt: new Date(end).toISOString() } }, q, nowMs);
-      return { granted: true, reason: null, grantId, notify: { userId: o.userId, orderId: o.orderId, amount: o.amountStars, planId: o.planId, kind: o.kind, end } };
+      return { granted: true, reason: null, grantId, notify: { userId: o.userId, orderId: o.orderId, amount: o.amountStars, planId: o.planId, kind: o.kind, end }, refund: null };
     });
+    if (r.refund !== null) await this.autoRefund(r.refund.telegramUserId, r.refund.orderId, p.telegramPaymentChargeId);
     if (r.notify !== null) {
       await this.notifyUser(r.notify.userId, { event: "payment.received", chargeId: p.telegramPaymentChargeId, amountStars: r.notify.amount, orderId: r.notify.orderId, description: r.notify.kind === "first_month_offer" ? "your introductory first month" : PLAN_LABELS[r.notify.planId] ?? r.notify.planId });
       await this.notifyUser(r.notify.userId, { event: "access.granted", grantId: r.grantId!, state: "active", endsAt: new Date(r.notify.end).toISOString(), tier: "pro" });
@@ -477,7 +491,19 @@ export class ProductService {
   }
 
   /** Record a refund (from a refunded_payment update or an operator refund): order refunded, purchase grant revoked, audited. */
-  public async refundRecorded(chargeId: string, source: "telegram" | "operator_cli", actor: string | null): Promise<{ readonly ok: boolean; readonly reason: string | null }> {
+  /** Best-effort refund of a charge that must not be fulfilled; on failure the order stays flagged for an operator refund. */
+  private async autoRefund(telegramUserId: string, orderId: string, chargeId: string): Promise<void> {
+    if (this.payments === null) return;
+    try {
+      await this.payments.refund(telegramUserId, chargeId);
+    } catch {
+      await this.store.audit({ actorKind: "system", actorId: null, action: "payment.refund_failed", entity: "order", entityId: orderId, requestId: null, detail: { reason: "offer_already_used" } }, this.store.db, this.now());
+      return;
+    }
+    await this.refundRecorded(chargeId, "system", null);
+  }
+
+  public async refundRecorded(chargeId: string, source: "telegram" | "operator_cli" | "system", actor: string | null): Promise<{ readonly ok: boolean; readonly reason: string | null }> {
     const nowMs = this.now();
     const r = await this.store.tx(async q => {
       const orderId = await this.store.orderIdByCharge(chargeId, q);
@@ -498,7 +524,7 @@ export class ProductService {
   /** Operator refund: Telegram refunds the Stars first, then the refund is recorded. */
   public async refundOrder(orderId: string, actor: string): Promise<{ readonly ok: boolean; readonly reason: string | null }> {
     const o = await this.store.order(orderId);
-    if (o === null || o.chargeId === null || o.state !== "paid") return { ok: false, reason: "order_not_refundable" };
+    if (o === null || o.chargeId === null || (o.state !== "paid" && o.state !== "flagged")) return { ok: false, reason: "order_not_refundable" };
     if (this.payments === null) return { ok: false, reason: "no_payment_provider" };
     await this.payments.refund(o.telegramUserId, o.chargeId);
     return this.refundRecorded(o.chargeId, "operator_cli", actor);
@@ -826,6 +852,11 @@ function tgUser(f: TgFrom): { telegramUserId: string; firstName: string; lastNam
 }
 
 /** Request ids for logs and error bodies. */
+/** The introductory first month is once per user and only before any paid purchase (same rule as firstMonthOffer). */
+function offerUsed(h: CommercialHistory): boolean {
+  return h.firstMonthlyPurchased || h.paidSubscriptions > 0;
+}
+
 export function newRequestId(): string {
   return "req_" + randomBytes(8).toString("hex");
 }

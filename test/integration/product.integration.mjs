@@ -196,6 +196,38 @@ test("[PI04] AC-COM-01..04, AC-PAY-04: no-trial route buys 1,500 first month exa
   assert.equal(gq.starts_at.getTime(), g.ends_at.getTime());
 });
 
+test("[PI04b] AC-COM-02: two open introductory invoices cannot both be fulfilled; a duplicate charge is refunded, never granted", async () => {
+  const { service, payments } = await fresh();
+  const u = await consented(service, 7051);
+  await service.waiveTrial(u.user);
+  const a = await service.createInvoice(u.user, { planId: "monthly", offer: "first_month" });
+  assert.deepEqual(await service.preCheckout({ id: "qa", fromTelegramUserId: "7051", currency: "XTR", totalAmount: 1500, invoicePayload: a.orderId }), { ok: true, reason: null });
+  // A second invoice supersedes the first: the first can no longer pass pre-checkout
+  const b = await service.createInvoice(u.user, { planId: "monthly", offer: "first_month" });
+  assert.equal((await service.store.order(a.orderId)).state, "expired");
+  assert.deepEqual(await service.preCheckout({ id: "qa2", fromTelegramUserId: "7051", currency: "XTR", totalAmount: 1500, invoicePayload: a.orderId }), { ok: false, reason: "order_not_pending" });
+  assert.deepEqual(await service.preCheckout({ id: "qb", fromTelegramUserId: "7051", currency: "XTR", totalAmount: 1500, invoicePayload: b.orderId }), { ok: true, reason: null });
+  // Race: the first invoice had already passed pre-checkout, so Telegram completes it; it is honoured
+  assert.equal((await service.handleUpdate(pay({ tg: 7051, amountStars: 1500, orderId: a.orderId, charge: "ch_a" }))).outcome, "payment_granted");
+  // The second invoice is now declined at pre-checkout ...
+  assert.deepEqual(await service.preCheckout({ id: "qb2", fromTelegramUserId: "7051", currency: "XTR", totalAmount: 1500, invoicePayload: b.orderId }), { ok: false, reason: "offer_already_used" });
+  // ... and if it was still charged, nothing is granted and the charge is refunded automatically
+  const dup = await service.handleUpdate(pay({ tg: 7051, amountStars: 1500, orderId: b.orderId, charge: "ch_b" }));
+  assert.equal(dup.outcome, "payment_not_granted:offer_already_used");
+  assert.deepEqual(payments.calls.filter(c => c.op === "refundStarPayment").map(c => c.args), [["7051", "ch_b"]]);
+  assert.equal((await service.store.order(b.orderId)).state, "refunded");
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.entitlement_grants WHERE user_id = $1 AND kind = 'purchase' AND revoked_at IS NULL", [u.user.userId]), 1);
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.audit_log WHERE action = 'payment.refunded' AND entity_id = $1 AND actor_kind = 'system'", [b.orderId]), 1);
+  // A flagged (mismatched) charge keeps its charge id and can be refunded by an operator
+  const q = await service.createInvoice(await service.store.loadUser(u.user.userId), { planId: "quarterly", offer: null });
+  await service.handleUpdate(pay({ tg: 7051, amountStars: 1, orderId: q.orderId, charge: "ch_q_bad" }));
+  const flagged = await service.store.order(q.orderId);
+  assert.equal(flagged.state, "flagged");
+  assert.equal(flagged.chargeId, "ch_q_bad");
+  assert.deepEqual(await service.refundOrder(q.orderId, "operator-test"), { ok: true, reason: null });
+  assert.equal((await service.store.order(q.orderId)).state, "refunded");
+});
+
 test("[PI05] AC-PAY-01: 1,000 replays of one successful_payment (concurrent and sequential) grant exactly once", async () => {
   const { service, store } = await fresh();
   const u = await consented(service, 7101);

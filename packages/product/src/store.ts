@@ -220,7 +220,7 @@ export class PostgresProductStore {
 
   public async setOrderState(orderId: string, state: OrderState, q: Queryable, nowMs: number, chargeId?: string): Promise<void> {
     await q.query(`UPDATE vie_app.payment_orders SET state = $2,
-                     paid_at = CASE WHEN $2 = 'paid' THEN $3 ELSE paid_at END,
+                     paid_at = CASE WHEN $2 = 'paid' THEN $3 WHEN $4::text IS NOT NULL AND paid_at IS NULL THEN $3 ELSE paid_at END,
                      refunded_at = CASE WHEN $2 = 'refunded' THEN $3 ELSE refunded_at END,
                      telegram_payment_charge_id = COALESCE($4, telegram_payment_charge_id)
                    WHERE order_id = $1`, [orderId, state, d(nowMs), chargeId ?? null]);
@@ -229,6 +229,13 @@ export class PostgresProductStore {
   public async paymentEvent(e: { readonly orderId: string | null; readonly kind: string; readonly chargeId: string | null; readonly amountStars: number | null; readonly detail?: Record<string, unknown> }, q: Queryable, nowMs: number): Promise<void> {
     await q.query("INSERT INTO vie_app.payment_events (order_id, kind, telegram_payment_charge_id, amount_stars, detail, at) VALUES ($1, $2, $3, $4, $5::jsonb, $6)",
       [e.orderId, e.kind, e.chargeId, e.amountStars, JSON.stringify(e.detail ?? {}), d(nowMs)]);
+  }
+
+  /** A new introductory invoice supersedes the user's earlier unpaid ones, so at most one can pass pre-checkout. */
+  public async supersedePendingOffers(userId: string, q: Queryable, nowMs: number): Promise<number> {
+    const rows = (await q.query<{ order_id: string }>("UPDATE vie_app.payment_orders SET state = 'expired' WHERE user_id = $1 AND kind = 'first_month_offer' AND state = 'pending_payment' RETURNING order_id", [userId])).rows;
+    for (const r of rows) await this.paymentEvent({ orderId: r.order_id, kind: "expired", chargeId: null, amountStars: null, detail: { reason: "superseded" } }, q, nowMs);
+    return rows.length;
   }
 
   public async expireStaleOrders(nowMs: number): Promise<number> {
