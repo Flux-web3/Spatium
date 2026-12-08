@@ -18,9 +18,12 @@ CREATE TABLE vie_app.users (
   language_code TEXT CHECK (language_code IS NULL OR char_length(language_code) <= 16),
   consent_version TEXT,
   consented_at TIMESTAMPTZ,
+  -- Set by the operator erasure command: personal display data has been removed and the account stays suspended.
+  erased_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CHECK ((consent_version IS NULL) = (consented_at IS NULL))
+  CHECK ((consent_version IS NULL) = (consented_at IS NULL)),
+  CHECK (erased_at IS NULL OR status = 'suspended')
 );
 
 -- One Telegram user id maps to exactly one SPATIUM user (AC-AUTH-04).
@@ -284,7 +287,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_product_app') THEN
     GRANT USAGE ON SCHEMA vie_app TO vie_product_app;
     GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA vie_app TO vie_product_app;
-    GRANT DELETE ON vie_app.sessions, vie_app.watchlists, vie_app.telegram_updates, vie_app.user_roles TO vie_product_app;
+    GRANT DELETE ON vie_app.sessions, vie_app.watchlists, vie_app.telegram_updates, vie_app.user_roles, vie_app.bot_messages TO vie_product_app;
     REVOKE UPDATE ON vie_app.audit_log, vie_app.payment_events FROM vie_product_app;
     GRANT USAGE ON ALL SEQUENCES IN SCHEMA vie_app TO vie_product_app;
     GRANT USAGE ON SCHEMA vie_pub TO vie_product_app;

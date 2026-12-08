@@ -2,6 +2,7 @@ import type { ProductType, Venue } from "@vie-mavi/domain";
 import { asNonNegativeDecimalString } from "@vie-mavi/domain";
 import {
   applyMigrations,
+  ensureProductLoginRole,
   loadMigrationFiles,
   RegistryRepository,
   validateSchema,
@@ -148,6 +149,16 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
   switch (command) {
     case "migrate": {
       print(await applyMigrations(db, await loadMigrationFiles(migrationsDirectory())));
+      return;
+    }
+    case "product:login-role": {
+      // Creates or re-keys the SPATIUM product runtime login role (member of vie_product_app) from
+      // SPATIUM_PRODUCT_DB_USER and SPATIUM_PRODUCT_DB_PASSWORD(_FILE). Only a SCRAM verifier is sent.
+      const role = process.env.SPATIUM_PRODUCT_DB_USER ?? "";
+      const file = process.env.SPATIUM_PRODUCT_DB_PASSWORD_FILE;
+      const password = (file !== undefined && file !== "" ? readFileSync(file, "utf8") : process.env.SPATIUM_PRODUCT_DB_PASSWORD ?? "").trim();
+      if (role === "" || password === "") throw new Error("SPATIUM_PRODUCT_DB_USER and SPATIUM_PRODUCT_DB_PASSWORD(_FILE) are required.");
+      print(await ensureProductLoginRole(db, role, password));
       return;
     }
     case "schema-status": {

@@ -43,7 +43,16 @@ Branch `feat/vie-009-spatium-product`; **implemented and tested locally and in C
 - server-side `initData` validation (HMAC + freshness; `initDataUnsafe` never used), hashed sessions, step-up for admin mutations, default-deny contract router, rate limits, append-only audit and payment events;
 - Telegram Stars one-time invoices (quarterly 7,500; introductory 2,250/1,500 first month) enabled by owner instruction; the 3,000 monthly recurring subscription is refused in code; the annual 24,000 invoice is withheld (unverified).
 
-Evidence: product units 32/32, Mini App components 12/12, PostgreSQL 17 product integration 17/17 (including 1,000 payment replays → one grant and the duplicate-offer race), migration 013 direct-SQL smoke, browser E2E 8/8 (real Chromium against the real server). Release readiness stays **NOT_READY**. Blockers: [VIE-009 §9](VIE-009-SPATIUM-PRODUCT.md#9-outstanding-blockers-and-evidence-gaps).
+Production hardening (2026-12-08):
+- Supabase production database (`spatium-prod`), with migrations, the login role and the daily encrypted backup with a restore test run from GitHub Actions; verify-full TLS with the pinned Supabase CA.
+- Render blueprint with one instance.
+- Release locks: payments are off until a commercial release is authorized, and publication is off until rights are approved.
+- Only production-mode (exchange) publications are displayed.
+- Retention and `erase-user`; runtime role guard; singleton lock; trusted-proxy hops; `/myid`, `bootstrap-owner` and the webhook CLI.
+
+**Not yet deployed:** owner steps are in [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md).
+
+Evidence: product units 32/32, Mini App components 12/12, PostgreSQL 17 product integration 17/17 (including 1,000 payment replays → one grant and the duplicate-offer race), migration 013 direct-SQL smoke, browser E2E 8/8 (real Chromium against the real server). Release readiness stays **NOT_READY**. Blockers: [VIE-009 §9](VIE-009-SPATIUM-PRODUCT.md#9-outstanding-blockers-and-evidence-gaps). Production hardening adds runtime-config 5/5, release locks 2/2 and product integration 28/28 (PI17–PI27).
 
 ### Stage 9 — VIE-008 historical data qualification and research validation (merged)
 

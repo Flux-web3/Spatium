@@ -11,11 +11,11 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { Database, PublicationRepository, applyMigrations, loadMigrationFiles } from "../../packages/persistence/dist/index.js";
+import { Database, PublicationRepository, applyMigrations, ensureProductLoginRole, loadMigrationFiles, scramSha256Verifier } from "../../packages/persistence/dist/index.js";
 import {
   CONSENT_VERSION, FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductService, SendPacer, loadProductContract, signInitDataForTest
 } from "../../packages/product/dist/index.js";
-import { createProductServer, deliver, processUpdates } from "../../apps/product/dist/index.js";
+import { BotApi, WEBHOOK_ALLOWED_UPDATES, createProductServer, deliver, holdSingleton, processUpdates, runOperator, verifyRuntimeRole, webhookUrl } from "../../apps/product/dist/index.js";
 
 const url = process.env.VIE_TEST_DATABASE_URL;
 if (url === undefined || url === "") throw new Error("VIE_TEST_DATABASE_URL is required (see test/postgres/run-integration.sh).");
@@ -556,4 +556,419 @@ test("[PI16] product reads come from the current publication only and agree acro
   const market = await service.market(u.user);
   assert.equal(market.pricesAvailable, false);
   await assert.rejects(service.signal(u.user, "sg_" + "f".repeat(24)), e => e.status === 404);
+});
+
+// ---------------------------------------------------------------------------
+// Telegram test integration: /myid, owner bootstrap, role administration, webhook safeguards
+// ---------------------------------------------------------------------------
+const runtimeConfig = (environment = "telegram_test", over = {}) => ({
+  product: { ...CONFIG, environment, ...over }, databaseUrl: url, sslMode: "disable", host: "127.0.0.1", port: 0, webhookSecret: WEBHOOK_SECRET, staticDir: null,
+  loops: { updates: false, delivery: false, fanOut: false, sweep: false }, trustProxy: false
+});
+/** A recording fake of the Bot API: never contacts Telegram. */
+function fakeTelegram({ setWebhookError = null } = {}) {
+  const calls = [];
+  const state = { url: "", allowed_updates: undefined, pending_update_count: 3 };
+  const reply = result => ({ status: 200, json: async () => ({ ok: true, result }) });
+  const fetchImpl = async (u, init) => {
+    const method = u.slice(u.lastIndexOf("/") + 1);
+    const params = JSON.parse(init.body);
+    calls.push({ method, test: u.includes("/test/" + method), params });
+    if (method === "getMe") return reply({ id: 123456789, is_bot: true, first_name: "SPATIUM test", username: "spatium_fixture_bot", can_join_groups: false, has_main_web_app: true });
+    if (method === "getWebhookInfo") return reply({ url: state.url, has_custom_certificate: false, pending_update_count: state.pending_update_count, max_connections: 10, ...(state.allowed_updates ? { allowed_updates: state.allowed_updates } : {}) });
+    if (method === "setWebhook") {
+      if (setWebhookError !== null) return { status: 400, json: async () => ({ ok: false, error_code: 400, description: setWebhookError }) };
+      state.url = params.url; state.allowed_updates = params.allowed_updates; if (params.drop_pending_updates) state.pending_update_count = 0;
+      return reply(true);
+    }
+    if (method === "deleteWebhook") { state.url = ""; if (params.drop_pending_updates) state.pending_update_count = 0; return reply(true); }
+    return { status: 404, json: async () => ({ ok: false, description: "Not Found" }) };
+  };
+  return { calls, state, fetchImpl };
+}
+async function operatorRun(service, argv, { env = { SPATIUM_OPERATOR: "ops.fixture" }, config = runtimeConfig(), api = null } = {}) {
+  const out = [], err = [];
+  const code = await runOperator(argv, { env, config, service, api, out: t => out.push(t), err: t => err.push(t), now });
+  const text = out.join("");
+  return { code, text, json: text === "" ? null : JSON.parse(text), err: err.join("") };
+}
+const auditCount = (action, extra = "") => count("SELECT count(*)::text AS n FROM vie_app.audit_log WHERE action = $1" + extra, [action]);
+const privateMsg = (updateId, tgId, text, chat = { id: tgId, type: "private" }) => ({ update_id: updateId, message: { message_id: updateId, from: { id: tgId, first_name: "Private", last_name: "Person", username: "private_person_" + tgId, is_bot: false }, chat, text } });
+
+test("[PI17] /myid: private chats only, replies with the caller's numeric id and nothing else, works before the product is enabled, creates no account", async () => {
+  const { service } = await fresh({ flags: [] });
+  const r = await service.handleUpdate(privateMsg(501, 8101, "/myid"));
+  assert.equal(r.outcome, "myid");
+  const rows = (await db.query("SELECT chat_id::text AS chat, user_id, body FROM vie_app.bot_messages")).rows;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].chat, "8101", "the reply goes only to the caller's own private chat");
+  assert.equal(rows[0].user_id, null);
+  const text = rows[0].body.reply.text;
+  assert.equal(text, "Your Telegram user ID: 8101\n\nShare it only with the SPATIUM operator who is setting up your access.");
+  for (const leak of ["Private", "Person", "private_person", "@"]) assert.equal(text.includes(leak), false, "no name or username in the /myid reply: " + leak);
+  assert.deepEqual(rows[0].body.reply.buttons, []);
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.users"), 0, "/myid never registers anyone");
+  // Groups and channels: ignored, nothing is queued (an id must never be posted where others can read it).
+  for (const [i, chat] of [[502, { id: -100123, type: "supergroup" }], [503, { id: -4567, type: "group" }]]) {
+    const g = await service.handleUpdate(privateMsg(i, 8102, "/myid@spatium_fixture_bot", chat));
+    assert.equal(g.outcome, "ignored:non_private_chat");
+  }
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages"), 1);
+  // Another bot's /myid is not ours to answer.
+  assert.equal((await service.handleUpdate(privateMsg(504, 8101, "/myid@other_bot"))).outcome.startsWith("ignored"), true);
+});
+
+test("[PI18] owner bootstrap: needs SPATIUM_OPERATOR and a registered user, refuses unknown ids, is atomic under concurrency, refuses a second owner, and is audited; /start never grants owner", async () => {
+  const { service } = await fresh();
+  // Two users register through the bot; /start grants no role.
+  for (const [i, tg] of [[601, 8201], [602, 8202]]) assert.notEqual((await service.handleUpdate(privateMsg(i, tg, "/start"))).outcome, "ignored:non_private_chat");
+  const startParam = await service.handleUpdate(privateMsg(603, 8203, "/start owner"));
+  assert.ok(startParam.outcome);
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.user_roles"), 0, "/start (even with a start parameter) never grants a role");
+  const before = await signIn(service, 8203);
+  assert.deepEqual(before.user.roles.filter(r => r !== "user"), [], "Mini App sign-in grants no role");
+
+  // Unauthorized operator: nothing changes and nothing personal is printed.
+  for (const env of [{}, { SPATIUM_OPERATOR: "" }, { SPATIUM_OPERATOR: "x" }, { SPATIUM_OPERATOR: "bad name with spaces" }]) {
+    const r = await operatorRun(service, ["bootstrap-owner", "--telegram-id", "8201", "--reason", "fixture bootstrap"], { env });
+    assert.equal(r.code, 3); assert.equal(r.text, ""); assert.match(r.err, /SPATIUM_OPERATOR/u);
+    const lookup = await operatorRun(service, ["user", "--telegram-id", "8201"], { env });
+    assert.equal(lookup.code, 3); assert.equal(lookup.text, "");
+  }
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.audit_log WHERE action LIKE 'owner.%'"), 0);
+
+  // Usage errors.
+  assert.equal((await operatorRun(service, ["bootstrap-owner", "--telegram-id", "abc", "--reason", "fixture bootstrap"])).code, 2);
+  assert.equal((await operatorRun(service, ["bootstrap-owner", "--telegram-id", "0", "--reason", "fixture bootstrap"])).code, 2);
+  assert.equal((await operatorRun(service, ["bootstrap-owner", "--telegram-id", "8201"])).code, 2, "a reason is required");
+  assert.equal((await operatorRun(service, ["bootstrap-owner", "--telegram-id", "--reason", "x"])).code, 2);
+
+  // Unknown Telegram id: refused and audited.
+  const unknown = await operatorRun(service, ["bootstrap-owner", "--telegram-id", "8299", "--reason", "fixture bootstrap"]);
+  assert.equal(unknown.code, 3);
+  assert.equal(unknown.json.reason, "unknown_telegram_id");
+  assert.equal(await auditCount("owner.bootstrap_refused", " AND detail->>'reason' = 'unknown_telegram_id' AND actor_id = 'ops.fixture'"), 1);
+  const missing = await operatorRun(service, ["user", "--telegram-id", "8299"]);
+  assert.equal(missing.code, 3); assert.equal(missing.json.found, false);
+
+  // Suspended users cannot be bootstrapped.
+  const suspendedId = (await service.store.lookupByTelegram("8203")).userId;
+  await service.store.setUserStatus(suspendedId, "suspended", db, clock);
+  assert.equal((await operatorRun(service, ["bootstrap-owner", "--telegram-id", "8203", "--reason", "fixture bootstrap"])).json.reason, "user_not_active");
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.user_roles WHERE role = 'owner'"), 0);
+
+  // 24 concurrent attempts for two different users: exactly one owner, one success audit.
+  const attempts = await Promise.all(Array.from({ length: 24 }, (_, i) =>
+    operatorRun(service, ["bootstrap-owner", "--telegram-id", i % 2 === 0 ? "8201" : "8202", "--reason", "fixture concurrent bootstrap"], { env: { SPATIUM_OPERATOR: "ops-" + i } })));
+  assert.equal(attempts.filter(a => a.code === 0).length, 1, "exactly one bootstrap succeeds");
+  assert.ok(attempts.filter(a => a.code !== 0).every(a => a.code === 3 && a.json.reason === "owner_exists"));
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.user_roles WHERE role = 'owner'"), 1);
+  assert.equal(await auditCount("owner.bootstrapped"), 1);
+  assert.equal(await auditCount("owner.bootstrap_refused", " AND detail->>'reason' = 'owner_exists'"), 23);
+  const winner = attempts.find(a => a.code === 0).json;
+  const ownerTg = winner.telegramUserId, otherTg = ownerTg === "8201" ? "8202" : "8201";
+  const audit = (await db.query("SELECT actor_kind, actor_id, entity_id, detail FROM vie_app.audit_log WHERE action = 'owner.bootstrapped'")).rows[0];
+  assert.equal(audit.actor_kind, "operator_cli");
+  assert.equal(audit.entity_id, winner.userId);
+  assert.deepEqual(audit.detail, { role: "owner", reason: "fixture concurrent bootstrap" });
+  assert.match((await db.query("SELECT granted_by FROM vie_app.user_roles WHERE role = 'owner'")).rows[0].granted_by, /^bootstrap:ops-\d+$/u);
+
+  // A later duplicate is refused, even for the same user.
+  for (const tg of [ownerTg, otherTg]) {
+    const dup = await operatorRun(service, ["bootstrap-owner", "--telegram-id", tg, "--reason", "fixture second bootstrap"]);
+    assert.equal(dup.code, 3); assert.equal(dup.json.reason, "owner_exists");
+  }
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.user_roles WHERE role = 'owner'"), 1);
+
+  // Lookup by Telegram id (operator only) shows the owner role; the Mini App session sees it too.
+  const look = await operatorRun(service, ["user", "--telegram-id", ownerTg]);
+  assert.equal(look.code, 0);
+  assert.deepEqual(look.json.roles, ["user", "owner"]);
+  assert.deepEqual(look.json.recentOrders, []);
+  assert.equal(look.json.userId, winner.userId);
+  assert.ok((await signIn(service, Number(ownerTg))).user.roles.includes("owner"));
+  // /start again does not change roles.
+  await service.handleUpdate(privateMsg(604, Number(otherTg), "/start"));
+  assert.deepEqual((await service.store.lookupByTelegram(otherTg)).roles, ["user"]);
+});
+
+test("[PI19] role administration after bootstrap is owner-authorized and audited; the owner role cannot be granted or removed with role", async () => {
+  const { service } = await fresh();
+  for (const [i, tg] of [[701, 8301], [702, 8302], [703, 8303]]) await service.handleUpdate(privateMsg(i, tg, "/start"));
+  const id = async tg => (await service.store.lookupByTelegram(String(tg))).userId;
+  const [ownerId, staffId, otherId] = [await id(8301), await id(8302), await id(8303)];
+  // Before any owner exists nobody can authorize a role change.
+  const early = await operatorRun(service, ["role", staffId, "admin", "on", "--owner-telegram-id", "8301", "--reason", "fixture grant"]);
+  assert.equal(early.code, 3); assert.equal(early.json.reason, "owner_not_authorized");
+  assert.equal((await operatorRun(service, ["bootstrap-owner", "--telegram-id", "8301", "--reason", "fixture bootstrap"])).code, 0);
+
+  const ownerRole = await operatorRun(service, ["role", otherId, "owner", "on", "--owner-telegram-id", "8301", "--reason", "fixture owner grant"]);
+  assert.equal(ownerRole.code, 3); assert.match(ownerRole.err, /owner role/u);
+  assert.equal((await operatorRun(service, ["role", ownerId, "owner", "off", "--owner-telegram-id", "8301", "--reason", "fixture owner removal"])).code, 3);
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.user_roles WHERE role = 'owner'"), 1);
+
+  // A non-owner cannot authorize; refusal is audited and nothing changes.
+  const notOwner = await operatorRun(service, ["role", otherId, "admin", "on", "--owner-telegram-id", "8302", "--reason", "fixture self grant"]);
+  assert.equal(notOwner.code, 3); assert.equal(notOwner.json.reason, "owner_not_authorized");
+  assert.equal(await auditCount("role.change_refused"), 2);
+  // Missing operator: refused before anything is read.
+  assert.equal((await operatorRun(service, ["role", staffId, "admin", "on", "--owner-telegram-id", "8301", "--reason", "fixture grant"], { env: {} })).code, 3);
+  assert.equal((await operatorRun(service, ["role", "usr_" + "0".repeat(24), "admin", "on", "--owner-telegram-id", "8301", "--reason", "fixture grant"])).json.reason, "unknown_user");
+  assert.equal((await operatorRun(service, ["role", staffId, "admin", "on", "--reason", "fixture grant"])).code, 2, "the authorizing owner must be named");
+
+  const grant = await operatorRun(service, ["role", staffId, "admin", "on", "--owner-telegram-id", "8301", "--reason", "fixture grant"]);
+  assert.equal(grant.code, 0); assert.equal(grant.json.changed, true);
+  assert.equal((await operatorRun(service, ["role", staffId, "admin", "on", "--owner-telegram-id", "8301", "--reason", "fixture grant again"])).json.changed, false);
+  const g = (await db.query("SELECT actor_id, detail FROM vie_app.audit_log WHERE action = 'role.granted' ORDER BY audit_id")).rows;
+  assert.equal(g.length, 2);
+  assert.deepEqual(g[0].detail, { role: "admin", authorizedByOwner: ownerId, reason: "fixture grant", changed: true });
+  assert.equal(g[0].actor_id, "ops.fixture");
+  assert.deepEqual((await service.store.lookupByTelegram("8302")).roles, ["user", "admin"]);
+  // The new admin is still not an owner and cannot authorize role changes.
+  assert.equal((await operatorRun(service, ["role", otherId, "support", "on", "--owner-telegram-id", "8302", "--reason", "fixture"])).json.reason, "owner_not_authorized");
+  const off = await operatorRun(service, ["role", staffId, "admin", "off", "--owner-telegram-id", "8301", "--reason", "fixture removal"]);
+  assert.equal(off.code, 0); assert.equal(off.json.changed, true);
+  assert.equal(await auditCount("role.removed"), 1);
+  // A suspended owner cannot authorize.
+  await service.store.setUserStatus(ownerId, "suspended", db, clock);
+  assert.equal((await operatorRun(service, ["role", staffId, "support", "on", "--owner-telegram-id", "8301", "--reason", "fixture"])).json.reason, "owner_not_authorized");
+});
+
+test("[PI20] Telegram preflight, status and webhook commands: operator-only, confirmed, test endpoint, secret token, exact update types, pending updates kept by default, secrets never printed", async () => {
+  const { service, store } = await fresh();
+  const tg = fakeTelegram();
+  const api = new BotApi(TOKEN, true, tg.fetchImpl);
+  const opts = { api };
+  const noSecrets = r => { for (const s of [TOKEN, WEBHOOK_SECRET, TOKEN.split(":")[1]]) { assert.equal(r.text.includes(s), false); assert.equal(r.err.includes(s), false); } };
+  const setCalls = () => tg.calls.filter(c => c.method === "setWebhook" || c.method === "deleteWebhook").length;
+
+  // Status (read-only) needs a token; it never shows secrets.
+  assert.equal((await operatorRun(service, ["telegram", "status"])).code, 3, "no token configured: refused");
+  const status = await operatorRun(service, ["telegram", "status"], opts);
+  assert.equal(status.code, 0); noSecrets(status);
+  assert.equal(status.json.endpoint, "test");
+  assert.equal(status.json.bot.username, "spatium_fixture_bot");
+  assert.equal(status.json.webhook.url, "");
+  assert.ok(tg.calls.every(c => c.test), "every call uses Telegram's test environment path");
+
+  // Webhook safeguards: no operator, no confirmation, wrong bot, bad URL -> no Telegram write.
+  const setArgs = ["telegram", "webhook-set", "--confirm", "spatium_fixture_bot"];
+  assert.equal((await operatorRun(service, setArgs, { ...opts, env: {} })).code, 3);
+  assert.equal((await operatorRun(service, ["telegram", "webhook-set"], opts)).code, 2);
+  const wrong = await operatorRun(service, ["telegram", "webhook-set", "--confirm", "some_other_bot"], opts);
+  assert.equal(wrong.code, 3); assert.match(wrong.err, /does not match/u);
+  for (const bad of ["http://miniapp.example.invalid/telegram/webhook", "https://miniapp.example.invalid/other", "https://u:p@miniapp.example.invalid/telegram/webhook", "https://miniapp.example.invalid/telegram/webhook?x=1", "https://miniapp.example.invalid:9000/telegram/webhook"]) {
+    assert.equal((await operatorRun(service, [...setArgs, "--url", bad], opts)).code, 2, bad);
+  }
+  const mismatchedUsername = await operatorRun(service, setArgs, { ...opts, config: runtimeConfig("telegram_test", { botUsername: "another_bot" }) });
+  assert.equal(mismatchedUsername.code, 3);
+  assert.equal((await operatorRun(service, setArgs, { ...opts, config: { ...runtimeConfig(), webhookSecret: null } })).code, 3, "never registered without a secret token");
+  // Production endpoint needs an explicit owner release reference.
+  const prodApi = new BotApi(TOKEN, false, tg.fetchImpl);
+  const prod = await operatorRun(service, setArgs, { api: prodApi, config: runtimeConfig("production") });
+  assert.equal(prod.code, 3); assert.match(prod.err, /release-authorization/u);
+  assert.equal(webhookUrl("https://miniapp.example.invalid:8443/app/", null), "https://miniapp.example.invalid:8443/telegram/webhook", "port 8443 is allowed and the path is fixed");
+  assert.equal(webhookUrl("https://miniapp.example.invalid/", null), "https://miniapp.example.invalid/telegram/webhook");
+  assert.throws(() => webhookUrl("https://miniapp.example.invalid:8090/", null), e => e.exitCode === 2);
+  assert.throws(() => webhookUrl(null, null), e => e.exitCode === 2);
+  // Invalid local input never reaches Telegram at all (not even getMe).
+  const before = tg.calls.length;
+  assert.equal((await operatorRun(service, [...setArgs, "--url", "http://x/telegram/webhook"], opts)).code, 2);
+  assert.equal((await operatorRun(service, setArgs, { ...opts, config: { ...runtimeConfig(), webhookSecret: null } })).code, 3);
+  assert.equal(tg.calls.length, before, "local validation happens before any Telegram call");
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.audit_log WHERE entity = 'telegram_webhook'"), 0);
+
+  // Confirmed set: exact URL, secret token, update types, pending updates kept.
+  const set = await operatorRun(service, setArgs, opts);
+  assert.equal(set.code, 0, set.err); noSecrets(set);
+  const call = tg.calls.find(c => c.method === "setWebhook");
+  assert.equal(call.test, true);
+  assert.deepEqual(call.params, { url: "https://miniapp.example.invalid/telegram/webhook", secret_token: WEBHOOK_SECRET, allowed_updates: [...WEBHOOK_ALLOWED_UPDATES], drop_pending_updates: false, max_connections: 10 });
+  assert.deepEqual([...WEBHOOK_ALLOWED_UPDATES].sort(), ["callback_query", "message", "my_chat_member", "pre_checkout_query"]);
+  assert.equal(set.json.secretToken, "set (not shown)");
+  assert.equal(set.json.verify.url, "https://miniapp.example.invalid/telegram/webhook");
+  assert.equal(set.json.verify.pendingUpdateCount, 3, "pending updates were not dropped");
+  const a = (await db.query("SELECT actor_id, entity_id, detail FROM vie_app.audit_log WHERE action = 'telegram.webhook_set'")).rows;
+  assert.equal(a.length, 1);
+  assert.equal(a[0].actor_id, "ops.fixture");
+  assert.equal(a[0].entity_id, "spatium_fixture_bot");
+  assert.equal(a[0].detail.dropPendingUpdates, false);
+  assert.equal(JSON.stringify(a[0].detail).includes(WEBHOOK_SECRET), false, "the secret is never audited");
+
+  // Preflight: fails while publication flags are on; passes once they are off.
+  const pf1 = await operatorRun(service, ["telegram", "preflight"], opts);
+  assert.equal(pf1.code, 3); noSecrets(pf1);
+  assert.equal(pf1.json.checks.find(c => c.id === "publication_flags_off").status, "fail");
+  for (const f of ["market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled"]) await store.setFlag(f, false, "fixture", "test", clock);
+  const pf2 = await operatorRun(service, ["telegram", "preflight"], { ...opts, config: runtimeConfig("telegram_test", { publicationRights: false }) });
+  assert.equal(pf2.code, 0, JSON.stringify(pf2.json));
+  const byId = Object.fromEntries(pf2.json.checks.map(c => [c.id, c.status]));
+  assert.deepEqual([byId.environment, byId.bot_token, byId.webhook_secret, byId.miniapp_url, byId.get_me, byId.bot_username, byId.webhook, byId.webhook_allowed_updates, byId.publication_flags_off, byId.publication_rights],
+    ["pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass"]);
+  const pfLocal = await operatorRun(service, ["telegram", "preflight"], { config: runtimeConfig("test", { botToken: null }) });
+  assert.equal(pfLocal.code, 3, "a config with no Telegram connection fails preflight");
+
+  // Remove keeps pending updates unless explicitly asked.
+  const rm = await operatorRun(service, ["telegram", "webhook-remove", "--confirm", "@spatium_fixture_bot"], opts);
+  assert.equal(rm.code, 0); noSecrets(rm);
+  assert.deepEqual(tg.calls.filter(c => c.method === "deleteWebhook").at(-1).params, { drop_pending_updates: false });
+  assert.equal(tg.state.pending_update_count, 3);
+  await operatorRun(service, ["telegram", "webhook-remove", "--confirm", "spatium_fixture_bot", "--drop-pending-updates"], opts);
+  assert.deepEqual(tg.calls.filter(c => c.method === "deleteWebhook").at(-1).params, { drop_pending_updates: true });
+  assert.equal(await auditCount("telegram.webhook_removed"), 2);
+
+  // A Telegram error that echoes the token or the secret is redacted.
+  const echo = fakeTelegram({ setWebhookError: "Bad Request: bad webhook for bot" + TOKEN + " secret " + WEBHOOK_SECRET });
+  const failed = await operatorRun(service, setArgs, { api: new BotApi(TOKEN, true, echo.fetchImpl) });
+  assert.equal(failed.code, 3); noSecrets(failed);
+  assert.match(failed.text, /<redacted>/u);
+  assert.equal(await auditCount("telegram.webhook_set_failed"), 1);
+  const failAudit = (await db.query("SELECT detail FROM vie_app.audit_log WHERE action = 'telegram.webhook_set_failed'")).rows[0].detail;
+  assert.equal(JSON.stringify(failAudit).includes(WEBHOOK_SECRET), false);
+});
+
+test("[PI21] operator lookup lists a user's recent orders without charge ids or invoice links, so a test charge can be refunded by order id", async () => {
+  const { service, payments } = await fresh();
+  const u = await consented(service, 8401);
+  const q = await service.createInvoice(u.user, { planId: "quarterly", offer: null });
+  assert.equal((await service.handleUpdate(pay({ tg: 8401, amountStars: 7500, orderId: q.orderId, charge: "ch_lookup" }))).outcome, "payment_granted");
+  const look = await operatorRun(service, ["user", "--telegram-id", "8401"]);
+  assert.equal(look.code, 0);
+  assert.equal(look.json.recentOrders.length, 1);
+  assert.deepEqual([look.json.recentOrders[0].orderId, look.json.recentOrders[0].planId, look.json.recentOrders[0].amountStars, look.json.recentOrders[0].state], [q.orderId, "quarterly", 7500, "paid"]);
+  assert.equal(look.text.includes("ch_lookup"), false, "charge ids are not printed");
+  assert.equal(look.text.includes("invoice"), false, "invoice links are not printed");
+  const refund = await operatorRun(service, ["refund", q.orderId, "--reason", "test-environment refund check"]);
+  assert.equal(refund.code, 0, refund.text + refund.err);
+  assert.equal((await operatorRun(service, ["user", "--telegram-id", "8401"])).json.recentOrders[0].state, "refunded");
+  assert.equal((await operatorRun(service, ["refund", q.orderId, "--reason", "second refund attempt"])).code, 3, "a refunded order cannot be refunded again");
+  assert.equal((await operatorRun(service, ["refund", q.orderId], {})).code, 2, "a reason is required");
+  assert.equal((await operatorRun(service, ["refund", q.orderId, "--reason", "no operator"], { env: {} })).code, 3);
+  assert.ok(payments);
+});
+
+// ---------------------------------------------------------------------------
+// Production hardening: erasure, retention, login role, runtime role guard, singleton, release locks, proxy hops
+// ---------------------------------------------------------------------------
+test("[PI22] erase-user: operator-only; personal data removed, account suspended, audit kept; owner and unknown ids refused; re-sign-in neither revives nor refreshes", async () => {
+  const { service } = await fresh();
+  const victim = await signIn(service, 8201);
+  await signIn(service, 8202);
+  assert.equal((await operatorRun(service, ["bootstrap-owner", "--telegram-id", "8202", "--reason", "first owner"])).code, 0);
+  assert.equal((await operatorRun(service, ["erase-user", "--telegram-id", "8201", "--reason", "x"], { env: {} })).code, 3, "operator identity required");
+  const r = await operatorRun(service, ["erase-user", "--telegram-id", "8201", "--reason", "data subject request 1"]);
+  assert.deepEqual([r.code, r.json.erased, r.json.userId], [0, true, victim.user.userId]);
+  const u = (await db.query("SELECT u.status, u.display_name, u.language_code, u.erased_at IS NOT NULL AS erased, t.username, t.chat_id FROM vie_app.users u JOIN vie_app.telegram_identities t USING (user_id) WHERE u.user_id = $1", [victim.user.userId])).rows[0];
+  assert.deepEqual(u, { status: "suspended", display_name: "Erased user", language_code: null, erased: true, username: null, chat_id: null });
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.sessions WHERE user_id = $1", [victim.user.userId]), 0);
+  await assert.rejects(service.authenticate(victim.token));
+  await assert.rejects(service.createSession(initData(8201)));
+  assert.equal((await db.query("SELECT display_name FROM vie_app.users WHERE user_id = $1", [victim.user.userId])).rows[0].display_name, "Erased user", "a new sign-in must not restore personal data");
+  for (const [id, reason] of [["8201", "already_erased"], ["8202", "owner_cannot_be_erased"], ["8299", "unknown_telegram_id"]]) {
+    const x = await operatorRun(service, ["erase-user", "--telegram-id", id, "--reason", "refusal check"]);
+    assert.deepEqual([x.code, x.json.reason], [3, reason]);
+  }
+  assert.equal(await auditCount("user.erased"), 1);
+  assert.equal(await auditCount("user.erase_refused"), 3);
+});
+
+test("[PI23] retention: sweep prunes processed updates (14 d), stale sessions (7 d) and finished outbox messages (30 d), and nothing younger", async () => {
+  const { service, store } = await fresh();
+  const old = await signIn(service, 8301);
+  const recent = await signIn(service, 8302);
+  await service.handleUpdate(privateMsg(8303, 8301, "/myid"));
+  await service.handleUpdate(privateMsg(8304, 8302, "/myid"));
+  for (const id of [9_000_001, 9_000_002]) { await store.storeUpdate(id, { update_id: id }, clock); }
+  await db.query("UPDATE vie_app.telegram_updates SET state = 'done', processed_at = $2 WHERE update_id = $1", [9_000_001, new Date(clock - 15 * DAY)]);
+  await db.query("UPDATE vie_app.telegram_updates SET state = 'done', processed_at = $2 WHERE update_id = $1", [9_000_002, new Date(clock - 13 * DAY)]);
+  const hashOf = t => createHash("sha256").update(t).digest("hex");
+  await db.query("UPDATE vie_app.sessions SET created_at = $2, last_seen_at = $2 WHERE token_hash = $1", [hashOf(old.token), new Date(clock - 8 * DAY)]);
+  const msgs = (await db.query("SELECT message_id FROM vie_app.bot_messages ORDER BY created_at, message_id")).rows.map(r => r.message_id);
+  assert.equal(msgs.length >= 2, true);
+  await db.query("UPDATE vie_app.bot_messages SET state = 'sent', sent_at = $2, created_at = $2 WHERE message_id = $1", [msgs[0], new Date(clock - 31 * DAY)]);
+  await db.query("UPDATE vie_app.bot_messages SET state = 'pending', created_at = $2 WHERE message_id = $1", [msgs[1], new Date(clock - 31 * DAY)]);
+  const swept = await service.sweep();
+  assert.deepEqual([swept.prunedUpdates, swept.prunedSessions, swept.prunedMessages], [1, 1, 1]);
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.telegram_updates WHERE update_id = 9000002"), 1);
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.sessions WHERE token_hash = $1", [hashOf(recent.token)]), 1);
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE message_id = $1", [msgs[1]]), 1, "unsent messages are never pruned");
+  assert.deepEqual(Object.values(await service.sweep()).slice(-3), [0, 0, 0], "a second sweep finds nothing");
+});
+
+test("[PI24] login role: SCRAM verifier only, member of vie_product_app, no access to vie; runtime guard refuses the owner role and accepts the login role", async () => {
+  await fresh();
+  const role = "spatium_it_app";
+  const password = "it-" + hex(16);
+  await db.query("DROP ROLE IF EXISTS " + role).catch(() => undefined);
+  assert.deepEqual(await ensureProductLoginRole(db, role, password), { role, created: true });
+  assert.deepEqual(await ensureProductLoginRole(db, role, password), { role, created: false });
+  const superuser = (await db.query("SELECT current_user AS u")).rows[0].u;
+  await assert.rejects(ensureProductLoginRole(db, superuser, password), /exists and is not a vie_product_app-only login role/u);
+  await assert.rejects(ensureProductLoginRole(db, "vie_product_app", password));
+  await assert.rejects(ensureProductLoginRole(db, role, "short"));
+  assert.match(scramSha256Verifier(password, Buffer.alloc(16, 1)), /^SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/u);
+  const r = (await db.query("SELECT rolsuper, rolcreaterole, rolcreatedb, rolcanlogin, pg_has_role($1, 'vie_product_app', 'MEMBER') AS member, has_schema_privilege($1, 'vie', 'USAGE') AS vie FROM pg_roles WHERE rolname = $1", [role])).rows[0];
+  assert.deepEqual(r, { rolsuper: false, rolcreaterole: false, rolcreatedb: false, rolcanlogin: true, member: true, vie: false });
+  assert.deepEqual(await verifyRuntimeRole(db), { ok: false, reason: "the runtime role is a superuser" });
+  const u = new URL(url); u.username = role; u.password = password;
+  const appDb = new Database({ connectionString: u.href, sslMode: "disable", maxConnections: 1 });
+  try {
+    assert.deepEqual(await verifyRuntimeRole(appDb), { ok: true });
+    await assert.rejects(appDb.query("SELECT count(*) FROM vie.schema_migrations"), /permission denied/u);
+    assert.equal(Number((await appDb.query("SELECT count(*)::text AS n FROM vie_app.users")).rows[0].n) >= 0, true);
+  } finally { await appDb.close(); }
+});
+
+test("[PI25] singleton: a second runtime waits for the lock and gives up after its wait; it takes over once the holder releases", async () => {
+  await fresh();
+  const events = [];
+  const log = (e, d) => events.push([e, d]);
+  const a = await holdSingleton(db, log, new AbortController().signal, 1_000, () => events.push(["lost"]), 50);
+  assert.ok(a !== null);
+  const b = await holdSingleton(db, log, new AbortController().signal, 200, () => undefined, 50);
+  assert.equal(b, null);
+  assert.ok(events.some(([e]) => e === "singleton_waiting"));
+  await a.release();
+  const c = await holdSingleton(db, log, new AbortController().signal, 1_000, () => undefined, 50);
+  assert.ok(c !== null);
+  await c.release();
+  assert.equal(events.some(([e]) => e === "lost"), false);
+});
+
+test("[PI26] production release locks: payments and publication stay off whatever is stored; the CLI refuses to turn them on; preflight reports the locks", async () => {
+  const { store } = await fresh();
+  const cfg = runtimeConfig("production", { publicationRights: false, commercialRelease: false });
+  const svc = new ProductService(contract, store, new PostgresProductData(db), null, cfg.product, null, now);
+  const flags = await svc.flags();
+  for (const f of ["payments.enabled", "commercial.automation.enabled", "subscriptions.recurring.enabled", "market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled"]) {
+    assert.equal(flags.has(f), false, f + " is locked off in production");
+  }
+  assert.equal(flags.has("registration.open"), true, "public registration is not locked");
+  const refused = await operatorRun(svc, ["flag", "payments.enabled", "on", "--reason", "try"], { config: cfg });
+  assert.equal(refused.code, 3);
+  const authorized = runtimeConfig("production", { publicationRights: false, commercialRelease: true });
+  const svc2 = new ProductService(contract, store, new PostgresProductData(db), null, authorized.product, null, now);
+  assert.equal((await svc2.flags()).has("payments.enabled"), true, "the owner's commercial release authorization unlocks payments");
+  const pre = await operatorRun(svc, ["telegram", "preflight"], { config: cfg, api: null });
+  const lock = pre.json.checks.find(c => c.id === "release_locks");
+  assert.equal(lock.status, "pass");
+  assert.equal(pre.json.checks.find(c => c.id === "commercial_release").status, "pass");
+});
+
+test("[PI27] behind a trusted proxy the client is counted from the right of X-Forwarded-For; spoofed leftmost entries do not evade the auth rate limit", async () => {
+  const ctx = await fresh();
+  const server = createProductServer({ service: ctx.service, limiter: new FixedWindowLimiter(contract.rateLimits), webhookSecret: WEBHOOK_SECRET, bundle: new Map(),
+    trustProxy: true, proxyHops: 1, log: () => undefined, now });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + server.address().port;
+  try {
+    const statuses = [];
+    for (let i = 0; i < 40; i++) {
+      const res = await fetch(base + "/api/app/v1/session", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "10.9." + i + ".1, 203.0.113.7" },
+        body: JSON.stringify({ initData: "bad" }) });
+      statuses.push(res.status);
+      if (res.status === 429) break;
+    }
+    assert.equal(statuses.at(-1), 429, "rotating the spoofable leftmost entry must not reset the per-client limit");
+  } finally { await new Promise(r => server.close(r)); }
 });

@@ -31,3 +31,4 @@ export type { ExperimentManifestLike } from "./experiment-repository.js";
 export { FeatureRepository, AnomalyRepository, FeatureConflictError } from "./feature-repository.js";
 export { AggregateReader } from "./aggregate-reader.js";
 export type { MappingSeriesInfo } from "./aggregate-reader.js";
+export { scramSha256Verifier, ensureProductLoginRole } from "./login-role.js";

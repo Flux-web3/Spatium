@@ -125,21 +125,35 @@ Release readiness (`vie:release:readiness`) after this stage: `product_implement
 
 ## 9. Outstanding blockers and evidence gaps
 
-1. **Annual plan unverified:** 24,000 XTR one-time invoice not tested in Telegram's test environment; withheld from sale.
-2. **Recurring subscription not built for sale** (owner instruction): order creation, pre-checkout and payment matching all refuse it. Selling it later needs code, tests and Telegram test-environment evidence. Intro buyers can continue only via quarterly.
-3. **No Telegram test-environment evidence** for invoices, `pre_checkout_query`, `successful_payment` or refunds; payments are exercised against a recording provider only.
-4. **Not deployed:** no hosting, TLS endpoint, bot token, webhook (`setWebhook`) or BotFather Mini App URL configured.
-5. **Publication rights and flags off:** market data redistribution unapproved (issue #3); signals are SHADOW-SIMULATED and VIE-008 is NOT qualified.
-6. **Missing operational evidence:** device matrix (iOS/Android/Desktop Telegram clients), load test, staging run, alert drill (AC-OPS-02), backup/restore of `vie_app` in a managed environment.
-7. **Rate limiting is per process** (in-memory fixed window): correct for one instance only; horizontal scaling needs a shared limiter.
-8. **Security review** ([VIE-009 security review](VIE-009-SECURITY-REVIEW.md)) needs owner sign-off; no external penetration test.
-9. **Contract approval:** the contract remains `proposed`; the commercial terms carry the owner's 2026-12-07 instruction as their authorization record.
+Deployment model (owner instruction, 2026-12-08): one **production** environment on the normal Bot API with
+public registration, using the Render web service (`render.yaml`) and Supabase Postgres (`spatium-prod`).
+Staging returns with a paid plan.
 
-## 10. Release steps (owner-authorized; not performed)
+1. **Payments locked in production.** Production sells nothing until `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=true`
+   (P-LOCK-01, PI26). Before authorizing, observe one owner purchase and a `refundStarPayment`; this needs
+   explicit approval of that charge. The annual 24,000 XTR invoice stays withheld, and the recurring
+   subscription is not sold.
+2. **Publication locked.** Market-data redistribution is unapproved (#3) and VIE-008 is not qualified. Production
+   shows only production-mode (exchange) publications (P-LOCK-02), so the signal, market and performance screens
+   show "Nothing published yet". There is no fixture or mock data anywhere a user can see.
+3. **Deployment.** Owner steps remain, in [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md):
+   - create the bot;
+   - create the GitHub environment secrets and run the `migrate` workflow;
+   - create the Render Blueprint, which is a paid Starter instance;
+   - set the webhook, the BotFather Mini App and the flags;
+   - run `/myid` and `bootstrap-owner`.
+4. **Operational evidence.** Still to be observed once deployed:
+   - device matrix (iOS, Android, Desktop);
+   - load test;
+   - alert drill (AC-OPS-02);
+   - the first scheduled backup and restore against Supabase;
+   - Render's `X-Forwarded-For` chain.
+5. **Free-plan limits.** Supabase Free has no managed backups (the workflow's encrypted backups replace them),
+   a 500 MB limit, and pauses after a week of inactivity.
+6. **Single instance.** Enforced by the singleton lock; scaling out needs a shared rate limiter.
+7. **Sign-off.** The [security review](VIE-009-SECURITY-REVIEW.md) needs owner sign-off; there has been no
+   external penetration test. The contract remains `proposed`.
 
-1. Approve the contract, the security review and the remaining gate evidence.
-2. Apply migration 013 to the target database; create a login role that is a member of `vie_product_app`.
-3. Create the bot with BotFather; store the token and a random webhook secret as files; never in environment files committed anywhere.
-4. Verify Stars invoices (quarterly, intro routes, and the annual 24,000 XTR invoice) in Telegram's test environment (`SPATIUM_PRODUCT_ENVIRONMENT=telegram_test`) and record the evidence.
-5. Deploy behind TLS; set `SPATIUM_MINIAPP_URL`; call `setWebhook` with the secret token; set the Mini App URL in BotFather.
-6. Enable flags one at a time with `--reason`: `product.enabled`, then `registration.open`, then delivery and publication flags only when their gates are green.
+## 10. Release steps
+
+Follow [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md), steps 1 to 7. Each step lists the check it must pass.

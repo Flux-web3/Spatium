@@ -154,6 +154,11 @@ export function renderWelcome(miniAppUrl: string | null, name: string): BotReply
   return { text: clampText("Thanks, " + name.slice(0, 64) + ". You're set up.\n\nUse /signals, /market, /report, /plan or /settings, or open the app.\n\n" + NOT_ADVICE), buttons: open.length === 0 ? [] : [open] };
 }
 
+/** /myid: only the caller's own numeric Telegram user id; no username, chat or account data. */
+export function renderMyId(telegramUserId: string): BotReply {
+  return { text: "Your Telegram user ID: " + telegramUserId + "\n\nShare it only with the SPATIUM operator who is setting up your access.", buttons: [] };
+}
+
 export function renderHelp(miniAppUrl: string | null, commands: readonly { readonly command: string; readonly description: string }[]): BotReply {
   const lines = commands.map(c => "/" + c.command + " — " + c.description.split(/[:(]/u)[0]!.trim());
   const open = miniAppButton(miniAppUrl, "Open SPATIUM");

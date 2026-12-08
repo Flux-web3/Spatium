@@ -5,7 +5,7 @@ import {
   SESSION_ABSOLUTE_TTL_SECONDS, SESSION_IDLE_TTL_SECONDS, SESSION_TOKEN_PATTERN, type DataGates, type FeatureDef, type UserFacts
 } from "./access.js";
 import {
-  type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMarket, renderPaySupport, renderPlan, renderRefusal, renderReport,
+  type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMyId, renderMarket, renderPaySupport, renderPlan, renderRefusal, renderReport,
   renderSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
 } from "./bot.js";
 import {
@@ -30,16 +30,44 @@ export class ServiceError extends Error {
 }
 
 export interface ProductConfig {
-  readonly environment: "production" | "telegram_test" | "test";
+  readonly environment: "production" | "staging" | "telegram_test" | "test";
   /** Bot token from the runtime secret store; never logged or returned. */
   readonly botToken: string | null;
   readonly botUsername: string | null;
   readonly miniAppUrl: string | null;
   readonly freeActiveDelaySeconds: number;
   readonly publicationRights: boolean;
+  /** Owner authorization to sell (SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED). Without it production sells nothing. */
+  readonly commercialRelease?: boolean;
   readonly termsUrl: string | null;
   readonly supportContact: string | null;
   readonly paySupportContact: string | null;
+}
+
+/**
+ * vie_app retention (enforced by sweep(), every minute): processed Telegram updates 14 days; sessions 7 days after
+ * revocation or last use; delivered/skipped/dead bot messages 30 days. Users, entitlements, orders, payment events
+ * and the audit log are kept (financial and security records); personal display data is removed on request with the
+ * operator erase-user command. See docs/OPERATIONS.md (vie_app retention).
+ */
+export const RETENTION_DAYS = Object.freeze({ telegramUpdates: 14, sessions: 7, botMessages: 30 });
+
+export const COMMERCIAL_FLAGS: readonly string[] = ["payments.enabled", "commercial.automation.enabled", "subscriptions.recurring.enabled"];
+export const PUBLICATION_FLAGS: readonly string[] = ["market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled"];
+
+/** Flags that a staging deployment can never turn on (enforced in ProductService.flags()). */
+export const STAGING_LOCKED_FLAGS: readonly string[] = ["payments.enabled", "commercial.automation.enabled", "subscriptions.recurring.enabled",
+  "market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled"];
+
+/**
+ * Flags forced off in code whatever is stored. Staging: every commercial and publication flag. Production:
+ * commercial flags until the owner authorizes a commercial release, publication flags until publication rights
+ * are approved. Test environments: none (their suites exercise both paths).
+ */
+export function lockedFlags(config: Pick<ProductConfig, "environment" | "publicationRights" | "commercialRelease">): readonly string[] {
+  if (config.environment === "staging") return STAGING_LOCKED_FLAGS;
+  if (config.environment !== "production") return [];
+  return [...(config.commercialRelease === true ? [] : COMMERCIAL_FLAGS), ...(config.publicationRights ? [] : PUBLICATION_FLAGS)];
 }
 
 /** Outbound Bot API surface used for synchronous answers (callback and pre-checkout queries must be answered promptly). */
@@ -75,11 +103,18 @@ export class ProductService {
   // -------------------------------------------------------------------------
   /** Effective flags. If the override store cannot be read every flag is off (fail closed). */
   public async flags(): Promise<ReadonlySet<string>> {
+    let on: ReadonlySet<string>;
     try {
-      return effectiveFlags(this.contract.flags, await this.store.flagOverrides());
+      on = effectiveFlags(this.contract.flags, await this.store.flagOverrides());
     } catch {
-      return effectiveFlags(this.contract.flags, null);
+      on = effectiveFlags(this.contract.flags, null);
     }
+    const locked = lockedFlags(this.config);
+    if (locked.length === 0) return on;
+    // Locked flags are off in code, whatever is stored: nothing is sold or published without the owner's authorization.
+    const effective = new Set(on);
+    for (const f of locked) effective.delete(f);
+    return effective;
   }
 
   public gates(): DataGates {
@@ -229,7 +264,7 @@ export class ProductService {
     const realTime = this.can(u, "signals.active.view", flags);
     const nowMs = this.now();
     const visible = rows.filter(r => visibleTo(r, realTime, this.config.freeActiveDelaySeconds, nowMs).visible);
-    return marketOverview(visible, status?.asOf ?? null, status?.mode === "production" ? "exchange" : "fixture");
+    return marketOverview(visible, status?.asOf ?? null, status === null ? "none" : status.mode === "production" ? "exchange" : "non_production");
   }
 
   public async instruments(u: UserRecord): Promise<Record<string, unknown>> {
@@ -709,8 +744,10 @@ export class ProductService {
       if (await this.notifyUser(g.userId, { event: "access.ended", grantId: g.grantId, state: "expired", endsAt: new Date(g.endsAtMs).toISOString(), tier: "pro" })) ended++;
     }
     for (const userId of expiredTrials) await this.store.audit({ actorKind: "system", actorId: null, action: "trial.expired", entity: "user", entityId: userId, requestId: null }, undefined, nowMs);
-    const prunedUpdates = await this.store.pruneUpdates(nowMs - 14 * 86_400_000);
-    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates };
+    const prunedUpdates = await this.store.pruneUpdates(nowMs - RETENTION_DAYS.telegramUpdates * 86_400_000);
+    const prunedSessions = await this.store.pruneSessions(nowMs - RETENTION_DAYS.sessions * 86_400_000);
+    const prunedMessages = await this.store.pruneMessages(nowMs - RETENTION_DAYS.botMessages * 86_400_000);
+    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates, prunedSessions, prunedMessages };
   }
 
   // -------------------------------------------------------------------------
@@ -766,6 +803,11 @@ export class ProductService {
     }
     // Messages: the bot converses only in private chats.
     if (u.chatType !== "private") return { outcome: "ignored:non_private_chat" };
+    // /myid answers in private chats only, with the caller's own id; it creates no account and reads nothing stored.
+    if (u.kind === "command" && u.command === "myid") {
+      await this.reply(u.updateId, 0, u.chatId, null, renderMyId(u.from.telegramUserId));
+      return { outcome: "myid" };
+    }
     if (!flags.has("product.enabled")) {
       await this.reply(u.updateId, 0, u.chatId, null, renderRefusal("service_disabled", null));
       return { outcome: "service_disabled" };

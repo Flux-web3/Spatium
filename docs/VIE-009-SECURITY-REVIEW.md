@@ -34,7 +34,10 @@ Untrusted inputs: every HTTP request, every Telegram update (even with a valid s
 | Client | No `innerHTML`/`eval`, no inline styles or scripts, session in memory only, no third-party requests except Telegram's WebApp script, deep links are navigation only | M12, E5, E8 |
 | Static hosting | Bundle loaded once into an allowlisted map; no request-derived filesystem path | `server.ts` review, E8 |
 | Notifications | Outbox with dedupe per user and object, preferences re-checked at send, blocked users skipped, `retry_after` honoured | PI14, PI15 |
-| Scope | No exchange private endpoints, order execution, withdrawals or non-crypto markets; HMAC use confined to `init-data.ts` | `test/worker/scope-and-secrets.test.mjs` |
+| Owner bootstrap | One-time, operator-only, under a transaction advisory lock; existing active account only; `/start` and client input never grant roles; refusals audited | PI18 (24 concurrent attempts → 1 owner) |
+| Webhook setup | Local URL/port/secret validation before any Telegram call; `getMe` must match `--confirm` and `SPATIUM_BOT_USERNAME`; pending updates kept; production needs a release authorization; token and secret redacted | PI20 |
+| Database identity | Runtime refuses a superuser, a role with `vie` access or a non-member of `vie_product_app`; login role created from a SCRAM verifier only; verify-full TLS to Supabase with a pinned CA; Supabase API roles checked to have no access to SPATIUM schemas | PI24, P-CFG-04, `spatium-database.yml` |
+| Scope | No exchange private endpoints, order execution, withdrawals or non-crypto markets; HMAC use confined to `init-data.ts` and the SCRAM verifier in `login-role.ts` | `test/worker/scope-and-secrets.test.mjs` |
 
 ## 3. Findings
 
@@ -42,17 +45,19 @@ Untrusted inputs: every HTTP request, every Telegram update (even with a valid s
 |---|---|---|---|
 | F1 | High | Two introductory first-month invoices opened before either was paid could both pass pre-checkout. The second `successful_payment` then hit the "one paid first month" unique index, so its update failed on every retry: the user was charged with no grant, no flag and no refund path. | **Fixed:** a new intro invoice supersedes earlier unpaid ones; pre-checkout re-checks offer eligibility; a duplicate charge that still arrives is flagged, grants nothing and is refunded automatically (failure is audited for operator follow-up). Index narrowed to fulfilled (`paid`) orders. Test PI04b. |
 | F2 | Medium | A charged but mismatched payment (flagged) did not keep its `telegram_payment_charge_id` on the order, and the operator CLI could refund only `paid` orders, so such charges could not be refunded through the product. | **Fixed:** the charge id and `paid_at` are stored on flagged orders; `refund` accepts flagged orders. Test PI04b. |
-| F3 | Medium | The rate limiter is in process memory: limits multiply with replicas and reset on restart. | Open: run one instance, or add a shared limiter before scaling. |
-| F4 | Medium | `SPATIUM_TRUST_PROXY=true` makes the auth rate-limit key use `X-Forwarded-For`; behind an untrusted or misconfigured proxy a client can rotate that header. | Open (deployment): enable only behind a proxy that overwrites the header. |
-| F5 | Low | Telegram test-environment behaviour of Stars invoices, pre-checkout timing (10 s) and refunds is assumed from the Bot API reference, not observed. | Open: release step 4 in [VIE-009](VIE-009-SPATIUM-PRODUCT.md). |
-| F6 | Low | Telegram user data (`first_name`, `username`, language) is stored for display and support. There is no retention period or deletion job for `vie_app` yet. | Open: owner decision with the retention policy ([VIE-002](VIE-002-OPERATIONAL-DURABILITY.md)). |
+| F3 | Medium | The rate limiter is in process memory: limits multiply with replicas and reset on restart. | **Mitigated:** the runtime takes a session advisory lock (`vie_app.product_runtime`) before starting its loops; a second instance waits 3 min, then exits (PI25). `render.yaml` pins one instance. A shared limiter is still needed before scaling out. |
+| F4 | Medium | `SPATIUM_TRUST_PROXY=true` took the **leftmost** `X-Forwarded-For` entry, which any client can set, so the per-client auth limit could be evaded by rotating it. | **Fixed:** the client is taken `SPATIUM_TRUST_PROXY_HOPS` entries from the right (default 1), the address appended by the trusted proxy (PI27). Render's actual header chain still has to be confirmed after deployment. |
+| F5 | Low | Telegram Stars invoices, pre-checkout timing (10 s) and refunds are assumed from the Bot API reference, not observed. | Open, contained: production locks payments, trials and billing off in code until `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=true` (P-LOCK-01, PI26). Before authorizing, one owner purchase and refund must be observed. |
+| F6 | Low | Telegram user data had no retention period or deletion path. | **Fixed:** the sweep deletes processed updates after 14 d, idle or revoked sessions after 7 d, and finished outbox messages after 30 d (PI23). The operator `erase-user` removes personal data, suspends the account and keeps only pseudonymous ids for payment and audit records (PI22). |
 | F7 | Info | `initData` is replayable within its 300 s window to mint a session for the same user. This is inherent to Telegram's design; the short window and per-client auth rate limit bound it. | Accepted. |
+| F9 | High | A deployed runtime would have displayed any publication in `vie_pub`, including `test_demo` fixture publications, labelled `fixture`. | **Fixed:** staging and production read only `production`-mode publications (`ProductionPublicationsOnly`); the database already restricts production mode to exchange data. Anything else reads as nothing published (P-LOCK-02). |
+| F10 | Medium | Payments and commercial automation default on, so a production deployment would have sold from its first start. | **Fixed:** production locks commercial flags until the owner authorizes a commercial release, and publication flags until rights are approved. The CLI refuses to turn them on, and preflight reports them (PI26). |
 | F8 | Info | The Mini App loads `https://telegram.org/js/telegram-web-app.js` without Subresource Integrity, because Telegram updates it in place. | Accepted (Telegram-recommended loading); CSP limits script origins to self and telegram.org. |
 
 ## 4. Not covered
 
 - External penetration test, automated dependency vulnerability scanning (not in CI today), and threat modelling with the owner.
-- Infrastructure (TLS termination, proxy, database network policy, secret store, backups of `vie_app` in a managed environment): nothing is deployed.
+- Infrastructure as deployed: Render's proxy header chain, Supabase network restrictions (none set on the Free plan), and the first real backup and restore run. Configuration is reviewed; behaviour is not yet observed.
 - Device matrix and Telegram client differences (iOS, Android, Desktop, Web).
 
 ## 5. Sign-off

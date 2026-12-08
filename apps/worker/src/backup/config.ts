@@ -14,6 +14,8 @@ export interface BackupConfig {
   readonly environment: string;
   readonly destinationDir: string | null;
   readonly keyReference: string | null;
+  /** Owner approval of the production destination and key custody (SPATIUM_BACKUP_PRODUCTION_DESTINATION_APPROVED=true). */
+  readonly productionDestinationApproved: boolean;
   readonly keyProvider: "environment" | "ephemeral_test";
   readonly tools: PgToolsConfig;
   readonly toolDatabaseUrl: string | null;
@@ -28,6 +30,7 @@ export function backupConfigFromEnv(env: Readonly<Record<string, string | undefi
     environment: env.SPATIUM_ENVIRONMENT ?? env.VIE_ENVIRONMENT ?? "development",
     destinationDir: env.SPATIUM_BACKUP_DESTINATION_DIR ?? null,
     keyReference: env.SPATIUM_BACKUP_KEY_REFERENCE ?? null,
+    productionDestinationApproved: env.SPATIUM_BACKUP_PRODUCTION_DESTINATION_APPROVED === "true",
     keyProvider: env.SPATIUM_BACKUP_KEY_PROVIDER === "ephemeral_test" ? "ephemeral_test" : "environment",
     tools: { mode, container: env.SPATIUM_BACKUP_PG_CONTAINER ?? null, binDir: env.SPATIUM_BACKUP_PG_BIN_DIR ?? null },
     toolDatabaseUrl: env.SPATIUM_BACKUP_TOOL_DATABASE_URL ?? env.DATABASE_URL ?? null,
@@ -44,7 +47,7 @@ export function backupReadiness(c: BackupConfig): { ready: boolean; reasons: rea
   if (c.environment === "production") {
     if (c.tools.mode === "docker") reasons.push("docker_tool_mode_refused_in_production");
     if (c.keyProvider === "ephemeral_test") reasons.push("ephemeral_keys_refused_in_production");
-    reasons.push("production_destination_and_kms_not_approved");
+    if (!c.productionDestinationApproved) reasons.push("production_destination_and_kms_not_approved");
   }
   if (!Number.isInteger(c.retentionDays) || c.retentionDays < 7) reasons.push("retention_days_below_7_day_target");
   return { ready: reasons.length === 0, reasons };

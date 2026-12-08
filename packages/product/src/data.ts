@@ -27,6 +27,32 @@ export interface ProductData {
 
 export const MAX_PAGE = 50;
 
+/**
+ * Deployed environments (staging and production) display only publications the pipeline produced in
+ * production mode, which the database restricts to exchange-sourced data (migration 005). A test_demo or
+ * fixture publication, or none at all, reads as "nothing published": users never see mock or fixture data.
+ */
+export class ProductionPublicationsOnly implements ProductData {
+  public constructor(private readonly inner: ProductData) {}
+  private async live(): Promise<boolean> {
+    const s = await this.inner.status();
+    return s !== null && s.mode === "production";
+  }
+  public async status(): Promise<{ readonly mode: string; readonly asOf: string; readonly publishedAt: string } | null> {
+    const s = await this.inner.status();
+    return s !== null && s.mode === "production" ? s : null;
+  }
+  public async signals(q: SignalQuery): Promise<readonly Rec[]> { return (await this.live()) ? this.inner.signals(q) : []; }
+  public async signal(publicId: string): Promise<Rec | null> { return (await this.live()) ? this.inner.signal(publicId) : null; }
+  public async allSignals(max: number): Promise<readonly Rec[]> { return (await this.live()) ? this.inner.allSignals(max) : []; }
+  public async reports(kind: string, limit: number, cursor: { readonly at: string; readonly id: string } | null): Promise<readonly Rec[]> {
+    return (await this.live()) ? this.inner.reports(kind, limit, cursor) : [];
+  }
+  public async report(kind: string, label: string): Promise<Rec | null> { return (await this.live()) ? this.inner.report(kind, label) : null; }
+  public async latestReports(): Promise<readonly Rec[]> { return (await this.live()) ? this.inner.latestReports() : []; }
+  public async methodology(): Promise<Rec | null> { return (await this.live()) ? this.inner.methodology() : null; }
+}
+
 export class PostgresProductData implements ProductData {
   public constructor(private readonly db: Queryable) {}
 

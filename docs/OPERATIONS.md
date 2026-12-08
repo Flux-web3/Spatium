@@ -250,34 +250,24 @@ See [VIE-008-HISTORICAL-QUALIFICATION.md](VIE-008-HISTORICAL-QUALIFICATION.md).
 
 ## SPATIUM product runtime (VIE-009)
 
-Not deployed. The bot, Mini App API and Mini App host run as `node apps/product/dist/main.js`. The process exits with code 3 unless `SPATIUM_PRODUCT_ENABLED=true`, which is set only after the owner authorizes release. Full description, variables and release steps: [VIE-009-SPATIUM-PRODUCT.md](VIE-009-SPATIUM-PRODUCT.md); security review: [VIE-009-SECURITY-REVIEW.md](VIE-009-SECURITY-REVIEW.md).
+Production is the only environment for now: Render web service (`render.yaml`) plus Supabase Postgres (`spatium-prod`). Setup, owner registration and the runbook are in [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md); database connections, secrets, migrations and backups are in [deploy/supabase/README.md](../deploy/supabase/README.md).
 
-**Database role.** Migration 013 creates `vie_product_app` (NOLOGIN) when the migrating role has CREATEROLE. Otherwise create it and apply the grants manually:
+- **Database identities.** Migrations and backups run as the database owner from `.github/workflows/spatium-database.yml`. The runtime logs in as `spatium_app`, created by `node apps/worker/dist/admin.js product:login-role` (SCRAM verifier only). That role is a member of `vie_product_app`, with no access to `vie`. Startup refuses any other kind of role (`product_role_refused`, exit 3).
+- **Release locks.** In production, payments, trials and billing are forced off until `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=true`. Publication flags are forced off until `SPATIUM_PUBLICATION_RIGHTS_APPROVED=true`. Only production-mode (exchange) publications are ever displayed.
+- **Retention.** Processed Telegram updates: 14 days. Revoked or idle sessions: 7 days. Sent, skipped or dead outbox messages: 30 days. Personal data is removed on request with `erase-user`.
+- **Single instance.** A session advisory lock guards the loops and the in-process rate limiter. Keep `numInstances: 1`.
+- **Operator CLI** (`node apps/product/dist/admin.js`). Writes need `SPATIUM_OPERATOR` and are audited:
+  - `flags`;
+  - `flag <id> on|off --reason`;
+  - `user --telegram-id`;
+  - `bootstrap-owner --telegram-id --reason`;
+  - `role <userId> support|admin on|off --owner-telegram-id --reason`;
+  - `erase-user --telegram-id --reason`;
+  - `refund <orderId> --reason`;
+  - `delivery`, `sweep`, `fanout`;
+  - `telegram status|preflight|webhook-set --confirm <bot>|webhook-remove --confirm <bot>`.
 
-```sql
-CREATE ROLE vie_product_app NOLOGIN;
-GRANT USAGE ON SCHEMA vie_app TO vie_product_app;
-GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA vie_app TO vie_product_app;
-GRANT DELETE ON vie_app.sessions, vie_app.watchlists, vie_app.telegram_updates, vie_app.user_roles TO vie_product_app;
-REVOKE UPDATE ON vie_app.audit_log, vie_app.payment_events FROM vie_product_app;
-GRANT USAGE ON ALL SEQUENCES IN SCHEMA vie_app TO vie_product_app;
-GRANT USAGE ON SCHEMA vie_pub TO vie_product_app;
-GRANT SELECT ON vie_pub.v_signals, vie_pub.v_snapshots, vie_pub.v_methodology, vie_pub.v_status TO vie_product_app;
--- the runtime logs in as a separate role that is a member of vie_product_app:
--- CREATE ROLE spatium_product LOGIN PASSWORD '<from the secret store>' IN ROLE vie_product_app;
-```
-
-The product role has no grant on schema `vie`. `SPATIUM_PRODUCT_DATABASE_URL` must use that login role, never the migration or worker role.
-
-**Secrets.** Provide the bot token and the webhook secret as files (`SPATIUM_BOT_TOKEN_FILE`, `SPATIUM_WEBHOOK_SECRET_FILE`, mode 0600) from the secret store. Do not put them in environment files, images, logs or tickets. The webhook secret must be 32–256 random characters from `A-Z a-z 0-9 _ -` (the runtime refuses anything else).
-
-**Operator CLI** (`node apps/product/dist/admin.js`, writes need `SPATIUM_OPERATOR`; every write is audited as `operator_cli`):
-- `flags`; `flag <id> on|off --reason "<text>"`;
-- `role <userId> support|admin|owner on|off`;
-- `refund <orderId> --reason "<text>"`: refunds a paid or flagged Stars charge through Telegram, then revokes the purchase grant;
-- `delivery` (outbox backlog), `sweep`, `fanout` (one pass each).
-
-**Owner-authorized release steps (none performed):** apply migration 013; create the login role; create the bot in BotFather and store its token; verify Stars invoices, including the annual 24,000 XTR invoice, with `SPATIUM_PRODUCT_ENVIRONMENT=telegram_test`; deploy behind TLS with `SPATIUM_MINIAPP_URL` and `SPATIUM_MINIAPP_DIR=apps/miniapp/dist`; call `setWebhook` with `secret_token`; set the Mini App URL in BotFather; enable flags one at a time with a reason. Run one instance (the rate limiter is per process).
+  Exit codes: 0 done, 1 error, 2 usage, 3 refused or a failed check.
 
 ## Render notes (not executed)
 

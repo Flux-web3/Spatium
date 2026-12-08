@@ -1,7 +1,7 @@
 {
   "schema": "spatium-product-contract-v1",
   "contractId": "spatium-telegram-product",
-  "version": "2026-12-07.4",
+  "version": "2026-12-08.1",
   "status": "proposed",
   "approval": null,
   "scope": {
@@ -1554,6 +1554,11 @@
     {
       "command": "paysupport",
       "description": "Payment support for Telegram Stars purchases (required by Telegram for paid bots)",
+      "feature": null
+    },
+    {
+      "command": "myid",
+      "description": "Show your own Telegram user ID (private chats only; used once by the operator to bootstrap the owner account)",
       "feature": null
     }
   ],

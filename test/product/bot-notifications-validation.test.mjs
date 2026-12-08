@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   CONSENT_VERSION, DEFAULT_PREFERENCES, FixedWindowLimiter, GLOBAL_MAX_PER_SECOND, MAX_DELIVERY_ATTEMPTS, NOT_ADVICE, QUERY_ALLOWLISTS, RequestValidationError,
   SHADOW_DISCLOSURE, SendPacer, decodeCursor, dedupeKey, eligible, encodeCursor, lifecycleTimeline, loadProductContract, matchEndpoint, notBefore,
-  parseCallbackData, parseInvoiceRequest, parsePreferences, parseStrictJson, parseUpdate, parseWatchlistUpsert, renderNotification, renderPlan,
+  parseCallbackData, parseInvoiceRequest, parsePreferences, parseStrictJson, parseUpdate, parseWatchlistUpsert, renderMyId, renderNotification, renderPlan,
   renderSignals, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
 } from "../../packages/product/dist/index.js";
 
@@ -32,6 +32,19 @@ test("[P-BOT-01] commands parse, are lower-cased, accept @ThisBot and ignore oth
   assert.equal(parseUpdate(msg("hello"), "spatiumbot").kind, "text");
   assert.deepEqual(parseUpdate(msg("/start", { from: { ...from, is_bot: true } }), "spatiumbot"), { kind: "ignored", updateId: 1, reason: "message_from_bot" });
   for (const cmd of contract.botCommands.map(b => b.command)) assert.equal(parseUpdate(msg("/" + cmd), null).command, cmd);
+});
+
+test("[P-BOT-01b] /myid parses (also as /myid@ThisBot), and its reply carries only the caller's numeric id: no name, username or buttons", () => {
+  for (const t of ["/myid", "/MyId@SpatiumBot"]) {
+    const u = parseUpdate(msg(t), "spatiumbot");
+    assert.deepEqual([u.kind, u.command, u.from.telegramUserId, u.chatType], ["command", "myid", "777", "private"]);
+  }
+  assert.equal(parseUpdate(msg("/myid@OtherBot"), "spatiumbot").kind, "ignored");
+  const r = renderMyId("777");
+  assert.deepEqual(r, { text: "Your Telegram user ID: 777\n\nShare it only with the SPATIUM operator who is setting up your access.", buttons: [] });
+  assert.equal(r.text.includes("Ada"), false);
+  const cmd = contract.botCommands.find(b => b.command === "myid");
+  assert.ok(cmd && cmd.feature === null, "myid is a public command with no feature gate");
 });
 
 test("[P-BOT-02] payment, chat-member and callback updates parse strictly", () => {

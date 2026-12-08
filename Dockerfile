@@ -90,6 +90,8 @@ COPY --from=build --chown=node:node /app/apps/product/dist ./apps/product/dist
 COPY --from=build --chown=node:node /app/apps/miniapp/dist ./apps/miniapp/dist
 COPY --chown=node:node db/migrations ./db/migrations
 COPY --chown=node:node config ./config
+# Supabase Root 2021 CA (public certificate) for VIE_DATABASE_SSL_MODE=verify-full; see deploy/supabase/README.md.
+COPY --chown=node:node deploy/supabase/prod-ca-2021.crt ./deploy/supabase/prod-ca-2021.crt
 
 USER node
 STOPSIGNAL SIGTERM

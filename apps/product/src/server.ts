@@ -66,6 +66,8 @@ export interface ServerDeps {
   readonly webhookSecret: string | null;
   readonly bundle: ReadonlyMap<string, StaticAsset>;
   readonly trustProxy: boolean;
+  /** Trusted proxies in front of the server (SPATIUM_TRUST_PROXY_HOPS, default 1): the client is that many entries from the right of X-Forwarded-For. */
+  readonly proxyHops?: number;
   readonly onUpdateStored?: () => void;
   readonly log: (event: string, detail: Record<string, unknown>) => void;
   readonly now?: () => number;
@@ -103,8 +105,10 @@ export function createProductServer(deps: ServerDeps): http.Server {
   const clientIp = (req: http.IncomingMessage): string => {
     if (deps.trustProxy) {
       const fwd = req.headers["x-forwarded-for"];
-      const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
-      if (first !== undefined && first !== "") return first;
+      // The leftmost entries are client-supplied and spoofable; each trusted proxy appends the address it saw.
+      const chain = (Array.isArray(fwd) ? fwd.join(",") : fwd ?? "").split(",").map(x => x.trim()).filter(x => x !== "");
+      const client = chain[chain.length - (deps.proxyHops ?? 1)];
+      if (client !== undefined) return client;
     }
     return req.socket.remoteAddress ?? "unknown";
   };

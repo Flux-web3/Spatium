@@ -13,6 +13,9 @@ export type SendResult =
 
 export type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ status: number; json(): Promise<unknown> }>;
 
+export interface BotIdentity { readonly id: number | null; readonly isBot: boolean; readonly username: string | null; readonly firstName: string | null; readonly canJoinGroups: boolean; readonly hasMainWebApp: boolean }
+export interface WebhookState { readonly url: string; readonly pendingUpdateCount: number; readonly lastErrorAt: string | null; readonly lastErrorMessage: string | null; readonly maxConnections: number | null; readonly allowedUpdates: readonly string[] | null }
+
 export class BotApi implements BotAnswers {
   private readonly base: string;
 
@@ -52,6 +55,38 @@ export class BotApi implements BotAnswers {
     const blocked = res.status === 403;
     const permanent = blocked || (res.status === 400 && !/too many requests/iu.test(res.description));
     return { ok: false, permanent, retryAfterSeconds: res.status === 429 ? (res.retryAfter ?? 5) : null, blocked, description: res.status + " " + res.description };
+  }
+
+  /** Read-only identity check. Returns only non-secret bot fields. */
+  public async getMe(): Promise<{ readonly ok: true; readonly bot: BotIdentity } | { readonly ok: false; readonly description: string }> {
+    const r = await this.call("getMe", {});
+    const b = r.result as Record<string, unknown> | null;
+    if (!r.ok || b === null || typeof b !== "object") return { ok: false, description: r.status + " " + r.description };
+    return { ok: true, bot: { id: typeof b["id"] === "number" ? b["id"] : null, isBot: b["is_bot"] === true, username: typeof b["username"] === "string" ? b["username"] : null,
+      firstName: typeof b["first_name"] === "string" ? b["first_name"] : null, canJoinGroups: b["can_join_groups"] === true, hasMainWebApp: b["has_main_web_app"] === true } };
+  }
+
+  /** Read-only webhook state. The URL never contains the secret (the secret travels in a header). */
+  public async getWebhookInfo(): Promise<{ readonly ok: true; readonly webhook: WebhookState } | { readonly ok: false; readonly description: string }> {
+    const r = await this.call("getWebhookInfo", {});
+    const w = r.result as Record<string, unknown> | null;
+    if (!r.ok || w === null || typeof w !== "object") return { ok: false, description: r.status + " " + r.description };
+    const iso = (v: unknown): string | null => (typeof v === "number" && v > 0 ? new Date(v * 1000).toISOString() : null);
+    return { ok: true, webhook: { url: typeof w["url"] === "string" ? this.redact(w["url"]) : "", pendingUpdateCount: typeof w["pending_update_count"] === "number" ? w["pending_update_count"] : 0,
+      lastErrorAt: iso(w["last_error_date"]), lastErrorMessage: typeof w["last_error_message"] === "string" ? this.redact(w["last_error_message"]).slice(0, 300) : null,
+      maxConnections: typeof w["max_connections"] === "number" ? w["max_connections"] : null,
+      allowedUpdates: Array.isArray(w["allowed_updates"]) ? (w["allowed_updates"] as unknown[]).filter((x): x is string => typeof x === "string") : null } };
+  }
+
+  /** Register the webhook. Pending updates are kept unless dropPendingUpdates is explicitly true. */
+  public async setWebhook(o: { readonly url: string; readonly secretToken: string; readonly allowedUpdates: readonly string[]; readonly dropPendingUpdates: boolean; readonly maxConnections: number }): Promise<{ readonly ok: boolean; readonly description: string }> {
+    const r = await this.call("setWebhook", { url: o.url, secret_token: o.secretToken, allowed_updates: o.allowedUpdates, drop_pending_updates: o.dropPendingUpdates, max_connections: o.maxConnections });
+    return { ok: r.ok && r.result === true, description: this.redact(o.secretToken.length > 0 ? r.description.split(o.secretToken).join("<redacted>") : r.description) };
+  }
+
+  public async deleteWebhook(dropPendingUpdates: boolean): Promise<{ readonly ok: boolean; readonly description: string }> {
+    const r = await this.call("deleteWebhook", { drop_pending_updates: dropPendingUpdates });
+    return { ok: r.ok && r.result === true, description: r.description };
   }
 
   public async answerCallbackQuery(callbackId: string, text: string | null): Promise<void> {

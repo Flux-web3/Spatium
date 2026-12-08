@@ -187,6 +187,9 @@ test("[28] no inbound Telegram path: no webhook, getUpdates, polling or command 
     const text = readFileSync(f, "utf8");
     for (const pattern of [/getUpdates/u, /setWebhook/u, /deleteWebhook/u, /allow_paid_broadcast\s*:/u, /bot_command/u, /sendMessage.*chat_id.*-100/u]) {
       if (f.endsWith("telegram.ts") && pattern.source.startsWith("allow_paid")) continue;
+      // VIE-009: the product runtime (apps/product) is the one authorized inbound path: an authenticated webhook that
+      // its operator CLI registers. getUpdates polling stays forbidden everywhere, including there.
+      if (f.startsWith(path.join(ROOT, "apps", "product", "src") + path.sep) && /^(setWebhook|deleteWebhook)$/u.test(pattern.source)) continue;
       assert.doesNotMatch(text, pattern, path.relative(ROOT, f));
     }
   }

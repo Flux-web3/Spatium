@@ -58,8 +58,12 @@ export class PostgresProductStore {
       await q.query("SELECT pg_advisory_xact_lock(hashtextextended('vie_app.tg:' || $1, 0))", [tg.telegramUserId]);
       const existing = (await q.query<{ user_id: string }>("SELECT user_id FROM vie_app.telegram_identities WHERE telegram_user_id = $1", [tg.telegramUserId])).rows[0];
       if (existing !== undefined) {
-        await q.query("UPDATE vie_app.telegram_identities SET username = $2, updated_at = $3 WHERE telegram_user_id = $1", [tg.telegramUserId, tg.username, d(o.nowMs)]);
-        await q.query("UPDATE vie_app.users SET display_name = $2, language_code = $3, updated_at = $4 WHERE user_id = $1", [existing.user_id, tg.firstName.slice(0, 256), tg.languageCode, d(o.nowMs)]);
+        // An erased account keeps no display data: it is not refreshed from Telegram while erased.
+        const erased = (await q.query<{ erased: boolean }>("SELECT erased_at IS NOT NULL AS erased FROM vie_app.users WHERE user_id = $1", [existing.user_id])).rows[0]?.erased === true;
+        if (!erased) {
+          await q.query("UPDATE vie_app.telegram_identities SET username = $2, updated_at = $3 WHERE telegram_user_id = $1", [tg.telegramUserId, tg.username, d(o.nowMs)]);
+          await q.query("UPDATE vie_app.users SET display_name = $2, language_code = $3, updated_at = $4 WHERE user_id = $1", [existing.user_id, tg.firstName.slice(0, 256), tg.languageCode, d(o.nowMs)]);
+        }
         return { userId: existing.user_id, created: false };
       }
       if (!o.registrationOpen) return { refused: "registration_closed" as const };
@@ -152,6 +156,76 @@ export class PostgresProductStore {
     });
   }
 
+  /**
+   * One-time owner bootstrap (operator CLI). Serialized by a transaction-scoped advisory lock, so
+   * concurrent attempts cannot both succeed: the first assigns the owner role and writes the audit
+   * record; every later attempt is refused with owner_exists. The user must already be registered
+   * (/start) and active. Nothing in the bot or the API can reach this path.
+   */
+  public async bootstrapOwner(telegramUserId: string, operator: string, reason: string, nowMs: number):
+    Promise<{ readonly ok: true; readonly userId: string } | { readonly ok: false; readonly reason: "unknown_telegram_id" | "user_not_active" | "owner_exists" }> {
+    return this.tx(async q => {
+      await q.query("SELECT pg_advisory_xact_lock(hashtext('vie_app.owner_bootstrap'))");
+      const owners = (await q.query<{ n: string }>("SELECT count(*)::text AS n FROM vie_app.user_roles WHERE role = 'owner'")).rows[0]!.n;
+      const userId = (await q.query<{ user_id: string }>("SELECT user_id FROM vie_app.telegram_identities WHERE telegram_user_id = $1", [telegramUserId])).rows[0]?.user_id ?? null;
+      const refuse = async (why: "unknown_telegram_id" | "user_not_active" | "owner_exists"): Promise<{ readonly ok: false; readonly reason: typeof why }> => {
+        await this.audit({ actorKind: "operator_cli", actorId: operator, action: "owner.bootstrap_refused", entity: "user", entityId: userId, requestId: null, detail: { reason: why } }, q, nowMs);
+        return { ok: false, reason: why };
+      };
+      if (owners !== "0") return refuse("owner_exists");
+      if (userId === null) return refuse("unknown_telegram_id");
+      const status = (await q.query<{ status: string }>("SELECT status FROM vie_app.users WHERE user_id = $1 FOR UPDATE", [userId])).rows[0]?.status;
+      if (status !== "active") return refuse("user_not_active");
+      await q.query("INSERT INTO vie_app.user_roles (user_id, role, granted_at, granted_by) VALUES ($1, 'owner', $2, $3)", [userId, d(nowMs), "bootstrap:" + operator]);
+      await this.audit({ actorKind: "operator_cli", actorId: operator, action: "owner.bootstrapped", entity: "user", entityId: userId, requestId: null, detail: { role: "owner", reason } }, q, nowMs);
+      return { ok: true, userId };
+    });
+  }
+
+  /**
+   * Owner-controlled role administration (operator CLI, after bootstrap). The named authorizer must be an
+   * active owner; the owner role itself is never granted or removed here. Granted and refused changes are audited.
+   */
+  public async administerRole(o: { readonly userId: string; readonly role: "support" | "admin"; readonly on: boolean; readonly ownerTelegramUserId: string; readonly operator: string; readonly reason: string; readonly nowMs: number }):
+    Promise<{ readonly ok: true; readonly changed: boolean } | { readonly ok: false; readonly reason: "owner_not_authorized" | "unknown_user" }> {
+    return this.tx(async q => {
+      const owner = (await q.query<{ user_id: string }>(
+        `SELECT u.user_id FROM vie_app.telegram_identities t JOIN vie_app.users u ON u.user_id = t.user_id
+           JOIN vie_app.user_roles r ON r.user_id = u.user_id AND r.role = 'owner'
+          WHERE t.telegram_user_id = $1 AND u.status = 'active'`, [o.ownerTelegramUserId])).rows[0]?.user_id ?? null;
+      const target = (await q.query<{ user_id: string }>("SELECT user_id FROM vie_app.users WHERE user_id = $1 FOR UPDATE", [o.userId])).rows[0]?.user_id ?? null;
+      const why = owner === null ? "owner_not_authorized" : target === null ? "unknown_user" : null;
+      if (why !== null) {
+        await this.audit({ actorKind: "operator_cli", actorId: o.operator, action: "role.change_refused", entity: "user", entityId: o.userId, requestId: null, detail: { role: o.role, on: o.on, reason: why } }, q, o.nowMs);
+        return { ok: false, reason: why };
+      }
+      const r = o.on
+        ? await q.query("INSERT INTO vie_app.user_roles (user_id, role, granted_at, granted_by) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", [o.userId, o.role, d(o.nowMs), "owner:" + owner + " via " + o.operator])
+        : await q.query("DELETE FROM vie_app.user_roles WHERE user_id = $1 AND role = $2", [o.userId, o.role]);
+      await this.audit({ actorKind: "operator_cli", actorId: o.operator, action: o.on ? "role.granted" : "role.removed", entity: "user", entityId: o.userId, requestId: null,
+        detail: { role: o.role, authorizedByOwner: owner, reason: o.reason, changed: (r.rowCount ?? 0) > 0 } }, q, o.nowMs);
+      return { ok: true, changed: (r.rowCount ?? 0) > 0 };
+    });
+  }
+
+  /** Operator lookup by Telegram user id (no message content, no session data). */
+  public async lookupByTelegram(telegramUserId: string): Promise<Record<string, unknown> | null> {
+    const r = (await this.db.query<{ user_id: string; status: string; display_name: string; username: string | null; consent_version: string | null; created_at: Date; bot_blocked: boolean; has_chat: boolean }>(
+      `SELECT u.user_id, u.status, u.display_name, t.username, u.consent_version, u.created_at, t.bot_blocked, (t.chat_id IS NOT NULL) AS has_chat
+         FROM vie_app.telegram_identities t JOIN vie_app.users u ON u.user_id = t.user_id WHERE t.telegram_user_id = $1`, [telegramUserId])).rows[0];
+    if (r === undefined) return null;
+    const roles = (await this.db.query<{ role: string }>("SELECT role FROM vie_app.user_roles WHERE user_id = $1 ORDER BY role", [r.user_id])).rows.map(x => x.role);
+    // The ten most recent orders (no charge ids or invoice links), so an operator can refund a test charge.
+    const orders = (await this.db.query<{ order_id: string; kind: string; plan_id: string; route: string | null; amount_stars: number; state: string; created_at: Date; paid_at: Date | null; refunded_at: Date | null }>(
+      `SELECT order_id, kind, plan_id, route, amount_stars, state, created_at, paid_at, refunded_at FROM vie_app.payment_orders
+        WHERE user_id = $1 ORDER BY created_at DESC, order_id LIMIT 10`, [r.user_id])).rows.map(o => ({
+      orderId: o.order_id, kind: o.kind, planId: o.plan_id, route: o.route, amountStars: o.amount_stars, state: o.state, createdAt: o.created_at.toISOString(),
+      paidAt: o.paid_at?.toISOString() ?? null, refundedAt: o.refunded_at?.toISOString() ?? null }));
+    return { userId: r.user_id, telegramUserId, status: r.status, displayName: r.display_name, username: r.username, roles: ["user", ...roles], consented: r.consent_version !== null,
+      createdAt: r.created_at.toISOString(), chatLinked: r.has_chat, botBlocked: r.bot_blocked, recentOrders: orders };
+  }
+
+  /** Low-level role write used by tests and fixtures only; the operator CLI uses bootstrapOwner / administerRole. */
   public async setRole(userId: string, role: "support" | "admin" | "owner", on: boolean, actor: string, nowMs: number): Promise<void> {
     await this.tx(async q => {
       if (on) await q.query("INSERT INTO vie_app.user_roles (user_id, role, granted_at, granted_by) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", [userId, role, d(nowMs), actor]);
@@ -337,6 +411,44 @@ export class PostgresProductStore {
   public async finishUpdate(updateId: number, state: "done" | "ignored" | "failed" | "pending", error: string | null, nowMs: number): Promise<void> {
     await this.db.query("UPDATE vie_app.telegram_updates SET state = $2, last_error = $3, processed_at = CASE WHEN $2 IN ('done', 'ignored', 'failed') THEN $4::timestamptz ELSE NULL END, locked_until = NULL WHERE update_id = $1",
       [updateId, state, error === null ? null : error.slice(0, 500), d(nowMs)]);
+  }
+
+  /** Retention: sessions are deleted 7 days after they were revoked or last used (they expire after 1 h idle / 12 h). */
+  public async pruneSessions(olderThanMs: number): Promise<number> {
+    return (await this.db.query("DELETE FROM vie_app.sessions WHERE COALESCE(revoked_at, last_seen_at) < $1", [d(olderThanMs)])).rowCount ?? 0;
+  }
+
+  /** Retention: delivered, skipped and dead outbox messages (which hold message text) are deleted after the retention period. */
+  public async pruneMessages(olderThanMs: number): Promise<number> {
+    return (await this.db.query("DELETE FROM vie_app.bot_messages WHERE state IN ('sent', 'skipped', 'dead') AND created_at < $1", [d(olderThanMs)])).rowCount ?? 0;
+  }
+
+  /**
+   * Operator erasure of a user's personal data (display name, language, Telegram username, chat link, sessions,
+   * watchlists and unsent messages). The account is suspended and keeps only the pseudonymous identifiers that
+   * payment, entitlement and audit records refer to. Owners cannot be erased.
+   */
+  public async eraseUser(telegramUserId: string, operator: string, reason: string, nowMs: number):
+    Promise<{ readonly ok: true; readonly userId: string } | { readonly ok: false; readonly reason: "unknown_telegram_id" | "owner_cannot_be_erased" | "already_erased" }> {
+    return this.tx(async q => {
+      const row = (await q.query<{ user_id: string; erased: boolean; owner: boolean }>(
+        `SELECT u.user_id, u.erased_at IS NOT NULL AS erased, EXISTS (SELECT 1 FROM vie_app.user_roles r WHERE r.user_id = u.user_id AND r.role = 'owner') AS owner
+           FROM vie_app.telegram_identities t JOIN vie_app.users u ON u.user_id = t.user_id WHERE t.telegram_user_id = $1 FOR UPDATE OF u`, [telegramUserId])).rows[0];
+      const why = row === undefined ? "unknown_telegram_id" : row.owner ? "owner_cannot_be_erased" : row.erased ? "already_erased" : null;
+      if (why !== null) {
+        await this.audit({ actorKind: "operator_cli", actorId: operator, action: "user.erase_refused", entity: "user", entityId: row?.user_id ?? null, requestId: null, detail: { reason: why } }, q, nowMs);
+        return { ok: false, reason: why };
+      }
+      const userId = row!.user_id;
+      await q.query("UPDATE vie_app.users SET status = 'suspended', display_name = 'Erased user', language_code = NULL, erased_at = $2, updated_at = $2 WHERE user_id = $1", [userId, d(nowMs)]);
+      await q.query("UPDATE vie_app.telegram_identities SET username = NULL, chat_id = NULL, updated_at = $2 WHERE user_id = $1", [userId, d(nowMs)]);
+      await q.query("DELETE FROM vie_app.sessions WHERE user_id = $1", [userId]);
+      await q.query("DELETE FROM vie_app.watchlists WHERE user_id = $1", [userId]);
+      await q.query("DELETE FROM vie_app.bot_messages WHERE user_id = $1 AND state IN ('pending', 'failed')", [userId]);
+      await q.query("DELETE FROM vie_app.user_roles WHERE user_id = $1", [userId]);
+      await this.audit({ actorKind: "operator_cli", actorId: operator, action: "user.erased", entity: "user", entityId: userId, requestId: null, detail: { reason } }, q, nowMs);
+      return { ok: true, userId };
+    });
   }
 
   public async pruneUpdates(olderThanMs: number): Promise<number> {
