@@ -27,7 +27,7 @@ export const FORWARD_START = T0 + 380 * DAY;
 export const TEST_POLICY = testPolicy();
 
 export async function freshSchema(db) {
-  await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
+  await db.query("DROP SCHEMA IF EXISTS vie_app CASCADE; DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
 }
 

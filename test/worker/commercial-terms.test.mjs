@@ -8,7 +8,7 @@ import { validateProductContract } from "../../apps/worker/dist/readiness/contra
 import {
   COMMERCIAL_FLAG, NEW_USER, RECURRING_MAX_STARS, RECURRING_PERIOD_SECONDS, discountedStars, effectiveTrialState, entitlementEndMs,
   firstMonthOffer, planInvoice, startTrial, waiveTrial, withinEntitlement
-} from "../../apps/worker/dist/readiness/commercial.js";
+} from "../../packages/product/dist/commercial.js";
 import { evaluateReadiness } from "../../apps/worker/dist/readiness/engine.js";
 import { environmentCapabilities, fixtureEvidence, repositoryEvidence } from "../../apps/worker/dist/readiness/evidence.js";
 
@@ -19,19 +19,25 @@ const DAY = 86_400_000;
 const T0 = Date.UTC(2027, 0, 31, 12, 0, 0);
 const ALL_FLAGS = new Set(["product.enabled", COMMERCIAL_FLAG, "payments.enabled"]);
 const APPROVAL = { approvedBy: "fixture-owner", approvedAt: "2027-01-01T00:00:00Z", evidenceRef: "fixture://commercial-authorization" };
-/** Authorized terms exist only in tests: the tracked contract is proposed. */
+/** Authorized terms with a fixture approval (the tracked terms are owner-authorized; fixtures keep tests independent of that record). */
 const authorized = (mutate = () => {}) => { const t = terms(); t.status = "authorized"; t.authorization = APPROVAL; t.trial.automaticActivation = true; mutate(t); return t; };
+/** The pre-authorization state: proposed terms, no record, no automatic activation. */
+const proposed = (mutate = () => {}) => { const t = terms(); t.status = "proposed"; t.authorization = null; t.trial.automaticActivation = false; mutate(t); return t; };
+/** A whole contract in the pre-authorization state (commercial flags off, Stars provider disabled). */
+const proposedContract = () => { const c = contract(); c.subscription.commercialTerms = proposed(); for (const f of c.flags) f.default = false; c.paymentProviders.find(p => p.id === "telegram_stars").status = "disabled"; return c; };
 const ctx = (nowMs = T0, flags = ALL_FLAGS) => ({ nowMs, flags });
 
 // ---------------------------------------------------------------------------
 // The tracked terms (AC-COM-01..07)
 // ---------------------------------------------------------------------------
-test("[C01] the tracked commercial terms are proposed, unauthorized, exact and within Telegram's documented limits", () => {
+test("[C01] the tracked commercial terms are owner-authorized, exact, within Telegram's documented limits, and exclude recurring subscriptions", () => {
   const c = contract();
   assert.deepEqual(validateProductContract(c), []);
   const t = c.subscription.commercialTerms;
-  assert.equal(t.status, "proposed");
-  assert.equal(t.authorization, null);
+  assert.equal(t.status, "authorized");
+  assert.equal(t.authorization.approvedBy, "owner");
+  assert.match(t.authorization.evidenceRef, /only disable subscription for now/u);
+  assert.equal(t.recurringSubscriptions.status, "disabled");
   assert.equal(t.currency, "XTR");
   const plans = Object.fromEntries(t.plans.map(p => [p.id, p]));
   assert.deepEqual([plans.monthly.totalStars, plans.quarterly.totalStars, plans.annual.totalStars], [3000, 7500, 24000]);
@@ -53,9 +59,10 @@ test("[C01] the tracked commercial terms are proposed, unauthorized, exact and w
   assert.equal(t.offers.firstMonthDelivery.followUp.requiresSecondPurchase, true);
   assert.match(t.offers.firstMonthDelivery.disclosure, /second purchase/iu);
   assert.equal(t.trial.durationSeconds, 14 * 86_400);
-  assert.equal(t.trial.automaticActivation, false);
+  assert.equal(t.trial.automaticActivation, true);
   const flag = c.flags.find(f => f.id === COMMERCIAL_FLAG);
-  assert.deepEqual([flag.default, flag.authorization], [false, "payments"]);
+  assert.deepEqual([flag.default, flag.authorization], [true, "payments"]);
+  assert.equal(c.flags.find(f => f.id === "subscriptions.recurring.enabled").default, false);
   for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.ok(c.acceptance.some(a => a.id === "AC-COM-0" + n && a.area === "commercial"));
 });
 
@@ -79,13 +86,15 @@ const mutations = [
   ["discounted first month as recurring", t => { t.offers.firstMonthDelivery.type = "recurring_subscription"; }, /one-time invoice/u],
   ["follow-up without a second purchase", t => { t.offers.firstMonthDelivery.followUp.requiresSecondPurchase = false; }, /second purchase/u],
   ["missing renewal disclosure", t => { t.offers.firstMonthDelivery.disclosure = "Enjoy!"; }, /disclosed before the invoice/u],
-  ["automatic trial activation while proposed", t => { t.trial.automaticActivation = true; }, /automatic trial activation/u],
+  ["automatic trial activation while proposed", t => { t.status = "proposed"; t.authorization = null; t.trial.automaticActivation = true; }, /automatic trial activation/u],
   ["trial not behind the commercial flag", t => { t.trial.requiresFlags = ["product.enabled"]; }, /commercial\.automation\.enabled/u],
   ["transition out of a terminal trial state", t => { t.trial.transitions.push({ from: "expired", to: "active", trigger: "x" }); }, /terminal state expired/u],
   ["transition restoring eligibility", t => { t.trial.transitions.push({ from: "active", to: "eligible", trigger: "x" }); }, /restore trial eligibility/u],
   ["trial granting the free tier", t => { t.trial.tier = "free"; }, /paid tier/u],
-  ["authorized without an authorization record", t => { t.status = "authorized"; }, /attributable authorization record/u],
-  ["proposed with an authorization record", t => { t.authorization = APPROVAL; }, /must not carry an authorization record/u],
+  ["authorized without an authorization record", t => { t.authorization = null; }, /attributable authorization record/u],
+  ["proposed with an authorization record", t => { t.status = "proposed"; }, /must not carry an authorization record/u],
+  ["recurring subscriptions enabled", t => { t.recurringSubscriptions.status = "enabled"; }, /recurringSubscriptions\.status must be disabled/u],
+  ["recurring subscriptions status missing", t => { delete t.recurringSubscriptions; }, /recurringSubscriptions\.status must be disabled/u],
   ["non-XTR currency", t => { t.currency = "USD"; }, /XTR/u]
 ];
 for (const [name, mutate, pattern] of mutations) {
@@ -143,7 +152,8 @@ test("[C05] entitlement expiry: seconds, UTC calendar months with end-of-month c
 // Reference rules: proposed terms are not functionality
 // ---------------------------------------------------------------------------
 test("[C06] while terms are proposed every commercial operation refuses, even with every flag on", () => {
-  const t = terms();
+  const t = proposed();
+  assert.deepEqual(validateProductContract(proposedContract()), [], "the pre-authorization contract shape stays valid");
   for (const r of [startTrial(t, NEW_USER, ctx()), waiveTrial(t, NEW_USER, ctx()), firstMonthOffer(t, { ...NEW_USER, route: "no_trial_path" }, ctx()), planInvoice(t, "monthly", ctx())]) {
     assert.deepEqual(r, { ok: false, reason: "commercial_terms_not_authorized" });
   }
@@ -202,10 +212,11 @@ test("[C10] one route per user: routes are mutually exclusive, not stackable and
   }
 });
 
-test("[C11] plan invoices: full price, monthly recurring, quarterly one-time, annual withheld until test-environment evidence", () => {
+test("[C11] plan invoices: monthly recurring not sold (owner instruction), quarterly one-time, annual withheld until test-environment evidence", () => {
   const t = authorized();
-  const m = planInvoice(t, "monthly", ctx());
-  assert.deepEqual([m.amountStars, m.recurring, m.subscriptionPeriodSeconds], [3000, true, RECURRING_PERIOD_SECONDS]);
+  // Owner instruction 2026-12-07 ("only disable subscription for now"): the 30-day recurring plan is refused in code.
+  assert.deepEqual(planInvoice(t, "monthly", ctx()), { ok: false, reason: "recurring_subscriptions_disabled" });
+  assert.equal(t.plans.find(p => p.id === "monthly").subscriptionPeriodSeconds, RECURRING_PERIOD_SECONDS, "the documented period stays in the terms");
   const q = planInvoice(t, "quarterly", ctx());
   assert.deepEqual([q.amountStars, q.recurring, q.subscriptionPeriodSeconds, q.entitlement.amount], [7500, false, null, 3]);
   assert.deepEqual(planInvoice(t, "annual", ctx()), { ok: false, reason: "plan_unverified_in_telegram_test_environment" });
@@ -223,8 +234,10 @@ test("[C11] plan invoices: full price, monthly recurring, quarterly one-time, an
 test("[C12] readiness: commercial automation counts as payments; proposed terms and the unverified annual plan block payments", () => {
   assert.equal(environmentCapabilities({ SPATIUM_COMMERCIAL_AUTOMATION_ENABLED: "true" }).payments.enabled, true);
   assert.equal(environmentCapabilities({ SPATIUM_COMMERCIAL_AUTOMATION_ENABLED: "false" }).payments.enabled, false);
-  const e = { ...fixtureEvidence("qualified", repositoryEvidence({ root: ROOT, env: {} })), origin: "database", mode: "database" };
+  const tracked = { ...fixtureEvidence("qualified", repositoryEvidence({ root: ROOT, env: {} })), origin: "database", mode: "database" };
+  const e = { ...tracked, product: { ...tracked.product, contract: { ...tracked.product.contract, subscription: { ...tracked.product.contract.subscription, commercialTerms: proposed() } } } };
   const nowMs = Date.UTC(2027, 5, 1, 12);
+  assert.equal(evaluateReadiness(tracked, { nowMs }).releaseReady, true, "authorized terms alone (payments capability neither enabled nor authorized) raise no blocker");
   assert.equal(evaluateReadiness(e, { nowMs }).releaseReady, true, "payments off: no commercial blocker");
   const a = e.authorization;
   const withPayments = { ...e, authorization: { ...a, authorizations: { ...a.authorizations, payments: a.authorizations.collection } } };
@@ -235,6 +248,11 @@ test("[C12] readiness: commercial automation counts as payments; proposed terms 
   assert.equal(byCode.get("plan_annual_unverified_in_telegram_test_environment")?.kind, "evidence_missing");
   assert.equal(byCode.has("plan_monthly_unverified_in_telegram_test_environment"), false);
   assert.equal(r.releaseReady, false);
+  // The tracked owner-authorized terms clear the terms blocker, but the withheld annual plan stays unverified.
+  const trackedWithPayments = { ...tracked, authorization: withPayments.authorization };
+  const t2 = new Map(evaluateReadiness(trackedWithPayments, { nowMs }).blockers.map(b => [b.code, b]));
+  assert.equal(t2.has("commercial_terms_not_authorized"), false);
+  assert.equal(t2.get("plan_annual_unverified_in_telegram_test_environment")?.kind, "evidence_missing");
   const c = e.product.contract;
   const authorizedContract = { ...c, subscription: { ...c.subscription, commercialTerms: authorized(t => { t.trial.automaticActivation = false; const x = t.plans.find(p => p.id === "annual"); x.telegramAcceptance = "verified_in_test_environment"; x.verificationEvidence = "fixture://test-env-invoice"; }) } };
   const ok = evaluateReadiness({ ...withPayments, product: { ...withPayments.product, contract: authorizedContract } }, { nowMs });

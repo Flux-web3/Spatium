@@ -88,7 +88,7 @@ export function environmentCapabilities(env: Env): Record<Capability, { enabled:
     telegram_delivery: telegram,
     publication: { enabled: env.VIE_PUBLICATION_ENABLED === "true", detail: "VIE_PUBLICATION_ENABLED=" + (env.VIE_PUBLICATION_ENABLED ?? "unset") },
     // Commercial automation (trials, offers, invoices) is part of the payments capability.
-    payments: { enabled: on(payments) || on(commercial), detail: "SPATIUM_PAYMENTS_ENABLED=" + (payments ?? "unset") + ", SPATIUM_COMMERCIAL_AUTOMATION_ENABLED=" + (commercial ?? "unset") + " (no payment or commercial implementation exists)" },
+    payments: { enabled: on(payments) || on(commercial), detail: "SPATIUM_PAYMENTS_ENABLED=" + (payments ?? "unset") + ", SPATIUM_COMMERCIAL_AUTOMATION_ENABLED=" + (commercial ?? "unset") + " (Telegram Stars one-time invoices and trials are implemented in apps/product; recurring subscriptions are disabled in code)" },
     deployment: { enabled: environment === "production", detail: "SPATIUM_ENVIRONMENT=" + environment }
   };
 }

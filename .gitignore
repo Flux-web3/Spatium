@@ -9,3 +9,4 @@ coverage/
 .idea/
 .vscode/
 npm-debug.log*
+apps/miniapp/build/

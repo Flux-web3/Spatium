@@ -1,0 +1,281 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  CONSENT_VERSION, DEFAULT_PREFERENCES, FixedWindowLimiter, GLOBAL_MAX_PER_SECOND, MAX_DELIVERY_ATTEMPTS, NOT_ADVICE, QUERY_ALLOWLISTS, RequestValidationError,
+  SHADOW_DISCLOSURE, SendPacer, decodeCursor, dedupeKey, eligible, encodeCursor, lifecycleTimeline, loadProductContract, matchEndpoint, notBefore,
+  parseCallbackData, parseInvoiceRequest, parsePreferences, parseStrictJson, parseUpdate, parseWatchlistUpsert, renderMyId, renderNotification, renderPlan,
+  renderSignals, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
+} from "../../packages/product/dist/index.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const contract = loadProductContract();
+const T0 = Date.UTC(2027, 0, 31, 12, 0, 0);
+/** Clearly labelled fixture record shaped like vie_pub.v_signals.record. Not real data. */
+const SIGNAL = Object.freeze({ publicId: "sg_" + "a".repeat(24), strategyId: "fixture_strategy", strategyVersion: "0.0.0-fixture", venue: "binance", productType: "spot", symbol: "BTCUSDT",
+  timeframe: "1h", direction: "long", lifecycleState: "active", issuedAt: new Date(T0).toISOString(), entryAt: new Date(T0 + 60_000).toISOString(), entryReferencePrice: "100.00",
+  initialStopPrice: "95.00", dataClass: "synthetic", label: "FIXTURE — SYNTHETIC", outcome: "open", netReturn: "0.0123" });
+
+// ---------------------------------------------------------------------------
+// Bot: AC-BOT-02 (fuzz), commands, callbacks
+// ---------------------------------------------------------------------------
+const from = { id: 777, first_name: "Ada", is_bot: false };
+const msg = (text, over = {}) => ({ update_id: 1, message: { message_id: 5, from, chat: { id: 777, type: "private" }, text, ...over } });
+
+test("[P-BOT-01] commands parse, are lower-cased, accept @ThisBot and ignore other bots", () => {
+  const c = parseUpdate(msg("/Signals@SpatiumBot  active"), "spatiumbot");
+  assert.deepEqual([c.kind, c.command, c.args, c.chatId, c.from.telegramUserId], ["command", "signals", "active", "777", "777"]);
+  assert.deepEqual(parseUpdate(msg("/start@OtherBot"), "spatiumbot"), { kind: "ignored", updateId: 1, reason: "command_for_other_bot" });
+  assert.equal(parseUpdate(msg("hello"), "spatiumbot").kind, "text");
+  assert.deepEqual(parseUpdate(msg("/start", { from: { ...from, is_bot: true } }), "spatiumbot"), { kind: "ignored", updateId: 1, reason: "message_from_bot" });
+  for (const cmd of contract.botCommands.map(b => b.command)) assert.equal(parseUpdate(msg("/" + cmd), null).command, cmd);
+});
+
+test("[P-BOT-01b] /myid parses (also as /myid@ThisBot), and its reply carries only the caller's numeric id: no name, username or buttons", () => {
+  for (const t of ["/myid", "/MyId@SpatiumBot"]) {
+    const u = parseUpdate(msg(t), "spatiumbot");
+    assert.deepEqual([u.kind, u.command, u.from.telegramUserId, u.chatType], ["command", "myid", "777", "private"]);
+  }
+  assert.equal(parseUpdate(msg("/myid@OtherBot"), "spatiumbot").kind, "ignored");
+  const r = renderMyId("777");
+  assert.deepEqual(r, { text: "Your Telegram user ID: 777\n\nShare it only with the SPATIUM operator who is setting up your access.", buttons: [] });
+  assert.equal(r.text.includes("Ada"), false);
+  const cmd = contract.botCommands.find(b => b.command === "myid");
+  assert.ok(cmd && cmd.feature === null, "myid is a public command with no feature gate");
+});
+
+test("[P-BOT-02] payment, chat-member and callback updates parse strictly", () => {
+  const pcq = parseUpdate({ update_id: 2, pre_checkout_query: { id: "q1", from, currency: "XTR", total_amount: 7500, invoice_payload: "ord_" + "0".repeat(32) } }, null);
+  assert.equal(pcq.kind, "pre_checkout");
+  assert.equal(pcq.query.totalAmount, 7500);
+  const sp = parseUpdate(msg(undefined, { successful_payment: { currency: "XTR", total_amount: 7500, invoice_payload: "ord_x", telegram_payment_charge_id: "ch" } }), null);
+  assert.deepEqual([sp.kind, sp.payment.isRecurring, sp.payment.telegramPaymentChargeId], ["successful_payment", false, "ch"]);
+  const rp = parseUpdate(msg(undefined, { refunded_payment: { currency: "XTR", total_amount: 7500, invoice_payload: "ord_x", telegram_payment_charge_id: "ch" } }), null);
+  assert.equal(rp.kind, "refunded_payment");
+  const blocked = parseUpdate({ update_id: 3, my_chat_member: { from, chat: { id: 777 }, new_chat_member: { status: "kicked" } } }, null);
+  assert.deepEqual([blocked.kind, blocked.blocked], ["chat_member", true]);
+  assert.deepEqual(parseCallbackData("consent:" + CONSENT_VERSION), { action: "consent", version: CONSENT_VERSION });
+  assert.deepEqual(parseCallbackData("pref:reports:off"), { action: "pref", key: "reports", on: false });
+  assert.deepEqual(parseCallbackData("stop"), { action: "stop" });
+  for (const bad of ["consent:", "pref:x:on", "pref:reports:maybe", "STOP", "x".repeat(65), "consent:2026-12-07.1;drop"]) assert.equal(parseCallbackData(bad).action, "invalid", bad);
+});
+
+test("[P-BOT-03] AC-BOT-02: 5,000 malformed or random updates never throw and are ignored or parsed safely", () => {
+  let seed = 42;
+  const rnd = () => { seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31; return seed / 2 ** 31; };
+  const atoms = [null, undefined, 0, -1, 1.5, 2 ** 60, "", "x", "/start", "/" + "a".repeat(40), true, [], {}, [1, 2], { id: "1" }, { id: -5 }, { id: 1e300 }, "\u0000", "🙂".repeat(3000)];
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const randomValue = depth => depth > 3 || rnd() < 0.5 ? pick(atoms) : rnd() < 0.5 ? Object.fromEntries(Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => [pick(["update_id", "message", "from", "chat", "id", "text", "callback_query", "pre_checkout_query", "successful_payment", "my_chat_member", "data", "currency", "total_amount", "invoice_payload"]), randomValue(depth + 1)])) : [randomValue(depth + 1)];
+  const kinds = new Set(["command", "text", "callback", "pre_checkout", "successful_payment", "refunded_payment", "chat_member", "ignored"]);
+  for (let i = 0; i < 5000; i++) {
+    const u = i % 3 === 0 ? { update_id: i, message: randomValue(0) } : i % 3 === 1 ? randomValue(0) : { update_id: i, callback_query: randomValue(0), pre_checkout_query: rnd() < 0.3 ? randomValue(0) : undefined };
+    const r = parseUpdate(u, "spatiumbot");
+    assert.ok(kinds.has(r.kind), JSON.stringify(r));
+    if (r.kind === "command") assert.match(r.command, /^[a-z0-9_]{1,32}$/u);
+  }
+  for (const raw of [null, undefined, 1, "x", [], { update_id: "1" }, { update_id: -1 }, { update_id: 1 }, { update_id: 1, message: { text: "/start" } }]) assert.equal(parseUpdate(raw, null).kind, "ignored");
+});
+
+test("[P-BOT-04] replies are plain text with labels and never carry exchange actions", () => {
+  const sigs = renderSignals([signalSummary(SIGNAL, true)], "https://app.example.invalid/", true);
+  assert.match(sigs.text, /BTCUSDT/u);
+  assert.ok(sigs.text.length <= 4096);
+  const plan = renderPlan({ tier: "free", until: null, trialState: "eligible", purchasable: [{ label: "Quarterly — 7,500 ⭐ (one-time)" }] }, "https://app.example.invalid/");
+  assert.doesNotMatch(plan.text, /subscribe|auto-?renew/iu);
+});
+
+// ---------------------------------------------------------------------------
+// AC-BOT-04: the bot and the Mini App API share the same service functions
+// ---------------------------------------------------------------------------
+test("[P-BOT-05] AC-BOT-04: one ProductService serves the HTTP API, the bot and the workers; no direct SQL in the runtime", () => {
+  const dir = path.join(ROOT, "apps/product/src");
+  const files = readdirSync(dir).filter(f => f.endsWith(".ts"));
+  for (const f of files) {
+    const text = readFileSync(path.join(dir, f), "utf8");
+    assert.doesNotMatch(text, /\b(SELECT|INSERT|UPDATE|DELETE)\s+(\*|[a-z_]+\s+(FROM|INTO|SET))/u, f + " must not issue SQL; persistence lives in packages/product");
+  }
+  const server = readFileSync(path.join(dir, "server.ts"), "utf8");
+  const workers = readFileSync(path.join(dir, "workers.ts"), "utf8");
+  assert.match(server, /service\.(signals|createInvoice|startTrial)\(/u);
+  assert.match(workers, /service\.handleUpdate\(/u);
+  const svc = readFileSync(path.join(ROOT, "packages/product/src/service.ts"), "utf8");
+  // the bot's /signals and the API's signals endpoint resolve through the same method
+  assert.match(svc, /case "signals":[\s\S]{0,400}this\.signals\(/u);
+});
+
+// ---------------------------------------------------------------------------
+// Notifications: dedupe, eligibility, quiet hours, retries, pacing
+// ---------------------------------------------------------------------------
+const recipient = (over = {}) => ({ userId: "usr_a", chatId: "777", consented: true, botBlocked: false, entitledToFeature: true, preferences: DEFAULT_PREFERENCES, watchlistKeys: new Set(), ...over });
+
+test("[P-NOT-01] every contract notification has a per-recipient dedupe key that differs by recipient and is stable", () => {
+  const ev = n => n.event.startsWith("signal.") ? { event: n.event, signal: SIGNAL, signalEventId: "se_1" } : n.event === "report.published" ? { event: n.event, snapshot: { snapshotPublicId: "rp_1" } }
+    : n.event.startsWith("access.") ? { event: n.event, grantId: "gr_1", state: "active", endsAt: "2027-03-01T00:00:00.000Z", tier: "pro" } : { event: n.event, chargeId: "ch_1", amountStars: 7500, orderId: "ord_1", description: "x" };
+  for (const n of contract.notifications) {
+    const a = dedupeKey(n, ev(n), "usr_a");
+    assert.equal(dedupeKey(n, ev(n), "usr_a"), a);
+    assert.notEqual(dedupeKey(n, ev(n), "usr_b"), a);
+    assert.ok(a.startsWith(n.event + "|"));
+  }
+});
+
+test("[P-NOT-02] eligibility honours chat, block, consent, entitlement, opt-outs and watchlists; service notices bypass preferences", () => {
+  const e = { event: "signal.entry_filled", signal: SIGNAL, signalEventId: "se_1" };
+  assert.deepEqual(eligible(e, recipient()), { ok: true });
+  assert.equal(eligible(e, recipient({ chatId: null })).reason, "no_chat");
+  assert.equal(eligible(e, recipient({ botBlocked: true })).reason, "bot_blocked");
+  assert.equal(eligible(e, recipient({ consented: false })).reason, "consent_missing");
+  assert.equal(eligible(e, recipient({ entitledToFeature: false })).reason, "not_entitled");
+  assert.equal(eligible(e, recipient({ preferences: { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, signalLifecycle: false } } })).reason, "opted_out");
+  const watchOnly = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, watchlistOnly: true } };
+  assert.equal(eligible(e, recipient({ preferences: watchOnly })).reason, "not_on_watchlist");
+  assert.deepEqual(eligible(e, recipient({ preferences: watchOnly, watchlistKeys: new Set(["binance:spot:BTCUSDT"]) })), { ok: true });
+  const pay = { event: "payment.received", chargeId: "c", amountStars: 7500, orderId: "o", description: "d" };
+  assert.deepEqual(eligible(pay, recipient({ consented: false, entitledToFeature: false })), { ok: true });
+  assert.equal(eligible(pay, recipient({ botBlocked: true })).reason, "bot_blocked");
+});
+
+test("[P-NOT-03] quiet hours hold non-critical alerts until the window ends; retry policy honours retry_after and dead-letters", () => {
+  const prefs = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, quietHoursUtc: { start: 22, end: 7 } } };
+  const def = { ...contract.notifications[0], priority: "high" };
+  const at23 = Date.UTC(2027, 0, 31, 23, 0, 0);
+  assert.equal(notBefore(def, prefs, at23), Date.UTC(2027, 1, 1, 7, 0, 0));
+  assert.equal(notBefore(def, prefs, Date.UTC(2027, 0, 31, 12)), Date.UTC(2027, 0, 31, 12));
+  assert.equal(notBefore({ ...def, priority: "critical" }, prefs, at23), at23);
+  assert.equal(retryDelayMs(1, 7, false), 7250);
+  assert.equal(retryDelayMs(1, null, false), 2000);
+  assert.equal(retryDelayMs(3, null, false), 8000);
+  assert.equal(retryDelayMs(20, null, false), null);
+  assert.equal(retryDelayMs(MAX_DELIVERY_ATTEMPTS, null, false), null);
+  assert.equal(retryDelayMs(1, null, true), null);
+});
+
+test("[P-NOT-04] AC-NOT-04: pacing keeps <= 1 message/s per chat and <= 25/s overall", () => {
+  const p = new SendPacer();
+  let t = T0;
+  const sent = [];
+  for (let i = 0; i < 400; i++) {
+    const chat = "c" + (i % 40);
+    const wait = p.delayFor(chat, t);
+    if (wait > 0) { t += wait; }
+    assert.equal(p.delayFor(chat, t), 0);
+    p.record(chat, t);
+    sent.push([chat, t]);
+  }
+  const perChat = new Map();
+  for (const [c, at] of sent) { const prev = perChat.get(c); if (prev !== undefined) assert.ok(at - prev >= 1000, c); perChat.set(c, at); }
+  for (let i = 0; i < sent.length; i++) {
+    const inWindow = sent.filter(([, at]) => at >= sent[i][1] && at < sent[i][1] + 1000).length;
+    assert.ok(inWindow <= GLOBAL_MAX_PER_SECOND + 1, "window starting " + i + " had " + inWindow);
+  }
+});
+
+test("[P-NOT-05] signal alerts always carry the shadow label and the not-advice line; transitions map exactly", () => {
+  const def = contract.notifications.find(n => n.event === "signal.stopped");
+  const r = renderNotification(def, { event: "signal.stopped", signal: { ...SIGNAL, lifecycleState: "stopped" }, signalEventId: "se" }, null);
+  assert.match(r.text, /SHADOW|SIMULATED|FIXTURE/u);
+  assert.ok(r.text.includes(NOT_ADVICE) || /not financial advice/iu.test(r.text));
+  assert.equal(signalTransitionEvent(null, "qualified"), "signal.confirmed");
+  assert.equal(signalTransitionEvent("qualified", "active"), "signal.entry_filled");
+  assert.equal(signalTransitionEvent("active", "active"), null);
+  assert.equal(signalTransitionEvent("active", "cancelled"), "signal.invalidated");
+  assert.equal(signalTransitionEvent(null, "stopped"), null, "already-resolved signals seen for the first time do not alert");
+});
+
+// ---------------------------------------------------------------------------
+// Validation (AC-API-01), routing, rate limits, cursors and views
+// ---------------------------------------------------------------------------
+const rejects = (fn, re) => assert.throws(fn, e => e instanceof RequestValidationError && (re === undefined || re.test(e.message)));
+
+test("[P-VAL-01] strict JSON: duplicate keys, depth, trailing data and size are rejected", () => {
+  const parsed = parseStrictJson('{"a":1,"b":[1,{"c":"d"}],"__proto__":{"polluted":true}}');
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed)), JSON.parse('{"a":1,"b":[1,{"c":"d"}],"__proto__":{"polluted":true}}'));
+  assert.equal({}.polluted, undefined, "no prototype pollution");
+  assert.equal(Object.getPrototypeOf(parsed), null, "parsed objects have no prototype");
+  rejects(() => parseStrictJson('{"a":1,"a":2}'));
+  rejects(() => parseStrictJson('{"a":{"b":1},"a":{"b":1}}'));
+  rejects(() => parseStrictJson('{"a":1} {"b":2}'));
+  rejects(() => parseStrictJson("[".repeat(20) + "]".repeat(20)));
+  rejects(() => parseStrictJson('{"a":"' + "x".repeat(17_000) + '"}'));
+  rejects(() => parseStrictJson("{'a':1}"));
+  rejects(() => parseStrictJson(""));
+});
+
+test("[P-VAL-02] request schemas reject unknown fields and invalid values", () => {
+  assert.deepEqual(parseInvoiceRequest({ planId: "quarterly" }), { planId: "quarterly", offer: null });
+  assert.deepEqual(parseInvoiceRequest({ planId: "monthly", offer: "first_month" }), { planId: "monthly", offer: "first_month" });
+  rejects(() => parseInvoiceRequest({ planId: "quarterly", offer: "first_month" }), /monthly_only/u);
+  rejects(() => parseInvoiceRequest({ planId: "quarterly", amount: 1 }));
+  rejects(() => parseInvoiceRequest({ planId: "lifetime" }));
+  rejects(() => parseInvoiceRequest({ planId: "monthly", offer: "half_off" }));
+  assert.deepEqual(parsePreferences(DEFAULT_PREFERENCES), DEFAULT_PREFERENCES);
+  rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, extra: 1 }));
+  rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, quietHoursUtc: { start: 5, end: 5 } } }));
+  const wl = parseWatchlistUpsert({ name: "Majors", instruments: [{ venue: "binance", productType: "spot", symbol: "BTCUSDT" }] });
+  assert.equal(wl.instruments.length, 1);
+  rejects(() => parseWatchlistUpsert({ name: "x", instruments: [{ venue: "kraken", productType: "spot", symbol: "BTCUSD" }] }));
+  rejects(() => parseWatchlistUpsert({ name: "x", instruments: [{ venue: "binance", productType: "option", symbol: "BTCUSDT" }] }));
+  rejects(() => parseWatchlistUpsert({ name: "x", instruments: [{ venue: "binance", productType: "spot", symbol: "BTCUSDT" }, { venue: "binance", productType: "spot", symbol: "BTCUSDT" }] }));
+  rejects(() => parseWatchlistUpsert({ name: "x", instruments: Array.from({ length: 51 }, (_, i) => ({ venue: "binance", productType: "spot", symbol: "S" + i + "USDT" })) }));
+  rejects(() => parseWatchlistUpsert({ name: "<script>", instruments: [] }));
+});
+
+test("[P-VAL-03] query allowlists reject unknown and duplicate parameters for every endpoint", () => {
+  assert.deepEqual(strictQuery(new URLSearchParams("view=active&limit=20"), QUERY_ALLOWLISTS["signals.list"]), { view: "active", limit: "20" });
+  rejects(() => strictQuery(new URLSearchParams("view=active&view=history"), QUERY_ALLOWLISTS["signals.list"]));
+  rejects(() => strictQuery(new URLSearchParams("limit=51"), QUERY_ALLOWLISTS["signals.list"]));
+  rejects(() => strictQuery(new URLSearchParams("venue=kraken"), QUERY_ALLOWLISTS["signals.list"]));
+  for (const e of contract.endpoints) {
+    rejects(() => strictQuery(new URLSearchParams("__proto__=1"), QUERY_ALLOWLISTS[e.id] ?? {}));
+    rejects(() => strictQuery(new URLSearchParams("unknown=1"), QUERY_ALLOWLISTS[e.id] ?? {}));
+  }
+});
+
+test("[P-VAL-04] contract routing matches every endpoint path, rejects bad parameters and reports method mismatches", () => {
+  const sample = { publicId: "sg_" + "0".repeat(24), kind: "month", label: "2027-01", watchlistId: "wl_" + "0".repeat(24), userId: "usr_" + "0".repeat(24), grantId: "gr_" + "0".repeat(24) };
+  for (const e of contract.endpoints) {
+    const p = e.path.replace(/\{(\w+)\}/gu, (_, k) => sample[k]);
+    const m = matchEndpoint(contract.endpoints, e.method, p);
+    assert.ok(m !== null && m !== "method_not_allowed", e.id + " " + p);
+    assert.equal(m.endpoint.id, e.id);
+  }
+  assert.equal(matchEndpoint(contract.endpoints, "GET", "/api/app/v1/signals/sg_bad"), null);
+  assert.equal(matchEndpoint(contract.endpoints, "GET", "/api/app/v1/signals/../admin"), null);
+  assert.equal(matchEndpoint(contract.endpoints, "PATCH", "/api/app/v1/me"), "method_not_allowed");
+  assert.equal(matchEndpoint(contract.endpoints, "GET", "/api/app/v2/me"), null);
+});
+
+test("[P-VAL-05] the fixed-window limiter enforces each class and bounds its memory", () => {
+  const l = new FixedWindowLimiter({ auth: { perMinute: 3 } }, 5);
+  for (let i = 0; i < 3; i++) assert.equal(l.check("auth", "ip1", T0).allowed, true);
+  const denied = l.check("auth", "ip1", T0 + 1);
+  assert.deepEqual([denied.allowed, denied.retryAfterSeconds], [false, 60]);
+  assert.equal(l.check("auth", "ip1", T0 + 60_000).allowed, true, "new window");
+  assert.equal(l.check("unknown", "x", T0).allowed, false, "unknown classes fail closed");
+  for (let i = 0; i < 10; i++) l.check("auth", "k" + i, T0 + 60_000);
+  assert.ok(l.size <= 5);
+});
+
+test("[P-VIEW-01] views: free-tier delay is exact, cursors round-trip, detail and reports keep labels", () => {
+  assert.deepEqual(visibleTo(SIGNAL, false, 3600, T0 + 3_599_999), { visible: false, delayed: true });
+  assert.deepEqual(visibleTo(SIGNAL, false, 3600, T0 + 3_600_000), { visible: true, delayed: true });
+  assert.deepEqual(visibleTo(SIGNAL, true, 3600, T0), { visible: true, delayed: false });
+  assert.deepEqual(visibleTo({ ...SIGNAL, lifecycleState: "exited" }, false, 3600, T0), { visible: true, delayed: false });
+  const cur = encodeCursor(SIGNAL.issuedAt, SIGNAL.publicId);
+  assert.match(cur, /^[A-Za-z0-9_-]+$/u);
+  assert.deepEqual(decodeCursor(cur), { at: SIGNAL.issuedAt, id: SIGNAL.publicId });
+  for (const bad of ["", "!!", Buffer.from("x|y").toString("base64url"), Buffer.from("not-a-date|sg_1").toString("base64url")]) assert.equal(decodeCursor(bad), null, bad);
+  const d = signalDetail(SIGNAL, false);
+  assert.equal(d.label, "FIXTURE — SYNTHETIC");
+  assert.equal(d.disclaimer, NOT_ADVICE);
+  assert.equal(d.outcome.kind, "hypothetical_simulated");
+  assert.equal(d.outcome.netReturnPct, "1.23");
+  const tl = lifecycleTimeline({ ...SIGNAL, lifecycleState: "stopped", exitAt: new Date(T0 + 7_200_000).toISOString(), exitReason: "stop" });
+  assert.deepEqual(tl.events.map(e => e.type), ["issued", "entry_filled", "stop_hit"]);
+  const rep = reportSnapshot({ periodKind: "month", periodLabel: "2027-01", independent: { completed: 3 } });
+  assert.equal(rep.disclosure, SHADOW_DISCLOSURE);
+  assert.equal(rep.metrics.completed, 3);
+});

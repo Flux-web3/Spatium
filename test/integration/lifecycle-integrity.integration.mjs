@@ -26,7 +26,7 @@ let db = new Database({ connectionString: url, sslMode: "disable", maxConnection
 test.after(async () => { await db.close(); });
 
 async function fresh() {
-  await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
+  await db.query("DROP SCHEMA IF EXISTS vie_app CASCADE; DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
   const signals = new SignalLifecycleRepository(db);
   await ensureS05StrategyVersion(signals, defaultS05Config("1d"));

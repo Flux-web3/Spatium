@@ -24,7 +24,7 @@ const db = new Database({ connectionString: url, sslMode: "disable", maxConnecti
 test.after(async () => { await db.close(); });
 
 async function fresh() {
-  await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
+  await db.query("DROP SCHEMA IF EXISTS vie_app CASCADE; DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
 }
 const evidence = () => databaseEvidence(db, { root: ROOT, env: ENV, migrationsDir: MIGRATIONS });

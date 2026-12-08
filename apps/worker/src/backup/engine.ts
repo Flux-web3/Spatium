@@ -8,7 +8,7 @@ import type { BackupDestination } from "./destination.js";
 import { runTool, toolMajorVersion, type PgConnection, type PgToolsConfig } from "./pg-tools.js";
 
 /**
- * Encrypted logical backups of schemas vie and vie_pub (VIE-002).
+ * Encrypted logical backups of schemas vie, vie_app (SPATIUM product, VIE-009) and vie_pub (VIE-002).
  *
  * Sequence: durable job lease → schema/migration health → REPEATABLE READ
  * snapshot (integrity summary and pg_dump use the SAME exported snapshot) →
@@ -19,7 +19,7 @@ import { runTool, toolMajorVersion, type PgConnection, type PgToolsConfig } from
  * verified backup. Runtime secrets are never part of the artifact or manifest.
  */
 export const BACKUP_ENGINE_VERSION = "spatium-backup-engine-v1";
-export const BACKUP_SCHEMAS = ["vie", "vie_pub"] as const;
+export const BACKUP_SCHEMAS = ["vie", "vie_app", "vie_pub"] as const;
 
 export interface IntegritySummary {
   readonly tables: Readonly<Record<string, { readonly rows: number; readonly md5: string }>>;

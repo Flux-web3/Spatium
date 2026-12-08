@@ -46,7 +46,7 @@ const db = new Database({ connectionString: url, sslMode: "disable", maxConnecti
 test.after(async () => { await db.close(); });
 
 async function freshSchema() {
-  await db.query("DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
+  await db.query("DROP SCHEMA IF EXISTS vie_app CASCADE; DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   return applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
 }
 
@@ -78,7 +78,7 @@ async function activeSpotMapping(registry, { symbol = "BTCUSDT", now = Date.now(
 }
 
 test("migration runner applies all migrations, is idempotent and detects edited migrations", async () => {
-  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store"];
+  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store", "013_spatium_product"];
   const report = await freshSchema();
   assert.deepEqual(report.applied, all);
   const again = await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
@@ -96,7 +96,7 @@ test("migration runner applies all migrations, is idempotent and detects edited 
   assert.deepEqual(validation.problems, ["checksum_mismatch:002_rpi_reporting"]);
   await assert.rejects(() => applyMigrations(db, tamperedFiles), /Checksum mismatch/);
 
-  await db.query("DROP SCHEMA vie CASCADE");
+  await db.query("DROP SCHEMA vie_app CASCADE; DROP SCHEMA vie CASCADE");
   assert.deepEqual(await validateSchema(db, await loadMigrationFiles(MIGRATIONS)), { status: "invalid", problems: ["schema_not_initialised"] });
 });
 

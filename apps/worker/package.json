@@ -6,13 +6,14 @@
   "dependencies": {
     "@vie-mavi/domain": "0.1.0",
     "@vie-mavi/exchange-adapters": "0.1.0",
+    "@vie-mavi/features": "0.1.0",
     "@vie-mavi/ingestion": "0.1.0",
     "@vie-mavi/notifications": "0.1.0",
     "@vie-mavi/performance": "0.1.0",
     "@vie-mavi/persistence": "0.1.0",
+    "@vie-mavi/product": "0.1.0",
     "@vie-mavi/research": "0.1.0",
-    "ws": "8.23.1",
-    "@vie-mavi/features": "0.1.0"
+    "ws": "8.23.1"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

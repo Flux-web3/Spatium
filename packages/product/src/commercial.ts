@@ -1,12 +1,19 @@
 /**
- * SPATIUM commercial terms (VIE-007): types, contract validation and the
- * reference rules Stage 10 must implement. Pure and I/O free.
+ * SPATIUM commercial terms (VIE-007/VIE-009): types, contract validation and the
+ * rules the product runtime executes. Pure and I/O free.
  *
  * Proposed terms are never authorized functionality: every operation that
  * would start a trial, select an offer or produce an invoice refuses unless
  * the terms are authorized AND the commercial flags are on. All amounts are
  * integer Stars (XTR has no fractional unit) and are computed exactly.
+ *
+ * Owner decision (Stage 10, 7 December 2026): commercial automation (trials,
+ * introductory offers, one-time Stars invoices and payment collection) is NOT
+ * disabled; recurring Telegram Stars subscriptions ARE disabled "for now".
+ * RECURRING_SUBSCRIPTIONS_ENABLED is a code constant, so no flag, environment
+ * variable or contract edit can sell a recurring subscription in this build.
  */
+export const RECURRING_SUBSCRIPTIONS_ENABLED = false as const;
 export const RECURRING_PERIOD_SECONDS = 2_592_000;
 export const RECURRING_MAX_STARS = 10_000;
 const DAY_SECONDS = 86_400;
@@ -41,6 +48,8 @@ export interface OfferRoute {
 
 export interface CommercialTerms {
   readonly status: "proposed" | "authorized";
+  /** Whether recurring subscription plans may be sold. Must be "disabled" while RECURRING_SUBSCRIPTIONS_ENABLED is false. */
+  readonly recurringSubscriptions?: { readonly status: "enabled" | "disabled"; readonly reason: string };
   readonly authorization: ApprovalRef | null;
   readonly currency: string;
   readonly plans: readonly CommercialPlan[];
@@ -109,6 +118,8 @@ export function validateCommercialTerms(t: CommercialTerms | undefined, ctx: { r
   need(t.status !== "authorized" || (t.authorization !== null && typeof t.authorization === "object"), "authorized commercial terms need an attributable authorization record");
   need(t.status === "authorized" || t.authorization === null, "proposed commercial terms must not carry an authorization record");
   need(t.currency === "XTR", "commercial terms must be priced in XTR (Telegram Stars)");
+  need(t.recurringSubscriptions !== undefined && (t.recurringSubscriptions.status === "disabled" || RECURRING_SUBSCRIPTIONS_ENABLED),
+    "recurringSubscriptions.status must be disabled: recurring Stars subscriptions are disabled in this build by owner decision");
 
   const plans = new Map((t.plans ?? []).map(x => [x.id, x]));
   need(plans.size === (t.plans ?? []).length, "duplicate commercial plan id");
@@ -185,7 +196,8 @@ export function validateCommercialTerms(t: CommercialTerms | undefined, ctx: { r
     for (const fl of tr.requiresFlags ?? []) need(ctx.flags.has(fl), "trial requires unknown flag " + fl);
   }
   const cf = ctx.flags.get(COMMERCIAL_FLAG);
-  need(cf !== undefined && cf.default === false && cf.authorization === "payments", "flag " + COMMERCIAL_FLAG + " must exist, default to false and need the payments (commercial activation) authorization");
+  need(cf !== undefined && cf.authorization === "payments" && (cf.default === false || t.status === "authorized"),
+    "flag " + COMMERCIAL_FLAG + " must exist, need the payments (commercial activation) authorization, and default to false unless the commercial terms are authorized");
   for (const id of COMMERCIAL_ACCEPTANCE) need(ctx.acceptanceIds.has(id), "commercial acceptance criterion " + id + " is required");
   return p;
 }
@@ -247,6 +259,28 @@ export interface InvoiceQuote {
   readonly entitlement: Entitlement;
   readonly disclosure: string | null;
   readonly route: OfferRouteId | null;
+  /** Whether the follow-up purchase named in the disclosure can be bought today. */
+  readonly continuation: { readonly planId: string; readonly available: boolean; readonly alternatives: readonly string[] } | null;
+}
+
+/** Plans that may be offered now: recurring plans only if recurring subscriptions are enabled; unverified plans never. */
+export function sellablePlanIds(t: CommercialTerms): string[] {
+  return t.plans.filter(x => (x.delivery !== "recurring_subscription" || recurringEnabled(t)) && x.telegramAcceptance !== "unverified_pending_test_environment").map(x => x.id);
+}
+
+export function recurringEnabled(t: CommercialTerms): boolean {
+  return RECURRING_SUBSCRIPTIONS_ENABLED && t.recurringSubscriptions?.status === "enabled";
+}
+
+/** Disclosure shown before the first-month invoice: never implies that the subscription converts automatically or is available when it is not. */
+export function firstMonthDisclosure(t: CommercialTerms): string {
+  const base = t.offers.firstMonthDelivery.disclosure;
+  if (recurringEnabled(t)) return base;
+  // The contract text names the recurring follow-up; while it is not sold, say so instead of implying it can be bought.
+  const head = base.split(/\s+To continue\b/u)[0]!.trim();
+  const alternatives = sellablePlanIds(t).filter(id => id !== "monthly");
+  return head + " To continue after 30 days you must make a second purchase. The monthly subscription is not currently offered" +
+    (alternatives.length > 0 ? "; the " + alternatives.join(" and ") + " plan" + (alternatives.length > 1 ? "s are" : " is") + " available as a one-time purchase instead." : ".");
 }
 
 /** The discounted first month for this user's route, if still eligible. */
@@ -262,7 +296,8 @@ export function firstMonthOffer(t: CommercialTerms, h: CommercialHistory, ctx: A
   const amount = discountedStars(monthly.totalStars, route.firstMonthlyDiscountPercent);
   if (amount === null || amount !== route.firstMonthlyPriceStars) return { ok: false, reason: "offer_price_inconsistent" };
   return { ok: true, kind: "first_month_offer", planId: "monthly", amountStars: amount, currency: "XTR", recurring: false, subscriptionPeriodSeconds: null,
-    entitlement: t.offers.firstMonthDelivery.entitlement, disclosure: t.offers.firstMonthDelivery.disclosure, route: route.id };
+    entitlement: t.offers.firstMonthDelivery.entitlement, disclosure: firstMonthDisclosure(t), route: route.id,
+    continuation: { planId: "monthly", available: recurringEnabled(t), alternatives: sellablePlanIds(t).filter(id => id !== "monthly") } };
 }
 
 /** A full-price plan invoice. Plans whose Telegram acceptance is unverified are withheld. */
@@ -273,6 +308,7 @@ export function planInvoice(t: CommercialTerms, planId: string, ctx: ActivationC
   if (x === undefined) return { ok: false, reason: "unknown_plan" };
   if (x.telegramAcceptance === "unverified_pending_test_environment") return { ok: false, reason: "plan_unverified_in_telegram_test_environment" };
   const recurring = x.delivery === "recurring_subscription";
+  if (recurring && !recurringEnabled(t)) return { ok: false, reason: "recurring_subscriptions_disabled" };
   return { ok: true, kind: "plan", planId: x.id, amountStars: x.totalStars, currency: "XTR", recurring, subscriptionPeriodSeconds: recurring ? x.subscriptionPeriodSeconds : null,
-    entitlement: x.entitlement, disclosure: null, route: null };
+    entitlement: x.entitlement, disclosure: null, route: null, continuation: null };
 }

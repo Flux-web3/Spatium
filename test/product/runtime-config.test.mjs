@@ -1,0 +1,95 @@
+// The product runtime's startup guards (apps/product/src/config.ts). Fixture values only: the token and
+// secrets below are syntactically valid fakes and never reach Telegram.
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { loadRuntimeConfig, ProductConfigError } from "../../apps/product/dist/index.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const dir = mkdtempSync(path.join(tmpdir(), "spatium-config-"));
+const file = (name, value) => { const p = path.join(dir, name); writeFileSync(p, value + "\n", { mode: 0o600 }); return p; };
+const TOKEN = "123456789:AAFixtureTokenForTestsOnly_notReal0123";
+const SECRET = "fixture-webhook-secret-not-real-0123456789";
+const DB = "postgres://fixture_app:fixture-password@db.example.invalid:5432/spatium_telegram_test";
+const base = () => ({ SPATIUM_PRODUCT_ENABLED: "true", SPATIUM_PRODUCT_ENVIRONMENT: "telegram_test", SPATIUM_PRODUCT_DATABASE_URL_FILE: file("db", DB), VIE_DATABASE_SSL_MODE: "require",
+  SPATIUM_BOT_TOKEN_FILE: file("token", TOKEN), SPATIUM_WEBHOOK_SECRET_FILE: file("secret", SECRET), SPATIUM_MINIAPP_URL: "https://spatium-test.example.invalid/" });
+const refused = (env, pattern) => assert.throws(() => loadRuntimeConfig(env), e => e instanceof ProductConfigError && pattern.test(e.message));
+
+test("[P-CFG-01] the runtime stays disabled unless SPATIUM_PRODUCT_ENABLED=true", () => {
+  for (const v of [undefined, "", "false", "1", "TRUE", "yes"]) refused({ ...base(), SPATIUM_PRODUCT_ENABLED: v }, /disabled/u);
+});
+
+test("[P-CFG-02] telegram_test: secrets come from files (database URL included), are validated, and are never optional", () => {
+  const c = loadRuntimeConfig(base());
+  assert.deepEqual([c.product.environment, c.product.botToken, c.webhookSecret, c.databaseUrl, c.trustProxy, c.product.publicationRights, c.host],
+    ["telegram_test", TOKEN, SECRET, DB, false, false, "127.0.0.1"]);
+  refused({ ...base(), SPATIUM_BOT_TOKEN_FILE: undefined }, /required outside the test environment/u);
+  refused({ ...base(), SPATIUM_WEBHOOK_SECRET_FILE: undefined }, /required outside the test environment/u);
+  refused({ ...base(), SPATIUM_BOT_TOKEN_FILE: file("bad-token", "not-a-token") }, /invalid format/u);
+  refused({ ...base(), SPATIUM_WEBHOOK_SECRET_FILE: file("short", "too-short-0123") }, /32-256/u);
+  refused({ ...base(), SPATIUM_PRODUCT_DATABASE_URL_FILE: undefined }, /DATABASE_URL/u);
+  refused({ ...base(), SPATIUM_PRODUCT_DATABASE_URL_FILE: file("bad-db", "mysql://x") }, /postgres/u);
+  refused({ ...base(), SPATIUM_MINIAPP_URL: "http://spatium-test.example.invalid/" }, /https/u);
+  refused({ ...base(), SPATIUM_PRODUCT_ENVIRONMENT: "preview" }, /production, staging, telegram_test or test/u);
+  refused({ ...base(), VIE_DATABASE_SSL_MODE: undefined }, /SSL_MODE/u);
+});
+
+test("[P-CFG-03] production defaults: the environment defaults to production and requires verify-full TLS to the database", () => {
+  const env = { ...base(), SPATIUM_PRODUCT_ENVIRONMENT: undefined };
+  refused(env, /verify-full/u);
+  assert.equal(loadRuntimeConfig({ ...env, VIE_DATABASE_SSL_MODE: "verify-full" }).product.environment, "production");
+});
+
+const PARTS = { SPATIUM_PRODUCT_DATABASE_URL_FILE: undefined, SPATIUM_PRODUCT_DB_HOST: "aws-0-eu-central-1.pooler.supabase.com", SPATIUM_PRODUCT_DB_PORT: "5432",
+  SPATIUM_PRODUCT_DB_NAME: "postgres", SPATIUM_PRODUCT_DB_USER: "spatium_app.abcdefghijklmnopqrst" };
+const CA = file("ca.pem", readFileSync(path.join(ROOT, "deploy/supabase/prod-ca-2021.crt"), "utf8").trim());
+const production = () => ({ ...base(), ...PARTS, SPATIUM_PRODUCT_DB_PASSWORD_FILE: file("pw", "p@ss/word+with:reserved#chars"), SPATIUM_PRODUCT_ENVIRONMENT: "production",
+  VIE_DATABASE_SSL_MODE: "verify-full", VIE_DATABASE_SSL_ROOT_CERT_PATH: CA });
+
+test("[P-CFG-04] production on Supabase: URL assembled from parts (pooler user, reserved characters encoded), pinned CA, proxy hops, release locks", () => {
+  const c = loadRuntimeConfig(production());
+  const u = new URL(c.databaseUrl);
+  assert.deepEqual([u.hostname, u.port, u.pathname, decodeURIComponent(u.username), decodeURIComponent(u.password)],
+    ["aws-0-eu-central-1.pooler.supabase.com", "5432", "/postgres", "spatium_app.abcdefghijklmnopqrst", "p@ss/word+with:reserved#chars"]);
+  assert.ok(c.sslRootCertificate?.includes("BEGIN CERTIFICATE"));
+  assert.deepEqual([c.product.commercialRelease, c.product.publicationRights, c.proxyHops], [false, false, 1]);
+  assert.equal(loadRuntimeConfig({ ...production(), SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED: "true", SPATIUM_TRUST_PROXY_HOPS: "2" }).product.commercialRelease, true);
+  refused({ ...production(), SPATIUM_TRUST_PROXY_HOPS: "0" }, /HOPS/u);
+  refused({ ...production(), VIE_DATABASE_SSL_ROOT_CERT_PATH: file("not-pem", "hello") }, /PEM/u);
+  refused({ ...production(), SPATIUM_PRODUCT_DATABASE_URL_FILE: file("db2", DB) }, /either/u);
+  refused({ ...production(), SPATIUM_PRODUCT_DB_USER: "Spatium App" }, /must all be set/u);
+  refused({ ...production(), SPATIUM_PRODUCT_DB_PASSWORD_FILE: undefined }, /must all be set/u);
+  refused({ ...production(), VIE_DATABASE_SSL_MODE: "require" }, /verify-full/u);
+  // Staging can neither sell nor publish, and never runs without TLS.
+  const staging = { ...production(), SPATIUM_PRODUCT_ENVIRONMENT: "staging" };
+  refused({ ...staging, SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED: "true" }, /never sells/u);
+  refused({ ...staging, SPATIUM_PUBLICATION_RIGHTS_APPROVED: "true" }, /never publishes/u);
+  refused({ ...staging, VIE_DATABASE_SSL_MODE: "disable" }, /require or verify-full/u);
+  // Provider-generated base64 webhook secrets are normalized to Telegram's secret_token alphabet.
+  const b64 = "ab+cd/ef".repeat(5) + "==";
+  assert.equal(loadRuntimeConfig({ ...production(), SPATIUM_WEBHOOK_SECRET_FILE: file("b64", b64) }).webhookSecret, "ab-cd_ef".repeat(5));
+});
+
+test("[P-CFG-05] render.yaml: production, one instance, no secret values, every commercial and publication lock off, every key read by the runtime", () => {
+  const text = readFileSync(path.join(ROOT, "render.yaml"), "utf8");
+  const entries = [...text.matchAll(/- key: ([A-Z0-9_]+)\n\s+(value|sync|generateValue): (.+)/gu)].map(m => ({ key: m[1], kind: m[2], value: m[3].replace(/^"|"$/gu, "") }));
+  const vars = Object.fromEntries(entries.map(e => [e.key, e]));
+  assert.match(text, /numInstances: 1\n/u);
+  assert.match(text, /dockerCommand: node apps\/product\/dist\/main\.js\n/u);
+  assert.equal(vars.SPATIUM_PRODUCT_ENVIRONMENT.value, "production");
+  assert.equal(vars.VIE_DATABASE_SSL_MODE.value, "verify-full");
+  assert.equal(vars.SPATIUM_PUBLICATION_RIGHTS_APPROVED.value, "false");
+  assert.equal(vars.SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED.value, "false");
+  assert.equal(vars.DATABASE_URL, undefined, "the web service never holds the database owner's credentials");
+  for (const k of ["SPATIUM_BOT_TOKEN", "SPATIUM_PRODUCT_DB_PASSWORD", "SPATIUM_PRODUCT_DB_USER", "SPATIUM_PRODUCT_DB_HOST"]) assert.equal(vars[k].kind, "sync", k + " is entered in the dashboard");
+  assert.equal(vars.SPATIUM_WEBHOOK_SECRET.kind, "generateValue");
+  for (const e of entries) {
+    if (e.kind === "value") assert.equal(/\d{5,15}:[A-Za-z0-9_-]{30,64}/u.test(e.value) || /:\/\/[^/\s]*:[^@/\s]+@/u.test(e.value), false, e.key + " carries a secret");
+  }
+  const config = readFileSync(path.join(ROOT, "apps/product/src/config.ts"), "utf8");
+  for (const k of Object.keys(vars)) assert.ok(config.includes('"' + k + '"') || config.includes("env." + k), k + " is read by the runtime");
+});
