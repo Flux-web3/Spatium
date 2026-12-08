@@ -1,6 +1,6 @@
 # SPATIUM master roadmap
 
-**Snapshot:** 7 December 2026 · **Owner:** project owner (final decision-maker) · **Scope:** crypto Spot and linear perpetuals only
+**Snapshot:** 8 December 2026 · **Owner:** project owner (final decision-maker) · **Scope:** crypto Spot and linear perpetuals only
 
 SPATIUM is delivered in ten stages. A stage being *complete* means its engineering deliverable is merged with CI evidence. It does **not** mean that anything is deployed, collecting real data, approved by the owner or publishing to users. Those are separate gates. `vie:release:readiness` evaluates them ([VIE-007 release readiness](VIE-007-RELEASE-READINESS.md)).
 
@@ -10,7 +10,7 @@ SPATIUM is delivered in ten stages. A stage being *complete* means its engineeri
 | 7 | VIE-006 | Volume intelligence, cross-market diagnostics, research-only anomaly engine (PR #20) | complete |
 | 8 | VIE-007 | Product architecture, security and access design, product contract, unified release-readiness command (PR #24, merged `4309d3c`) | complete |
 | 9 | VIE-008 | Historical data qualification and research validation: offline pipeline, proposed thresholds, `vie:history:qualify` (PR #26, merged `831d744`) | pipeline complete; NOT qualified — real-data qualification blocked by owner decisions |
-| **10** | **VIE-009** | **Complete SPATIUM product delivery: Telegram bot, Mini App, shared backend, access and subscriptions** | **in progress (this stage)** |
+| **10** | **VIE-009** | **Complete SPATIUM product delivery: Telegram bot, Mini App, shared backend, access and subscriptions** ([VIE-009](VIE-009-SPATIUM-PRODUCT.md)) | **implemented and tested on `feat/vie-009-spatium-product` (PR open); not deployed, not released** |
 
 ## Stage 8 — VIE-007 Product architecture and release readiness
 
@@ -49,16 +49,17 @@ The full bot and Mini App are explicitly **not** implemented in Stage 8. Trackin
 
 **Goal:** the Telegram bot, Mini App, shared backend, access control and subscription system, built against the Stage 8 contract.
 
-**Commercial terms to implement (proposed in contract `2026-12-07.3`; disabled until owner authorization):**
-- monthly 3,000 Stars, native 30-day recurring subscription;
-- quarterly 2,500 Stars/month, billed 7,500 upfront as a one-time invoice for 3 months, manual renewal;
-- annual 2,000 Stars/month, billed 24,000 upfront as a one-time invoice for 12 months, manual renewal. **Unverified** until tested in Telegram's test environment and withheld from sale until then;
-- introductory offers on the monthly plan only, one final route per Telegram user: a 14-day trial then 2,250 Stars (25% off), or waive the trial for 1,500 Stars (50% off). The discounted first month is a one-time invoice; continuing is a separate 3,000 Stars recurring purchase, disclosed up front;
-- the trial is a time-limited entitlement grant with one-time eligibility; automatic activation stays off behind `commercial.automation.enabled`.
+**Delivered (branch `feat/vie-009-spatium-product`):** bot with 12 commands, webhook and notification delivery; Mini App with 12 screens and the SPATIUM design system; shared backend with `initData` authentication, sessions, roles, entitlements, audit, rate limits and Stars payments; migration 013 (`vie_app`); [ADR 0015](DECISIONS/0015-spatium-product-runtime.md); [security review](VIE-009-SECURITY-REVIEW.md). Contract `2026-12-07.4` maps all 27 components to modules and tests.
+
+**Commercial terms (owner instruction 2026-12-07: "Don't disable commercial. only disable subscription for now."):**
+- quarterly 7,500 Stars one-time invoice for 3 months, manual renewal: **enabled**;
+- introductory routes, once per Telegram user and mutually exclusive: 14-day trial then 2,250 Stars (25% off) first month, or 1,500 Stars (50% off) without the trial; each first month is a one-time invoice that does not convert: **enabled**;
+- monthly 3,000 Stars native 30-day recurring subscription: **not sold** (refused in code; `subscriptions.recurring.enabled=false`);
+- annual 24,000 Stars one-time invoice: **withheld** until verified in Telegram's test environment.
 
 **Exit:** gates 7 and 8 at `operationally_verified`, with every acceptance criterion `AC-*` in the contract met, including `AC-COM-01..07` (trial eligibility, mutually exclusive offers, exact discounts, invoice totals, recurring price/period limits, entitlement expiry and disclosure).
 
-**Release:** requires all nine gates green on real database evidence, and owner authorization of deployment, Telegram delivery and publication. Payments are optional and stay disabled until separately authorized.
+**Release:** requires all nine gates green on real database evidence, and owner authorization of deployment, Telegram delivery and publication. `payments.enabled` is on by owner instruction, but no payment can be taken until the product is enabled, deployed and connected to a bot.
 
 ## Cross-stage rules
 

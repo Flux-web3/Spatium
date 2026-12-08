@@ -36,6 +36,7 @@ SPATIUM is separate from FortaFlow. FortaFlow remains the distinct strategy-vali
 - [VIE-002 operational durability: outbox, Telegram (disabled), retention, encrypted backups, restore verification, DR runbook](docs/VIE-002-OPERATIONAL-DURABILITY.md)
 - [Market-data rights register](docs/MARKET-DATA-RIGHTS-REGISTER.md), [real-data qualification](docs/REAL-DATA-QUALIFICATION.md) and [frozen S05 real-data protocol](docs/S05-REAL-DATA-PROTOCOL.md)
 - [Master 10-stage roadmap](docs/ROADMAP.md)
+- VIE-009 (Stage 10, branch `feat/vie-009-spatium-product`; implemented and tested, **not deployed or released**): [SPATIUM product: Telegram bot, Mini App, shared backend](docs/VIE-009-SPATIUM-PRODUCT.md), [security review](docs/VIE-009-SECURITY-REVIEW.md), [ADR 0015](docs/DECISIONS/0015-spatium-product-runtime.md)
 - VIE-008 (Stage 9, merged `831d744`; NOT qualified): [historical qualification and research validation](docs/VIE-008-HISTORICAL-QUALIFICATION.md), [ADR 0014](docs/DECISIONS/0014-historical-qualification-evidence-model.md), [proposed thresholds](config/vie008-qualification-thresholds.proposed.v1.json)
 - VIE-007 (Stage 8, merged): [product architecture](docs/VIE-007-PRODUCT-ARCHITECTURE.md), [security and access](docs/VIE-007-SECURITY-AND-ACCESS.md), [release readiness](docs/VIE-007-RELEASE-READINESS.md), [product contract](config/spatium-product-contract.v1.json)
 - Decision records: [docs/DECISIONS](docs/DECISIONS)
@@ -75,6 +76,7 @@ npm ci
 npm run verify                         # typecheck + unit tests
 bash test/postgres/validate-migrations.sh
 bash test/postgres/run-integration.sh  # PostgreSQL 17 integration tests
+npm run test:e2e                       # Mini App browser E2E (Playwright + Chromium)
 npm start                              # safe mode (default): no exchange or database writes
 ```
 

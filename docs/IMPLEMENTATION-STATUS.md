@@ -1,6 +1,6 @@
 # SPATIUM implementation status
 
-**Snapshot:** 7 December 2026  
+**Snapshot:** 8 December 2026  
 **Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)  
 **Stage 7 integration commit:** `955d9f832984a9815daa946d7ead610dd9ad07b4` (PR #20 merge)  
 **Phase 6 implementation commit:** `ab740a075e82b2fa780cf3effc9d438f2d73078d`  
@@ -34,6 +34,17 @@ PR [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) integrated the VIE-005 l
 
 **Merged does not mean deployed or activated.** The stack is now in `main`, but it is not deployed or operationally active. No real market data has been collected, no exchange source is approved, and no Telegram message has been sent.
 
+### Stage 10 — VIE-009 SPATIUM product: Telegram bot, Mini App, shared backend (PR open)
+
+Branch `feat/vie-009-spatium-product`; **implemented and tested locally and in CI; not deployed, not released, no Telegram message sent and no payment taken.** Delivers ([VIE-009](VIE-009-SPATIUM-PRODUCT.md), [ADR 0015](DECISIONS/0015-spatium-product-runtime.md), [security review](VIE-009-SECURITY-REVIEW.md)):
+
+- `packages/product` (core), `apps/product` (runtime: Mini App API, webhook, background loops, operator CLI) and `apps/miniapp` (12 screens, SPATIUM design system, 29.4 KB gzip JS);
+- migration 013: `vie_app` schema and `vie_product_app` role (no grant on `vie`);
+- server-side `initData` validation (HMAC + freshness; `initDataUnsafe` never used), hashed sessions, step-up for admin mutations, default-deny contract router, rate limits, append-only audit and payment events;
+- Telegram Stars one-time invoices (quarterly 7,500; introductory 2,250/1,500 first month) enabled by owner instruction; the 3,000 monthly recurring subscription is refused in code; the annual 24,000 invoice is withheld (unverified).
+
+Evidence: product units 32/32, Mini App components 12/12, PostgreSQL 17 product integration 17/17 (including 1,000 payment replays → one grant and the duplicate-offer race), migration 013 direct-SQL smoke, browser E2E 8/8 (real Chromium against the real server). Release readiness stays **NOT_READY**. Blockers: [VIE-009 §9](VIE-009-SPATIUM-PRODUCT.md#9-outstanding-blockers-and-evidence-gaps).
+
 ### Stage 9 — VIE-008 historical data qualification and research validation (merged)
 
 PR #26, **merged as `831d744`** (merge commit; PR CI [47859406838](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47859406838) passed); **not deployed**. Delivers the offline, fail-closed qualification pipeline and `vie:history:qualify` ([VIE-008](VIE-008-HISTORICAL-QUALIFICATION.md), [ADR 0014](DECISIONS/0014-historical-qualification-evidence-model.md)) with proposed acceptance thresholds and 27 unit tests. Pre-merge remediation: an acceptance object can no longer qualify a report (it must bind the exact evidence hash and no trusted verifier exists); separate price, VIE-001 volume and VIE-006 trade-derived inputs; runtime validation of manifests, rows, registers and thresholds; final OOS execution disabled in code. **Qualification status: NOT qualified.** No real data was collected and no provider contacted; the synthetic fixtures are `fixture_only`/`blocked` (a defective fixture is `rejected`), and the row-less real-archive declaration is `blocked` by rights (#3), mapping, proposed thresholds, provisional VIE-001 (#1) and VIE-006 policies and unapproved costs (#6), with every research dimension `evidence_missing`.
@@ -46,7 +57,7 @@ Merged as `4309d3c` (PR #24); **not deployed** (tracking [issue #23](https://git
 - [product architecture](VIE-007-PRODUCT-ARCHITECTURE.md), [security and access](VIE-007-SECURITY-AND-ACCESS.md), [ADR 0013](DECISIONS/0013-telegram-product-architecture.md) and the [10-stage roadmap](ROADMAP.md);
 - the nine-gate, read-only `vie:release:readiness` command ([release readiness](VIE-007-RELEASE-READINESS.md)): 41 readiness and 38 commercial-terms unit tests and 5 PostgreSQL 17 integration tests, passing locally.
 
-Its current verdict is **NOT_READY (0/9 gates green)**. The Telegram bot, Mini App, identity, entitlements, subscriptions and payments are **specified only**; migration 013 is planned, not written. Payments remain disabled and are not required for the product to function.
+Its verdict at Stage 8 was **NOT_READY (0/9 gates green)**. At that point the Telegram bot, Mini App, identity, entitlements, subscriptions and payments were specified only; they are implemented in Stage 10 (above). Payments remain disabled and are not required for the product to function.
 
 ## Functional implementation status
 
@@ -71,7 +82,7 @@ Its current verdict is **NOT_READY (0/9 gates green)**. The Telegram bot, Mini A
 | VIE-007 product contract and architecture (Stage 8) | specification only (contract, docs, ADR 0013) | contract validator: 22 unit cases including 20 mutations | nothing implemented, deployed or activated | contract `proposed`; owner approval outstanding (#23) |
 | VIE-007 unified release readiness (`vie:release:readiness`) | yes (PR #24, `4309d3c`) | 41 unit + 5 PostgreSQL 17 integration tests, passing locally | read-only; current verdict NOT_READY | no gate is owner-approved; no approval store exists by design |
 | VIE-008 historical qualification and research validation (`vie:history:qualify`) | yes (merged `831d744`) | 27 unit tests incl. 24 threshold mutations, defect injection, forged acceptance and approvals, manifest/row/register mutations, trade-aggregate defects and offline guard | offline only; fixtures and a row-less real declaration; no data collected | NOT qualified; thresholds proposed; rights, mapping, policies and costs unapproved (#1, #3, #6) |
-| Telegram bot, Mini App, identity, entitlements, subscriptions, payments (Stage 10) | no (specified in the contract) | — | not built; payments disabled | pricing, offers and trial terms proposed (contract `2026-12-07.3`, not authorized; annual plan unverified in Telegram's test environment); device matrix, toolchain and security review are owner decisions (#23) |
+| Telegram bot, Mini App, identity, entitlements, payments (Stage 10, VIE-009) | yes, on `feat/vie-009-spatium-product` (PR open) | 32 product units, 12 Mini App component tests, 17 PostgreSQL 17 integration tests, migration 013 smoke, 8 browser E2E | not deployed; no bot token or webhook; no message sent; no payment taken | commercial terms authorized by owner instruction (2026-12-07) except recurring (not sold) and annual (unverified); contract `2026-12-07.4` still `proposed`; security review sign-off, device matrix and Telegram test-environment evidence outstanding (#23) |
 
 ## Research and data limitations
 
@@ -117,7 +128,7 @@ PR [#9](https://github.com/Flux-web3/VIE-MAVI/pull/9) is a separate documentatio
 
 ## Migration state
 
-Migrations **001–012 are present in `main`** after PR #20 merged as `955d9f8`. Migrations 011 (`011_trade_flow_breakdown`) and 012 (`012_vie_feature_store`) add exact aggressor-side breakdowns, a versioned feature registry and observation store, provisional-only anomaly policies, anomaly events/history/evidence and database-enforced append-only integrity. Full migration validation 001–012 and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed. Stages 8 and 9 add **no migration**; migration 013 (`vie_app` product schema) is planned for Stage 10 and is not written or applied. Migration down scripts are destructive and intended for disposable validation databases, not production rollback.
+Migrations **001–012 are present in `main`** after PR #20 merged as `955d9f8`. Migrations 011 (`011_trade_flow_breakdown`) and 012 (`012_vie_feature_store`) add exact aggressor-side breakdowns, a versioned feature registry and observation store, provisional-only anomaly policies, anomaly events/history/evidence and database-enforced append-only integrity. Full migration validation 001–012 and PostgreSQL 17 integration/restart tests passed on PR head `8c5d996` in CI [47503975744](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47503975744). The separate post-merge `main` workflow [47715785951](https://github.com/Flux-web3/VIE-MAVI/actions/runs/47715785951) passed. Stages 8 and 9 add **no migration**. Stage 10 adds migration 013 (`vie_app` product schema, role `vie_product_app`) on `feat/vie-009-spatium-product`; it is validated in CI (up, down/up chain, direct-SQL smoke) and not applied to any real database. Migration down scripts are destructive and intended for disposable validation databases, not production rollback.
 
 ## Status vocabulary
 
