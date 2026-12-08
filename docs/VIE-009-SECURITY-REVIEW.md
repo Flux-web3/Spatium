@@ -1,6 +1,6 @@
 # VIE-009 — Stage 10 security review (engineering self-review)
 
-**Date:** 8 December 2026 · **Scope:** `packages/product`, `apps/product`, `apps/miniapp`, migration 013 · **Reviewer:** engineering (AI-assisted) · **Owner sign-off:** outstanding
+**Date:** 8 December 2026 · **Scope:** `packages/product`, `apps/product`, `apps/miniapp`, migrations 013–014, `supabase/functions/telegram-webhook`, `.github/workflows/spatium-admin.yml` · **Reviewer:** engineering (AI-assisted) · **Owner sign-off:** outstanding
 
 This is an internal design-and-code review against the Stage 8 design ([VIE-007 security and access](VIE-007-SECURITY-AND-ACCESS.md)) and the contract's `AC-*` criteria. It is **not** an independent audit or penetration test, and it covers a system that has not been deployed. Findings marked *fixed* were corrected on this branch, with tests.
 
@@ -9,7 +9,7 @@ This is an internal design-and-code review against the Stage 8 design ([VIE-007 
 | Asset | Where | Protection |
 |---|---|---|
 | Bot token | Runtime secret (`SPATIUM_BOT_TOKEN_FILE`) | Never logged, returned or persisted; Bot API errors pass through `redact()`; the internal-error logger strips token patterns; repository secret guard |
-| Webhook secret | Runtime secret | Constant-time comparison of `X-Telegram-Bot-Api-Secret-Token` |
+| Webhook secret | Held only by Telegram; SHA-256 hash in `vie_app.runtime_settings` | Generated per `webhook-set`, never output; hash compared in the database (edge intake). Direct intake (non-free deployments) still uses a runtime secret with constant-time comparison |
 | Session tokens | Mini App memory; SHA-256 hash in `vie_app.sessions` | 32 random bytes; idle 1 h, absolute 12 h; revoked on logout and suspension |
 | Entitlements, payments, audit | `vie_app` | Role grants, append-only and guard triggers, row locks, unique charge ids |
 | Research and ingestion data | `vie`, `vie_pub` | Product role has no `vie` grant; read-only on four `vie_pub` views |
@@ -52,17 +52,22 @@ Untrusted inputs: every HTTP request, every Telegram update (even with a valid s
 | F7 | Info | `initData` is replayable within its 300 s window to mint a session for the same user. This is inherent to Telegram's design; the short window and per-client auth rate limit bound it. | Accepted. |
 | F9 | High | A deployed runtime would have displayed any publication in `vie_pub`, including `test_demo` fixture publications, labelled `fixture`. | **Fixed:** staging and production read only `production`-mode publications (`ProductionPublicationsOnly`); the database already restricts production mode to exchange data. Anything else reads as nothing published (P-LOCK-02). |
 | F10 | Medium | Payments and commercial automation default on, so a production deployment would have sold from its first start. | **Fixed:** production locks commercial flags until the owner authorizes a commercial release, and publication flags until rights are approved. The CLI refuses to turn them on, and preflight reports them (PI26). |
+| F11 | High | Free-tier intake (migration 014): with no webhook hash stored (before the first `webhook-set`), `NOT (hash = NULL OR …)` evaluated to NULL, and the function accepted any well-formed secret. | **Fixed before release:** each comparison is wrapped in `COALESCE(…, false)`, so the check fails closed. PI28 asserts that an empty settings table rejects every secret. |
+| F12 | Medium | Moving webhook intake to a public Supabase Edge Function (`verify_jwt = false`) exposes a new internet-facing endpoint and gives a Supabase API role database access for the first time. | **Mitigated:** the function rejects a missing or malformed secret (32–256 URL-safe characters) before any database call, and bounds the body to 64 KB. Its key can execute only `public.spatium_telegram_intake`, which compares SHA-256 hashes and validates the update. `anon` and `authenticated` cannot execute it, and the `migrate` workflow fails if any API role can use `vie`, `vie_app` or `vie_pub` (P-FREE-01/04, PI28, PI29). There is no per-IP limit at the function: Supabase Free's 500K-invocation quota bounds abuse, and exceeding it restricts service rather than charging. |
+| F13 | Medium | The webhook secret had been a Render-generated value visible in the dashboard and needed in two places. | **Fixed:** `webhook-set` generates a new 256-bit secret for each registration, gives it only to Telegram and stores only its hash. The previous hash stays valid for 15 minutes, and a failed `setWebhook` restores it (PI33). The secret never appears in output, logs or audit detail. |
+| F14 | Low | The database now makes outbound HTTP requests (pg_net) to the stored wake URL. A tampered setting could make it call other hosts (SSRF). | **Mitigated:** a check constraint limits `wake_url` to `https://<host>[:port]/api/app/v1/health`. The request is a bodiless `GET` with no credentials. Only the product role and the database owner can update the setting, and every change is audited. |
+| F15 | Medium | Operator commands moved from a server shell to GitHub Actions. Workflow inputs could inject shell commands, and run logs are readable by repository collaborators. | **Mitigated:** manual dispatch only, in environment `spatium-production` (add a required reviewer); `contents: read`; inputs reach scripts only as environment variables and are validated by regular expressions before use (P-FREE-06). The workflow uses the least-privilege `spatium_app` role, never the owner. **Residual:** `user` prints one user's details into the run log; keep the repository private and its collaborators trusted. |
 | F8 | Info | The Mini App loads `https://telegram.org/js/telegram-web-app.js` without Subresource Integrity, because Telegram updates it in place. | Accepted (Telegram-recommended loading); CSP limits script origins to self and telegram.org. |
 
 ## 4. Not covered
 
 - External penetration test, automated dependency vulnerability scanning (not in CI today), and threat modelling with the owner.
-- Infrastructure as deployed: Render's proxy header chain, Supabase network restrictions (none set on the Free plan), and the first real backup and restore run. Configuration is reviewed; behaviour is not yet observed.
+- Infrastructure as deployed: the Edge Function on Supabase's runtime, pg_net wake requests reaching Render, Render's proxy header chain, Supabase network restrictions (none set on the Free plan), and the first real backup and restore run. Configuration is reviewed; behaviour is not yet observed.
 - Device matrix and Telegram client differences (iOS, Android, Desktop, Web).
 
 ## 5. Sign-off
 
 | Role | Decision | Date |
 |---|---|---|
-| Engineering | Controls implemented and tested as listed; F1 and F2 fixed; F3–F6 open | 8 December 2026 |
+| Engineering | Controls implemented and tested as listed; F1, F2, F11 and F13 fixed; F3, F5, F12, F14 and F15 mitigated or open | 8 December 2026 |
 | Owner | **Outstanding** | — |

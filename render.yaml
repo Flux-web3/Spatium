@@ -1,15 +1,34 @@
-# SPATIUM production on Render (Blueprint). One web service, one instance (the runtime holds a database
-# singleton lock and its rate limiter is per process). Database: Supabase Postgres through the session pooler
-# (IPv4, port 5432) with verify-full TLS against the pinned Supabase Root 2021 CA. Values marked sync: false
-# are entered by the owner in the Render dashboard (secret manager); nothing secret is stored in this file.
-# Migrations, the login role and backups run from .github/workflows/spatium-database.yml, never from this service.
+# SPATIUM production on Render Free (Blueprint). No paid plan, disk, worker or cron service.
+#
+# One free web service (Mini App, Mini App API and the bot's outbound replies). It sleeps after 15 idle
+# minutes and Render may restart it at any time, so it keeps no state of its own: everything permanent is in
+# Supabase. Telegram updates go to a Supabase Edge Function (SPATIUM_WEBHOOK_INTAKE=edge), which stores them
+# before acknowledging and asks Supabase (pg_net) to wake this service; a pg_cron backstop wakes it again while
+# queued work is due. One instance only (database singleton lock; per-process rate limiter).
+# Database: Supabase Postgres through the session pooler (IPv4, port 5432), verify-full TLS against the pinned
+# Supabase Root 2021 CA. Values marked sync: false are entered by the owner in the Render dashboard (secret
+# manager); nothing secret is stored in this file. Migrations, the login role, backups and all operator
+# commands run from GitHub Actions (.github/workflows/spatium-database.yml, spatium-admin.yml): the free plan
+# has no Shell.
+#
+# Build minutes: deploys run only after CI passes and only when runtime files change (buildFilter).
 services:
   - type: web
     name: spatium
     runtime: docker
-    plan: starter
+    plan: free
     region: frankfurt
     branch: main
+    autoDeployTrigger: checksPass
+    buildFilter:
+      # Changes that cannot affect the image do not start a build (saves Hobby pipeline minutes).
+      ignoredPaths:
+        - "docs/**"
+        - "research/**"
+        - "test/**"
+        - "supabase/**"
+        - ".github/**"
+        - "**/*.md"
     dockerfilePath: ./Dockerfile
     dockerCommand: node apps/product/dist/main.js
     healthCheckPath: /api/app/v1/health
@@ -39,8 +58,8 @@ services:
         value: /app/deploy/supabase/prod-ca-2021.crt
       - key: SPATIUM_BOT_TOKEN
         sync: false
-      - key: SPATIUM_WEBHOOK_SECRET
-        generateValue: true
+      - key: SPATIUM_WEBHOOK_INTAKE
+        value: edge
       - key: SPATIUM_BOT_USERNAME
         sync: false
       - key: SPATIUM_MINIAPP_URL

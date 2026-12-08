@@ -126,8 +126,11 @@ Release readiness (`vie:release:readiness`) after this stage: `product_implement
 ## 9. Outstanding blockers and evidence gaps
 
 Deployment model (owner instruction, 2026-12-08): one **production** environment on the normal Bot API with
-public registration, using the Render web service (`render.yaml`) and Supabase Postgres (`spatium-prod`).
-Staging returns with a paid plan.
+public registration. Hosting (owner budget rule, 2026-12-08): **free tiers only**, one Render Free web
+service (`render.yaml`) and the Supabase Free project `spatium-prod`; no paid plan, add-on or uptime ping.
+Telegram updates enter through a Supabase Edge Function and a database queue; the web service sleeps when
+idle and is woken by the database ([FREE-TIER-DEPLOYMENT.md](FREE-TIER-DEPLOYMENT.md)). Staging returns
+only with a paid plan the owner authorizes.
 
 1. **Payments locked in production.** Production sells nothing until `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=true`
    (P-LOCK-01, PI26). Before authorizing, observe one owner purchase and a `refundStarPayment`; this needs
@@ -139,21 +142,29 @@ Staging returns with a paid plan.
 3. **Deployment.** Owner steps remain, in [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md):
    - create the bot;
    - create the GitHub environment secrets and run the `migrate` workflow;
-   - create the Render Blueprint, which is a paid Starter instance;
-   - set the webhook, the BotFather Mini App and the flags;
-   - run `/myid` and `bootstrap-owner`.
+   - create the Render Free Blueprint (no payment method on the workspace);
+   - run the `SPATIUM admin` workflow: `webhook-set`, the flags, then `bootstrap-owner` after `/myid`;
+   - configure the BotFather Mini App and menu button.
+
+   The Edge Function is deployed separately to Supabase (free, no secret needed).
 4. **Operational evidence.** Still to be observed once deployed:
    - device matrix (iOS, Android, Desktop);
    - load test;
    - alert drill (AC-OPS-02);
    - the first scheduled backup and restore against Supabase;
    - Render's `X-Forwarded-For` chain.
+   - the cold-start delay of the first reply after idle (expected about one minute) and the pg_net wake
+     request reaching Render.
 5. **Free-plan limits.** Supabase Free has no managed backups (the workflow's encrypted backups replace them),
-   a 500 MB limit, and pauses after a week of inactivity.
+   a 500 MB limit, and pauses after a week of inactivity. Render Free sleeps after 15 idle minutes (about one
+   minute cold start), has 750 instance hours, 5 GB bandwidth and 500 build minutes a month, and no Shell.
+   Order and trial expiry and publication fan-out run only while the service is awake; this is harmless
+   while commercial and publication are locked, but must be scheduled in the database before either is
+   released.
 6. **Single instance.** Enforced by the singleton lock; scaling out needs a shared rate limiter.
 7. **Sign-off.** The [security review](VIE-009-SECURITY-REVIEW.md) needs owner sign-off; there has been no
    external penetration test. The contract remains `proposed`.
 
 ## 10. Release steps
 
-Follow [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md), steps 1 to 7. Each step lists the check it must pass.
+Follow [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md), steps 1 to 8. Each step lists the check it must pass.

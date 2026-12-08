@@ -1,0 +1,20 @@
+-- SPATIUM Supabase platform jobs (production). Applied by .github/workflows/spatium-database.yml (migrate),
+-- after the migrations, as the database owner. Idempotent: cron.schedule replaces a job of the same name.
+-- Requires migration 014. Uses only Supabase Free features: pg_net and pg_cron, no paid add-on.
+\set ON_ERROR_STOP on
+
+CREATE EXTENSION IF NOT EXISTS pg_net;
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+
+-- Backstop: every minute, wake the web service only while queued Telegram updates or outbox messages are due.
+-- With nothing queued it sends nothing, so it does not keep the free web service awake.
+SELECT cron.schedule('spatium-wake-backstop', '* * * * *', $$SELECT vie_app.wake_if_work_due()$$);
+
+-- Retention independent of the web service (hourly).
+SELECT cron.schedule('spatium-retention', '23 * * * *', $$SELECT vie_app.retention_prune()$$);
+
+-- Keep pg_cron's own run history small (the backstop runs 1,440 times a day).
+SELECT cron.schedule('spatium-cron-history', '41 4 * * *', $$DELETE FROM cron.job_run_details WHERE end_time < now() - interval '3 days'$$);
+
+-- Report what is scheduled.
+SELECT jobname, schedule, active FROM cron.job WHERE jobname LIKE 'spatium-%' ORDER BY jobname;

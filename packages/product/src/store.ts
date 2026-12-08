@@ -493,6 +493,50 @@ export class PostgresProductStore {
     await this.db.query("UPDATE vie_app.bot_messages SET state = 'skipped', skip_reason = $2, locked_until = NULL WHERE message_id = $1 AND state = 'sending'", [messageId, reason]);
   }
 
+  // -------------------------------------------------------------------------
+  // Free-hosting runtime settings (migration 014): webhook secret hash and wake URL
+  // -------------------------------------------------------------------------
+  public async runtimeSettings(): Promise<ReadonlyMap<string, string | null>> {
+    return new Map((await this.db.query<{ key: string; value: string | null }>("SELECT key, value FROM vie_app.runtime_settings")).rows.map(r => [r.key, r.value]));
+  }
+
+  /**
+   * Make newHash the accepted webhook secret hash. The previous hash stays accepted for graceMs so updates
+   * Telegram is already retrying with the old secret are not rejected. Returns the hash that was current.
+   */
+  public async rotateWebhookSecretHash(newHash: string, actor: string, nowMs: number, graceMs = 15 * 60_000): Promise<string | null> {
+    return this.tx(async q => {
+      const prev = (await q.query<{ value: string | null }>("SELECT value FROM vie_app.runtime_settings WHERE key = 'telegram_webhook_secret_sha256' FOR UPDATE")).rows[0]?.value ?? null;
+      const set = (key: string, value: string | null): Promise<unknown> =>
+        q.query("UPDATE vie_app.runtime_settings SET value = $2, updated_at = $3, updated_by = $4 WHERE key = $1", [key, value, d(nowMs), actor]);
+      await set("telegram_webhook_secret_previous_sha256", prev);
+      await set("telegram_webhook_secret_previous_until", prev === null ? null : new Date(nowMs + graceMs).toISOString());
+      await set("telegram_webhook_secret_sha256", newHash);
+      return prev;
+    });
+  }
+
+  /** Undo a rotation whose webhook registration failed: Telegram still uses the old secret. */
+  public async restoreWebhookSecretHash(previousHash: string | null, actor: string, nowMs: number): Promise<void> {
+    await this.tx(async q => {
+      const set = (key: string, value: string | null): Promise<unknown> =>
+        q.query("UPDATE vie_app.runtime_settings SET value = $2, updated_at = $3, updated_by = $4 WHERE key = $1", [key, value, d(nowMs), actor]);
+      await set("telegram_webhook_secret_sha256", previousHash);
+      await set("telegram_webhook_secret_previous_sha256", null);
+      await set("telegram_webhook_secret_previous_until", null);
+    });
+  }
+
+  public async setWakeUrl(url: string | null, actor: string, nowMs: number): Promise<void> {
+    await this.db.query("UPDATE vie_app.runtime_settings SET value = $1, updated_at = $2, updated_by = $3 WHERE key = 'wake_url'", [url, d(nowMs), actor]);
+  }
+
+  /** Queued work not yet finished (pending updates, due outbox messages, expired leases). */
+  public async dueWork(): Promise<{ readonly updates: number; readonly messages: number }> {
+    const r = (await this.db.query<{ updates: string; messages: string }>("SELECT updates::text, messages::text FROM vie_app.due_work()")).rows[0]!;
+    return { updates: Number(r.updates), messages: Number(r.messages) };
+  }
+
   public async deliveryStatus(nowMs: number): Promise<{ readonly backlog: number; readonly oldestPendingAgeSeconds: number | null; readonly deadLetters24h: number }> {
     const r = (await this.db.query<{ backlog: string; oldest: Date | null; dead: string }>(
       `SELECT (SELECT count(*) FROM vie_app.bot_messages WHERE state IN ('pending', 'failed', 'sending'))::text AS backlog,

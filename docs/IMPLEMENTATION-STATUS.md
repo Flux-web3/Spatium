@@ -34,7 +34,19 @@ PR [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) integrated the VIE-005 l
 
 **Merged does not mean deployed or activated.** The stack is now in `main`, but it is not deployed or operationally active. No real market data has been collected, no exchange source is approved, and no Telegram message has been sent.
 
-### Stage 10 — VIE-009 SPATIUM product: Telegram bot, Mini App, shared backend (PR open)
+### Stage 11 — SPATIUM on free hosting (Render Free + Supabase Free)
+
+Follow-up to PR #27, on branch `ccr-ede86787-r7nszy`; **implemented and tested locally; not deployed; the bot is not live.** Owner budget rule: Supabase Free and Render Free only, with no paid plan, add-on or uptime ping. Delivers ([FREE-TIER-DEPLOYMENT.md](FREE-TIER-DEPLOYMENT.md)):
+
+- migration 014: hashed webhook-secret intake with a 15-minute rotation grace, `request_wake` (pg_net, debounced), `due_work`, the `wake_if_work_due` backstop, `retention_prune`, and a single `service_role`-only Data API function;
+- Supabase Edge Function `telegram-webhook` (store before acknowledge, 503 on failure so Telegram retries) and `deploy/supabase/platform.sql` (pg_net, pg_cron: backstop every minute, hourly retention, cron-history cleanup);
+- edge intake mode in the runtime and the operator CLI: `webhook-set` generates the secret, stores only its hash and the wake URL, and rolls back on failure; new `queue` command;
+- `.github/workflows/spatium-admin.yml` replaces Render Shell for every operator command (manual dispatch, protected environment, least-privilege role, validated inputs);
+- `render.yaml` on `plan: free`, deploying only after checks pass and only when runtime files change.
+
+Evidence: unit and static suite 462/462, including P-FREE-01..06 and the free-plan runtime config; PostgreSQL 17 product integration 34/34, including PI28–PI33 (intake, handler against the real database, sleep and wake with lease recovery, no-pg_net fallback, scheduled retention, shell-free webhook-set).
+
+### Stage 10 — VIE-009 SPATIUM product: Telegram bot, Mini App, shared backend (merged as `159eb77` in PR #27)
 
 Branch `feat/vie-009-spatium-product`; **implemented and tested locally and in CI; not deployed, not released, no Telegram message sent and no payment taken.** Delivers ([VIE-009](VIE-009-SPATIUM-PRODUCT.md), [ADR 0015](DECISIONS/0015-spatium-product-runtime.md), [security review](VIE-009-SECURITY-REVIEW.md)):
 
@@ -45,7 +57,7 @@ Branch `feat/vie-009-spatium-product`; **implemented and tested locally and in C
 
 Production hardening (2026-12-08):
 - Supabase production database (`spatium-prod`), with migrations, the login role and the daily encrypted backup with a restore test run from GitHub Actions; verify-full TLS with the pinned Supabase CA.
-- Render blueprint with one instance.
+- Render blueprint with one instance (moved to the free plan in Stage 11).
 - Release locks: payments are off until a commercial release is authorized, and publication is off until rights are approved.
 - Only production-mode (exchange) publications are displayed.
 - Retention and `erase-user`; runtime role guard; singleton lock; trusted-proxy hops; `/myid`, `bootstrap-owner` and the webhook CLI.
