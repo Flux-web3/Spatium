@@ -2,7 +2,8 @@ import { Database } from "@vie-mavi/persistence";
 import { FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductionPublicationsOnly, ProductService, SendPacer, loadProductContract, type PaymentProvider } from "@vie-mavi/product";
 import { BotApi, TelegramStarsProvider } from "./bot-api.js";
 import type { RuntimeConfig } from "./config.js";
-import { createProductServer, loadStaticBundle } from "./server.js";
+import { createAdminWeb } from "./admin-web/handler.js";
+import { clientIpOf, createProductServer, loadStaticBundle } from "./server.js";
 import { deliver, loop, processUpdates, type Log } from "./workers.js";
 
 /** Wire the product runtime: one service instance shared by the HTTP API, the webhook processor and the alert loops. */
@@ -36,11 +37,14 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
   let fanOut: ReturnType<typeof loop> | null = null;
   let sweep: ReturnType<typeof loop> | null = null;
   let singleton: Singleton | null = null;
+  const adminCfg = config.admin ?? null;
+  const adminWeb = adminCfg === null ? undefined : createAdminWeb({ service, config: adminCfg, fetch: (url, init) => fetch(url, init), clientIp: clientIpOf(config), log, runtime: { webhookIntake: config.webhookIntake } });
   const server = createProductServer({ service, limiter: new FixedWindowLimiter(service.contract.rateLimits), webhookSecret: config.webhookSecret, bundle: loadStaticBundle(config.staticDir),
-    trustProxy: config.trustProxy, proxyHops: config.proxyHops, onUpdateStored: () => updates?.kick(), log });
+    trustProxy: config.trustProxy, proxyHops: config.proxyHops, onUpdateStored: () => updates?.kick(), log, ...(adminWeb === undefined ? {} : { adminWeb }) });
   server.headersTimeout = 10_000;
   server.requestTimeout = 15_000;
-  server.listen(config.port, config.host, () => log("product_listening", { host: config.host, port: config.port, environment: config.product.environment, botConfigured: api !== null }));
+  server.listen(config.port, config.host, () => log("product_listening", { host: config.host, port: config.port, environment: config.product.environment, botConfigured: api !== null,
+    adminWeb: adminCfg === null ? "off" : { telegramSignIn: adminCfg.telegram !== null, githubSignIn: adminCfg.github !== null } }));
   // One runtime instance owns the background loops (and, with one instance per deployment, the in-process rate
   // limiter). During a rolling deploy the new instance serves HTTP and waits for the old one to release the lock.
   const ready = (async () => {

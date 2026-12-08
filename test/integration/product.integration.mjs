@@ -121,7 +121,7 @@ test("[PI02] sessions: tampered/stale initData refused, registration gate, idle 
   const v2 = await signIn(service, 5003);
   const admin = await signIn(service, 5004);
   await store.setRole(admin.user.userId, "admin", true, "fixture", clock);
-  const adminA = await service.authenticate(admin.token);
+  const adminA = { user: (await service.authenticate(admin.token)).user, recentSignIn: true };
   await service.adminSetStatus(adminA, victim.user.userId, "suspended", "fixture suspension", "req_fixture");
   for (const t of [victim.token, v2.token]) await assert.rejects(service.authenticate(t), e => e.code === "unauthorized");
   assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.sessions WHERE user_id = $1 AND revoked_at IS NULL", [victim.user.userId]), 0);
@@ -131,21 +131,20 @@ test("[PI02] sessions: tampered/stale initData refused, registration gate, idle 
   assert.equal(audit[0].detail.sessionsRevoked, 2);
 });
 
-test("[PI03] AC-ACC-05: admin mutations need admin/owner and fresh authentication; support may only read", async () => {
+test("[PI03] AC-ACC-05: admin mutations need admin/owner and a recent admin-website sign-in; support may only read", async () => {
   const { service, store } = await fresh();
   const target = await signIn(service, 6001);
   const support = await signIn(service, 6002);
   await store.setRole(support.user.userId, "support", true, "fixture", clock);
-  const supportA = await service.authenticate(support.token);
+  const supportA = { user: (await service.authenticate(support.token)).user, recentSignIn: true };
   await assert.rejects(service.adminGrant(supportA, target.user.userId, { tier: "pro", endsAt: null, reason: "nope" }, "r"), e => e.code === "forbidden_role");
   assert.ok((await service.adminUser(supportA, target.user.userId, "r")).userId === target.user.userId);
   const admin = await signIn(service, 6003);
   await store.setRole(admin.user.userId, "admin", true, "fixture", clock);
-  clock += 301_000; // step-up window (300 s) passed, session still valid
-  const stale = await service.authenticate(admin.token);
-  await assert.rejects(service.adminGrant(stale, target.user.userId, { tier: "pro", endsAt: null, reason: "late" }, "r"), e => e.code === "step_up_required");
-  clock -= 301_000;
-  const fresh2 = await service.authenticate(admin.token);
+  const adminUser = (await service.authenticate(admin.token)).user;
+  // The admin website passes recentSignIn = false once its 30-minute sign-in window has passed.
+  await assert.rejects(service.adminGrant({ user: adminUser, recentSignIn: false }, target.user.userId, { tier: "pro", endsAt: null, reason: "late" }, "r"), e => e.code === "step_up_required");
+  const fresh2 = { user: adminUser, recentSignIn: true };
   const g = await service.adminGrant(fresh2, target.user.userId, { tier: "pro", endsAt: new Date(clock + 7 * DAY).toISOString(), reason: "fixture grant" }, "r1");
   await service.adminRevokeGrant(fresh2, g.grantId, "fixture revoke", "r2");
   await assert.rejects(service.adminRevokeGrant(fresh2, g.grantId, "again", "r3"), e => e.code === "conflict");
@@ -376,9 +375,10 @@ test("[PI10] AC-API-03 / AC-ACC-02 / AC-ACC-05: no cross-user writes; free users
     assert.equal(active.status, 200);
     assert.deepEqual(active.json.items.map(i => [i.publicId, i.delayed]), [[SIGNALS[1].publicId, true]]);
     assert.equal(active.json.realTime, false);
-    for (const e of contract.endpoints.filter(x => x.path.includes("/admin/"))) {
-      const r = await call(base, e.method, pathOf(e), { token: a.token, body: e.request === null ? undefined : {} });
-      assert.equal(r.status, 403, e.id);
+    // Stage 12: the admin API left the Mini App; nothing under /api/app/v1/admin answers any more.
+    assert.equal(contract.endpoints.filter(x => x.path.includes("/admin/")).length, 0);
+    for (const [m, p] of [["GET", "/api/app/v1/admin/users"], ["POST", "/api/app/v1/admin/grants"]]) {
+      assert.equal((await call(base, m, p, { token: a.token, body: m === "POST" ? {} : undefined })).status, 404, p);
     }
     // Pro (trial) sees active signals in real time
     await call(base, "POST", "/api/app/v1/access/trial", { token: a.token, body: {} });
@@ -464,7 +464,7 @@ test("[PI14] AC-NOT-01 / AC-NOT-03: fan-out queues once per recipient; repeated 
   for (const id of [9101, 9102, 9103]) {
     const u = await consented(service, id);
     await store.setChat(String(id), String(id), clock);
-    await service.adminGrant({ user: { ...u.user, roles: ["owner"] }, tokenHash: "x", authDateMs: clock }, u.user.userId, { tier: "pro", endsAt: null, reason: "fixture pro" }, "r");
+    await service.adminGrant({ user: { ...u.user, roles: ["owner"] }, recentSignIn: true }, u.user.userId, { tier: "pro", endsAt: null, reason: "fixture pro" }, "r");
     users.push(u);
   }
   await db.query("DELETE FROM vie_app.bot_messages");
@@ -536,7 +536,7 @@ test("[PI15] AC-NOT-04: delivery honours the delivery flag, 429 retry_after, blo
   assert.equal((await db.query("SELECT state FROM vie_app.bot_messages WHERE dedupe_key = 'fx|b1'")).rows[0].state, "dead");
   assert.equal((await store.loadUser(u.user.userId)).telegram.botBlocked, true);
   assert.equal(await service.notifyUser(u.user.userId, { event: "access.granted", grantId: "gr_x", state: "active", endsAt: null, tier: "pro" }), false);
-  const status = await service.adminDelivery({ user: { ...u.user, roles: ["support"] }, tokenHash: "x", authDateMs: clock });
+  const status = await service.adminDelivery({ user: { ...u.user, roles: ["support"] }, recentSignIn: true });
   assert.ok(status.deadLetters24h >= 1);
   assert.equal(status.deliveryEnabled, true);
 });
@@ -1136,8 +1136,8 @@ test("[PI32] scheduled retention (pg_cron) prunes exactly what the runtime sweep
   await db.query("UPDATE vie_app.telegram_updates SET state = 'done', processed_at = now() - interval '13 days' WHERE update_id = 9100002");
   await db.query("UPDATE vie_app.sessions SET created_at = now() - interval '8 days', last_seen_at = now() - interval '8 days' WHERE token_hash = $1", [createHash("sha256").update(old.token).digest("hex")]);
   await db.query("UPDATE vie_app.bot_messages SET state = 'sent', sent_at = now() - interval '31 days', created_at = now() - interval '31 days'");
-  assert.deepEqual((await db.query("SELECT vie_app.retention_prune() AS r")).rows[0].r, { prunedUpdates: 1, prunedSessions: 1, prunedMessages: 1 });
-  assert.deepEqual((await db.query("SELECT vie_app.retention_prune() AS r")).rows[0].r, { prunedUpdates: 0, prunedSessions: 0, prunedMessages: 0 });
+  assert.deepEqual((await db.query("SELECT vie_app.retention_prune() AS r")).rows[0].r, { prunedUpdates: 1, prunedSessions: 1, prunedMessages: 1, prunedAdminSessions: 0, prunedLoginRequests: 0 });
+  assert.deepEqual((await db.query("SELECT vie_app.retention_prune() AS r")).rows[0].r, { prunedUpdates: 0, prunedSessions: 0, prunedMessages: 0, prunedAdminSessions: 0, prunedLoginRequests: 0 });
   const platform = (await import("node:fs")).readFileSync(path.join(ROOT, "deploy/supabase/platform.sql"), "utf8");
   assert.match(platform, /cron\.schedule\('spatium-retention', '23 \* \* \* \*', \$\$SELECT vie_app\.retention_prune\(\)\$\$\)/u);
   assert.match(platform, /cron\.schedule\('spatium-wake-backstop', '\* \* \* \* \*', \$\$SELECT vie_app\.wake_if_work_due\(\)\$\$\)/u);

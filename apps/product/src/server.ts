@@ -3,8 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import {
-  FixedWindowLimiter, QUERY_ALLOWLISTS, RequestValidationError, SHADOW_DISCLOSURE, ServiceError, matchEndpoint, newRequestId, parseEmpty, parseGrantRequest, parseInvoiceRequest,
-  parsePreferences, parseReason, parseSessionCreate, parseStrictJson, parseWatchlistUpsert, strictQuery, type Authenticated, type EndpointDef, type ProductService
+  FixedWindowLimiter, QUERY_ALLOWLISTS, RequestValidationError, SHADOW_DISCLOSURE, ServiceError, matchEndpoint, newRequestId, parseCouponRedeem, parseEmpty, parseInvoiceRequest,
+  parsePreferences, parseSessionCreate, parseStrictJson, parseWatchlistUpsert, strictQuery, type Authenticated, type EndpointDef, type ProductService
 } from "@vie-mavi/product";
 
 /**
@@ -69,6 +69,8 @@ export interface ServerDeps {
   /** Trusted proxies in front of the server (SPATIUM_TRUST_PROXY_HOPS, default 1): the client is that many entries from the right of X-Forwarded-For. */
   readonly proxyHops?: number;
   readonly onUpdateStored?: () => void;
+  /** Admin website handler (/admin); absent = /admin is a 404. */
+  readonly adminWeb?: (req: http.IncomingMessage, res: http.ServerResponse, url: URL, requestId: string) => Promise<void>;
   readonly log: (event: string, detail: Record<string, unknown>) => void;
   readonly now?: () => number;
 }
@@ -90,6 +92,20 @@ async function readBody(req: http.IncomingMessage, max: number): Promise<string>
   return Buffer.concat(chunks).toString("utf8");
 }
 
+/** The client address: with trusted proxies, the entry that many places from the right of X-Forwarded-For. */
+export function clientIpOf(deps: Pick<ServerDeps, "trustProxy" | "proxyHops">): (req: http.IncomingMessage) => string {
+  return req => {
+    if (deps.trustProxy) {
+      const fwd = req.headers["x-forwarded-for"];
+      // The leftmost entries are client-supplied and spoofable; each trusted proxy appends the address it saw.
+      const chain = (Array.isArray(fwd) ? fwd.join(",") : fwd ?? "").split(",").map(x => x.trim()).filter(x => x !== "");
+      const client = chain[chain.length - (deps.proxyHops ?? 1)];
+      if (client !== undefined) return client;
+    }
+    return req.socket.remoteAddress ?? "unknown";
+  };
+}
+
 export function createProductServer(deps: ServerDeps): http.Server {
   const { service, limiter, log } = deps;
   const now = deps.now ?? Date.now;
@@ -102,16 +118,7 @@ export function createProductServer(deps: ServerDeps): http.Server {
   const json = (res: http.ServerResponse, status: number, payload: unknown, head = false, extra: Record<string, string> = {}): void =>
     send(res, status, JSON.stringify(payload), "application/json; charset=utf-8", API_HEADERS, head, extra);
 
-  const clientIp = (req: http.IncomingMessage): string => {
-    if (deps.trustProxy) {
-      const fwd = req.headers["x-forwarded-for"];
-      // The leftmost entries are client-supplied and spoofable; each trusted proxy appends the address it saw.
-      const chain = (Array.isArray(fwd) ? fwd.join(",") : fwd ?? "").split(",").map(x => x.trim()).filter(x => x !== "");
-      const client = chain[chain.length - (deps.proxyHops ?? 1)];
-      if (client !== undefined) return client;
-    }
-    return req.socket.remoteAddress ?? "unknown";
-  };
+  const clientIp = clientIpOf(deps);
 
   const bearer = (req: http.IncomingMessage): string | null => {
     const h = req.headers.authorization;
@@ -167,15 +174,12 @@ export function createProductServer(deps: ServerDeps): http.Server {
       case "access.invoice": return ok(await service.createInvoice(u, parseInvoiceRequest(b)), 201);
       case "access.trial.start": parseEmpty(b); return ok(await service.startTrial(u), 201);
       case "access.trial.waive": parseEmpty(b); return ok(await service.waiveTrial(u));
+      case "access.coupon.redeem": {
+        const r = await service.redeemCoupon(u, parseCouponRedeem(b).code);
+        if (!r.ok) throw new ServiceError(r.reason === "coupons_disabled" ? "feature_disabled" : "coupon_refused", r.reason === "coupons_disabled" ? 403 : 422, r.reason);
+        return ok({ proDays: r.proDays, endsAt: r.endsAt, access: await service.access((await service.store.loadUser(u.userId))!) });
+      }
       case "consent.accept": parseEmpty(b); await service.acceptConsent(u); return ok(await service.me((await service.store.loadUser(u.userId))!));
-      case "admin.users.search": return ok(await service.adminUsers(a!, q, requestId));
-      case "admin.users.get": return ok(await service.adminUser(a!, params["userId"]!, requestId));
-      case "admin.grants.create": return ok(await service.adminGrant(a!, params["userId"]!, parseGrantRequest(b, now()), requestId), 201);
-      case "admin.grants.revoke": return ok(await service.adminRevokeGrant(a!, params["grantId"]!, parseReason(b).reason, requestId));
-      case "admin.users.suspend": return ok(await service.adminSetStatus(a!, params["userId"]!, "suspended", parseReason(b).reason, requestId));
-      case "admin.users.reinstate": return ok(await service.adminSetStatus(a!, params["userId"]!, "active", parseReason(b).reason, requestId));
-      case "admin.audit.list": return ok(await service.adminAudit(a!, q));
-      case "admin.delivery.status": return ok(await service.adminDelivery(a!));
       default: throw new ServiceError("not_found", 404);
     }
   };
@@ -225,6 +229,12 @@ export function createProductServer(deps: ServerDeps): http.Server {
           if (method !== "POST") { json(res, 405, { error: "method_not_allowed", requestId }, false, { allow: "POST" }); return; }
           await handleWebhook(req, res);
           finish(res.statusCode, "telegram.webhook");
+          return;
+        }
+        if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
+          if (deps.adminWeb === undefined) { json(res, 404, { error: "not_found", requestId }); return; }
+          await deps.adminWeb(req, res, url, requestId);
+          finish(res.statusCode, "admin_web");
           return;
         }
         if (!url.pathname.startsWith("/api/")) {

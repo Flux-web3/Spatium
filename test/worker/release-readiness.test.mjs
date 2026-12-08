@@ -59,6 +59,8 @@ test("[R01] the tracked product contract is valid, proposed and fail-closed (onl
   assert.match(productContractHash(c), /^[0-9a-f]{64}$/u);
 });
 
+const syntheticAdmin = () => ({ id: "admin.synthetic.create", method: "POST", path: "/api/app/v1/admin/synthetic", auth: "session_step_up", roles: ["admin", "owner"], rateLimit: "admin", request: null, response: null, audit: true });
+
 const mutations = [
   ["flag defaulting to true", c => { c.flags[0].default = true; }, /must default to false/u],
   ["product.enabled defaulting to true", c => { c.flags.find(f => f.id === "product.enabled").default = true; }, /product\.enabled must default to false/u],
@@ -72,9 +74,11 @@ const mutations = [
   ["initData validation other than HMAC", c => { c.telegram.initData.validation = "none"; }, /HMAC-SHA256/u],
   ["stale initData window", c => { c.telegram.initData.sessionMaxAgeSeconds = 86_400; }, /freshness/u],
   ["missing webhook secret header", c => { c.telegram.webhook.secretHeader = "X-Other"; }, /secret-token header/u],
-  ["admin mutation without step-up", c => { c.endpoints.find(e => e.id === "admin.grants.create").auth = "session"; }, /admin\.grants\.create/u],
-  ["admin endpoint open to users", c => { c.endpoints.find(e => e.id === "admin.grants.create").roles.push("user"); }, /admin\.grants\.create/u],
-  ["unaudited mutation", c => { c.endpoints.find(e => e.id === "admin.grants.create").audit = false; }, /audit/u],
+  // The admin panel is its own website since Stage 12, so the contract lists no /admin/ API endpoint; the rules
+  // that guard such endpoints are exercised with a synthetic one.
+  ["admin mutation without step-up", c => { c.endpoints.push({ ...syntheticAdmin(), auth: "session" }); }, /admin\.synthetic\.create/u],
+  ["admin endpoint open to users", c => { c.endpoints.push({ ...syntheticAdmin(), roles: ["admin", "owner", "user"] }); }, /admin\.synthetic\.create/u],
+  ["unaudited mutation", c => { c.endpoints.find(e => e.id === "access.coupon.redeem").audit = false; }, /audit/u],
   ["screen without offline state", c => { c.screens[0].states = c.screens[0].states.filter(s => s !== "offline"); }, /offline/u],
   ["Stars period other than 30 days", c => { c.paymentProviders.find(p => p.id === "telegram_stars").subscriptionPeriodSeconds = 86_400; }, /2592000|period/u],
   ["live payment provider status", c => { c.paymentProviders.find(p => p.id === "telegram_stars").status = "live"; }, /telegram_stars/u],

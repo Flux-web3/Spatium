@@ -10,7 +10,8 @@ start it. There is no allowlist.
 
 | Area | State | Controlled by |
 | --- | --- | --- |
-| Onboarding, bot commands, Mini App, owner/admin screens, owner notifications | On once you set the flags in step 7 | Operator flags |
+| Onboarding, bot commands, Mini App, owner notifications | On once you set the flags in step 7 | Operator flags |
+| Admin website (`/admin`), coupon codes | Website on once its sign-in secrets are set; redemption on with `coupons.redemption.enabled` | [ADMIN-PANEL.md](ADMIN-PANEL.md) |
 | Public registration | On (`registration.open`) | Operator flag |
 | Payments, invoices, trials, subscriptions, billing | **Locked off in code** | `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=true` (your written authorization) |
 | Signal, market and performance publication | **Locked off in code**; screens show "Nothing published yet" | `SPATIUM_PUBLICATION_RIGHTS_APPROVED=true` once rights (#3) are approved |
@@ -131,10 +132,11 @@ exit code 3, until the matching authorization variable is set.
    This runs once only. It needs an existing active account and no owner yet. It holds a transaction lock and
    writes an audit record under `gh-<your GitHub user>`, with a link to the run. `/start` and anything a
    client sends can never grant a role.
-4. Close the Mini App and reopen it from the menu button. **Admin** appears for the owner.
+4. Admin work is done on the admin website, `https://<your-service>/admin`, not in the Mini App. Set up
+   sign-in once as described in [ADMIN-PANEL.md](ADMIN-PANEL.md) (BotFather Web Login, optionally GitHub).
 5. Run `preflight` and `queue`. The queue must be empty, with no dead messages.
 
-The bot counts as live only after steps 1–4 work from your own Telegram account.
+The bot counts as live only after steps 1–3 work from your own Telegram account.
 
 ## 9. Operations (GitHub Actions → SPATIUM admin)
 

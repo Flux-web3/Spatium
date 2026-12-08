@@ -70,11 +70,21 @@ services:
         value: "true"
       - key: SPATIUM_TRUST_PROXY_HOPS
         value: "1"
+      # Publication is unlocked (owner decision, Stage 12). Each publication flag still has to be switched on in
+      # the admin panel (/admin → Features), and only production exchange data is ever shown.
       - key: SPATIUM_PUBLICATION_RIGHTS_APPROVED
-        value: "false"
+        value: "true"
       - key: SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED
         value: "false"
       - key: SPATIUM_SUPPORT_CONTACT
         sync: false
       - key: SPATIUM_PAYSUPPORT_CONTACT
+        sync: false
+      # Admin website (/admin). Telegram sign-in: the Client Secret from BotFather (Bot Settings → Web Login).
+      # GitHub sign-in (optional): an OAuth App's client id and secret. Unset = that sign-in button is hidden.
+      - key: SPATIUM_TELEGRAM_LOGIN_CLIENT_SECRET
+        sync: false
+      - key: SPATIUM_GITHUB_CLIENT_ID
+        sync: false
+      - key: SPATIUM_GITHUB_CLIENT_SECRET
         sync: false

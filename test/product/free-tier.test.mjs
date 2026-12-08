@@ -111,7 +111,7 @@ test("[P-FREE-06] shell-free administration: manual dispatch only, production en
   assert.match(w, /SPATIUM_PRODUCT_DB_USER: \$\{\{ vars\.SPATIUM_PRODUCT_DB_ROLE \|\| 'spatium_app' \}\}\./u, "the runtime role, never the database owner");
   assert.doesNotMatch(w, /SPATIUM_DATABASE_URL/u);
   assert.match(w, /SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED: "false"/u);
-  assert.match(w, /SPATIUM_PUBLICATION_RIGHTS_APPROVED: "false"/u);
+  assert.match(w, /SPATIUM_PUBLICATION_RIGHTS_APPROVED: "true"/u, "publication unlocked by the owner (Stage 12); payments stay locked");
   assert.match(w, /SPATIUM_WEBHOOK_INTAKE: edge/u);
   // Inputs reach scripts only as environment variables.
   const scripts = [...w.matchAll(/\n {8}run: \|\n((?: {10}.*\n|\n)+)/gu)].map(m => m[1]);

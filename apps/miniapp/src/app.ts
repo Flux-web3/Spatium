@@ -59,23 +59,38 @@ export async function runScreen<D>(def: ScreenDef<D>, ctx: Ctx, route: Route, on
   }
 }
 
+/** Why a coupon code was refused (the API's detail), in the same words as the bot's /redeem. */
+const COUPON_REFUSALS: Readonly<Record<string, string>> = {
+  unknown_code: "That code is not valid. Check it and try again.",
+  coupon_disabled: "That code is paused right now. Try again later.",
+  coupon_not_started: "That code is not active yet.",
+  coupon_expired: "That code has expired.",
+  coupon_exhausted: "That code has been fully used.",
+  already_redeemed: "You have already used this code.",
+  too_many_attempts: "Too many attempts. Try again in an hour."
+};
+
 export function failureMessage(f: Failure): { readonly title: string; readonly body: string; readonly locked: boolean } {
   switch (f.kind) {
     case "offline": return { title: "You are offline", body: "Check your connection and try again.", locked: false };
     case "unauthorized": return f.code === "step_up_required"
-      ? { title: "Confirmation needed", body: "For admin changes, close and reopen the Mini App, then retry within five minutes.", locked: false }
+      ? { title: "Confirmation needed", body: "Close and reopen the Mini App from the bot, then try again.", locked: false }
       : { title: "Session ended", body: "Close and reopen the Mini App from the bot to continue.", locked: false };
     case "forbidden":
       if (f.code === "consent_required") return { title: "Consent required", body: "Accept the disclaimer to see signal content.", locked: true };
       if (f.code === "user_suspended") return { title: "Account suspended", body: "Contact support from the bot with /support.", locked: false };
       if (f.code === "forbidden_role") return { title: "Not available", body: "This area is for SPATIUM staff only.", locked: false };
-      if (f.code === "feature_disabled") return { title: "Not available yet", body: "This feature is switched off at the moment.", locked: false };
+      if (f.code === "feature_disabled") return f.detail !== null && f.detail.includes("publication")
+        ? { title: "Nothing published yet", body: "SPATIUM has not published this yet. It appears here as soon as it is published.", locked: false }
+        : { title: "Not available yet", body: "This feature is switched off at the moment.", locked: false };
       if (f.code === "registration_closed") return { title: "Registration closed", body: "New accounts are not being accepted right now.", locked: false };
       return { title: "Pro feature", body: "This feature is part of SPATIUM Pro.", locked: true };
     case "not_found": return { title: "Not found", body: "This item is not in the current publication.", locked: false };
     case "rate_limited": return { title: "Too many requests", body: "Wait " + f.retryAfterSeconds + " s and try again.", locked: false };
-    case "unavailable": return { title: "Service unavailable", body: f.code === "payments_disabled" ? "Payments are not available right now." : "SPATIUM is not available right now. Try again later.", locked: false };
-    case "error": return { title: "Something went wrong", body: "Try again." + (f.requestId !== null ? " Reference: " + f.requestId : ""), locked: false };
+    case "unavailable": return { title: "Service unavailable", body: f.code === "payments_disabled" ? "This is not available right now." : "SPATIUM is not available right now. Try again later.", locked: false };
+    case "error":
+      if (f.code === "coupon_refused") return { title: "Code not accepted", body: COUPON_REFUSALS[f.detail ?? ""] ?? "That code cannot be used. Check it and try again.", locked: false };
+      return { title: "Something went wrong", body: "Try again." + (f.requestId !== null ? " Reference: " + f.requestId : ""), locked: false };
   }
 }
 
@@ -110,7 +125,7 @@ export function stateView<D>(def: ScreenDef<D>, state: ScreenState<D>, ctx: Ctx,
       return h("section", { class: "screen", "data-screen": def.id, "data-state": "error", "data-error": state.failure.kind, "aria-labelledby": "screen-title" },
         head, h("div", { class: m.locked ? "notice locked" : "notice", role: "alert" }, noticeIcon(m.locked ? "lock" : "alert", m.locked ? "accent" : "danger"), h("h2", null, m.title), h("p", null, m.body),
           m.locked && state.failure.kind === "forbidden" && state.failure.code === "consent_required" ? h("a", { class: "btn primary", href: href("/welcome") }, "Review disclaimer")
-            : m.locked ? h("a", { class: "btn primary", href: href("/account") }, "See plans") : h("button", { class: "btn primary", type: "button", onclick: () => ctx.reload() }, "Try again")));
+            : m.locked ? h("a", { class: "btn primary", href: href("/account") }, "Your access") : h("button", { class: "btn primary", type: "button", onclick: () => ctx.reload() }, "Try again")));
     }
     case "empty":
       return h("section", { class: "screen", "data-screen": def.id, "data-state": "empty", "aria-labelledby": "screen-title" }, head, def.empty(state.data, ctx, route));
@@ -119,8 +134,6 @@ export function stateView<D>(def: ScreenDef<D>, state: ScreenState<D>, ctx: Ctx,
   }
 }
 
-export const isStaff = (me: Me | null): boolean => me !== null && me.roles.some(r => r === "support" || r === "admin" || r === "owner");
-export const canMutateAdmin = (me: Me | null): boolean => me !== null && me.roles.some(r => r === "admin" || r === "owner");
 export const hasFeature = (me: Me | null, f: string): boolean => me !== null && me.features.includes(f);
 
 export function emptyNote(title: string, body: string, action?: VNode): VNode {

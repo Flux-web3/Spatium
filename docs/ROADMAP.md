@@ -61,6 +61,14 @@ The full bot and Mini App are explicitly **not** implemented in Stage 8. Trackin
 
 **Release:** requires all nine gates green on real database evidence, and owner authorization of deployment, Telegram delivery and publication. `payments.enabled` is on by owner instruction, but no payment can be taken until the product is enabled, deployed and connected to a bot.
 
+## Stage 12 — Admin website and promotion coupons
+
+**Goal:** run SPATIUM from a separate admin website rather than the Mini App, and give users Pro access through promotion codes while payments stay unreleased.
+
+**Delivered:** `/admin` with Telegram or linked-GitHub sign-in; users, roles, grants, feature switches, system state and the audit log; promotion coupon codes with editable limits, dates and Pro days, pause/resume and send-to-user; publication unlocked; payments hidden from the UI. See [ADMIN-PANEL.md](ADMIN-PANEL.md).
+
+**Exit:** migration 015 applied in production, the owner signed in on the deployed site, a code created and redeemed by a real Telegram account.
+
 ## Cross-stage rules
 
 - No invented approvals, no performance claims from fixtures, no real-data qualification without evidence.

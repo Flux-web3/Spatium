@@ -15,14 +15,14 @@ on:
       command:
         description: "Command"
         type: choice
-        options: [preflight, status, flags, queue, flag, webhook-set, webhook-remove, bootstrap-owner, user, role, erase-user]
+        options: [preflight, status, flags, queue, flag, webhook-set, webhook-remove, bootstrap-owner, link-github, user, role, erase-user]
         default: preflight
       arg:
         description: "flag: <flag id>=on|off   role: <usr_…>:support|admin:on|off"
         type: string
         default: ""
       telegram_id:
-        description: "bootstrap-owner, user, erase-user: numeric Telegram user id (/myid)"
+        description: "bootstrap-owner, link-github, user, erase-user: numeric Telegram user id (/myid)"
         type: string
         default: ""
       owner_telegram_id:
@@ -67,6 +67,9 @@ jobs:
       REASON: ${{ inputs.reason }}
       CONFIRM_BOT: ${{ inputs.confirm_bot }}
       RELEASE_AUTHORIZATION: ${{ inputs.release_authorization }}
+      # link-github links the GitHub account that dispatches the run (never a typed-in account).
+      GITHUB_ACTOR_ID_VALUE: ${{ github.actor_id }}
+      GITHUB_ACTOR_LOGIN: ${{ github.actor }}
       DROP_PENDING: ${{ inputs.drop_pending_updates }}
       SPATIUM_OPERATOR: gh-${{ github.actor }}
       SPATIUM_PRODUCT_ENABLED: "true"
@@ -83,7 +86,7 @@ jobs:
       SPATIUM_MINIAPP_URL: ${{ vars.SPATIUM_MINIAPP_URL }}
       SPATIUM_WEBHOOK_INTAKE: edge
       SPATIUM_WEBHOOK_URL: https://${{ vars.SUPABASE_PROJECT_REF || 'xvlahjereqrwamjhnqhc' }}.supabase.co/functions/v1/telegram-webhook
-      SPATIUM_PUBLICATION_RIGHTS_APPROVED: "false"
+      SPATIUM_PUBLICATION_RIGHTS_APPROVED: "true"
       SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED: "false"
     steps:
       - name: Checkout
@@ -106,6 +109,8 @@ jobs:
             role) [[ "$ARG" =~ ^usr_[0-9a-f]{24}:(support|admin):(on|off)$ ]] || fail "arg must be <usr_…>:support|admin:on|off"
                   id_ok "$OWNER_TELEGRAM_ID" || fail "owner_telegram_id must be numeric"; reason_ok || fail "reason is required" ;;
             bootstrap-owner|erase-user) id_ok "$TELEGRAM_ID" || fail "telegram_id must be numeric"; reason_ok || fail "reason is required" ;;
+            link-github) id_ok "$TELEGRAM_ID" || fail "telegram_id must be numeric"; reason_ok || fail "reason is required"
+                  [[ "$GITHUB_ACTOR_ID_VALUE" =~ ^[1-9][0-9]{0,19}$ ]] || fail "GitHub did not provide a numeric actor id" ;;
             user) id_ok "$TELEGRAM_ID" || fail "telegram_id must be numeric" ;;
             webhook-set|webhook-remove) [[ "$CONFIRM_BOT" =~ ^@?[A-Za-z0-9_]{5,64}$ ]] || fail "confirm_bot must be the bot username"
                   [ "${#RELEASE_AUTHORIZATION}" -ge 8 ] && [ "${#RELEASE_AUTHORIZATION}" -le 200 ] || fail "release_authorization is required (8-200 characters)" ;;
@@ -134,6 +139,7 @@ jobs:
             flag) args=(flag "${ARG%%=*}" "${ARG##*=}" --reason "$reason") ;;
             role) IFS=: read -r user role state <<<"$ARG"; args=(role "$user" "$role" "$state" --owner-telegram-id "$OWNER_TELEGRAM_ID" --reason "$reason") ;;
             bootstrap-owner|erase-user) args=("$COMMAND" --telegram-id "$TELEGRAM_ID" --reason "$reason") ;;
+            link-github) args=(link-github --telegram-id "$TELEGRAM_ID" --github-id "$GITHUB_ACTOR_ID_VALUE" --github-login "$GITHUB_ACTOR_LOGIN" --reason "$reason") ;;
             user) args=(user --telegram-id "$TELEGRAM_ID") ;;
             webhook-set|webhook-remove)
               args=(telegram "$COMMAND" --confirm "$CONFIRM_BOT" --release-authorization "$RELEASE_AUTHORIZATION [$run_ref]")

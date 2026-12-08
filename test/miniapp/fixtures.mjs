@@ -59,9 +59,6 @@ export function routes({ empty = false } = {}) {
     "GET /preferences": { alerts: { signalLifecycle: true, reports: true, watchlistOnly: false, quietHoursUtc: { start: 22, end: 7 } }, display: { timezone: "UTC", compact: false } },
     "GET /access": ACCESS(),
     "GET /access/plans": PLANS,
-    "GET /admin/users": { items: empty ? [] : [{ userId: "usr_" + "2".repeat(24), telegramUserIdHash: "abcd", status: "active", roles: ["user"], tier: "free", createdAt: "2027-01-01T00:00:00.000Z", grants: [] }], nextCursor: null },
-    "GET /admin/audit": { items: [], nextCursor: null },
-    "GET /admin/delivery": { backlog: 0, oldestPendingAgeSeconds: null, deadLetters24h: 0, deliveryEnabled: true }
   };
 }
 

@@ -11,3 +11,4 @@ export * from "./service.js";
 export * from "./store.js";
 export * from "./validation.js";
 export * from "./views.js";
+export * from "./admin-store.js";
