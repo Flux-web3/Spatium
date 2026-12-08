@@ -22,6 +22,8 @@ export interface TelegramBridge {
   openInvoice(url: string): Promise<InvoiceStatus>;
   onThemeChanged(fn: () => void): void;
   haptic(kind: "success" | "error" | "warning"): void;
+  /** Paint Telegram's header, background and bottom bar in the app's background colour (Bot API 6.1+ / 7.10+). */
+  setChrome?(hex: string): void;
 }
 
 /** The subset of window.Telegram.WebApp used here (structural; the SDK object has many more members). */
@@ -37,6 +39,9 @@ interface WebAppLike {
   onEvent?: (name: string, fn: () => void) => void;
   BackButton?: { show(): void; hide(): void; onClick(fn: () => void): void; offClick(fn: () => void): void };
   HapticFeedback?: { notificationOccurred(kind: string): void };
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  setBottomBarColor?: (color: string) => void;
 }
 
 export function bridgeFrom(win: { Telegram?: { WebApp?: unknown } } | undefined): TelegramBridge {
@@ -66,7 +71,15 @@ export function bridgeFrom(win: { Telegram?: { WebApp?: unknown } } | undefined)
       });
     },
     onThemeChanged: fn => wa?.onEvent?.("themeChanged", fn),
-    haptic: kind => wa?.HapticFeedback?.notificationOccurred(kind)
+    haptic: kind => wa?.HapticFeedback?.notificationOccurred(kind),
+    setChrome(hex) {
+      if (wa === null || !/^#[0-9a-fA-F]{6}$/u.test(hex)) return;
+      const at = (v: string): boolean => wa.isVersionAtLeast?.(v) === true;
+      try {
+        if (at("6.1")) { wa.setHeaderColor?.(hex); wa.setBackgroundColor?.(hex); }
+        if (at("7.10")) wa.setBottomBarColor?.(hex);
+      } catch { /* cosmetic only */ }
+    }
   };
 }
 

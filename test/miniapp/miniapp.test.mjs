@@ -171,7 +171,10 @@ test("[M07] AC-COM-05 / recurring disabled: the disclosure is shown and confirme
   assert.deepEqual(buy.map(n => n.props["data-plan"]), ["quarterly"]);
   assert.match(textOf(v), /Recurring subscriptions are not offered/u);
   assert.match(textOf(v), /Coming later/u, "annual is withheld");
-  assert.match(textOf(v), /3,000 Stars · 1 month · monthly subscription — not offered at this time/u, "the recurring plan is never described as one-time");
+  const monthly = findAll(v, n => n.props.class === "plan off" && /Monthly/iu.test(textOf(n)))[0];
+  assert.ok(monthly !== undefined, "the recurring monthly plan is listed as not purchasable");
+  assert.match(textOf(monthly), /3,000 Stars 1 month · monthly subscription — not offered at this time/u, "the recurring plan is never described as one-time");
+  assert.ok(!/one-time/u.test(textOf(monthly)));
   assert.ok(!/auto-?renew(s|al)? (is )?on|renews automatically every/iu.test(textOf(v)));
   assert.equal(findAll(v, n => n.props.id === "pay-confirm").length, 0, "no pay button before review");
   assert.ok(!a.calls.some(c => c.key === "POST /access/invoices"));

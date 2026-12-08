@@ -6,7 +6,7 @@ import { ApiClient, type FetchLike, type Result } from "./api.js";
 import { failureMessage, runScreen, stateView, type Ctx, type Me, type ScreenState } from "./app.js";
 import { parseRoute, routeForStartParam, routePath, type Route, type ScreenId } from "./router.js";
 import { SCREENS } from "./screens.js";
-import { fatal, shell } from "./shell.js";
+import { fatal, shell, splash } from "./shell.js";
 import { bridgeFrom, startParamOf, type TelegramBridge } from "./telegram.js";
 import { h, mount, type VNode } from "./vdom.js";
 
@@ -23,6 +23,8 @@ export class MiniApp {
   private busy = false;
   private seq = 0;
   private fatalView: VNode | null = null;
+  /** Route and state last drawn: the entry animation plays only when these change, not on every re-render. */
+  private drawn = "";
 
   public constructor(private readonly root: HTMLElement, private readonly win: Window, private readonly tg: TelegramBridge, private readonly api: ApiClient) {}
 
@@ -52,8 +54,12 @@ export class MiniApp {
     await this.onRoute();
   }
 
+  /** Brand palette follows Telegram's light/dark scheme; the Telegram header and background are painted to match. */
   private applyScheme(): void {
-    this.win.document.documentElement.dataset["scheme"] = this.tg.colorScheme;
+    const doc = this.win.document.documentElement;
+    doc.dataset["scheme"] = this.tg.colorScheme;
+    const bg = this.win.getComputedStyle(doc).getPropertyValue("--bg").trim();
+    if (/^#[0-9a-fA-F]{6}$/u.test(bg)) this.tg.setChrome?.(bg);
   }
 
   private local(id: ScreenId): Record<string, string> {
@@ -123,10 +129,13 @@ export class MiniApp {
   }
 
   private render(): void {
-    if (this.fatalView !== null) { mount(this.root, h("div", { class: "app" }, h("main", { class: "content" }, this.fatalView))); return; }
-    if (this.me === null) { mount(this.root, h("div", { class: "app" }, h("main", { class: "content" }, h("section", { class: "screen", "data-screen": "boot", "data-state": "loading", "aria-busy": "true" }, h("p", { class: "muted", role: "status" }, "Signing in…"))))); return; }
+    if (this.fatalView !== null) { mount(this.root, h("div", { class: "app bare" }, h("main", { class: "content" }, this.fatalView))); return; }
+    if (this.me === null) { mount(this.root, h("div", { class: "app bare" }, h("main", { class: "content" }, splash()))); return; }
     const def = SCREENS[this.route.screen];
-    mount(this.root, shell(this.route, stateView(def, this.state, this.ctx(), this.route), this.toast, this.route.screen !== "onboarding"));
+    const key = this.route.path + "|" + this.state.status;
+    const enter = key !== this.drawn;
+    this.drawn = key;
+    mount(this.root, shell(this.route, stateView(def, this.state, this.ctx(), this.route), this.toast, this.route.screen !== "onboarding", this.me.tier, enter));
   }
 }
 

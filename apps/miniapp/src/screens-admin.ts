@@ -42,11 +42,11 @@ export const admin: ScreenDef<AdminData> = {
     }
     if (d.view === "audit") {
       return h("div", { class: "stack" }, tabs(ctx),
-        h("ul", { class: "list" }, arr(d.page["items"]).map(a => h("li", { class: "row" }, h("span", { class: "row-main" }, h("strong", null, str(a["action"])), h("div", { class: "muted mono" }, str(a["actor"]) + " → " + str(a["entity"]) + " " + str(a["entityId"]))), h("span", { class: "row-side muted" }, dateTime(a["at"]))))),
+        h("ul", { class: "list cards" }, arr(d.page["items"]).map(a => h("li", { class: "row" }, h("span", { class: "row-main" }, h("strong", null, str(a["action"])), h("div", { class: "muted mono" }, str(a["actor"]) + " → " + str(a["entity"]) + " " + str(a["entityId"]))), h("span", { class: "row-side muted" }, dateTime(a["at"]))))),
         pager(ctx, d.page));
     }
     return h("div", { class: "stack" }, tabs(ctx), searchForm(ctx),
-      h("ul", { class: "list" }, arr(d.page["items"]).map(u => h("li", { class: "row" },
+      h("ul", { class: "list cards" }, arr(d.page["items"]).map(u => h("li", { class: "row" },
         h("a", { class: "row-link", href: href("/admin/users/" + str(u["userId"])) },
           h("span", { class: "row-main" }, h("span", { class: "mono" }, str(u["userId"])), h("div", { class: "muted" }, arr<string>(u["roles"]).join(", ") + " · " + str(u["tier"]) + " · since " + dateOnly(u["createdAt"]))),
           h("span", { class: "row-side" }, h("span", { class: str(u["status"]) === "active" ? "chip ok" : "chip warn" }, str(u["status"]))))))),
@@ -56,7 +56,7 @@ export const admin: ScreenDef<AdminData> = {
 
 function tabs(ctx: Ctx): VNode {
   const cur = ctx.local["tab"] ?? "users";
-  return h("div", { class: "tabs", role: "tablist", "aria-label": "Admin" }, ([["users", "Users"], ["audit", "Audit"], ["delivery", "Delivery"]] as const).map(([k, t]) =>
+  return h("div", { class: "tabs seg", role: "tablist", "aria-label": "Admin" }, ([["users", "Users"], ["audit", "Audit"], ["delivery", "Delivery"]] as const).map(([k, t]) =>
     h("button", { class: cur === k ? "tab active" : "tab", type: "button", role: "tab", "aria-selected": cur === k ? "true" : "false", onclick: () => { ctx.setLocal({ tab: k, cursor: null }, false); ctx.navigate("/admin"); } }, t)));
 }
 

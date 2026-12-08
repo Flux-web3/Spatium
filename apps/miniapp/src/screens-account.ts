@@ -2,6 +2,7 @@
 import { must, type Result } from "./api.js";
 import { emptyNote, type Ctx, type Me, type ScreenDef } from "./app.js";
 import { arr, dateOnly, dateTime, num, obj, productLabel, stars, str, venueLabel } from "./format.js";
+import { icon } from "./icons.js";
 import { href } from "./router.js";
 import { h, type VNode } from "./vdom.js";
 
@@ -26,7 +27,8 @@ export const watchlists: ScreenDef<WatchData> = {
     const items = arr(d.lists["items"]);
     const editing = ctx.local["edit"] ?? null;
     return h("div", { class: "stack" },
-      h("ul", { class: "list" }, items.map(w => h("li", { class: "row card" },
+      h("ul", { class: "list cards" }, items.map(w => h("li", { class: "row" },
+        h("span", { class: "more-icon", "aria-hidden": "true" }, icon("watchlists", "icon sm")),
         h("div", { class: "row-main" }, h("strong", null, str(w["name"])), h("div", { class: "muted" }, arr(w["instruments"]).length === 0 ? "No instruments" : arr(w["instruments"]).map(instLabel).join(", "))),
         h("div", { class: "row-side" },
           h("button", { class: "btn small", type: "button", onclick: () => ctx.setLocal({ edit: str(w["watchlistId"]) }) }, "Edit"),
@@ -86,9 +88,11 @@ export const settings: ScreenDef<R> = {
         display: { timezone: val("d-tz"), compact: checked("d-compact") }
       }), () => { ctx.setLocal({ tz: val("d-tz") }, true); });
     };
-    const toggle = (id: string, label: string, on: boolean, hint?: string): VNode => h("label", { class: "check", for: id }, h("input", { type: "checkbox", id, name: id, checked: on }), " " + label, hint === undefined ? null : h("span", { class: "muted block" }, hint));
+    const toggle = (id: string, label: string, on: boolean, hint?: string): VNode => h("label", { class: "check switch", for: id },
+      h("span", { class: "check-text" }, h("span", { class: "check-label" }, label), hint === undefined ? null : h("span", { class: "muted block" }, hint)),
+      h("input", { type: "checkbox", role: "switch", id, name: id, checked: on }));
     return h("form", { class: "stack form", onsubmit: submit },
-      h("fieldset", { class: "card" }, h("legend", null, "Alerts in the bot chat"),
+      h("fieldset", { class: "card" }, h("legend", null, icon("bell", "icon sm"), "Alerts in the bot chat"),
         toggle("a-signals", "Signal lifecycle alerts", a["signalLifecycle"] === true, "New, entered, stopped and exited signals."),
         toggle("a-reports", "Report alerts", a["reports"] === true, "Daily, weekly, monthly, quarterly and yearly reports."),
         toggle("a-watch", "Only for my watchlists", a["watchlistOnly"] === true),
@@ -96,10 +100,10 @@ export const settings: ScreenDef<R> = {
         h("div", { class: "filters" },
           h("label", { class: "field", for: "quiet-start" }, h("span", null, "From"), h("select", { id: "quiet-start", name: "quiet-start" }, hours.map(x => h("option", { value: String(x), selected: x === (num(quiet?.["start"]) ?? 22) }, String(x).padStart(2, "0") + ":00")))),
           h("label", { class: "field", for: "quiet-end" }, h("span", null, "To"), h("select", { id: "quiet-end", name: "quiet-end" }, hours.map(x => h("option", { value: String(x), selected: x === (num(quiet?.["end"]) ?? 7) }, String(x).padStart(2, "0") + ":00")))))),
-      h("fieldset", { class: "card" }, h("legend", null, "Display"),
+      h("fieldset", { class: "card" }, h("legend", null, icon("settings", "icon sm"), "Display"),
         h("label", { class: "field", for: "d-tz" }, h("span", null, "Time zone"), h("select", { id: "d-tz", name: "d-tz" }, (TIMEZONES.includes(str(d["timezone"])) ? TIMEZONES : [str(d["timezone"]), ...TIMEZONES]).map(z => h("option", { value: z, selected: z === str(d["timezone"]) }, z)))),
         toggle("d-compact", "Compact lists", d["compact"] === true)),
-      h("button", { class: "btn primary", type: "submit", id: "settings-save", disabled: ctx.busy }, "Save"),
+      h("button", { class: "btn primary block-btn", type: "submit", id: "settings-save", disabled: ctx.busy }, "Save"),
       h("p", { class: "fine" }, "You can also stop all alerts from the bot with /stop."));
   }
 };
@@ -126,20 +130,23 @@ export const profileAccess: ScreenDef<AccountData> = {
     const kv = (k: string, v: string): VNode => h("div", { class: "kv" }, h("dt", null, k), h("dd", null, v));
     const canBuy = a["paymentsEnabled"] === true && a["commercialEnabled"] === true;
     return h("div", { class: "stack" },
-      h("div", { class: "card" },
-        h("h2", null, d.me?.displayName ?? "Your account"),
+      h("div", { class: "card profile" },
+        h("div", { class: "profile-head" },
+          h("span", { class: "profile-avatar", "aria-hidden": "true" }, (d.me?.displayName ?? "S").trim().charAt(0).toUpperCase() || "S"),
+          h("div", { class: "profile-name" }, h("h2", null, d.me?.displayName ?? "Your account"), h("span", { class: str(a["tier"]) === "pro" ? "tier pro" : "tier" }, str(a["tier"]) === "pro" ? "PRO" : "FREE"))),
         h("dl", { class: "kvs" },
           kv("Plan", str(a["tier"]) === "pro" ? "Pro" : "Free"),
           kv("Pro until", a["proUntil"] === null ? (str(a["tier"]) === "pro" ? "No end date" : "—") : dateTime(a["proUntil"], ctx.local["tz"] ?? "UTC")),
           kv("Trial", trialText(trial)),
           kv("Roles", (d.me?.roles ?? []).join(", ") || "user"))),
       h("p", { class: "fine", id: "recurring-note" }, str(obj(a["recurringSubscriptions"])["note"]) || ""),
-      !canBuy ? h("div", { class: "notice" }, h("p", null, "Purchases are not available right now.")) : null,
+      !canBuy ? h("p", { class: "callout" }, icon("lock", "icon sm"), h("span", null, "Purchases are not available right now.")) : null,
       // Trial (14 days) — only when not started and the user has not chosen the no-trial route.
-      canBuy && str(trial["state"]) === "eligible" && a["route"] === null ? h("div", { class: "card" },
+      canBuy && str(trial["state"]) === "eligible" && a["route"] === null ? h("div", { class: "card promo" },
+        h("span", { class: "promo-badge" }, icon("gift", "icon xs"), "14-day trial"),
         h("h2", null, "Try Pro free for 14 days"),
         h("p", null, "No payment is taken. When the trial ends you return to the free plan unless you buy. After the trial you can buy your first month at 25% off (2,250 Stars) once."),
-        h("div", { class: "pager" },
+        h("div", { class: "pager col" },
           h("button", { class: "btn primary", type: "button", id: "trial-start", disabled: ctx.busy, onclick: () => ctx.act("Your 14-day trial has started.", () => ctx.api.send("POST", "/access/trial", {}), () => ctx.reload()) }, "Start free trial"),
           h("button", { class: "btn", type: "button", id: "trial-waive", disabled: ctx.busy, onclick: () => ctx.setLocal({ confirm: "waive" }) }, "Skip trial — 50% off first month"))) : null,
       confirm === "waive" ? h("div", { class: "card confirm", role: "dialog", "aria-labelledby": "waive-title" },
@@ -149,14 +156,20 @@ export const profileAccess: ScreenDef<AccountData> = {
           h("button", { class: "btn primary", type: "button", id: "waive-confirm", disabled: ctx.busy, onclick: () => ctx.act("Trial skipped. Your 50% first-month offer is ready.", () => ctx.api.send("POST", "/access/trial/waive", {}), () => ctx.setLocal({ confirm: null }, true)) }, "Skip trial"),
           h("button", { class: "btn", type: "button", onclick: () => ctx.setLocal({ confirm: null }) }, "Cancel"))) : null,
       canBuy && offer !== null && offer["available"] === true ? purchaseCard(ctx, "first_month", "Introductory first month", num(offer["priceStars"]), str(offer["disclosure"]), str(offer["continuation"]), confirm) : null,
-      h("div", { class: "card" },
-        h("h2", null, "Plans"),
+      h("section", { class: "plans", "aria-labelledby": "plans-title" },
+        h("div", { class: "section-head" }, h("h2", { id: "plans-title" }, "SPATIUM Pro plans")),
         !d.plans.ok ? h("p", { class: "muted" }, "Plans are unavailable right now.")
-          : h("ul", { class: "list" }, plans.map(p => h("li", { class: "row" },
-            h("div", { class: "row-main" }, h("strong", null, str(p["label"])), h("div", { class: "muted" }, stars(p["priceStars"]) + " · " + String(num(p["billingMonths"]) ?? 1) + " month" + (num(p["billingMonths"]) === 1 ? "" : "s") + " · " + (p["delivery"] === "recurring_subscription" ? "monthly subscription — not offered at this time" : "one-time, does not renew"))),
-            h("div", { class: "row-side" }, p["available"] === true && canBuy
-              ? h("button", { class: "btn small primary", type: "button", "data-plan": str(p["planId"]), onclick: () => ctx.setLocal({ confirm: "plan:" + str(p["planId"]) }) }, "Buy")
-              : h("span", { class: "chip" }, planReason(p))))))),
+          : h("ul", { class: "plan-list" }, plans.map(p => {
+            const live = p["available"] === true && canBuy;
+            return h("li", { class: live ? "plan" : "plan off" },
+              h("div", { class: "plan-main" },
+                h("span", { class: "plan-name" }, str(p["label"])),
+                h("span", { class: "plan-price" }, icon("star", "icon star"), stars(p["priceStars"])),
+                h("span", { class: "plan-terms muted" }, String(num(p["billingMonths"]) ?? 1) + " month" + (num(p["billingMonths"]) === 1 ? "" : "s") + " · " + (p["delivery"] === "recurring_subscription" ? "monthly subscription — not offered at this time" : "one-time, does not renew"))),
+              h("div", { class: "plan-side" }, live
+                ? h("button", { class: "btn small primary", type: "button", "data-plan": str(p["planId"]), onclick: () => ctx.setLocal({ confirm: "plan:" + str(p["planId"]) }) }, "Buy")
+                : h("span", { class: "chip" }, planReason(p))));
+          }))),
       ...plans.filter(p => confirm === "plan:" + str(p["planId"])).map(p => purchaseCard(ctx, str(p["planId"]), str(p["label"]), num(p["priceStars"]),
         "One-time payment of " + stars(p["priceStars"]) + " for " + String(num(p["billingMonths"]) ?? 1) + " months of SPATIUM Pro. It does not renew automatically; access ends at the end of the period unless you buy again.", "", "plan:" + str(p["planId"]))),
       arr(a["grants"]).length === 0 ? null : h("div", { class: "card" }, h("h2", null, "Access history"),
@@ -164,7 +177,7 @@ export const profileAccess: ScreenDef<AccountData> = {
       arr(a["orders"]).length === 0 ? null : h("div", { class: "card" }, h("h2", null, "Payments"),
         h("ul", { class: "list" }, arr(a["orders"]).map(o => h("li", { class: "row" }, h("span", { class: "row-main" }, str(o["planId"]) + " · " + stars(o["amountStars"])), h("span", { class: "row-side muted" }, str(o["state"]).replace(/_/gu, " ")))))),
       h("p", { class: "fine" }, "Payments are made in Telegram Stars through Telegram. For payment questions use /paysupport in the bot."),
-      h("button", { class: "btn", type: "button", id: "logout", onclick: () => ctx.act("Signed out.", () => ctx.api.send("DELETE", "/session"), () => { ctx.api.signOutLocally(); ctx.navigate("/welcome"); }) }, "Sign out of this Mini App"));
+      h("button", { class: "btn quiet block-btn", type: "button", id: "logout", onclick: () => ctx.act("Signed out.", () => ctx.api.send("DELETE", "/session"), () => { ctx.api.signOutLocally(); ctx.navigate("/welcome"); }) }, "Sign out of this Mini App"));
   }
 };
 
@@ -190,8 +203,9 @@ function planReason(p: R): string {
 function purchaseCard(ctx: Ctx, planId: string, title: string, price: number | null, disclosure: string, continuation: string, confirm: string | null): VNode {
   const key = planId === "first_month" ? "offer" : "plan:" + planId;
   if (confirm !== key) {
-    return h("div", { class: "card" }, h("h2", null, title), h("p", null, stars(price) + " · one-time"),
-      h("button", { class: "btn primary", type: "button", id: "offer-review", onclick: () => ctx.setLocal({ confirm: key }) }, "Review offer"));
+    return h("div", { class: "card promo" }, h("span", { class: "promo-badge" }, icon("gift", "icon xs"), "Introductory offer"), h("h2", null, title),
+      h("p", { class: "plan-price lg" }, icon("star", "icon star"), stars(price), h("span", { class: "muted" }, " · one-time")),
+      h("button", { class: "btn primary block-btn", type: "button", id: "offer-review", onclick: () => ctx.setLocal({ confirm: key }) }, "Review offer"));
   }
   const pay = (): void => ctx.act<R>("", () => ctx.api.send("POST", "/access/invoices", planId === "first_month" ? { planId: "monthly", offer: "first_month" } : { planId }), async inv => {
     const status = await ctx.tg.openInvoice(str(inv["invoiceUrl"]));
@@ -199,11 +213,12 @@ function purchaseCard(ctx: Ctx, planId: string, title: string, price: number | n
     ctx.setLocal({ confirm: null, payment: status }, true);
   });
   return h("div", { class: "card confirm", role: "dialog", "aria-labelledby": "pay-title", "data-confirm": key },
+    h("span", { class: "confirm-icon", "aria-hidden": "true" }, icon("star", "icon star")),
     h("h2", { id: "pay-title" }, title + " — " + stars(price)),
     h("p", { class: "disclosure", id: "pay-disclosure" }, disclosure),
     continuation === "" ? null : h("p", { class: "muted" }, continuation),
     h("p", { class: "fine" }, "Payment is in Telegram Stars. Access is granted after Telegram confirms the payment. " + "Purchases do not renew automatically."),
-    h("div", { class: "pager" },
+    h("div", { class: "pager col" },
       h("button", { class: "btn primary", type: "button", id: "pay-confirm", disabled: ctx.busy, onclick: pay }, "Pay " + stars(price)),
       h("button", { class: "btn", type: "button", onclick: () => ctx.setLocal({ confirm: null }) }, "Cancel")));
 }

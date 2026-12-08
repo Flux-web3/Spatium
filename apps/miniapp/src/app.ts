@@ -9,6 +9,7 @@ import { SHADOW } from "./format.js";
 import type { Route, ScreenId } from "./router.js";
 import { href } from "./router.js";
 import type { TelegramBridge } from "./telegram.js";
+import { icon, mark, type IconName } from "./icons.js";
 import { h, type VNode } from "./vdom.js";
 
 export interface Me {
@@ -78,8 +79,18 @@ export function failureMessage(f: Failure): { readonly title: string; readonly b
   }
 }
 
-export function shadowBanner(): VNode {
-  return h("p", { class: "shadow-label", role: "note" }, SHADOW);
+/** The simulation label: amber, with the hatch motif that marks simulated data everywhere in the app. */
+export function shadowBanner(text: string = SHADOW): VNode {
+  return h("p", { class: "shadow-label", role: "note" }, text);
+}
+
+/** Round icon badge at the top of notices (error, offline, locked, empty). */
+function noticeIcon(name: IconName | "mark", tone: string): VNode {
+  return h("span", { class: "notice-icon " + tone, "aria-hidden": "true" }, name === "mark" ? mark("mark") : icon(name));
+}
+
+export function sectionHead(title: string, link?: { readonly path: string; readonly label: string }): VNode {
+  return h("div", { class: "section-head" }, h("h2", null, title), link === undefined ? null : h("a", { class: "see-all", href: href(link.path) }, link.label, icon("chevron", "icon xs")));
 }
 
 export function stateView<D>(def: ScreenDef<D>, state: ScreenState<D>, ctx: Ctx, route: Route): VNode {
@@ -87,17 +98,19 @@ export function stateView<D>(def: ScreenDef<D>, state: ScreenState<D>, ctx: Ctx,
   switch (state.status) {
     case "loading":
       return h("section", { class: "screen", "data-screen": def.id, "data-state": "loading", "aria-busy": "true", "aria-labelledby": "screen-title" },
-        head, h("div", { class: "skeleton", role: "status", "aria-live": "polite" }, h("span", { class: "visually-hidden" }, "Loading…"), h("div", { class: "sk-line" }), h("div", { class: "sk-line" }), h("div", { class: "sk-line short" })));
+        head, h("div", { class: "skeleton", role: "status", "aria-live": "polite" }, h("span", { class: "visually-hidden" }, "Loading…"),
+          h("div", { class: "sk-block" }), h("div", { class: "sk-row" }, h("div", { class: "sk-dot" }), h("div", { class: "sk-lines" }, h("div", { class: "sk-line" }), h("div", { class: "sk-line short" }))),
+          h("div", { class: "sk-row" }, h("div", { class: "sk-dot" }), h("div", { class: "sk-lines" }, h("div", { class: "sk-line" }), h("div", { class: "sk-line short" })))));
     case "offline":
       return h("section", { class: "screen", "data-screen": def.id, "data-state": "offline", "aria-labelledby": "screen-title" },
-        head, h("div", { class: "notice", role: "alert" }, h("h2", null, "You are offline"), h("p", null, "SPATIUM needs a connection to load current data. Nothing here is cached."),
-          h("button", { class: "btn", type: "button", onclick: () => ctx.reload() }, "Try again")));
+        head, h("div", { class: "notice", role: "alert" }, noticeIcon("offline", "neutral"), h("h2", null, "You are offline"), h("p", null, "SPATIUM needs a connection to load current data. Nothing here is cached."),
+          h("button", { class: "btn primary", type: "button", onclick: () => ctx.reload() }, "Try again")));
     case "error": {
       const m = failureMessage(state.failure);
       return h("section", { class: "screen", "data-screen": def.id, "data-state": "error", "data-error": state.failure.kind, "aria-labelledby": "screen-title" },
-        head, h("div", { class: m.locked ? "notice locked" : "notice", role: "alert" }, h("h2", null, m.title), h("p", null, m.body),
-          m.locked && state.failure.kind === "forbidden" && state.failure.code === "consent_required" ? h("a", { class: "btn", href: href("/welcome") }, "Review disclaimer")
-            : m.locked ? h("a", { class: "btn", href: href("/account") }, "See plans") : h("button", { class: "btn", type: "button", onclick: () => ctx.reload() }, "Try again")));
+        head, h("div", { class: m.locked ? "notice locked" : "notice", role: "alert" }, noticeIcon(m.locked ? "lock" : "alert", m.locked ? "accent" : "danger"), h("h2", null, m.title), h("p", null, m.body),
+          m.locked && state.failure.kind === "forbidden" && state.failure.code === "consent_required" ? h("a", { class: "btn primary", href: href("/welcome") }, "Review disclaimer")
+            : m.locked ? h("a", { class: "btn primary", href: href("/account") }, "See plans") : h("button", { class: "btn primary", type: "button", onclick: () => ctx.reload() }, "Try again")));
     }
     case "empty":
       return h("section", { class: "screen", "data-screen": def.id, "data-state": "empty", "aria-labelledby": "screen-title" }, head, def.empty(state.data, ctx, route));
@@ -111,5 +124,5 @@ export const canMutateAdmin = (me: Me | null): boolean => me !== null && me.role
 export const hasFeature = (me: Me | null, f: string): boolean => me !== null && me.features.includes(f);
 
 export function emptyNote(title: string, body: string, action?: VNode): VNode {
-  return h("div", { class: "notice empty" }, h("h2", null, title), h("p", null, body), action ?? null);
+  return h("div", { class: "notice empty" }, noticeIcon("mark", "brand"), h("h2", null, title), h("p", null, body), action ?? null);
 }
