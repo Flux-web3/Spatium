@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import type { Queryable } from "@vie-mavi/persistence";
 import {
-  effectiveFeatures, effectiveFlags, effectiveTier, entitled, grantActive, grantState, hasRole, newSessionToken, sessionTokenHash, sessionValid, stepUpFresh,
+  effectiveFeatures, effectiveFlags, effectiveTier, entitled, grantActive, grantState, hasRole, newSessionToken, sessionTokenHash, sessionValid,
   SESSION_ABSOLUTE_TTL_SECONDS, SESSION_IDLE_TTL_SECONDS, SESSION_TOKEN_PATTERN, type DataGates, type FeatureDef, type UserFacts
 } from "./access.js";
 import {
   type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMyId, renderMarket, renderPaySupport, renderPlan, renderRefusal, renderReport,
-  renderSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
+  renderCouponGift, renderNoPayments, renderRedeem, renderSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
 } from "./bot.js";
 import {
   effectiveTrialState, entitlementEndMs, firstMonthOffer, planInvoice, recurringEnabled, sellablePlanIds, startTrial, waiveTrial, type CommercialHistory, type CommercialTerms, type InvoiceQuote
@@ -16,6 +16,7 @@ import type { ProductData } from "./data.js";
 import { verifyInitData } from "./init-data.js";
 import { dedupeKey, eligible, notBefore, renderNotification, signalTransitionEvent, type ProductEvent, type RecipientFacts } from "./notifications.js";
 import { decidePreCheckout, matchPayment, orderFromQuote, starsInvoiceLinkParams, type PaymentProvider, type PreCheckoutQuery, type SuccessfulPayment } from "./payments.js";
+import { AdminStore, normalizeCouponCode } from "./admin-store.js";
 import type { PostgresProductStore, UserRecord } from "./store.js";
 import { MAX_WATCHLISTS_PER_USER, type GrantRequest, type InvoiceRequest, type Preferences, type WatchlistUpsert } from "./validation.js";
 import {
@@ -77,11 +78,18 @@ export interface BotAnswers {
 
 export interface Authenticated { readonly user: UserRecord; readonly tokenHash: string; readonly authDateMs: number }
 
+/**
+ * A signed-in admin website session (apps/product admin-web). `recentSignIn` is true when the sign-in is recent
+ * enough for changes (ADMIN_STEP_UP_SECONDS); the website checks it, and so does every admin method here.
+ */
+export interface AdminActor { readonly user: UserRecord; readonly recentSignIn: boolean }
+
 const PLAN_LABELS: Readonly<Record<string, string>> = { monthly: "Pro — 30 days", quarterly: "Pro — 3 months (one-time)", annual: "Pro — 12 months (one-time)" };
 
 export class ProductService {
   public readonly features: ReadonlyMap<string, FeatureDef>;
   public readonly terms: CommercialTerms;
+  public readonly admin: AdminStore;
   private readonly notificationDefs: ReadonlyMap<string, NotificationDef>;
 
   public constructor(
@@ -96,6 +104,7 @@ export class ProductService {
     this.features = featureMap(contract);
     this.terms = contract.subscription.commercialTerms;
     this.notificationDefs = new Map(contract.notifications.map(n => [n.event, n]));
+    this.admin = new AdminStore(store.db, store);
   }
 
   // -------------------------------------------------------------------------
@@ -380,8 +389,61 @@ export class ProductService {
       offer: this.offerView(h, flags, nowMs),
       orders: await this.store.ordersOf(u.userId, 10),
       paymentsEnabled: flags.has("payments.enabled"),
-      commercialEnabled: flags.has("commercial.automation.enabled") && this.terms.status === "authorized"
+      commercialEnabled: flags.has("commercial.automation.enabled") && this.terms.status === "authorized",
+      couponsEnabled: flags.has("coupons.redemption.enabled")
     };
+  }
+
+  /**
+   * Redeem a coupon code for Pro access (Mini App and /redeem). Needs coupons.redemption.enabled and consent; the
+   * code is normalised first. Refusals carry a reason code and never reveal whether another user used the code.
+   */
+  public async redeemCoupon(u: UserRecord, rawCode: string, notify = true): Promise<{ readonly ok: true; readonly proDays: number; readonly endsAt: string; readonly grantId: string } | { readonly ok: false; readonly reason: string }> {
+    const flags = await this.requireEnabled();
+    if (u.status !== "active") throw new ServiceError("user_suspended", 403);
+    this.requireConsent(u);
+    if (!flags.has("coupons.redemption.enabled")) return { ok: false, reason: "coupons_disabled" };
+    const code = normalizeCouponCode(rawCode);
+    if (code === null) return { ok: false, reason: "invalid_code" };
+    const r = await this.admin.redeemCoupon(code, u.userId, this.now());
+    if (!r.ok) return { ok: false, reason: r.reason };
+    const endsAt = new Date(r.endsAtMs).toISOString();
+    if (notify) await this.notifyUser(u.userId, { event: "access.granted", grantId: r.grantId, state: "active", endsAt, tier: "pro" });
+    return { ok: true, proDays: r.proDays, endsAt, grantId: r.grantId };
+  }
+
+  /**
+   * Send a coupon code to one user through the bot (admin website, "Send to a user"). The user is found by user id,
+   * Telegram id or exact @username; they must be active, have a chat with the bot and not have blocked it. The coupon
+   * must be redeemable now and not already used by that user. Sending the same code to the same user twice is a no-op.
+   */
+  public async sendCouponToUser(a: AdminActor, couponId: string, userRef: string, requestId: string):
+    Promise<{ readonly ok: true; readonly userId: string } | { readonly ok: false; readonly reason: "coupons_off" | "not_found" | "user_unknown" | "user_ambiguous" | "user_unreachable" | "coupon_paused" | "coupon_not_started" | "coupon_expired" | "coupon_exhausted" | "already_redeemed" | "already_sent" }> {
+    this.requireAdmin(a, true);
+    const nowMs = this.now();
+    if (!(await this.flags()).has("coupons.redemption.enabled")) return { ok: false, reason: "coupons_off" };
+    const k = await this.admin.coupon(couponId);
+    if (k === null) return { ok: false, reason: "not_found" };
+    if (k.disabledAtMs !== null) return { ok: false, reason: "coupon_paused" };
+    if (nowMs < k.validFromMs) return { ok: false, reason: "coupon_not_started" };
+    if (k.validUntilMs !== null && nowMs >= k.validUntilMs) return { ok: false, reason: "coupon_expired" };
+    if (k.maxRedemptions !== null && k.redeemedCount >= k.maxRedemptions) return { ok: false, reason: "coupon_exhausted" };
+    const ref = userRef.trim().replace(/^@/u, "");
+    if (!/^[A-Za-z0-9_]{1,64}$/u.test(ref)) return { ok: false, reason: "user_unknown" };
+    const rows = await this.store.searchUsers(ref, 3, null);
+    const users = (await Promise.all(rows.map(r => this.store.loadUser(r.userId)))).filter((u): u is UserRecord => u !== null)
+      // searchUsers matches usernames with ILIKE, where "_" is a wildcard: keep exact matches only.
+      .filter(u => u.userId === ref || u.telegram?.telegramUserId === ref || (u.telegram?.username ?? "").toLowerCase() === ref.toLowerCase());
+    if (users.length === 0) return { ok: false, reason: "user_unknown" };
+    if (users.length > 1) return { ok: false, reason: "user_ambiguous" };
+    const u = users[0]!;
+    if (u.status !== "active" || u.telegram === null || u.telegram.chatId === null || u.telegram.botBlocked) return { ok: false, reason: "user_unreachable" };
+    if (await this.admin.hasRedeemed(couponId, u.userId)) return { ok: false, reason: "already_redeemed" };
+    const reply = renderCouponGift({ code: k.code, promotion: k.promotion, proDays: k.proDays, validUntilMs: k.validUntilMs }, this.config.miniAppUrl);
+    const queued = await this.store.enqueue({ dedupeKey: "coupon|" + couponId + "|" + u.userId, userId: u.userId, chatId: u.telegram.chatId, event: "bot.reply", feature: null, priority: "reply", body: { reply }, notBeforeMs: nowMs });
+    if (!queued) return { ok: false, reason: "already_sent" };
+    await this.store.audit({ actorKind: "admin", actorId: a.user.userId, action: "coupon.sent", entity: "coupon", entityId: couponId, requestId, detail: { userId: u.userId } }, undefined, nowMs);
+    return { ok: true, userId: u.userId };
   }
 
   private offerView(h: CommercialHistory, flags: ReadonlySet<string>, nowMs: number): Record<string, unknown> | null {
@@ -568,20 +630,26 @@ export class ProductService {
   // -------------------------------------------------------------------------
   // Admin (roles and step-up enforced here as well as in the router)
   // -------------------------------------------------------------------------
-  private requireAdmin(a: Authenticated, mutation: boolean): void {
+  public requireAdmin(a: AdminActor, mutation: boolean): void {
     const facts = this.facts(a.user);
+    if (a.user.status !== "active") throw new ServiceError("user_suspended", 403);
     if (!hasRole(facts, ...(mutation ? (["admin", "owner"] as const) : (["support", "admin", "owner"] as const)))) throw new ServiceError("forbidden_role", 403);
-    if (mutation && !stepUpFresh({ createdAtMs: 0, lastSeenAtMs: 0, authDateMs: a.authDateMs, revokedAtMs: null }, this.now())) throw new ServiceError("step_up_required", 401);
+    if (mutation && !a.recentSignIn) throw new ServiceError("step_up_required", 401);
   }
 
-  private adminUserView(u: UserRecord): Record<string, unknown> {
+  public requireOwner(a: AdminActor): void {
+    this.requireAdmin(a, true);
+    if (!hasRole(this.facts(a.user), "owner")) throw new ServiceError("forbidden_role", 403);
+  }
+
+  public adminUserView(u: UserRecord): Record<string, unknown> {
     const nowMs = this.now();
     return { userId: u.userId, telegramUserIdHash: u.telegram === null ? null : sessionTokenHash("tg:" + u.telegram.telegramUserId).slice(0, 16), status: u.status, roles: u.roles,
       tier: effectiveTier(this.facts(u), nowMs), createdAt: new Date(u.createdAtMs).toISOString(),
       grants: u.grants.map(g => ({ grantId: g.grantId, source: g.kind, state: grantState(g, nowMs), endsAt: g.endsAtMs === null ? null : new Date(g.endsAtMs).toISOString(), reason: g.reason })) };
   }
 
-  public async adminUsers(a: Authenticated, q: Readonly<Record<string, string>>, requestId: string): Promise<Record<string, unknown>> {
+  public async adminUsers(a: AdminActor, q: Readonly<Record<string, string>>, requestId: string): Promise<Record<string, unknown>> {
     this.requireAdmin(a, false);
     const limit = Number(q["limit"] ?? "20");
     const rows = await this.store.searchUsers(q["q"] ?? null, limit, q["cursor"] ?? null);
@@ -591,14 +659,14 @@ export class ProductService {
     return { items, nextCursor: rows.length === limit ? rows.at(-1)!.userId : null };
   }
 
-  public async adminUser(a: Authenticated, userId: string, requestId: string): Promise<Record<string, unknown>> {
+  public async adminUser(a: AdminActor, userId: string, requestId: string): Promise<Record<string, unknown>> {
     this.requireAdmin(a, false);
     const u = await this.loadUser(userId);
     await this.store.audit({ actorKind: "admin", actorId: a.user.userId, action: "admin.users.get", entity: "user", entityId: userId, requestId }, undefined, this.now());
     return this.adminUserView(u);
   }
 
-  public async adminGrant(a: Authenticated, userId: string, g: GrantRequest, requestId: string): Promise<Record<string, unknown>> {
+  public async adminGrant(a: AdminActor, userId: string, g: GrantRequest, requestId: string): Promise<Record<string, unknown>> {
     this.requireAdmin(a, true);
     await this.loadUser(userId);
     const nowMs = this.now();
@@ -612,7 +680,7 @@ export class ProductService {
     return { grantId, tier: "pro", source: "admin_grant", state: "active", startsAt: new Date(nowMs).toISOString(), endsAt: g.endsAt, reason: g.reason, grantedBy: a.user.userId };
   }
 
-  public async adminRevokeGrant(a: Authenticated, grantId: string, reason: string, requestId: string): Promise<Record<string, unknown>> {
+  public async adminRevokeGrant(a: AdminActor, grantId: string, reason: string, requestId: string): Promise<Record<string, unknown>> {
     this.requireAdmin(a, true);
     const nowMs = this.now();
     const g = await this.store.grant(grantId);
@@ -627,7 +695,7 @@ export class ProductService {
     return { grantId, state: "revoked", revokedAt: new Date(nowMs).toISOString() };
   }
 
-  public async adminSetStatus(a: Authenticated, userId: string, status: "active" | "suspended", reason: string, requestId: string): Promise<Record<string, unknown>> {
+  public async adminSetStatus(a: AdminActor, userId: string, status: "active" | "suspended", reason: string, requestId: string): Promise<Record<string, unknown>> {
     this.requireAdmin(a, true);
     if (userId === a.user.userId) throw new ServiceError("conflict", 409, "cannot_change_own_status");
     await this.loadUser(userId);
@@ -644,12 +712,12 @@ export class ProductService {
     return this.adminUserView(await this.loadUser(userId));
   }
 
-  public async adminAudit(a: Authenticated, q: Readonly<Record<string, string>>): Promise<Record<string, unknown>> {
+  public async adminAudit(a: AdminActor, q: Readonly<Record<string, string>>): Promise<{ readonly items: readonly Record<string, unknown>[]; readonly nextCursor: string | null }> {
     this.requireAdmin(a, false);
     return this.store.auditPage(Number(q["limit"] ?? "50"), q["cursor"] ?? null);
   }
 
-  public async adminDelivery(a: Authenticated): Promise<Record<string, unknown>> {
+  public async adminDelivery(a: AdminActor): Promise<Record<string, unknown>> {
     this.requireAdmin(a, false);
     const flags = await this.flags();
     return { ...(await this.store.deliveryStatus(this.now())), deliveryEnabled: flags.has("telegram.delivery.enabled") };
@@ -824,10 +892,16 @@ export class ProductService {
     const app = this.config.miniAppUrl;
     const send = (r: BotReply, userId: string | null = null): Promise<void> => this.reply(u.updateId, 0, u.chatId, userId, r);
     // Commands that need no account.
-    if (u.command === "terms") { await send(renderTerms(this.config.termsUrl)); return { outcome: "terms" }; }
+    // Payment wording appears only once payments are authorized and switched on (owner rule, 2026-12-08).
+    const paymentsOn = flags.has("payments.enabled");
+    if (u.command === "terms") { await send(renderTerms(this.config.termsUrl, paymentsOn)); return { outcome: "terms" }; }
     if (u.command === "support") { await send(renderSupport(this.config.supportContact)); return { outcome: "support" }; }
-    if (u.command === "paysupport") { await send(renderPaySupport(this.config.paySupportContact)); return { outcome: "paysupport" }; }
-    if (u.command === "help") { await send(renderHelp(app, this.contract.botCommands)); return { outcome: "help" }; }
+    if (u.command === "paysupport") { await send(paymentsOn ? renderPaySupport(this.config.paySupportContact) : renderNoPayments()); return { outcome: "paysupport" }; }
+    if (u.command === "help") {
+      const hidden = new Set([...(paymentsOn ? [] : ["paysupport"]), ...(flags.has("coupons.redemption.enabled") ? [] : ["redeem"]), "myid"]);
+      await send(renderHelp(app, this.contract.botCommands.filter(c => !hidden.has(c.command))));
+      return { outcome: "help" };
+    }
 
     let userId = await this.store.userIdByTelegram(u.from.telegramUserId);
     if (u.command === "start") {
@@ -873,8 +947,14 @@ export class ProductService {
           const offer = acc["offer"] as { available: boolean; priceStars?: number } | null;
           const purchasable = [...(offer?.available === true ? [{ label: "Introductory first 30 days", priceStars: offer.priceStars! }] : []), ...plans.filter(p => p.available).map(p => ({ label: p.label, priceStars: p.priceStars }))];
           await send(renderPlan({ tier: String(acc["tier"]), until: acc["proUntil"] as string | null, trialState: String((acc["trial"] as { state: string }).state), purchasable,
-            paymentsEnabled: acc["paymentsEnabled"] === true && acc["commercialEnabled"] === true, recurringNote: (acc["recurringSubscriptions"] as { note: string | null }).note }, app), userId);
+            paymentsEnabled: acc["paymentsEnabled"] === true && acc["commercialEnabled"] === true, recurringNote: (acc["recurringSubscriptions"] as { note: string | null }).note, couponsEnabled: acc["couponsEnabled"] === true }, app), userId);
           return { outcome: "plan" };
+        }
+        case "redeem": {
+          if (u.args === "") { await send(renderRedeem({ ok: false, reason: "usage" }, app), userId); return { outcome: "redeem_usage" }; }
+          const r = await this.redeemCoupon(user, u.args, false);
+          await send(renderRedeem(r, app), userId);
+          return { outcome: r.ok ? "coupon_redeemed" : "coupon_refused:" + r.reason };
         }
         default: await send(renderRefusal("unknown_command", null), userId); return { outcome: "unknown_command" };
       }

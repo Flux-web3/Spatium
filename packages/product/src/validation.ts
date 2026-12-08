@@ -152,6 +152,12 @@ export function parseReason(v: unknown): { readonly reason: string } {
   return { reason: str(o, "reason", REASON_MIN, REASON_MAX).trim() };
 }
 
+/** Coupon redemption body: { code }. The code is normalised and checked by the service (normalizeCouponCode). */
+export function parseCouponRedeem(v: unknown): { readonly code: string } {
+  const o = exactObject(v, ["code"]);
+  return { code: str(o, "code", 4, 40, /^[A-Za-z0-9 _-]+$/u) };
+}
+
 export function parseEmpty(v: unknown): Record<string, never> {
   exactObject(v, []);
   return {};

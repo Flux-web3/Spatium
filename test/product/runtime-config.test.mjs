@@ -85,7 +85,7 @@ test("[P-CFG-04] production on Supabase: URL assembled from parts (pooler user, 
   assert.equal(loadRuntimeConfig({ ...production(), SPATIUM_WEBHOOK_SECRET_FILE: file("b64", b64) }).webhookSecret, "ab-cd_ef".repeat(5));
 });
 
-test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake, no secret values, every commercial and publication lock off, every key read by the runtime", () => {
+test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake, no secret values, every commercial lock off, publication unlocked by the owner, every key read by the runtime", () => {
   const text = readFileSync(path.join(ROOT, "render.yaml"), "utf8");
   const entries = [...text.matchAll(/- key: ([A-Z0-9_]+)\n\s+(value|sync|generateValue): (.+)/gu)].map(m => ({ key: m[1], kind: m[2], value: m[3].replace(/^"|"$/gu, "") }));
   const vars = Object.fromEntries(entries.map(e => [e.key, e]));
@@ -93,7 +93,7 @@ test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake
   assert.match(text, /dockerCommand: node apps\/product\/dist\/main\.js\n/u);
   assert.equal(vars.SPATIUM_PRODUCT_ENVIRONMENT.value, "production");
   assert.equal(vars.VIE_DATABASE_SSL_MODE.value, "verify-full");
-  assert.equal(vars.SPATIUM_PUBLICATION_RIGHTS_APPROVED.value, "false");
+  assert.equal(vars.SPATIUM_PUBLICATION_RIGHTS_APPROVED.value, "true", "publication unlocked by the owner (Stage 12)");
   assert.equal(vars.SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED.value, "false");
   assert.equal(vars.DATABASE_URL, undefined, "the web service never holds the database owner's credentials");
   for (const k of ["SPATIUM_BOT_TOKEN", "SPATIUM_PRODUCT_DB_PASSWORD", "SPATIUM_PRODUCT_DB_USER", "SPATIUM_PRODUCT_DB_HOST"]) assert.equal(vars[k].kind, "sync", k + " is entered in the dashboard");

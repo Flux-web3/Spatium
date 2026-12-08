@@ -95,6 +95,10 @@
     "webhook": {
       "perMinute": 1200,
       "key": "global"
+    },
+    "redeem": {
+      "perMinute": 5,
+      "key": "user"
     }
   },
   "roles": [
@@ -108,15 +112,15 @@
     },
     {
       "id": "support",
-      "description": "Operator who can read user records, entitlements and delivery state; no grants, no payments."
+      "description": "Operator who can read user records, entitlements, coupons and delivery state on the admin website; no changes."
     },
     {
       "id": "admin",
-      "description": "Operator who can grant, suspend, reinstate and revoke access; every action is audited and needs a fresh Telegram authentication."
+      "description": "Operator who can grant, suspend, reinstate and revoke access and manage coupons on the admin website; every action is audited and needs a recent sign-in."
     },
     {
       "id": "owner",
-      "description": "Product owner. Admin rights plus release authorizations, which are recorded outside the app."
+      "description": "Product owner. Admin rights plus feature flags and staff roles on the admin website; release authorizations are recorded outside the app."
     }
   ],
   "tiers": [
@@ -387,6 +391,12 @@
       "default": false,
       "description": "Outbound Telegram messages may be sent (mirrors SPATIUM_TELEGRAM_ENABLED=true and SPATIUM_TELEGRAM_DRY_RUN=false).",
       "authorization": "telegram_delivery"
+    },
+    {
+      "id": "coupons.redemption.enabled",
+      "default": false,
+      "authorization": "owner",
+      "description": "Users may redeem coupon codes for Pro access (Mini App Account screen and /redeem). A coupon grants Pro for a fixed number of days; it never takes or discounts a payment. Coupons are created and disabled on the admin website."
     },
     {
       "id": "payments.enabled",
@@ -1156,127 +1166,20 @@
       "audit": true
     },
     {
-      "id": "admin.users.search",
-      "method": "GET",
-      "path": "/api/app/v1/admin/users",
+      "id": "access.coupon.redeem",
+      "method": "POST",
+      "path": "/api/app/v1/access/coupons",
       "auth": "session",
       "roles": [
+        "user",
         "support",
         "admin",
         "owner"
       ],
       "feature": null,
-      "rateLimit": "admin",
-      "request": null,
-      "response": "AdminUserPage",
-      "audit": true
-    },
-    {
-      "id": "admin.users.get",
-      "method": "GET",
-      "path": "/api/app/v1/admin/users/{userId}",
-      "auth": "session",
-      "roles": [
-        "support",
-        "admin",
-        "owner"
-      ],
-      "feature": null,
-      "rateLimit": "admin",
-      "request": null,
-      "response": "AdminUser",
-      "audit": true
-    },
-    {
-      "id": "admin.grants.create",
-      "method": "POST",
-      "path": "/api/app/v1/admin/users/{userId}/grants",
-      "auth": "session_step_up",
-      "roles": [
-        "admin",
-        "owner"
-      ],
-      "feature": null,
-      "rateLimit": "admin",
-      "request": "GrantRequest",
-      "response": "Grant",
-      "audit": true
-    },
-    {
-      "id": "admin.grants.revoke",
-      "method": "POST",
-      "path": "/api/app/v1/admin/grants/{grantId}/revoke",
-      "auth": "session_step_up",
-      "roles": [
-        "admin",
-        "owner"
-      ],
-      "feature": null,
-      "rateLimit": "admin",
-      "request": "ReasonRequest",
-      "response": "Grant",
-      "audit": true
-    },
-    {
-      "id": "admin.users.suspend",
-      "method": "POST",
-      "path": "/api/app/v1/admin/users/{userId}/suspend",
-      "auth": "session_step_up",
-      "roles": [
-        "admin",
-        "owner"
-      ],
-      "feature": null,
-      "rateLimit": "admin",
-      "request": "ReasonRequest",
-      "response": "AdminUser",
-      "audit": true
-    },
-    {
-      "id": "admin.users.reinstate",
-      "method": "POST",
-      "path": "/api/app/v1/admin/users/{userId}/reinstate",
-      "auth": "session_step_up",
-      "roles": [
-        "admin",
-        "owner"
-      ],
-      "feature": null,
-      "rateLimit": "admin",
-      "request": "ReasonRequest",
-      "response": "AdminUser",
-      "audit": true
-    },
-    {
-      "id": "admin.audit.list",
-      "method": "GET",
-      "path": "/api/app/v1/admin/audit",
-      "auth": "session",
-      "roles": [
-        "support",
-        "admin",
-        "owner"
-      ],
-      "feature": null,
-      "rateLimit": "admin",
-      "request": null,
-      "response": "AuditPage",
-      "audit": true
-    },
-    {
-      "id": "admin.delivery.status",
-      "method": "GET",
-      "path": "/api/app/v1/admin/delivery",
-      "auth": "session",
-      "roles": [
-        "support",
-        "admin",
-        "owner"
-      ],
-      "feature": null,
-      "rateLimit": "admin",
-      "request": null,
-      "response": "DeliveryStatus",
+      "rateLimit": "redeem",
+      "request": "CouponRedeemRequest",
+      "response": "CouponRedeemResult",
       "audit": true
     },
     {
@@ -1435,7 +1338,8 @@
       "tier": "free|pro",
       "subscription": "{ state: string, source: string, startsAt: iso8601|null, endsAt: iso8601|null, renews: boolean } | null",
       "grants": "Grant[]",
-      "paymentsEnabled": "boolean"
+      "paymentsEnabled": "boolean",
+      "couponsEnabled": "boolean"
     },
     "PlanList": {
       "plans": "{ planId: string, tier: string, priceStars: integer|null, periodSeconds: integer|null, available: boolean, reason: string|null }[]"
@@ -1459,41 +1363,22 @@
       "reason": "string",
       "grantedBy": "string"
     },
-    "GrantRequest": {
-      "tier": "pro",
-      "endsAt": "iso8601|null",
-      "reason": "string (required, 3-500)"
-    },
     "ReasonRequest": {
       "reason": "string (required, 3-500)"
-    },
-    "AdminUser": {
-      "userId": "string",
-      "telegramUserIdHash": "string (no raw id in admin lists)",
-      "status": "string",
-      "roles": "string[]",
-      "tier": "string",
-      "createdAt": "iso8601"
-    },
-    "AdminUserPage": {
-      "items": "AdminUser[]",
-      "nextCursor": "string|null"
-    },
-    "AuditPage": {
-      "items": "{ at: iso8601, actor: string, action: string, entity: string, entityId: string|null, requestId: string }[]",
-      "nextCursor": "string|null"
-    },
-    "DeliveryStatus": {
-      "backlog": "integer",
-      "oldestPendingAgeSeconds": "integer|null",
-      "deadLetters24h": "integer",
-      "deliveryEnabled": "boolean"
     },
     "TelegramUpdate": {
       "update_id": "integer",
       "...": "Telegram Bot API Update object (stored verbatim, processed idempotently by update_id)"
     },
-    "Empty": {}
+    "Empty": {},
+    "CouponRedeemRequest": {
+      "code": "string (required, 4-32 characters A-Z 0-9 and -, case-insensitive)"
+    },
+    "CouponRedeemResult": {
+      "proDays": "integer",
+      "endsAt": "iso8601",
+      "access": "AccessState"
+    }
   },
   "botCommands": [
     {
@@ -1533,8 +1418,13 @@
     },
     {
       "command": "plan",
-      "description": "Current tier, subscription state and dates; purchase link only when payments are enabled",
+      "description": "Current tier and access dates; plans, prices and the purchase link only once payments are authorized and enabled",
       "feature": "access.view"
+    },
+    {
+      "command": "redeem",
+      "description": "Redeem a coupon code for Pro access: /redeem CODE (when coupon redemption is switched on)",
+      "feature": null
     },
     {
       "command": "stop",
@@ -1553,7 +1443,7 @@
     },
     {
       "command": "paysupport",
-      "description": "Payment support for Telegram Stars purchases (required by Telegram for paid bots)",
+      "description": "Payment support for Telegram Stars purchases (required by Telegram for paid bots); listed in /help only while payments are enabled",
       "feature": null
     },
     {
@@ -1834,7 +1724,8 @@
         "me.get",
         "access.get",
         "access.plans",
-        "access.invoice"
+        "access.invoice",
+        "access.coupon.redeem"
       ],
       "feature": "access.view",
       "states": [
@@ -1861,29 +1752,6 @@
         "offline"
       ],
       "description": "Methodology, limitations and data-quality disclosures"
-    },
-    {
-      "id": "admin",
-      "route": "/admin",
-      "endpoints": [
-        "admin.users.search",
-        "admin.users.get",
-        "admin.grants.create",
-        "admin.grants.revoke",
-        "admin.users.suspend",
-        "admin.users.reinstate",
-        "admin.audit.list",
-        "admin.delivery.status"
-      ],
-      "feature": null,
-      "states": [
-        "loading",
-        "ready",
-        "empty",
-        "error",
-        "offline"
-      ],
-      "description": "Role-gated (support/admin/owner): users, grants, suspension, audit and delivery health"
     }
   ],
   "components": [
@@ -2353,17 +2221,20 @@
       ]
     },
     {
-      "id": "miniapp.admin",
-      "surface": "miniapp",
-      "title": "Role-gated admin screens",
-      "stage": 10,
+      "id": "backend.admin_web",
+      "surface": "backend",
+      "title": "Admin website (/admin): Telegram/GitHub sign-in, users, coupons, features, audit",
+      "stage": 12,
       "modules": [
-        "apps/miniapp/src/screens-admin.ts",
+        "apps/product/src/admin-web/handler.ts",
+        "apps/product/src/admin-web/oauth.ts",
+        "apps/product/src/admin-web/html.ts",
+        "packages/product/src/admin-store.ts",
         "apps/product/src/admin.ts"
       ],
       "tests": [
-        "test/miniapp/miniapp.test.mjs",
-        "test/e2e/miniapp.e2e.mjs"
+        "test/product/admin-web-unit.test.mjs",
+        "test/integration/admin-web.integration.mjs"
       ],
       "acceptance": [
         "AC-ACC-05"
@@ -2488,10 +2359,10 @@
     {
       "id": "AC-ACC-05",
       "area": "access",
-      "criterion": "Admin actions require admin role and fresh authentication",
-      "metric": "admin mutations accepted without step-up (auth_date <= 300 s)",
+      "criterion": "Admin actions happen only on the admin website, need an admin/owner role and a sign-in from the last 30 minutes, and are audited",
+      "metric": "admin mutations accepted without an admin/owner session, a valid CSRF token and origin, or with a sign-in older than 30 minutes",
       "threshold": "0",
-      "verification": "API integration"
+      "verification": "admin website integration tests"
     },
     {
       "id": "AC-PAY-01",

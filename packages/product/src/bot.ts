@@ -177,7 +177,7 @@ export function renderRefusal(reason: string, miniAppUrl: string | null): BotRep
     unknown_command: "Unknown command. Send /help for the list."
   };
   const text = messages[reason] ?? (reason.startsWith("flag_disabled:") ? "This feature is not enabled yet." : "That didn't work. Please try again later.");
-  const open = reason === "tier_required" ? miniAppButton(miniAppUrl, "See plans", "/access") : [];
+  const open = reason === "tier_required" ? miniAppButton(miniAppUrl, "Your access", "/account") : [];
   return { text, buttons: open.length === 0 ? [] : [open] };
 }
 
@@ -233,35 +233,76 @@ export function renderWatchlists(lists: readonly { readonly name: string; readon
   return { text, buttons: open.length === 0 ? [] : [open] };
 }
 
-export function renderPlan(state: { readonly tier: string; readonly until: string | null; readonly trialState: string; readonly purchasable: readonly { readonly label: string; readonly priceStars: number }[]; readonly paymentsEnabled: boolean; readonly recurringNote: string | null }, miniAppUrl: string | null): BotReply {
-  const lines = [
-    "Your plan: " + (state.tier === "pro" ? "SPATIUM Pro" : "Free") + (state.until !== null ? " until " + state.until.slice(0, 16).replace("T", " ") + " UTC" : ""),
-    "Trial: " + state.trialState.replace("_", " ")
-  ];
-  if (state.paymentsEnabled && state.purchasable.length > 0) {
-    lines.push("", "Available (Telegram Stars, one-time, no automatic renewal):", ...state.purchasable.map(p => "• " + p.label + " — " + p.priceStars.toLocaleString("en-US") + " ⭐"));
-  } else lines.push("", "Purchases are not available right now.");
-  if (state.recurringNote !== null) lines.push("", state.recurringNote);
-  lines.push("", "Read /terms before buying. Payment help: /paysupport.");
-  const open = miniAppButton(miniAppUrl, "Manage plan", "/access");
+/**
+ * /plan. While payments are locked (no commercial release) the reply shows only the caller's access: no plans,
+ * prices, trial or payment-support text (the owner's rule: payment UI appears only once payments are authorized).
+ */
+export function renderPlan(state: { readonly tier: string; readonly until: string | null; readonly trialState: string; readonly purchasable: readonly { readonly label: string; readonly priceStars: number }[]; readonly paymentsEnabled: boolean; readonly recurringNote: string | null; readonly couponsEnabled?: boolean }, miniAppUrl: string | null): BotReply {
+  const lines = ["Your access: " + (state.tier === "pro" ? "SPATIUM Pro" : "Free") + (state.until !== null ? " until " + state.until.slice(0, 16).replace("T", " ") + " UTC" : "")];
+  if (state.paymentsEnabled) {
+    lines.push("Trial: " + state.trialState.replace("_", " "));
+    if (state.purchasable.length > 0) lines.push("", "Available (Telegram Stars, one-time, no automatic renewal):", ...state.purchasable.map(p => "• " + p.label + " — " + p.priceStars.toLocaleString("en-US") + " ⭐"));
+    if (state.recurringNote !== null) lines.push("", state.recurringNote);
+    lines.push("", "Read /terms before buying. Payment help: /paysupport.");
+  }
+  if (state.couponsEnabled === true) lines.push("", "Have a coupon code? Send /redeem followed by the code.");
+  const open = miniAppButton(miniAppUrl, state.paymentsEnabled ? "Manage plan" : "Open account", "/account");
   return { text: clampText(lines.join("\n")), buttons: open.length === 0 ? [] : [open] };
+}
+
+/** /redeem result. */
+export function renderRedeem(r: { readonly ok: true; readonly proDays: number; readonly endsAt: string } | { readonly ok: false; readonly reason: string }, miniAppUrl: string | null): BotReply {
+  if (r.ok) {
+    const open = miniAppButton(miniAppUrl, "Open SPATIUM", "/account");
+    return { text: "Coupon redeemed: SPATIUM Pro for " + r.proDays + " day" + (r.proDays === 1 ? "" : "s") + ", until " + r.endsAt.slice(0, 16).replace("T", " ") + " UTC.", buttons: open.length === 0 ? [] : [open] };
+  }
+  const messages: Record<string, string> = {
+    usage: "Send /redeem followed by your code, for example: /redeem SPX-ABCD-EFGH",
+    invalid_code: "That code is not valid. Check it and try again.",
+    unknown_code: "That code is not valid. Check it and try again.",
+    coupon_disabled: "That code is paused right now. Try again later.",
+    coupon_not_started: "That code is not active yet.",
+    coupon_expired: "That code has expired.",
+    coupon_exhausted: "That code has been fully used.",
+    already_redeemed: "You have already used this code.",
+    coupons_disabled: "Coupon codes cannot be redeemed right now.",
+    too_many_attempts: "Too many attempts. Try again in an hour."
+  };
+  return { text: messages[r.reason] ?? "That didn't work. Please try again later.", buttons: [] };
+}
+
+/** A coupon code sent to a user by an admin (admin website, "Send to a user"). */
+export function renderCouponGift(g: { readonly code: string; readonly promotion: string; readonly proDays: number; readonly validUntilMs: number | null }, miniAppUrl: string | null): BotReply {
+  const open = miniAppButton(miniAppUrl, "Redeem in SPATIUM", "/account");
+  return { text: clampText([
+    "You have received a SPATIUM code: " + g.promotion,
+    "",
+    "Code: " + g.code,
+    "SPATIUM Pro for " + g.proDays + " day" + (g.proDays === 1 ? "" : "s") + " from the moment you redeem it." + (g.validUntilMs === null ? "" : " Redeem by " + new Date(g.validUntilMs).toISOString().slice(0, 16).replace("T", " ") + " UTC."),
+    "",
+    "Redeem with /redeem " + g.code + (open.length === 0 ? "." : " or in the Mini App (Account).")
+  ].join("\n")), buttons: open.length === 0 ? [] : [open] };
 }
 
 export function renderStop(): BotReply {
   return { text: "All SPATIUM alerts are now off. You can turn them back on in /settings.", buttons: [] };
 }
 
-export function renderTerms(termsUrl: string | null): BotReply {
+export function renderTerms(termsUrl: string | null, paymentsEnabled = false): BotReply {
   return { text: clampText([
     "SPATIUM terms (summary)",
     "",
     "• SPATIUM provides informational crypto market signals and shadow (simulated) analytics for Binance and Bybit spot and linear perpetual markets.",
     "• " + SHADOW_DISCLOSURE + ". Not financial advice. Past or simulated results do not guarantee future results.",
     "• SPATIUM never executes trades, never connects to your exchange account and never asks for keys, seed phrases or withdrawals.",
-    "• Purchases are digital access in Telegram Stars. Each purchase is a one-time payment for a fixed period and does not renew automatically.",
-    "• Refunds: contact /paysupport; refunds are made in Stars through Telegram where approved.",
+    ...(paymentsEnabled ? ["• Purchases are digital access in Telegram Stars. Each purchase is a one-time payment for a fixed period and does not renew automatically.",
+      "• Refunds: contact /paysupport; refunds are made in Stars through Telegram where approved."] : []),
     termsUrl === null ? "" : "\nFull terms: " + termsUrl
   ].join("\n")), buttons: [] };
+}
+
+export function renderNoPayments(): BotReply {
+  return { text: "SPATIUM does not sell anything at the moment, so there are no payments to help with.", buttons: [] };
 }
 
 export function renderSupport(contact: string | null): BotReply {

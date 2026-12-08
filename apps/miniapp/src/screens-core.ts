@@ -63,7 +63,7 @@ export function signalRow(s: R): VNode {
       h("span", { class: "row-side stacked" },
         dirPill(s["direction"]),
         h("span", { class: "side-sub" }, statusBadge(s["status"]),
-          s["delayed"] === true ? h("span", { class: "chip warn", title: "Free plan: active signals are shown after a delay" }, icon("clock", "icon xs"), "Delayed") : null))));
+          s["delayed"] === true ? h("span", { class: "chip warn", title: "Free access: active signals are shown after a delay" }, icon("clock", "icon xs"), "Delayed") : null))));
 }
 
 const signedClass = (v: unknown): string => (typeof v === "string" && Number(v) < 0 ? "neg" : typeof v === "string" && Number(v) > 0 ? "pos" : "flat");
@@ -84,7 +84,7 @@ export const home: ScreenDef<HomeData> = {
     return { market, active, perf };
   },
   isEmpty: d => arr(section(d.market)?.["instruments"]).length === 0 && arr(section(d.active)?.["items"]).length === 0 && arr(section(d.perf)?.["periods"]).length === 0,
-  empty: (_d, ctx) => h("div", { class: "stack" }, shadowBanner(), emptyNote("Nothing published yet", "SPATIUM has not published signals or reports yet. Alerts will arrive in the bot chat when they do."), sectionHead("Explore"), moreGrid(ctx.me)),
+  empty: (_d, ctx) => h("div", { class: "stack" }, shadowBanner(), emptyNote("Nothing published yet", "SPATIUM has not published signals or reports yet. Alerts will arrive in the bot chat when they do."), sectionHead("Explore"), moreGrid()),
   view(d, ctx) {
     const market = section(d.market), active = section(d.active), perf = section(d.perf);
     const periods = arr(perf?.["periods"]);
@@ -100,19 +100,18 @@ export const home: ScreenDef<HomeData> = {
         h("a", { class: "tile", href: href("/signals") }, h("span", { class: "tile-icon" }, icon("signals", "icon sm")), h("span", { class: "tile-k" }, "Active signals"), h("span", { class: "tile-v", "data-metric": "active-count" }, active === null ? "—" : String(arr(active["items"]).length) + (active["nextCursor"] !== null ? "+" : ""))),
         h("a", { class: "tile", href: href("/market") }, h("span", { class: "tile-icon" }, icon("market", "icon sm")), h("span", { class: "tile-k" }, "Instruments"), h("span", { class: "tile-v" }, market === null ? "—" : String(arr(market["instruments"]).length)))),
       sectionHead("Latest active signals", { path: "/signals", label: "See all" }),
-      active === null ? h("p", { class: "muted" }, "Not available on your plan.")
+      active === null ? h("p", { class: "muted" }, "Not available with your access.")
         : arr(active["items"]).length === 0 ? h("p", { class: "muted" }, "No active signals right now.")
           : h("ul", { class: "list cards" }, arr(active["items"]).map(signalRow)),
-      active !== null && active["realTime"] === false ? h("p", { class: "callout" }, icon("clock", "icon sm"), h("span", null, "Free plan: active signals appear after a delay. ", h("a", { href: href("/account") }, "See Pro"))) : null,
+      active !== null && active["realTime"] === false ? h("p", { class: "callout" }, icon("clock", "icon sm"), h("span", null, "Free access: active signals appear after a delay. ", h("a", { href: href("/account") }, "Your access"))) : null,
       sectionHead("Explore"),
-      moreGrid(ctx.me),
+      moreGrid(),
       h("p", { class: "fine" }, NOT_ADVICE));
   }
 };
 
-function moreGrid(me: Me | null): VNode {
+function moreGrid(): VNode {
   const items: [string, string, IconName, string][] = [["/market", "Market", "market", "Coverage"], ["/watchlists", "Watchlists", "watchlists", "Your lists"], ["/settings", "Settings", "settings", "Alerts, display"], ["/methodology", "Methodology", "methodology", "How it works"]];
-  if (me !== null && me.roles.some(r => r === "support" || r === "admin" || r === "owner")) items.push(["/admin", "Admin", "admin", "Staff tools"]);
   return h("nav", { class: "more", "aria-label": "More" }, items.map(([p, t, i, sub]) => h("a", { class: "more-item", href: href(p) },
     h("span", { class: "more-icon" }, icon(i, "icon sm")), h("span", { class: "more-text" }, h("span", { class: "more-title" }, t), h("span", { class: "more-sub" }, sub)))));
 }
@@ -148,7 +147,7 @@ export const signals: ScreenDef<R> = {
   title: "Signals",
   load: async ctx => must(await ctx.api.get<R>("/signals", { view: ctx.local["view"] ?? "active", venue: ctx.local["venue"], productType: ctx.local["productType"], outcome: ctx.local["view"] === "history" ? ctx.local["outcome"] : undefined, cursor: ctx.local["cursor"], limit: "20" })),
   isEmpty: d => arr(d["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, signalControls(ctx), emptyNote(ctx.local["view"] === "history" ? "No signals match" : "No active signals", ctx.local["view"] === "history" ? "Try clearing the filters." : "Active signals will appear here and in the bot chat." + (d["realTime"] === false ? " On the free plan they appear after a delay." : ""))),
+  empty: (d, ctx) => h("div", { class: "stack" }, signalControls(ctx), emptyNote(ctx.local["view"] === "history" ? "No signals match" : "No active signals", ctx.local["view"] === "history" ? "Try clearing the filters." : "Active signals will appear here and in the bot chat." + (d["realTime"] === false ? " With free access they appear after a delay." : ""))),
   view: (d, ctx) => h("div", { class: "stack" },
     signalControls(ctx),
     shadowBanner(),
@@ -156,7 +155,7 @@ export const signals: ScreenDef<R> = {
     h("div", { class: "pager" },
       ctx.local["cursor"] !== undefined ? h("button", { class: "btn", type: "button", onclick: () => ctx.setLocal({ cursor: null }, true) }, "First page") : null,
       typeof d["nextCursor"] === "string" ? h("button", { class: "btn", type: "button", id: "signals-next", onclick: () => ctx.setLocal({ cursor: d["nextCursor"] as string }, true) }, "Next page") : null),
-    d["realTime"] === false ? h("p", { class: "callout" }, icon("clock", "icon sm"), h("span", null, "Free plan: active signals appear after a delay.")) : null)
+    d["realTime"] === false ? h("p", { class: "callout" }, icon("clock", "icon sm"), h("span", null, "Free access: active signals appear after a delay.")) : null)
 };
 
 function select(id: string, label: string, value: string, options: readonly [string, string][], onChange: (v: string) => void): VNode {
@@ -213,7 +212,7 @@ export const signalDetail: ScreenDef<DetailData> = {
           kv("Stop-loss", str(d.detail["stopLoss"]) || "—"),
           kv("Targets", targets.length === 0 ? "Rule-based exit (no fixed target)" : targets.join(", ")),
           kv("Invalidation", str(obj(d.detail["invalidation"])["description"]))),
-        s["delayed"] === true ? h("p", { class: "fine" }, "Shown with the free-plan delay.") : null),
+        s["delayed"] === true ? h("p", { class: "fine" }, "Shown with the free-access delay.") : null),
       outcome === null ? null : h("div", { class: "card" },
         h("h2", null, "Hypothetical outcome"),
         h("div", { class: "stats" },
@@ -323,7 +322,7 @@ export const performance: ScreenDef<PerfData> = {
         h("h2", null, "Breakdown"),
         h("div", { class: "tabs seg", role: "tablist", "aria-label": "Breakdown by" }, ([["strategy", "Strategy"], ["instrument", "Instrument"], ["venue", "Venue"], ["productType", "Market"]] as const).map(([k, t]) =>
           h("button", { class: by === k ? "tab active" : "tab", type: "button", role: "tab", "aria-selected": by === k ? "true" : "false", onclick: () => ctx.setLocal({ by: k }, true) }, t))),
-        !d.breakdown.ok ? h("div", { class: "notice locked" }, h("p", null, d.breakdown.failure.kind === "forbidden" ? "Breakdowns are part of SPATIUM Pro." : "Breakdown unavailable right now."), d.breakdown.failure.kind === "forbidden" ? h("a", { class: "btn", href: href("/account") }, "See plans") : null)
+        !d.breakdown.ok ? h("div", { class: "notice locked" }, h("p", null, d.breakdown.failure.kind === "forbidden" ? "Breakdowns are part of SPATIUM Pro." : "Breakdown unavailable right now."), d.breakdown.failure.kind === "forbidden" ? h("a", { class: "btn", href: href("/account") }, "Your access") : null)
           : arr(d.breakdown.data["rows"]).length === 0 ? h("p", { class: "muted" }, "No resolved signals yet.")
             : h("table", { class: "table" }, h("thead", null, h("tr", null, h("th", { scope: "col" }, "Group"), h("th", { scope: "col" }, "Trades"), h("th", { scope: "col" }, "Win rate"), h("th", { scope: "col" }, "Net exp. (sim.)"))),
               h("tbody", null, arr(d.breakdown.data["rows"]).map(r => h("tr", null, h("th", { scope: "row" }, str(r["key"])), h("td", { class: "num" }, String(num(r["trades"]) ?? 0)), h("td", { class: "num" }, rateText(r["winRate"], false)), h("td", { class: "num " + signedClass(r["netExpectancyPct"]) }, pctText(r["netExpectancyPct"]))))))),

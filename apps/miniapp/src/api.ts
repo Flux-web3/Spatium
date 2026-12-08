@@ -10,7 +10,7 @@ export type Failure =
   | { readonly kind: "not_found" }
   | { readonly kind: "rate_limited"; readonly retryAfterSeconds: number }
   | { readonly kind: "unavailable"; readonly code: string }
-  | { readonly kind: "error"; readonly status: number; readonly code: string; readonly requestId: string | null };
+  | { readonly kind: "error"; readonly status: number; readonly code: string; readonly requestId: string | null; readonly detail?: string | null };
 
 export type Result<T> = { readonly ok: true; readonly data: T } | { readonly ok: false; readonly failure: Failure };
 
@@ -79,7 +79,7 @@ export class ApiClient {
     if (res.status === 404) return { ok: false, failure: { kind: "not_found" } };
     if (res.status === 429) return { ok: false, failure: { kind: "rate_limited", retryAfterSeconds: Number(res.headers.get("retry-after") ?? "5") || 5 } };
     if (res.status === 503) return { ok: false, failure: { kind: "unavailable", code } };
-    return { ok: false, failure: { kind: "error", status: res.status, code, requestId: typeof json?.["requestId"] === "string" ? (json["requestId"] as string) : null } };
+    return { ok: false, failure: { kind: "error", status: res.status, code, requestId: typeof json?.["requestId"] === "string" ? (json["requestId"] as string) : null, detail } };
   }
 }
 

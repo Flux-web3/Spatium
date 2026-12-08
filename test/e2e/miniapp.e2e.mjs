@@ -159,7 +159,7 @@ test("[E1] first launch: disclaimer consent, dashboard, signal explorer, signal 
   await page.click("#consent-accept");
   await screenState(page, "home");
   assert.equal(await page.textContent("[data-metric=active-count]"), "2", "free tier: the active (2 h) and qualified (3 h) signals are past the 1 h delay");
-  assert.match(await page.textContent("main"), /Free plan: active signals appear after a delay/u);
+  assert.match(await page.textContent("main"), /Free access: active signals appear after a delay/u);
   await page.click(".tabbar-item:has-text('Signals')");
   await screenState(page, "signals");
   await page.click("#tab-history");
@@ -195,7 +195,7 @@ test("[E2] free user: Pro features are locked; a 14-day trial unlocks them immed
   await page.click("#trial-start");
   await page.waitForSelector(".toast:has-text('trial has started')");
   await screenState(page, "profile_access");
-  assert.match(await page.textContent("main"), /Plan\s*Pro/u);
+  assert.match(await page.textContent("main"), /Access\s*Pro/u);
   assert.match(await page.textContent("main"), /Trial\s*Active until/u);
   await page.click(".tabbar-item:has-text('Performance')");
   await screenState(page, "performance");
@@ -222,7 +222,7 @@ test("[E3] one-time Stars purchase: disclosure before invoice, Telegram payment 
   await page.click("#pay-confirm");
   await page.waitForFunction(() => typeof window.__invoiceUrl === "string");
   await screenState(page, "profile_access");
-  await page.waitForFunction(() => /Plan\s*Pro/u.test(document.querySelector("main")?.textContent ?? ""), null, { timeout: 15_000 });
+  await page.waitForFunction(() => /Access\s*Pro/u.test(document.querySelector("main")?.textContent ?? ""), null, { timeout: 15_000 });
   const rows = (await db.query("SELECT o.state, o.amount_stars, o.plan_id, (SELECT count(*)::int FROM vie_app.entitlement_grants g WHERE g.order_id = o.order_id) AS grants FROM vie_app.payment_orders o")).rows;
   assert.deepEqual(rows, [{ state: "paid", amount_stars: 7500, plan_id: "quarterly", grants: 1 }]);
   assert.match(await page.textContent("main"), /Payments[\s\S]*quarterly · 7,500 Stars[\s\S]*paid/u);
@@ -296,35 +296,29 @@ test("[E6] AC-UI-02 (automated part): light and dark themes keep body text, labe
   }
 });
 
-test("[E7] admin: staff search a user, suspend with a reason (fresh sign-in), the user's session is refused afterwards; non-staff see no admin", async () => {
+test("[E7] admin lives on the admin website: staff see no admin screen in the Mini App; a suspension made there ends the user's Mini App session", async () => {
   const victim = await openApp(7008, { hash: "#/welcome" });
   await victim.page.click("#consent-accept");
   await screenState(victim.page, "home");
-  const admin = await openApp(7009, { hash: "#/welcome" });
-  await admin.page.click("#consent-accept");
-  await screenState(admin.page, "home");
-  assert.equal(await admin.page.locator(".more-item:has-text('Admin')").count(), 0);
-  const adminUserId = (await db.query("SELECT user_id FROM vie_app.telegram_identities WHERE telegram_user_id = 7009")).rows[0].user_id;
-  await store.setRole(adminUserId, "admin", true, "e2e fixture", Date.now());
-  await admin.context.close();
-  const admin2 = await openApp(7009, { hash: "#/admin" });
-  await screenState(admin2.page, "admin");
+  const staff = await openApp(7009, { hash: "#/welcome" });
+  await staff.page.click("#consent-accept");
+  await screenState(staff.page, "home");
+  const staffUserId = (await db.query("SELECT user_id FROM vie_app.telegram_identities WHERE telegram_user_id = 7009")).rows[0].user_id;
+  await store.setRole(staffUserId, "admin", true, "e2e fixture", Date.now());
+  await staff.context.close();
+  const staff2 = await openApp(7009, { hash: "#/admin" });
+  await screenState(staff2.page, "home");
+  assert.equal(await staff2.page.locator(".more-item:has-text('Admin')").count(), 0);
+  // The admin website calls the same service; a fresh website sign-in is the recent sign-in.
   const victimId = (await db.query("SELECT user_id FROM vie_app.telegram_identities WHERE telegram_user_id = 7008")).rows[0].user_id;
-  await admin2.page.fill("#admin-q", victimId);
-  await admin2.page.click("button:has-text('Search')");
-  await admin2.page.waitForSelector(`a[href="#/admin/users/${victimId}"]`);
-  await admin2.page.click(`a[href="#/admin/users/${victimId}"]`);
-  await screenState(admin2.page, "admin");
-  await admin2.page.fill("#status-reason", "e2e fixture suspension");
-  await admin2.page.click("button:has-text('Suspend user')");
-  await admin2.page.waitForSelector(".toast:has-text('suspended')");
+  await service.adminSetStatus({ user: await store.loadUser(staffUserId), recentSignIn: true }, victimId, "suspended", "e2e fixture suspension", "e2e-req");
   assert.equal((await db.query("SELECT status FROM vie_app.users WHERE user_id = $1", [victimId])).rows[0].status, "suspended");
   await victim.page.click(".tabbar-item:has-text('Reports')");
   await screenState(victim.page, "reports", "error");
   assert.match(await victim.page.textContent("main"), /Account suspended|Session ended/u);
-  assert.deepEqual([...victim.problems, ...admin2.problems].filter(p => !/status of 40[13]/u.test(p)), []);
+  assert.deepEqual([...victim.problems, ...staff2.problems].filter(p => !/status of 40[13]/u.test(p)), []);
   await victim.context.close();
-  await admin2.context.close();
+  await staff2.context.close();
 });
 
 test("[E8] startapp deep link opens the requested screen; static assets are immutable-cached and the page carries the Mini App CSP", async () => {

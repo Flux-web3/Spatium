@@ -39,6 +39,17 @@ export interface RuntimeConfig {
   readonly loops: { readonly updates: boolean; readonly delivery: boolean; readonly fanOut: boolean; readonly sweep: boolean };
   readonly trustProxy: boolean;
   readonly proxyHops: number;
+  /**
+   * Admin website (/admin): null when no admin origin is known. Sign-in providers are optional: Telegram needs the
+   * Login client secret from BotFather (SPATIUM_TELEGRAM_LOGIN_CLIENT_SECRET; the client id is the bot id), GitHub
+   * needs an OAuth app (SPATIUM_GITHUB_CLIENT_ID and SPATIUM_GITHUB_CLIENT_SECRET).
+   */
+  readonly admin: {
+    readonly origin: string;
+    readonly telegram: { readonly clientId: string; readonly clientSecret: string } | null;
+    readonly github: { readonly clientId: string; readonly clientSecret: string } | null;
+    readonly secureCookies: boolean;
+  } | null;
 }
 
 /** Read a secret from NAME_FILE (preferred) or NAME. */
@@ -107,7 +118,34 @@ export function loadRuntimeConfig(env: Env): RuntimeConfig {
     staticDir: env.SPATIUM_MINIAPP_DIR ?? null,
     loops: { updates: bool(env, "SPATIUM_LOOP_UPDATES", true), delivery: bool(env, "SPATIUM_LOOP_DELIVERY", true), fanOut: bool(env, "SPATIUM_LOOP_FANOUT", true), sweep: bool(env, "SPATIUM_LOOP_SWEEP", true) },
     trustProxy: bool(env, "SPATIUM_TRUST_PROXY", false),
-    proxyHops
+    proxyHops,
+    admin: adminConfig(env, environment, miniAppUrl, botToken)
+  };
+}
+
+/** Admin website settings; see RuntimeConfig.admin. Secrets come from *_FILE or the environment and are never logged. */
+export function adminConfig(env: Env, environment: string, miniAppUrl: string | null, botToken: string | null): RuntimeConfig["admin"] {
+  const rawOrigin = env.SPATIUM_ADMIN_ORIGIN ?? (miniAppUrl === null ? "" : new URL(miniAppUrl).origin);
+  if (rawOrigin === "") return null;
+  let origin: URL;
+  try { origin = new URL(rawOrigin); } catch { throw new ProductConfigError("SPATIUM_ADMIN_ORIGIN must be an origin such as https://example.onrender.com."); }
+  const local = environment === "test" && origin.protocol === "http:" && (origin.hostname === "127.0.0.1" || origin.hostname === "localhost");
+  if ((origin.protocol !== "https:" && !local) || origin.origin !== rawOrigin.replace(/\/$/u, "") || origin.username !== "" || origin.password !== "") {
+    throw new ProductConfigError("SPATIUM_ADMIN_ORIGIN must be an https origin with no path, e.g. https://example.onrender.com.");
+  }
+  const tgSecret = secret(env, "SPATIUM_TELEGRAM_LOGIN_CLIENT_SECRET");
+  const tgId = env.SPATIUM_TELEGRAM_LOGIN_CLIENT_ID ?? (botToken === null ? null : botToken.split(":")[0]!);
+  if (tgSecret !== null && (tgId === null || !/^\d{5,15}$/u.test(tgId))) throw new ProductConfigError("SPATIUM_TELEGRAM_LOGIN_CLIENT_SECRET needs the bot id (from SPATIUM_BOT_TOKEN or SPATIUM_TELEGRAM_LOGIN_CLIENT_ID).");
+  if (tgSecret !== null && (tgSecret.length < 8 || tgSecret.length > 512 || /\s/u.test(tgSecret))) throw new ProductConfigError("SPATIUM_TELEGRAM_LOGIN_CLIENT_SECRET has an invalid format.");
+  const ghId = env.SPATIUM_GITHUB_CLIENT_ID ?? "";
+  const ghSecret = secret(env, "SPATIUM_GITHUB_CLIENT_SECRET");
+  if ((ghId === "") !== (ghSecret === null)) throw new ProductConfigError("Set both SPATIUM_GITHUB_CLIENT_ID and SPATIUM_GITHUB_CLIENT_SECRET, or neither.");
+  if (ghId !== "" && (!/^[A-Za-z0-9._-]{8,64}$/u.test(ghId) || ghSecret!.length < 20 || ghSecret!.length > 128 || /\s/u.test(ghSecret!))) throw new ProductConfigError("SPATIUM_GITHUB_CLIENT_ID or SPATIUM_GITHUB_CLIENT_SECRET has an invalid format.");
+  return {
+    origin: origin.origin,
+    telegram: tgSecret === null ? null : { clientId: tgId!, clientSecret: tgSecret },
+    github: ghId === "" ? null : { clientId: ghId, clientSecret: ghSecret! },
+    secureCookies: !local
   };
 }
 

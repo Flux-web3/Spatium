@@ -131,12 +131,12 @@ export function renderNotification(def: NotificationDef, e: ProductEvent, miniAp
     route = "/reports";
     lines.push("New " + String(e.snapshot["periodKind"]).replace("iso_week", "weekly") + " report: " + String(e.snapshot["periodLabel"]) + (e.snapshot["partial"] === true ? " (partial)" : ""), "", SHADOW_DISCLOSURE);
   } else if ("grantId" in e) {
-    route = "/access";
+    route = "/account";
     if (e.event === "access.granted") lines.push("SPATIUM " + (e.tier === "pro" ? "Pro" : e.tier) + " access is active" + (e.endsAt !== null ? " until " + e.endsAt.slice(0, 16).replace("T", " ") + " UTC." : "."));
     else if (e.event === "access.expiring") lines.push("Your SPATIUM Pro access ends on " + String(e.endsAt).slice(0, 16).replace("T", " ") + " UTC. It does not renew automatically; see /plan.");
     else lines.push("Your SPATIUM Pro access has ended (" + e.state + "). See /plan.");
   } else {
-    route = "/access";
+    route = "/account";
     lines.push(e.event === "payment.received" ? "Payment received: " + e.amountStars.toLocaleString("en-US") + " ⭐ for " + e.description + "." : "Refund issued: " + e.amountStars.toLocaleString("en-US") + " ⭐.",
       "Order reference: " + e.orderId, "Questions: /paysupport");
   }

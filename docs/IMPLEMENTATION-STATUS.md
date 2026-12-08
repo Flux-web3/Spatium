@@ -34,9 +34,20 @@ PR [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) integrated the VIE-005 l
 
 **Merged does not mean deployed or activated.** The stack is now in `main`, but it is not deployed or operationally active. No real market data has been collected, no exchange source is approved, and no Telegram message has been sent.
 
+### Stage 12 — Admin website, promotion coupons, publication unlocked, payments hidden
+
+On branch `ccr-ede86787-r7nszy`; **implemented and tested locally; not yet deployed** (needs migration 015 and the owner sign-in setup in [ADMIN-PANEL.md](ADMIN-PANEL.md)). Owner instructions (8 December 2026): admin panel on a separate website with Telegram or GitHub sign-in; coupon codes for promotions with editable limits and dates; publication unlocked; payments removed from the UI until commercially approved.
+
+- **Admin website at `/admin`** on the same Render Free service, removed from the Mini App: server-rendered pages with no JavaScript, Telegram OpenID Connect or linked-GitHub sign-in (OAuth code flow with PKCE, browser-bound state), hashed session tokens (30 min idle, 8 h absolute), CSRF token plus Origin check, fresh sign-in (30 min) for every change, support/admin/owner roles, full audit. `link-github` in the `spatium-admin` workflow links the owner's GitHub account without depending on Telegram sign-in.
+- **Coupon codes for promotions** (migration 015): each code has a promotion, Pro days per person, an optional limit on how many people can redeem it, a usable-from and usable-until window and a note. Terms can be edited (future redemptions only; never below the redemptions made), codes paused and resumed, and sent to a user through the bot. Codes are never deleted or renamed (enforced by the database). Redemption is once per person, safe under concurrency, and limited to 10 unknown codes per user per hour. Users redeem in the Mini App (Account) or with `/redeem`.
+- **Publication unlocked** (`SPATIUM_PUBLICATION_RIGHTS_APPROVED=true`); each publication flag is still switched on separately by the owner.
+- **Payments hidden** while commercial release is locked: no prices, plans, trials, payment history or `/paysupport` in the Mini App or bot. The payment code stays in the backend, locked.
+
+Evidence (local, this branch): unit and static suite 472/472 on Node 26; PostgreSQL 17 integration 109/109 across all suites, including admin website AW01–AW08 and AW05b (sign-in, sessions, CSRF, roles, coupons racing for a limit, editing, pausing, sending); migrations 001–015 up, smoke, down and re-apply; Mini App browser E2E 8/8. Not verified: Telegram's OpenID sign-in against the real provider (GitHub sign-in is the fallback), and the deployed site.
+
 ### Stage 11 — SPATIUM on free hosting (Render Free + Supabase Free)
 
-Follow-up to PR #27, on branch `ccr-ede86787-r7nszy`; **implemented and tested locally; not deployed; the bot is not live.** Owner budget rule: Supabase Free and Render Free only, with no paid plan, add-on or uptime ping. Delivers ([FREE-TIER-DEPLOYMENT.md](FREE-TIER-DEPLOYMENT.md)):
+Follow-up to PR #27; merged to `main` and deployed on Render Free and Supabase Free. The owner confirmed the bot working through Telegram on 8 December 2026. Owner budget rule: Supabase Free and Render Free only, with no paid plan, add-on or uptime ping. Delivers ([FREE-TIER-DEPLOYMENT.md](FREE-TIER-DEPLOYMENT.md)):
 
 - migration 014: hashed webhook-secret intake with a 15-minute rotation grace, `request_wake` (pg_net, debounced), `due_work`, the `wake_if_work_due` backstop, `retention_prune`, and a single `service_role`-only Data API function;
 - Supabase Edge Function `telegram-webhook` (store before acknowledge, 503 on failure so Telegram retries) and `deploy/supabase/platform.sql` (pg_net, pg_cron: backstop every minute, hourly retention, cron-history cleanup);

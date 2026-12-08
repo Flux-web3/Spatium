@@ -176,7 +176,25 @@ export async function runOperator(argv: readonly string[], deps: OperatorDeps): 
           out({ bootstrapped: false, reason: r.reason, hint });
           return 3;
         }
-        out({ bootstrapped: true, userId: r.userId, telegramUserId: id, role: "owner", next: "open the Mini App from the bot; the Admin screen needs a sign-in less than 5 minutes old for changes" });
+        out({ bootstrapped: true, userId: r.userId, telegramUserId: id, role: "owner", next: "sign in to the admin website (/admin) with Telegram, or link GitHub with the link-github command" });
+        return 0;
+      }
+      case "link-github": {
+        // Bootstrap for the admin website: links a GitHub account to a staff user found by Telegram id, so that
+        // user can sign in with GitHub. In the workflow the GitHub id is the dispatching user's own (github.actor_id).
+        const op = needOperator();
+        const id = telegramIdOf("--telegram-id");
+        const ghId = option(argv, "--github-id") ?? "";
+        const ghLogin = option(argv, "--github-login") ?? "";
+        if (!/^[1-9]\d{0,19}$/u.test(ghId) || !/^[A-Za-z0-9-]{1,39}$/u.test(ghLogin)) throw new OperatorError(2, "usage: link-github --telegram-id <id> --github-id <numeric id> --github-login <login> --reason \"<text>\"");
+        reasonOf();
+        const u = await service.store.lookupByTelegram(id);
+        if (u === null) { out({ linked: false, reason: "unknown_telegram_id" }); return 3; }
+        const roles = Array.isArray(u["roles"]) ? (u["roles"] as string[]) : [];
+        if (!roles.some(r => r === "support" || r === "admin" || r === "owner")) { out({ linked: false, reason: "not_staff", hint: "only staff (support, admin, owner) can sign in to the admin website" }); return 3; }
+        const r = await service.admin.linkIdentity({ provider: "github", subject: ghId, login: ghLogin, userId: String(u["userId"]), actorKind: "operator_cli", actor: op, requestId: null, nowMs: now() });
+        if (!r.ok) { out({ linked: false, reason: r.reason }); return 3; }
+        out({ linked: true, userId: u["userId"], github: ghLogin, next: "sign in at /admin with GitHub" });
         return 0;
       }
       case "role": {
@@ -205,7 +223,7 @@ export async function runOperator(argv: readonly string[], deps: OperatorDeps): 
       case "fanout": out(await service.fanOut()); return 0;
       case "telegram": return await telegram();
       default:
-        deps.err("commands: flags | flag | user | erase-user | bootstrap-owner | role | refund | delivery | queue | sweep | fanout | telegram status|preflight|webhook-set|webhook-remove\n");
+        deps.err("commands: flags | flag | user | erase-user | bootstrap-owner | link-github | role | refund | delivery | queue | sweep | fanout | telegram status|preflight|webhook-set|webhook-remove\n");
         return 2;
     }
   } catch (e) {

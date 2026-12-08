@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 import { ApiClient } from "../../apps/miniapp/build/api.js";
-import { runScreen, stateView } from "../../apps/miniapp/build/app.js";
+import { failureMessage, runScreen, stateView } from "../../apps/miniapp/build/app.js";
 import { SCREEN_ROUTES, parseRoute, routeForStartParam, routePath } from "../../apps/miniapp/build/router.js";
 import { SCREENS } from "../../apps/miniapp/build/screens.js";
 import { fatal, shell } from "../../apps/miniapp/build/shell.js";
@@ -21,10 +21,10 @@ const routeFor = id => {
   const p = SCREEN_ROUTES[id].replace(":publicId", SAMPLE_PARAMS.signal_detail.publicId);
   return parseRoute("#" + p);
 };
-const STAFF = ME({ roles: ["user", "admin"] });
 
-test("[M01] the 12 contract screens are implemented with the contract's routes and states", () => {
-  assert.equal(contract.screens.length, 12);
+test("[M01] the 11 contract screens are implemented with the contract's routes and states (the admin panel is a separate website since Stage 12)", () => {
+  assert.equal(contract.screens.length, 11);
+  assert.equal(SCREENS.admin, undefined);
   for (const s of contract.screens) {
     assert.ok(SCREENS[s.id] !== undefined, "screen " + s.id);
     assert.equal(SCREEN_ROUTES[s.id], s.route, s.id + " route");
@@ -44,7 +44,8 @@ test("[M02] routing: Telegram launch parameters after '?' are ignored; invalid i
   assert.equal(parseRoute("#/signals/sg_XYZ").screen, "home");
   assert.equal(parseRoute("#/reports/month/2027-01").params.label, "2027-01");
   assert.equal(parseRoute("#/reports/bogus").screen, "home");
-  assert.equal(parseRoute("#/admin/users/usr_" + "0".repeat(24)).params.userId, "usr_" + "0".repeat(24));
+  assert.equal(parseRoute("#/admin").screen, "home", "the Mini App has no admin screen");
+  assert.equal(parseRoute("#/admin/users/usr_" + "0".repeat(24)).screen, "home");
   assert.equal(parseRoute("#/javascript:alert(1)").screen, "home");
   assert.equal(routeForStartParam("signals"), "/signals");
   assert.equal(routeForStartParam("plan"), "/account");
@@ -92,19 +93,19 @@ test("[M04] API client: token in memory only, Bearer auth, failures classified; 
   assert.equal(api.signedIn, false, "a 401 ends the in-memory session");
   // step_up_required keeps the session
   const g = fakeFetch(routes());
-  const api2 = new ApiClient(async (url, init) => (url.endsWith("/admin/users/usr_x/suspend") ? { status: 401, headers: { get: () => null }, text: async () => "{\"error\":\"step_up_required\"}" } : g.fetchImpl(url, init)));
+  const api2 = new ApiClient(async (url, init) => (url.endsWith("/watchlists") ? { status: 401, headers: { get: () => null }, text: async () => "{\"error\":\"step_up_required\"}" } : g.fetchImpl(url, init)));
   await api2.createSession("raw");
-  assert.equal((await api2.send("POST", "/admin/users/usr_x/suspend", { reason: "abc" })).failure.code, "step_up_required");
+  assert.equal((await api2.send("POST", "/watchlists", { name: "abc", instruments: [] })).failure.code, "step_up_required");
   assert.equal(api2.signedIn, true);
 });
 
-/** AC-UI-04: every screen renders all five states (0 of 12 missing). */
-test("[M05] AC-UI-04: each of the 12 screens renders loading, ready, empty, error and offline", async () => {
+/** AC-UI-04: every screen renders all five states (0 of 11 missing). */
+test("[M05] AC-UI-04: each of the 11 screens renders loading, ready, empty, error and offline", async () => {
   const covered = new Map();
   for (const s of contract.screens) {
     const def = SCREENS[s.id];
     const route = routeFor(s.id);
-    const me = s.id === "admin" ? STAFF : ME();
+    const me = ME();
     const states = new Set();
     // loading / offline / error are produced by the runtime for every screen
     const { ctx } = await makeCtx({ me });
@@ -141,7 +142,7 @@ test("[M05] AC-UI-04: each of the 12 screens renders loading, ready, empty, erro
   }
   const missing = [...covered.entries()].filter(([, st]) => st.length !== 5);
   assert.deepEqual(missing, [], "screens missing a state");
-  assert.equal(covered.size, 12);
+  assert.equal(covered.size, 11);
 });
 
 test("[M06] every data screen shows the SHADOW / SIMULATED label in its ready state; signal detail carries the not-advice line", async () => {
@@ -198,11 +199,22 @@ test("[M07] AC-COM-05 / recurring disabled: the disclosure is shown and confirme
   findAll(v, n => n.props.id === "pay-confirm")[0].props.onclick();
   await c.events.acts[0].fn();
   assert.deepEqual(c.calls.at(-1).body, { planId: "monthly", offer: "first_month" });
-  // Payments switched off: no buy buttons at all
-  const d = await makeCtx({ table: { ...routes(), "GET /access": ACCESS({ paymentsEnabled: false }) } });
+  // Payments locked (Stage 12): no plan, price, trial, payment history or payment wording at all, and the plans
+  // endpoint is not even requested.
+  const d = await makeCtx({ table: { ...routes(), "GET /access": ACCESS({ paymentsEnabled: false, orders: [{ planId: "quarterly", amountStars: 7500, state: "paid" }] }) } });
   v = stateView(SCREENS.profile_access, await runScreen(SCREENS.profile_access, d.ctx, route, () => true), d.ctx, route);
-  assert.equal(findAll(v, n => n.props["data-plan"] !== undefined || n.props.id === "trial-start").length, 0);
-  assert.match(textOf(v), /Purchases are not available/u);
+  assert.equal(findAll(v, n => n.props["data-plan"] !== undefined || n.props.id === "trial-start" || n.props.id === "offer-review").length, 0);
+  assert.ok(!/Stars|Trial|trial|plan|Payment|purchase|Purchase|subscription|paysupport/u.test(textOf(v)), textOf(v));
+  assert.ok(!d.calls.some(c => c.key === "GET /access/plans"));
+  // Coupons on: a redeem form posting exactly { code }; the success message names the days.
+  const e = await makeCtx({ table: { ...routes(), "GET /access": ACCESS({ paymentsEnabled: false, couponsEnabled: true }), "POST /access/coupons": { proDays: 30, endsAt: "2027-03-01T12:00:00.000Z", access: {} } } });
+  v = stateView(SCREENS.profile_access, await runScreen(SCREENS.profile_access, e.ctx, route, () => true), e.ctx, route);
+  const redeem = findAll(v, n => n.tag === "form" && n.props["aria-labelledby"] === "redeem-title")[0];
+  assert.ok(redeem !== undefined, "redeem form shown");
+  const codeInput = { value: "  spx-ab12-cd34 " };
+  redeem.props.onsubmit({ preventDefault() {}, target: { elements: { namedItem: n => (n === "coupon-code" ? codeInput : null) } } });
+  await e.events.acts[0].fn();
+  assert.deepEqual(e.calls.at(-1).body, { code: "spx-ab12-cd34" });
 });
 
 test("[M08] trial: start and the mutually exclusive no-trial route are offered only to eligible users, the waiver needs confirmation", async () => {
@@ -223,29 +235,28 @@ test("[M08] trial: start and the mutually exclusive no-trial route are offered o
   }
 });
 
-test("[M09] role and entitlement presentation: admin is refused without a request for non-staff; Pro-only sections render locked, not broken", async () => {
-  const a = await makeCtx({ me: ME() });
-  const st = await runScreen(SCREENS.admin, a.ctx, routeFor("admin"), () => true);
-  assert.equal(st.status, "error");
-  assert.equal(st.failure.code, "forbidden_role");
-  assert.equal(a.calls.length, 1, "no admin endpoint was called");
+test("[M09] entitlement presentation: Pro-only sections render locked, not broken; unpublished content says so", async () => {
   // Free user: breakdown 403 → locked section inside a ready performance screen
   const b = await makeCtx({ fail: { "GET /performance/breakdown": 403 } });
   const p = await runScreen(SCREENS.performance, b.ctx, routeFor("performance"), () => true);
   assert.equal(p.status, "ready");
   assert.match(textOf(stateView(SCREENS.performance, p, b.ctx, routeFor("performance"))), /Breakdowns are part of SPATIUM Pro/u);
-  // A whole Pro screen refused → locked error with a link to plans
+  // A whole Pro screen refused → locked error with a link to the account screen
   const c = await makeCtx({ fail: { "GET /reports": 403 } });
   const r = await runScreen(SCREENS.reports, c.ctx, routeFor("reports"), () => true);
   const v = stateView(SCREENS.reports, r, c.ctx, routeFor("reports"));
   assert.equal(v.props["data-state"], "error");
   assert.ok(findAll(v, n => n.tag === "a" && n.props.href === "#/account").length === 1);
-  // Support role sees admin read-only (no mutation forms)
-  const d = await makeCtx({ me: ME({ roles: ["support"] }), table: { ...routes(), ["GET /admin/users/usr_" + "2".repeat(24)]: routes()["GET /admin/users"].items[0] } });
-  const ur = parseRoute("#/admin/users/usr_" + "2".repeat(24));
-  const uv = stateView(SCREENS.admin, await runScreen(SCREENS.admin, d.ctx, ur, () => true), d.ctx, ur);
-  assert.match(textOf(uv), /read-only/u);
-  assert.equal(findAll(uv, n => n.tag === "form").length, 0);
+  assert.ok(!/See plans/u.test(textOf(v)));
+  // Publication switched off → "Nothing published yet", not an error about features
+  assert.equal(failureMessage({ kind: "forbidden", code: "feature_disabled", detail: "flag_disabled:signals.publication.enabled" }).title, "Nothing published yet");
+  assert.equal(failureMessage({ kind: "forbidden", code: "feature_disabled", detail: "flag_disabled:watchlists.enabled" }).title, "Not available yet");
+  // A refused coupon code says why, in the bot's words; an unknown reason stays generic.
+  const refused = d => failureMessage({ kind: "error", status: 422, code: "coupon_refused", requestId: null, detail: d });
+  assert.equal(refused("coupon_disabled").title, "Code not accepted");
+  assert.match(refused("coupon_disabled").body, /paused/u);
+  assert.match(refused("already_redeemed").body, /already used/u);
+  assert.match(refused("something_new").body, /cannot be used/u);
 });
 
 test("[M10] watchlist and settings forms send exactly the server's schemas", async () => {

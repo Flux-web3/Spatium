@@ -84,6 +84,9 @@ docker cp test/postgres/smoke_013.sql "${CONTAINER_NAME}:/tmp/smoke_013.sql"
 docker cp db/migrations/014_spatium_free_tier.up.sql "${CONTAINER_NAME}:/tmp/014_spatium_free_tier.up.sql"
 docker cp db/migrations/014_spatium_free_tier.down.sql "${CONTAINER_NAME}:/tmp/014_spatium_free_tier.down.sql"
 docker cp test/postgres/smoke_014.sql "${CONTAINER_NAME}:/tmp/smoke_014.sql"
+docker cp db/migrations/015_spatium_admin_web.up.sql "${CONTAINER_NAME}:/tmp/015_spatium_admin_web.up.sql"
+docker cp db/migrations/015_spatium_admin_web.down.sql "${CONTAINER_NAME}:/tmp/015_spatium_admin_web.down.sql"
+docker cp test/postgres/smoke_015.sql "${CONTAINER_NAME}:/tmp/smoke_015.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
 
@@ -133,6 +136,11 @@ run_psql "migration 014 up over existing data" "/tmp/014_spatium_free_tier.up.sq
 run_psql "migration 014 intake and settings enforcement smoke" "/tmp/smoke_014.sql"
 run_psql "migration 014 down (with data)" "/tmp/014_spatium_free_tier.down.sql"
 run_psql "migration 014 re-apply" "/tmp/014_spatium_free_tier.up.sql"
+run_psql "migration 015 up over existing data" "/tmp/015_spatium_admin_web.up.sql"
+run_psql "migration 015 admin website and coupon enforcement smoke" "/tmp/smoke_015.sql"
+run_psql "migration 015 down (with data)" "/tmp/015_spatium_admin_web.down.sql"
+run_psql "migration 015 re-apply" "/tmp/015_spatium_admin_web.up.sql"
+run_psql "migration 015 down (final)" "/tmp/015_spatium_admin_web.down.sql"
 run_psql "migration 014 down (final)" "/tmp/014_spatium_free_tier.down.sql"
 run_psql "migration 013 down (final)" "/tmp/013_spatium_product.down.sql"
 run_psql "migration 012 down (final)" "/tmp/012_vie_feature_store.down.sql"
@@ -165,4 +173,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, 004 up, 005 up over data, 005 fixtures, 006 up over data, 006 fixtures, 006 down/up, 007 up over data, 007 fixtures, 007 down/up, 008 seed, 008 up over data, 008 enforcement fixtures, 008 down/up, 009 legacy seed, 009 up over data, 009 fixtures, 009 down/up, 010 up, 010 fixtures, 010 down/up, 011 up over aggregates, 011 fixtures, 011 down/up, 012 up, 012 fixtures, 012 down/up, 013 up, 013 fixtures, 013 down/up, 014 up, 014 fixtures, 014 down/up/down, 013 down, 012 down, 011 down, 010 down, 009 down, 008 down, 007 down, 006 down, 005 down/up/down, 004 down/up/down, 003 down/up/down, 002 down, 001 down."
+echo "PostgreSQL migration smoke test passed: 001 up, 002 up, fixtures, 003 up over data, 003 fixtures, 004 up, 005 up over data, 005 fixtures, 006 up over data, 006 fixtures, 006 down/up, 007 up over data, 007 fixtures, 007 down/up, 008 seed, 008 up over data, 008 enforcement fixtures, 008 down/up, 009 legacy seed, 009 up over data, 009 fixtures, 009 down/up, 010 up, 010 fixtures, 010 down/up, 011 up over aggregates, 011 fixtures, 011 down/up, 012 up, 012 fixtures, 012 down/up, 013 up, 013 fixtures, 013 down/up, 014 up, 014 fixtures, 015 up over data, 015 fixtures, 015 down/up/down, 014 down/up/down, 013 down, 012 down, 011 down, 010 down, 009 down, 008 down, 007 down, 006 down, 005 down/up/down, 004 down/up/down, 003 down/up/down, 002 down, 001 down."

@@ -1,4 +1,4 @@
-/** Watchlists, settings and the profile/access (plans, trial, Stars purchase) screens. */
+/** Watchlists, settings and the profile/access screens (plans, trial and Stars purchases appear only once payments are released). */
 import { must, type Result } from "./api.js";
 import { emptyNote, type Ctx, type Me, type ScreenDef } from "./app.js";
 import { arr, dateOnly, dateTime, num, obj, productLabel, stars, str, venueLabel } from "./format.js";
@@ -109,77 +109,115 @@ export const settings: ScreenDef<R> = {
 };
 
 // ---------------------------------------------------------------------------
-// Profile and access (/account): tier, trial, plans, one-time Stars purchases
+// Profile and access (/account): tier, access history, coupon codes and — only once payments are released —
+// trial, plans and one-time Stars purchases. While payments are locked no price, plan, trial or payment
+// wording is shown at all.
 // ---------------------------------------------------------------------------
-interface AccountData { readonly me: Me | null; readonly access: R; readonly plans: Result<R> }
+interface AccountData { readonly me: Me | null; readonly access: R; readonly plans: Result<R> | null }
+const paymentsOpen = (a: R): boolean => a["paymentsEnabled"] === true && a["commercialEnabled"] === true;
 export const profileAccess: ScreenDef<AccountData> = {
   id: "profile_access",
   title: "Account",
   async load(ctx) {
-    const [access, plans] = await Promise.all([ctx.api.get<R>("/access"), ctx.api.get<R>("/access/plans")]);
-    return { me: ctx.me, access: must(access), plans };
+    const access = must(await ctx.api.get<R>("/access"));
+    return { me: ctx.me, access, plans: paymentsOpen(access) ? await ctx.api.get<R>("/access/plans") : null };
   },
   isEmpty: () => false,
   empty: () => h("div", null),
   view(d, ctx) {
     const a = d.access;
-    const trial = obj(a["trial"]);
-    const offer = a["offer"] === null ? null : obj(a["offer"]);
-    const plans = d.plans.ok ? arr(d.plans.data["plans"]) : [];
-    const confirm = ctx.local["confirm"] ?? null;
+    const canBuy = paymentsOpen(a) && d.plans !== null;
     const kv = (k: string, v: string): VNode => h("div", { class: "kv" }, h("dt", null, k), h("dd", null, v));
-    const canBuy = a["paymentsEnabled"] === true && a["commercialEnabled"] === true;
+    const pro = str(a["tier"]) === "pro";
     return h("div", { class: "stack" },
       h("div", { class: "card profile" },
         h("div", { class: "profile-head" },
           h("span", { class: "profile-avatar", "aria-hidden": "true" }, (d.me?.displayName ?? "S").trim().charAt(0).toUpperCase() || "S"),
-          h("div", { class: "profile-name" }, h("h2", null, d.me?.displayName ?? "Your account"), h("span", { class: str(a["tier"]) === "pro" ? "tier pro" : "tier" }, str(a["tier"]) === "pro" ? "PRO" : "FREE"))),
+          h("div", { class: "profile-name" }, h("h2", null, d.me?.displayName ?? "Your account"), h("span", { class: pro ? "tier pro" : "tier" }, pro ? "PRO" : "FREE"))),
         h("dl", { class: "kvs" },
-          kv("Plan", str(a["tier"]) === "pro" ? "Pro" : "Free"),
-          kv("Pro until", a["proUntil"] === null ? (str(a["tier"]) === "pro" ? "No end date" : "—") : dateTime(a["proUntil"], ctx.local["tz"] ?? "UTC")),
-          kv("Trial", trialText(trial)),
+          kv("Access", pro ? "Pro" : "Free"),
+          kv("Pro until", a["proUntil"] === null ? (pro ? "No end date" : "—") : dateTime(a["proUntil"], ctx.local["tz"] ?? "UTC")),
+          canBuy ? kv("Trial", trialText(obj(a["trial"]))) : null,
           kv("Roles", (d.me?.roles ?? []).join(", ") || "user"))),
-      h("p", { class: "fine", id: "recurring-note" }, str(obj(a["recurringSubscriptions"])["note"]) || ""),
-      !canBuy ? h("p", { class: "callout" }, icon("lock", "icon sm"), h("span", null, "Purchases are not available right now.")) : null,
-      // Trial (14 days) — only when not started and the user has not chosen the no-trial route.
-      canBuy && str(trial["state"]) === "eligible" && a["route"] === null ? h("div", { class: "card promo" },
-        h("span", { class: "promo-badge" }, icon("gift", "icon xs"), "14-day trial"),
-        h("h2", null, "Try Pro free for 14 days"),
-        h("p", null, "No payment is taken. When the trial ends you return to the free plan unless you buy. After the trial you can buy your first month at 25% off (2,250 Stars) once."),
-        h("div", { class: "pager col" },
-          h("button", { class: "btn primary", type: "button", id: "trial-start", disabled: ctx.busy, onclick: () => ctx.act("Your 14-day trial has started.", () => ctx.api.send("POST", "/access/trial", {}), () => ctx.reload()) }, "Start free trial"),
-          h("button", { class: "btn", type: "button", id: "trial-waive", disabled: ctx.busy, onclick: () => ctx.setLocal({ confirm: "waive" }) }, "Skip trial — 50% off first month"))) : null,
-      confirm === "waive" ? h("div", { class: "card confirm", role: "dialog", "aria-labelledby": "waive-title" },
-        h("h2", { id: "waive-title" }, "Skip the free trial?"),
-        h("p", null, "You give up the 14-day trial for good. In return you can buy your first month of Pro once for 1,500 Stars (50% off). The two offers cannot be combined."),
-        h("div", { class: "pager" },
-          h("button", { class: "btn primary", type: "button", id: "waive-confirm", disabled: ctx.busy, onclick: () => ctx.act("Trial skipped. Your 50% first-month offer is ready.", () => ctx.api.send("POST", "/access/trial/waive", {}), () => ctx.setLocal({ confirm: null }, true)) }, "Skip trial"),
-          h("button", { class: "btn", type: "button", onclick: () => ctx.setLocal({ confirm: null }) }, "Cancel"))) : null,
-      canBuy && offer !== null && offer["available"] === true ? purchaseCard(ctx, "first_month", "Introductory first month", num(offer["priceStars"]), str(offer["disclosure"]), str(offer["continuation"]), confirm) : null,
-      h("section", { class: "plans", "aria-labelledby": "plans-title" },
-        h("div", { class: "section-head" }, h("h2", { id: "plans-title" }, "SPATIUM Pro plans")),
-        !d.plans.ok ? h("p", { class: "muted" }, "Plans are unavailable right now.")
-          : h("ul", { class: "plan-list" }, plans.map(p => {
-            const live = p["available"] === true && canBuy;
-            return h("li", { class: live ? "plan" : "plan off" },
-              h("div", { class: "plan-main" },
-                h("span", { class: "plan-name" }, str(p["label"])),
-                h("span", { class: "plan-price" }, icon("star", "icon star"), stars(p["priceStars"])),
-                h("span", { class: "plan-terms muted" }, String(num(p["billingMonths"]) ?? 1) + " month" + (num(p["billingMonths"]) === 1 ? "" : "s") + " · " + (p["delivery"] === "recurring_subscription" ? "monthly subscription — not offered at this time" : "one-time, does not renew"))),
-              h("div", { class: "plan-side" }, live
-                ? h("button", { class: "btn small primary", type: "button", "data-plan": str(p["planId"]), onclick: () => ctx.setLocal({ confirm: "plan:" + str(p["planId"]) }) }, "Buy")
-                : h("span", { class: "chip" }, planReason(p))));
-          }))),
-      ...plans.filter(p => confirm === "plan:" + str(p["planId"])).map(p => purchaseCard(ctx, str(p["planId"]), str(p["label"]), num(p["priceStars"]),
-        "One-time payment of " + stars(p["priceStars"]) + " for " + String(num(p["billingMonths"]) ?? 1) + " months of SPATIUM Pro. It does not renew automatically; access ends at the end of the period unless you buy again.", "", "plan:" + str(p["planId"]))),
+      a["couponsEnabled"] === true ? redeemForm(ctx) : null,
+      canBuy ? commerce(d, ctx) : null,
       arr(a["grants"]).length === 0 ? null : h("div", { class: "card" }, h("h2", null, "Access history"),
-        h("ul", { class: "list" }, arr(a["grants"]).map(g => h("li", { class: "row" }, h("span", { class: "row-main" }, str(g["source"]).replace(/_/gu, " ") + " · " + str(g["state"])), h("span", { class: "row-side muted" }, dateOnly(g["startsAt"]) + " → " + (g["endsAt"] === null ? "open" : dateOnly(g["endsAt"]))))))),
-      arr(a["orders"]).length === 0 ? null : h("div", { class: "card" }, h("h2", null, "Payments"),
-        h("ul", { class: "list" }, arr(a["orders"]).map(o => h("li", { class: "row" }, h("span", { class: "row-main" }, str(o["planId"]) + " · " + stars(o["amountStars"])), h("span", { class: "row-side muted" }, str(o["state"]).replace(/_/gu, " ")))))),
-      h("p", { class: "fine" }, "Payments are made in Telegram Stars through Telegram. For payment questions use /paysupport in the bot."),
+        h("ul", { class: "list" }, arr(a["grants"]).map(g => h("li", { class: "row" }, h("span", { class: "row-main" }, grantLabel(g) + " · " + str(g["state"])), h("span", { class: "row-side muted" }, dateOnly(g["startsAt"]) + " → " + (g["endsAt"] === null ? "open" : dateOnly(g["endsAt"]))))))),
       h("button", { class: "btn quiet block-btn", type: "button", id: "logout", onclick: () => ctx.act("Signed out.", () => ctx.api.send("DELETE", "/session"), () => { ctx.api.signOutLocally(); ctx.navigate("/welcome"); }) }, "Sign out of this Mini App"));
   }
 };
+
+function grantLabel(g: R): string {
+  const s = str(g["source"]);
+  if (s === "promotional_grant") return "Promotional access";
+  if (s === "trial") return "Trial";
+  return s.replace(/_/gu, " ");
+}
+
+/** Coupon codes give Pro for a fixed number of days; no payment is involved. */
+function redeemForm(ctx: Ctx): VNode {
+  const submit = (e: Event): void => {
+    e.preventDefault();
+    const input = (e.target as HTMLFormElement).elements.namedItem("coupon-code") as HTMLInputElement;
+    const code = input.value.trim();
+    ctx.act<R>("", () => ctx.api.send("POST", "/access/coupons", { code }), r => {
+      input.value = "";
+      ctx.setLocal({ redeemed: "Code accepted: Pro for " + String(num(r["proDays"]) ?? 0) + " days." }, true);
+    });
+  };
+  const done = ctx.local["redeemed"] ?? null;
+  return h("form", { class: "card form", onsubmit: submit, "aria-labelledby": "redeem-title" },
+    h("h2", { id: "redeem-title" }, icon("gift", "icon sm"), "Redeem a code"),
+    done === null ? null : h("p", { class: "callout ok", role: "status" }, done),
+    h("label", { class: "field", for: "coupon-code" }, h("span", null, "Code"),
+      h("input", { id: "coupon-code", name: "coupon-code", required: true, minlength: "4", maxlength: "40", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", pattern: "[A-Za-z0-9 _\\-]+" })),
+    h("button", { class: "btn primary", type: "submit", id: "redeem-submit", disabled: ctx.busy }, "Redeem"));
+}
+
+/** Trial, offers, plans and payments — rendered only when payments are released. */
+function commerce(d: AccountData, ctx: Ctx): VNode {
+  const a = d.access;
+  const trial = obj(a["trial"]);
+  const offer = a["offer"] === null ? null : obj(a["offer"]);
+  const plansRes = d.plans;
+  const plans = plansRes !== null && plansRes.ok ? arr(plansRes.data["plans"]) : [];
+  const confirm = ctx.local["confirm"] ?? null;
+  return h("div", { class: "stack" },
+    h("p", { class: "fine", id: "recurring-note" }, str(obj(a["recurringSubscriptions"])["note"]) || ""),
+    str(trial["state"]) === "eligible" && a["route"] === null ? h("div", { class: "card promo" },
+      h("span", { class: "promo-badge" }, icon("gift", "icon xs"), "14-day trial"),
+      h("h2", null, "Try Pro free for 14 days"),
+      h("p", null, "No payment is taken. When the trial ends you return to the free plan unless you buy. After the trial you can buy your first month at 25% off (2,250 Stars) once."),
+      h("div", { class: "pager col" },
+        h("button", { class: "btn primary", type: "button", id: "trial-start", disabled: ctx.busy, onclick: () => ctx.act("Your 14-day trial has started.", () => ctx.api.send("POST", "/access/trial", {}), () => ctx.reload()) }, "Start free trial"),
+        h("button", { class: "btn", type: "button", id: "trial-waive", disabled: ctx.busy, onclick: () => ctx.setLocal({ confirm: "waive" }) }, "Skip trial — 50% off first month"))) : null,
+    confirm === "waive" ? h("div", { class: "card confirm", role: "dialog", "aria-labelledby": "waive-title" },
+      h("h2", { id: "waive-title" }, "Skip the free trial?"),
+      h("p", null, "You give up the 14-day trial for good. In return you can buy your first month of Pro once for 1,500 Stars (50% off). The two offers cannot be combined."),
+      h("div", { class: "pager" },
+        h("button", { class: "btn primary", type: "button", id: "waive-confirm", disabled: ctx.busy, onclick: () => ctx.act("Trial skipped. Your 50% first-month offer is ready.", () => ctx.api.send("POST", "/access/trial/waive", {}), () => ctx.setLocal({ confirm: null }, true)) }, "Skip trial"),
+        h("button", { class: "btn", type: "button", onclick: () => ctx.setLocal({ confirm: null }) }, "Cancel"))) : null,
+    offer !== null && offer["available"] === true ? purchaseCard(ctx, "first_month", "Introductory first month", num(offer["priceStars"]), str(offer["disclosure"]), str(offer["continuation"]), confirm) : null,
+    h("section", { class: "plans", "aria-labelledby": "plans-title" },
+      h("div", { class: "section-head" }, h("h2", { id: "plans-title" }, "SPATIUM Pro plans")),
+      plansRes === null || !plansRes.ok ? h("p", { class: "muted" }, "Plans are unavailable right now.")
+        : h("ul", { class: "plan-list" }, plans.map(p => {
+          const live = p["available"] === true;
+          return h("li", { class: live ? "plan" : "plan off" },
+            h("div", { class: "plan-main" },
+              h("span", { class: "plan-name" }, str(p["label"])),
+              h("span", { class: "plan-price" }, icon("star", "icon star"), stars(p["priceStars"])),
+              h("span", { class: "plan-terms muted" }, String(num(p["billingMonths"]) ?? 1) + " month" + (num(p["billingMonths"]) === 1 ? "" : "s") + " · " + (p["delivery"] === "recurring_subscription" ? "monthly subscription — not offered at this time" : "one-time, does not renew"))),
+            h("div", { class: "plan-side" }, live
+              ? h("button", { class: "btn small primary", type: "button", "data-plan": str(p["planId"]), onclick: () => ctx.setLocal({ confirm: "plan:" + str(p["planId"]) }) }, "Buy")
+              : h("span", { class: "chip" }, planReason(p))));
+        }))),
+    ...plans.filter(p => confirm === "plan:" + str(p["planId"])).map(p => purchaseCard(ctx, str(p["planId"]), str(p["label"]), num(p["priceStars"]),
+      "One-time payment of " + stars(p["priceStars"]) + " for " + String(num(p["billingMonths"]) ?? 1) + " months of SPATIUM Pro. It does not renew automatically; access ends at the end of the period unless you buy again.", "", "plan:" + str(p["planId"]))),
+    arr(a["orders"]).length === 0 ? null : h("div", { class: "card" }, h("h2", null, "Payments"),
+      h("ul", { class: "list" }, arr(a["orders"]).map(o => h("li", { class: "row" }, h("span", { class: "row-main" }, str(o["planId"]) + " · " + stars(o["amountStars"])), h("span", { class: "row-side muted" }, str(o["state"]).replace(/_/gu, " ")))))),
+    h("p", { class: "fine" }, "Payments are made in Telegram Stars through Telegram. For payment questions use /paysupport in the bot."));
+}
 
 function trialText(t: R): string {
   const s = str(t["state"]);
