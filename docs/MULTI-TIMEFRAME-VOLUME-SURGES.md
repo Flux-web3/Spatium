@@ -5,12 +5,12 @@
 | Profile | Current completed window | Historical comparison | Default |
 |---|---:|---|---:|
 | Fast | 5 minutes | Rolling 5-minute bars over 2–12 hours | 6 hours |
-| Intraday | 30 minutes | Same UTC 30-minute slot over 3 days | 3 days |
+| Intraday | 30 minutes | Same UTC 30-minute slot over 1–3 days | 3 days |
 | Hourly | 1 hour | Same UTC hour over 1–3 days | 3 days |
-| Four-hour | 4 hours | Same UTC four-hour slot over 1–2 weeks | 14 days |
-| Daily | 1 day | Previous 7–28 completed daily candles (1–4 weeks) | 28 days |
+| Four-hour | 4 hours | Same UTC four-hour slot over 4 days–2 weeks | 14 days |
+| Daily | 1 day | Previous 7–90 completed daily candles (1 week–3 months) | 90 days |
 
-The daily profile's supported range is 7–28 completed daily candles (one to four weeks). The 1-hour profile defaults to three days but can be reduced to one day. The 4-hour profile defaults to 14 days but can be reduced to seven days. The 30-minute profile uses exactly three days. The 5-minute profile accepts 120–720 minutes in five-minute increments.
+The daily profile supports 7–90 completed daily candles (one week to three months), defaulting to 90 days. The 1-hour and 30-minute profiles each support 1–3 days and default to three days. The 4-hour profile supports 4–14 days and defaults to 14 days. The 5-minute profile accepts 120–720 minutes in five-minute increments.
 
 ## Detection and integrity rules
 
@@ -26,6 +26,6 @@ The daily profile's supported range is 7–28 completed daily candles (one to fo
 
 ## Implementation notes
 
-Migration 018 adds the 4h profile, changes the 1h profile to a 1–3 day baseline, preserves the 1h evaluation cursor, expands the database's allowed window/baseline combinations, and increases 5m working-set retention from 9 to 16 days. The admin page exposes the new 4h profile and correct lookback ranges. Migration 018 smoke tests assert all five profiles and reject invalid bounds.
+Migration 018 adds the 4h profile, applies the 30m/1h/4h/daily lookback ranges, preserves the 1h evaluation cursor, expands the database's allowed window/baseline combinations, and increases 5m working-set retention from 9 to 16 days. The admin page exposes editable lookbacks and allows owners to add further 5-minute-aligned intraday slots (for example 15m, 2h or 12h) with their own 1–90 day baselines. Custom slots are created through an audited database function. Migration 018 smoke tests assert all five defaults, the 90-day daily baseline, custom-slot creation and invalid-bound rejection.
 
 A profile is not considered production-verified merely because its row exists. Verify live closed-candle coverage, at least one real detection per profile (or an explicitly documented wait for a qualifying market condition), alert queue creation, fan-out, Telegram delivery, and observed latency before marking it operational.
