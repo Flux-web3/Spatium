@@ -36,6 +36,15 @@ BEGIN
   END;
 
   BEGIN
+    UPDATE vie_app.notification_preferences
+       SET alerts=jsonb_set(alerts,'{volumeTargets}',
+         (alerts->'volumeTargets') || '[{"windowMinutes":5,"enabled":true}]'::jsonb)
+     WHERE user_id='usr_000000000000000000000023';
+    RAISE EXCEPTION 'sub-30m user preference was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
     UPDATE vie.scan_surge_rules SET enabled=true WHERE window_minutes < 30;
     RAISE EXCEPTION 'sub-30m scanner alert profile was re-enabled';
   EXCEPTION WHEN check_violation THEN NULL;
