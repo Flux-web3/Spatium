@@ -25,7 +25,7 @@ const WEBHOOK_SECRET = "fixture-webhook-secret-not-real-0123456789";
 const LABEL = "SHADOW / SIMULATED — FIXTURE, NOT EVIDENCE";
 const contract = loadProductContract();
 const db = new Database({ connectionString: url, sslMode: "disable", maxConnections: 8 });
-const CONFIG = Object.freeze({ environment: "test", botToken: TOKEN, botUsername: "spatium_fixture_bot", miniAppUrl: "https://miniapp.example.invalid/", freeActiveDelaySeconds: 3600,
+const CONFIG = Object.freeze({ environment: "test", botToken: TOKEN, botUsername: "spatium_fixture_bot", miniAppUrl: "https://miniapp.example.invalid/", freeActiveDelaySeconds: 0,
   publicationRights: true, termsUrl: "https://example.invalid/terms", supportContact: "@support_fixture", paySupportContact: "@paysupport_fixture" });
 const FLAGS = ["product.enabled", "registration.open", "market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled", "telegram.delivery.enabled", "payments.enabled", "commercial.automation.enabled"];
 const PHONE = devices["Pixel 7"] ?? devices["Pixel 5"];
@@ -60,7 +60,7 @@ test.before(async () => {
   await applyMigrations(db, await loadMigrationFiles(path.join(ROOT, "db/migrations")));
   const now = Date.now();
   await new PublicationRepository(db).publish({ mode: "test_demo", asOfMs: now, createdBy: "miniapp-e2e", methodology: { fixture: true, note: "test_demo fixture publication; not evidence" },
-    signals: [signal(1, "active", now - 2 * 3_600_000), signal(2, "qualified", now - 3 * 3_600_000), signal(3, "exited", now - 5 * 3_600_000), signal(4, "stopped", now - 6 * 3_600_000)],
+    signals: [signal(1, "active", now - 10 * 60_000), signal(2, "qualified", now - 20 * 60_000), signal(3, "exited", now - 5 * 3_600_000), signal(4, "stopped", now - 6 * 3_600_000)],
     snapshots: [{ record: snapshot("daily", new Date(now - 86_400_000).toISOString().slice(0, 10), now - 86_400_000), sourceSnapshotId: "fixture" }] });
   store = new PostgresProductStore(db);
   for (const f of FLAGS) await store.setFlag(f, true, "e2e fixture", "test", now);
@@ -158,8 +158,8 @@ test("[E1] first launch: disclaimer consent, dashboard, signal explorer, signal 
   assert.equal(await page.locator(".tabbar").count(), 0, "no navigation before consent");
   await page.click("#consent-accept");
   await screenState(page, "home");
-  assert.equal(await page.textContent("[data-metric=active-count]"), "2", "free tier: the active (2 h) and qualified (3 h) signals are past the 1 h delay");
-  assert.match(await page.textContent("main"), /Free access: active signals appear after a delay/u);
+  assert.equal(await page.textContent("[data-metric=active-count]"), "2", "Free registrants see current active/qualified signals without a delay");
+  assert.doesNotMatch(await page.textContent("main"), /active signals appear after a delay/u);
   await page.click(".tabbar-item:has-text('Signals')");
   await screenState(page, "signals");
   await page.click("#tab-history");
@@ -182,13 +182,15 @@ test("[E1] first launch: disclaimer consent, dashboard, signal explorer, signal 
   await context.close();
 });
 
-test("[E2] free user: Pro features are locked; a 14-day trial unlocks them immediately", async () => {
+test("[E2] free user: analytics breakdowns are already available; a Pro trial does not change feature access", async () => {
   const { page, context, problems } = await openApp(7002, { hash: "#/welcome" });
   await page.click("#consent-accept");
   await screenState(page, "home");
   await page.goto(base + "/#/performance");
   await screenState(page, "performance");
-  assert.match(await page.textContent("main"), /Breakdowns are part of SPATIUM Pro/u);
+  assert.doesNotMatch(await page.textContent("main"), /Breakdowns are part of SPATIUM Pro/u);
+  assert.match(await page.textContent("main"), /Breakdown|Venue|Strategy|Instrument/u);
+  assert.match(await page.textContent("main"), /Breakdown|Venue|Strategy|Instrument/u);
   await shot(page, "05-performance-free");
   await page.click(".tabbar-item:has-text('Account')");
   await screenState(page, "profile_access");
