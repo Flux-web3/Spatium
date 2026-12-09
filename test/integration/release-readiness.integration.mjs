@@ -64,7 +64,8 @@ test("[RI1] a fresh database is evaluated in database mode and fails closed with
   const c = codes(r);
   // Database evidence is read, so "unavailable" blockers are replaced by concrete ones.
   for (const code of ["mapping_evidence_unavailable", "feed_evidence_unavailable", "coverage_evidence_unavailable", "oos_evaluations_unavailable", "backup_evidence_unavailable", "schema_unverified", "benchmark_policy_unverified"]) assert.ok(!c.has(code), code);
-  for (const code of ["operating_territory_not_recorded", "rights_not_approved", "mapping_missing", "no_exchange_derived_aggregates", "feed_report_missing", "vie001_no_approved_registered_policy",
+  assert.ok(!c.has("operating_territory_not_recorded"), "migration 017 records the owner's NG operating territory");
+  for (const code of ["rights_not_approved", "mapping_missing", "no_exchange_derived_aggregates", "feed_report_missing", "vie001_no_approved_registered_policy",
     "vie006_definitions_not_registered", "qualified_history_missing", "oos_evaluation_missing", "no_verified_backup", "no_restore_test", "benchmark_policy_not_approved", "stage9_results_not_accepted"]) assert.ok(c.has(code), code);
   assert.ok(r.evidence.some(x => x.id === "db:schema" && x.source === "database"));
 });
