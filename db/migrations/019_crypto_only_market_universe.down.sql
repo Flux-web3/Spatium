@@ -1,18 +1,21 @@
--- Roll back migration 019. Historical market data and surge events are retained.
+-- Roll back the mutable exclusion registry without reopening non-crypto collection or public alerts.
+-- Historical alerts excluded by migration 019 remain owner-only and retain their audit marker.
 UPDATE vie_app.market_alerts
-   SET audience='public',
-       payload=COALESCE(payload,'{}'::jsonb) - 'assetClassExcluded' - 'exclusionMigration'
+   SET audience='owner',
+       fanned_out_at=COALESCE(fanned_out_at,now())
  WHERE payload ? 'assetClassExcluded';
 
-UPDATE vie.volume_surge_events
-   SET settings=COALESCE(settings,'{}'::jsonb) - 'assetClassExcluded' - 'exclusionMigration'
- WHERE COALESCE(settings,'{}'::jsonb) ? 'assetClassExcluded';
-
+-- Keep a static crypto-only deny-list in the fallback function. A rollback must not restore the
+-- pre-019 ticker-ranking scope leak while the mutable registry table is absent.
 CREATE OR REPLACE FUNCTION vie.scan_excluded_base(p_base TEXT) RETURNS BOOLEAN
 LANGUAGE sql IMMUTABLE AS $$
-  SELECT p_base IN ('USDC', 'FDUSD', 'TUSD', 'BUSD', 'DAI', 'USDP', 'USDE', 'USD1', 'PYUSD', 'EUR', 'EURI', 'AEUR', 'USDS', 'RLUSD',
-                    'USDD', 'GUSD', 'BFUSD', 'USD0', 'XUSD', 'EURC', 'UST', 'SUSD', 'LUSD', 'FRAX', 'GBP', 'TRY', 'BRL')
-      OR p_base ~ '[0-9][LS]$';
+  SELECT upper(btrim(COALESCE(p_base,''))) IN (
+    'USDC','FDUSD','TUSD','BUSD','DAI','USDP','USDE','USD1','PYUSD','EUR','EURI','AEUR','USDS','RLUSD',
+    'USDD','GUSD','BFUSD','USD0','XUSD','EURC','UST','SUSD','LUSD','FRAX','GBP','TRY','BRL',
+    'NVDA','SNDK','SKHYNIX','MU','TSLA','MSTR','SOXL','SOXS','QQQ','KORU',
+    'SPCX','SKHY','NVDAB','SOXLB','SPCXB','COINX','HOODX','XAU','XAG','BZ','CL','XAUT','RWUSD'
+  )
+  OR upper(btrim(COALESCE(p_base,''))) ~ '[0-9][LS]$';
 $$;
 
 CREATE OR REPLACE FUNCTION vie.scan_rank_tickers(p_venue TEXT, p_payload JSONB, p_min_quote_volume NUMERIC)
@@ -27,8 +30,8 @@ LANGUAGE sql IMMUTABLE AS $$
                                        WHEN p_venue = 'bybit' AND jsonb_typeof(p_payload -> 'result' -> 'list') = 'array' THEN p_payload -> 'result' -> 'list'
                                        ELSE '[]'::jsonb END) t
     ) raw
-    CROSS JOIN LATERAL (SELECT CASE WHEN raw.qv_text ~ '^[0-9]+(\.[0-9]+)?$' THEN raw.qv_text::numeric END AS qv,
-                               CASE WHEN raw.lp_text ~ '^[0-9]+(\.[0-9]+)?$' AND raw.lp_text::numeric > 0 THEN raw.lp_text::numeric END AS lp) n
+    CROSS JOIN LATERAL (SELECT CASE WHEN raw.qv_text ~ '^[0-9]+(\\.[0-9]+)?$' THEN raw.qv_text::numeric END AS qv,
+                               CASE WHEN raw.lp_text ~ '^[0-9]+(\\.[0-9]+)?$' AND raw.lp_text::numeric > 0 THEN raw.lp_text::numeric END AS lp) n
    WHERE raw.symbol ~ '^[A-Z0-9]{2,26}USDT$' AND NOT vie.scan_excluded_base(left(raw.symbol, -4))
      AND n.qv IS NOT NULL AND n.lp IS NOT NULL AND n.qv >= p_min_quote_volume;
 $$;
