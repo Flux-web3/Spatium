@@ -580,6 +580,57 @@ export class PostgresProductStore {
     return (r.rowCount ?? 0) > 0;
   }
 
+  /** Claim one slot in the user's UTC-hour volume-alert budget. Caller holds the surrounding transaction. */
+  public async claimUserVolumeBudget(userId: string, limit: number, nowMs: number, q: Queryable): Promise<{ readonly allowed: boolean; readonly noticeNeeded: boolean; readonly hourBucketMs: number }> {
+    const hourBucketMs = Math.floor(nowMs / 3_600_000) * 3_600_000;
+    await q.query(
+      `INSERT INTO vie_app.user_volume_alert_budget (user_id,hour_bucket,sent_count,suppressed_count,created_at,updated_at)
+       VALUES ($1,$2,0,0,$3,$3) ON CONFLICT (user_id,hour_bucket) DO NOTHING`,
+      [userId,d(hourBucketMs),d(nowMs)]);
+    const row = (await q.query<{ sent_count: number; notice_sent_at: Date | null }>(
+      `SELECT sent_count,notice_sent_at FROM vie_app.user_volume_alert_budget
+        WHERE user_id=$1 AND hour_bucket=$2 FOR UPDATE`,[userId,d(hourBucketMs)])).rows[0]!;
+    if (row.sent_count < limit) {
+      await q.query(`UPDATE vie_app.user_volume_alert_budget SET sent_count=sent_count+1,updated_at=$3 WHERE user_id=$1 AND hour_bucket=$2`,
+        [userId,d(hourBucketMs),d(nowMs)]);
+      return { allowed: true, noticeNeeded: false, hourBucketMs };
+    }
+    await q.query(
+      `UPDATE vie_app.user_volume_alert_budget
+          SET suppressed_count=suppressed_count+1,
+              notice_sent_at=COALESCE(notice_sent_at,$3),updated_at=$3
+        WHERE user_id=$1 AND hour_bucket=$2`,[userId,d(hourBucketMs),d(nowMs)]);
+    return { allowed: false, noticeNeeded: row.notice_sent_at === null, hourBucketMs };
+  }
+
+  /** Undo a budget reservation when the per-instrument cooldown rejects the event. */
+  public async releaseUserVolumeBudget(userId: string, hourBucketMs: number, nowMs: number, q: Queryable): Promise<void> {
+    await q.query(`UPDATE vie_app.user_volume_alert_budget SET sent_count=greatest(0,sent_count-1),updated_at=$3 WHERE user_id=$1 AND hour_bucket=$2`,
+      [userId,d(hourBucketMs),d(nowMs)]);
+  }
+
+  /** Claim expired-hour digest rows once; only reachable, consented users are returned. */
+  public async claimExpiredVolumeDigests(nowMs: number, q: Queryable): Promise<readonly { readonly userId: string; readonly chatId: string; readonly hourBucketMs: number; readonly suppressedCount: number }[]> {
+    const currentHour = d(Math.floor(nowMs / 3_600_000) * 3_600_000);
+    const rows = (await q.query<{ user_id: string; chat_id: string; hour_bucket: Date; suppressed_count: number }>(
+      `SELECT b.user_id,t.chat_id::text,b.hour_bucket,b.suppressed_count
+         FROM vie_app.user_volume_alert_budget b
+         JOIN vie_app.users u ON u.user_id=b.user_id
+         JOIN vie_app.telegram_identities t ON t.user_id=b.user_id
+        WHERE b.hour_bucket < $1 AND b.suppressed_count > 0 AND b.digest_sent_at IS NULL
+          AND u.status='active' AND u.consent_version IS NOT NULL AND t.chat_id IS NOT NULL AND NOT t.bot_blocked
+        ORDER BY b.hour_bucket,b.user_id
+        LIMIT 200 FOR UPDATE OF b SKIP LOCKED`,[currentHour])).rows;
+    for (const r of rows) await q.query(
+      `UPDATE vie_app.user_volume_alert_budget SET digest_sent_at=$3,updated_at=$3 WHERE user_id=$1 AND hour_bucket=$2 AND digest_sent_at IS NULL`,
+      [r.user_id,r.hour_bucket,d(nowMs)]);
+    return rows.map(r => ({ userId:r.user_id,chatId:r.chat_id,hourBucketMs:r.hour_bucket.getTime(),suppressedCount:r.suppressed_count }));
+  }
+
+  public async pruneUserVolumeBudgets(olderThanMs: number): Promise<number> {
+    return (await this.db.query("DELETE FROM vie_app.user_volume_alert_budget WHERE hour_bucket < $1",[d(olderThanMs)])).rowCount ?? 0;
+  }
+
   /** Retain cooldown keys for 90 days; inactive keys no longer affect any user's alerts. */
   public async pruneUserVolumeCooldowns(olderThanMs: number): Promise<number> {
     return (await this.db.query("DELETE FROM vie_app.user_volume_alert_cooldowns WHERE last_sent_at < $1",[d(olderThanMs)])).rowCount ?? 0;
