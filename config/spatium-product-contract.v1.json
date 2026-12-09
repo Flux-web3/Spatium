@@ -169,6 +169,7 @@
       "description": "Active (non-terminal) SPATIUM signals in real time",
       "defaultEnabled": false,
       "tiers": [
+        "free",
         "pro"
       ],
       "requiresFlags": [
@@ -282,6 +283,7 @@
       "description": "Performance breakdowns by strategy, instrument, venue and product",
       "defaultEnabled": false,
       "tiers": [
+        "free",
         "pro"
       ],
       "requiresFlags": [
