@@ -845,9 +845,8 @@ export class ProductService {
     const enabled = flags.has("product.enabled");
     return this.store.tx(async q => {
       const claimed = await this.store.claimMarketAlerts(batch, q);
-      if (claimed.length === 0) return { alerts: 0, queued: 0, expired: 0, suppressed: 0 };
       const nowMs = this.now();
-      const owners = await this.store.ownerUserIds(q);
+      const owners = claimed.length > 0 ? await this.store.ownerUserIds(q) : [];
       const candidates = claimed.some(c => c.alert.audience === "public") ? await this.store.alertCandidates() : [];
       let queued = 0, expired = 0, suppressed = 0;
       for (const c of claimed) {
