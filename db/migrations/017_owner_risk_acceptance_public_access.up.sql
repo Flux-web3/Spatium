@@ -519,24 +519,10 @@ ALTER TABLE vie.volume_surge_events
 
 -- A rollback retains event metadata and the composite key to preserve append-only history.
 -- Reapplication therefore reuses those objects rather than attempting duplicate DDL.
-DO $
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM pg_constraint
-     WHERE conrelid='vie.volume_surge_events'::regclass
-       AND conname='volume_surge_events_market_id_window_end_key'
-  ) THEN
-    ALTER TABLE vie.volume_surge_events DROP CONSTRAINT volume_surge_events_market_id_window_end_key;
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-     WHERE conrelid='vie.volume_surge_events'::regclass
-       AND conname='volume_surge_events_market_rule_window_key'
-  ) THEN
-    ALTER TABLE vie.volume_surge_events
-      ADD CONSTRAINT volume_surge_events_market_rule_window_key UNIQUE (market_id,rule_id,window_end);
-  END IF;
-END $;
+ALTER TABLE vie.volume_surge_events
+  DROP CONSTRAINT IF EXISTS volume_surge_events_market_id_window_end_key;
+CREATE UNIQUE INDEX IF NOT EXISTS volume_surge_events_market_rule_window_key
+  ON vie.volume_surge_events (market_id,rule_id,window_end);
 
 CREATE TABLE vie.scan_surge_rule_state (
   market_id INTEGER NOT NULL REFERENCES vie.scan_markets(market_id),
