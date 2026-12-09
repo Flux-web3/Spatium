@@ -541,7 +541,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
   const VENUE_RE = /^\/admin\/scanner\/venues\/(binance|bybit)\/(spot|linear_perpetual)$/u;
   const str = (v: unknown): string => v === null || v === undefined ? "—" : v instanceof Date ? fmtDate(v.getTime()) : String(v);
   const usdt = (v: unknown): string => v === null || v === undefined ? "—" : Math.round(Number(v)).toLocaleString("en-US") + " USDT";
-  const audienceChip = (a: unknown): Safe => a === "public" ? html`<span class="chip ok">every user</span>` : a === "owner" ? html`<span class="chip warn">owner only</span>` : html`<span class="chip bad">nobody (no display rights)</span>`;
+  const audienceChip = (a: unknown, ownerRiskAccepted: boolean): Safe => a === "public" ? html`<span class="chip ${ownerRiskAccepted ? "warn" : "ok"}">${ownerRiskAccepted ? "every user · owner-risk accepted" : "every user · provider-approved"}</span>` : a === "owner" ? html`<span class="chip warn">owner only</span>` : html`<span class="chip bad">nobody (no display rights)</span>`;
 
   const scannerPage = async (c: Ctx): Promise<void> => {
     service.requireAdmin(actorOf(c), false);
@@ -556,8 +556,10 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
     const s = st.settings;
     const e = st.engine;
     const anyRights = st.venues.some(v => v["collection_rights"] === true);
+    const anyOwnerRisk = st.venues.some(v => v["collection_owner_risk_accepted"] === true || v["display_owner_risk_accepted"] === true);
     page(c, "Market scanner", "/admin/scanner", html`
-      ${anyRights ? "" : html`<p class="note">No venue has an approved rights record for collection yet, so nothing is collected and no alert is sent. Record the terms review and decision with the <span class="mono">SPATIUM market-data rights</span> GitHub workflow (docs/OPERATIONS.md).</p>`}
+      ${anyOwnerRisk ? html`<p class="note">Owner operational-risk acceptance is active only for the scoped Binance/Bybit public REST Spot and linear-perpetual klines in Nigeria. It enables collection and derived public alerts/signals for this test release; it is <strong>not provider approval, a licence or written provider consent</strong>. Provider terms remain pending and provider permission fields remain not assessed. Written clarification continues in parallel. Raw market data is not republished.</p>` : ""}
+      ${anyRights ? "" : html`<p class="note">No active collection scope is available, so market-data collection is paused. Check the Market Data Rights register and the separate owner-risk decision status.</p>`}
       ${owner && !actorOf(c).recentSignIn ? html`<p class="note">Your sign-in is older than 30 minutes. <a href="/admin/login?m=reauth">Sign in again</a> to make changes.</p>` : ""}
       <div class="stats"><div class="stat"><b>${s["enabled"] === true ? "on" : "off"}</b><span>Scanner</span></div>
         <div class="stat"><b>${st.alerts.fannedOut24h}</b><span>Alerts sent (24 h)</span></div>
@@ -566,10 +568,10 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       <section class="card"><h2>Venues</h2><table><thead><tr><th>Venue</th><th>Status</th><th>Rights</th><th>Coins</th><th>Last data</th><th>Surges (24 h)</th><th></th></tr></thead><tbody>
         ${st.venues.map(v => html`<tr><td>${str(v["venue"])} · ${str(v["product_type"])}</td>
           <td>${v["enabled"] === true ? html`<span class="chip ok">on</span>` : html`<span class="chip">off</span>`} ${str(v["status"])}${v["last_error"] === null ? "" : html`<div class="fine">${str(v["last_error"])} (${str(v["last_error_at"])})</div>`}</td>
-          <td>${v["collection_rights"] === true ? html`<span class="chip ok">collection</span>` : html`<span class="chip bad">no collection</span>`} ${audienceChip(v["alert_audience"])}</td>
+          <td>${v["collection_rights"] === true ? (v["collection_owner_risk_accepted"] === true ? html`<span class="chip warn">collection · owner-risk accepted</span>` : html`<span class="chip ok">collection · provider-approved</span>`) : html`<span class="chip bad">no collection</span>`} ${audienceChip(v["alert_audience"], v["display_owner_risk_accepted"] === true)}</td>
           <td>${str(v["current_markets"])} current of ${str(v["active_markets"])}</td><td>${str(v["latest_window_end"])}</td><td>${str(v["surges_24h"])}</td>
           <td>${canChange ? html`<form class="inline" method="post" action="/admin/scanner/venues/${str(v["venue"])}/${str(v["product_type"])}">${csrfField(csrf)}<input type="hidden" name="enabled" value="${v["enabled"] === true ? "off" : "on"}"><input name="reason" required minlength="3" maxlength="200" placeholder="Reason" aria-label="Reason" autocomplete="off"><button class="btn sm ${v["enabled"] === true ? "danger" : "primary"}" type="submit">${v["enabled"] === true ? "Switch off" : "Switch on"}</button></form>` : ""}</td></tr>`)}
-      </tbody></table><p class="fine">Alerts reach every registered user only where a third-party display rights record is approved; with internal display rights only the owner receives them.</p></section>
+      </tbody></table><p class="fine">Public alerts contain derived event and signal information only. Owner-risk acceptance is shown separately from provider approval; public delivery does not mean the provider has approved redistribution or commercial use.</p></section>
       <div class="grid">
         <section class="card"><h2>Volume-surge rule</h2>${kv([["Window", str(s["window_minutes"]) + " minutes, against the same UTC hour over the previous " + str(s["baseline_days"]) + " days"],
           ["Alert / high", str(s["alert_multiple"]) + "× / " + str(s["high_multiple"]) + "×"], ["Cooldown", str(s["cooldown_minutes"]) + " minutes per coin"],
