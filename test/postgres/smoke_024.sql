@@ -30,8 +30,8 @@ BEGIN
   END;
 
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_30m_3d'
-      AND window_minutes=30 AND baseline_lookback_days=14 AND min_baseline_samples=14) THEN
-    RAISE EXCEPTION '30m profile must default to a 14-day same-slot average';
+      AND window_minutes=30 AND baseline_lookback_days=7 AND min_baseline_samples=7) THEN
+    RAISE EXCEPTION '30m profile must default to a 7-day same-slot average';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1h_1_3d'
       AND window_minutes=60 AND baseline_lookback_days=14 AND min_baseline_samples=14) THEN
@@ -42,8 +42,8 @@ BEGIN
     RAISE EXCEPTION '4h profile must default to a 30-day same-slot average';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w'
-      AND window_minutes=1440 AND baseline_lookback_days=180 AND min_baseline_samples=135) THEN
-    RAISE EXCEPTION 'daily profile must default to 180 completed daily candles with a 75%% minimum sample threshold';
+      AND window_minutes=1440 AND baseline_lookback_days=90 AND min_baseline_samples=68) THEN
+    RAISE EXCEPTION 'daily profile must default to 90 completed daily candles with a 75%% minimum sample threshold';
   END IF;
 
   -- 30m and 1h accept both edges of the 7–14 day range and reject values outside it.
@@ -76,11 +76,11 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
 
-  -- Daily accepts 30 and 180 completed candles, with 135 required at the 180-day setting.
+  -- Daily accepts 30 and 180 completed candles; the 90-day default requires 68 real observations.
   PERFORM vie_app.scan_update_surge_rule('surge_1d_4w','{"lookback_days":30}'::jsonb,'smoke_024');
   PERFORM vie_app.scan_update_surge_rule('surge_1d_4w','{"lookback_days":180}'::jsonb,'smoke_024');
   SELECT min_baseline_samples INTO v_samples FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w';
-  IF v_samples<>135 THEN RAISE EXCEPTION 'daily 180-day baseline should require 135 real samples, got %',v_samples; END IF;
+  IF v_samples<>68 THEN RAISE EXCEPTION 'daily 90-day baseline should require 68 real samples, got %',v_samples; END IF;
   BEGIN
     UPDATE vie.scan_surge_rules SET baseline_lookback_days=29 WHERE rule_id='surge_1d_4w';
     RAISE EXCEPTION 'daily profile accepted fewer than thirty days';
