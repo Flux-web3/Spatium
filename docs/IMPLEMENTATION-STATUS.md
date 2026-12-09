@@ -42,21 +42,28 @@ was intentionally refusing collection because the provider-entitlement register 
 and the Supabase `telegram-webhook` Edge Function is active; real Telegram bot updates and ordinary bot replies have been stored
 and processed, but no market-alert message has been sent because no market alert exists.
 
-Migration 017 is being added on branch `feat/017-owner-risk-acceptance-public-access`. It records the owner's Nigeria (`NG`)
-operational-risk decision separately from provider entitlements. It enables only Binance/Bybit public REST klines for Spot and
-linear perpetuals, and separately gates derived public display. It **does not** mark provider rights approved or manufacture
-terms evidence: Binance remains `pending_terms_review`; Bybit remains `pending_written_clarification`; provider permission
-fields remain `not_assessed`. Production collection remains blocked until migration 017 is merged and applied.
+Migration 017 is implemented on branch `feat/017-owner-risk-acceptance-public-access` and is undergoing its final CI verification.
+It records the owner's Nigeria (`NG`) operating territory and an explicit, append-only, revocable operational-risk decision for
+Binance and Bybit public REST Spot and linear-perpetual klines. The decision is active for two distinct purposes per venue/product:
+`private_forward_research` collection and `third_party_display` publication. It enables the requested production test scope
+without changing provider records: Binance remains `pending_terms_review`; Bybit remains `pending_written_clarification`;
+provider permission fields remain `not_assessed`. This is not provider approval or a licence; written clarification continues
+in parallel and does not block the owner's test instruction.
+
+The migration has been executed in a rolled-back transaction against the live schema and its complete smoke passed: all four
+venue/product combinations resolve collection and public display, exchange-backed Binance and Bybit series are publishable,
+the real 3× surge detector queues a public alert, S05 lifecycle fan-out includes public recipients, and collection/display
+revocation are independent. Migration 017 up/down/reapply/down also passed in a rolled-back transaction. This is schema-level
+verification only; it is not a production deployment.
 
 The Stage 13 scanner retains the top-30 USDT market universe per venue/product, closed 5-minute and daily candles, rolling
 60-minute volume-surge checks (3× alert / 5× high, same-UTC-hour 7-day baseline, 2-hour cooldown), and public alert fan-out.
-S05 stays SHADOW / SIMULATED and needs its isolated engine login configured and forward start set after daily history is present.
-No order execution is implemented. The first production data, alerts and S05 run still require direct verification.
+S05 remains SHADOW / SIMULATED. It still requires the isolated engine login secret and forward start after daily history is present.
+No order execution is implemented. Production data, alerts, S05 runs and Telegram market-alert delivery still need direct verification.
 
-All public-facing product features are being made available to Free registrants, including real-time active signals (zero delay)
-and analytics breakdowns. Telegram market/signal alerts are Free-tier capabilities. Payments, Stars invoices, subscriptions,
-trials and billing remain disabled.
-
+All public-facing product features are available equally to Free registrants: real-time active signals (zero delay), analytics
+breakdowns, reports, watchlists, volume-surge alerts and signal-lifecycle alerts. Payments, Stars invoices, subscriptions,
+trials, coupons/redemption and billing remain disabled.
 ### Stage 12 — Admin website, promotion coupons, publication unlocked, payments hidden
 
 On branch `ccr-ede86787-r7nszy`; **implemented and tested locally; not yet deployed** (needs migration 015 and the owner sign-in setup in [ADMIN-PANEL.md](ADMIN-PANEL.md)). Owner instructions (8 December 2026): admin panel on a separate website with Telegram or GitHub sign-in; coupon codes for promotions with editable limits and dates; publication unlocked; payments removed from the UI until commercially approved.
