@@ -171,7 +171,7 @@ export function renderRefusal(reason: string, miniAppUrl: string | null): BotRep
     registration_closed: "Registration is not open yet.",
     consent_required: "Please accept the disclaimer first: send /start.",
     user_suspended: "Your SPATIUM access is suspended. Contact /support.",
-    tier_required: "This needs SPATIUM Pro. See /plan.",
+    tier_required: "This feature is not available under the current access policy.",
     "data_gate:publication_rights": "This data is not cleared for publication yet.",
     not_found: "Nothing found.",
     unknown_command: "Unknown command. Send /help for the list."
