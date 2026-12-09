@@ -187,9 +187,8 @@ export interface VolumeTarget {
   readonly scope: "all" | "watchlists";
   readonly cooldownMinutes: number;
 }
-export const VOLUME_WINDOWS = [5, 30, 60, 240, 1440] as const;
+export const VOLUME_WINDOWS = [30, 60, 240, 1440] as const;
 export const DEFAULT_VOLUME_TARGETS: readonly VolumeTarget[] = [
-  { windowMinutes: 5, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 12, scope: "all", cooldownMinutes: 30 },
   { windowMinutes: 30, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 3, scope: "all", cooldownMinutes: 120 },
   { windowMinutes: 60, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 3, scope: "all", cooldownMinutes: 180 },
   { windowMinutes: 240, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 14, scope: "all", cooldownMinutes: 480 },
@@ -216,7 +215,7 @@ export function withPreferenceDefaults(stored: { readonly alerts: Partial<Prefer
   const supplied = stored.alerts.volumeTargets;
   const targets = supplied === undefined ? DEFAULT_VOLUME_TARGETS : [
     ...DEFAULT_VOLUME_TARGETS.map(defaults => ({ ...defaults, ...(supplied.find(t => t.windowMinutes === defaults.windowMinutes) ?? {}) })),
-    ...supplied.filter(t => !(VOLUME_WINDOWS as readonly number[]).includes(t.windowMinutes))
+    ...supplied.filter(t => !(VOLUME_WINDOWS as readonly number[]).includes(t.windowMinutes) && t.windowMinutes >= 30)
   ].sort((a,b) => a.windowMinutes-b.windowMinutes);
   return { alerts: { ...DEFAULT_PREFERENCES.alerts, ...stored.alerts, volumeTargets: targets }, display: stored.display };
 }
@@ -246,7 +245,7 @@ function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
   const seen = new Set<number>();
   const targets: VolumeTarget[] = list.map((raw: unknown) => {
     const o = exactObject(raw, ["windowMinutes", "enabled", "minMultiple", "minTurnoverUsdt", "minBaselineSamples", "scope", "cooldownMinutes"]);
-    const windowMinutes = int(o, "windowMinutes", 5, 1440);
+    const windowMinutes = int(o, "windowMinutes", 30, 1440);
     if (windowMinutes % 5 !== 0 || seen.has(windowMinutes)) bad("invalid_volume_window");
     seen.add(windowMinutes);
     if (typeof o["minMultiple"] !== "number" || !Number.isFinite(o["minMultiple"]) || o["minMultiple"] < 1.5 || o["minMultiple"] > 20) bad("invalid_field:minMultiple");
