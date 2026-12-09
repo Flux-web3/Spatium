@@ -1054,9 +1054,11 @@ export class ProductService {
             const [name, venue, productType, symbol] = args;
             const list = items.find(w => w.name.toLowerCase() === name!.toLowerCase());
             if (list === undefined) throw new ServiceError("not_found", 404, "watchlist_not_found");
-            const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
-            const found = catalogue.some(i => i.venue === venue && i.productType === productType && i.symbol === symbol);
-            if (!found) throw new ServiceError("invalid_request", 400, "instrument_not_in_scanner_catalogue");
+            if (action === "add") {
+              const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
+              const found = catalogue.some(i => i.venue === venue && i.productType === productType && i.symbol === symbol);
+              if (!found) throw new ServiceError("invalid_request", 400, "instrument_not_in_scanner_catalogue");
+            }
             const ref = { venue, productType, symbol };
             const instruments = action === "add"
               ? [...list.instruments.filter(i => !(i.venue === venue && i.productType === productType && i.symbol === symbol)), ref]
