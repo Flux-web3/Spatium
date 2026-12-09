@@ -120,7 +120,31 @@ BEGIN
   IF p_actor IS NULL OR char_length(p_actor) NOT BETWEEN 1 AND 128 THEN
     RAISE EXCEPTION 'actor required' USING ERRCODE='22023';
   END IF;
-  IF p_rule_id IS NULL OR p_rule_id !~ '^[a-z0-9_]{3,40}
+  IF p_rule_id IS NULL OR p_rule_id !~ '^[a-z0-9_]{3,40} OR char_length(btrim(p_label)) NOT BETWEEN 3 AND 80
+     OR p_window_minutes IS NULL OR p_window_minutes NOT BETWEEN 10 AND 1435 OR p_window_minutes % 5 <> 0
+     OR p_baseline_days IS NULL OR p_baseline_days NOT BETWEEN 1 AND 14
+     OR p_alert_multiple NOT BETWEEN 1.5 AND 100 OR p_high_multiple NOT BETWEEN p_alert_multiple AND 100
+     OR p_cooldown_minutes NOT BETWEEN 5 AND 10080 OR p_min_baseline_turnover <= 0 THEN
+    RAISE EXCEPTION 'invalid custom surge profile' USING ERRCODE='23514';
+  END IF;
+  INSERT INTO vie.scan_surge_rules
+    (rule_id,label,enabled,source_timeframe,window_minutes,baseline_mode,baseline_lookback_minutes,
+     baseline_lookback_days,min_baseline_samples,alert_multiple,high_multiple,cooldown_minutes,
+     min_baseline_turnover,max_data_age_minutes,updated_at,updated_by)
+  VALUES
+    (p_rule_id,btrim(p_label),true,'5m',p_window_minutes,'same_slot_daily',NULL,p_baseline_days,
+     p_baseline_days,p_alert_multiple,p_high_multiple,p_cooldown_minutes,p_min_baseline_turnover,15,now(),p_actor)
+  RETURNING * INTO r;
+  PERFORM vie.scan_log_event(NULL,NULL,'info','surge_rule_created',
+    jsonb_build_object('actor',p_actor,'ruleId',p_rule_id,'windowMinutes',p_window_minutes,
+                       'baselineDays',p_baseline_days,'label',p_label));
+  RETURN to_jsonb(r);
+END;
+$create_surge$;
+REVOKE ALL ON FUNCTION vie_app.scan_create_surge_rule(TEXT,TEXT,INTEGER,INTEGER,NUMERIC,NUMERIC,INTEGER,NUMERIC,TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION vie_app.scan_create_surge_rule(TEXT,TEXT,INTEGER,INTEGER,NUMERIC,NUMERIC,INTEGER,NUMERIC,TEXT) TO vie_product_app;
+
+INSERT INTO vie.schema_migrations(version) VALUES ('018_multi_timeframe_volume_profiles');
 
      OR p_label IS NULL OR char_length(btrim(p_label)) NOT BETWEEN 3 AND 80
      OR p_window_minutes IS NULL OR p_window_minutes NOT BETWEEN 10 AND 1435 OR p_window_minutes % 5 <> 0
