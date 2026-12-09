@@ -5,7 +5,7 @@
 
 ALTER TABLE vie.scan_settings DROP CONSTRAINT IF EXISTS scan_settings_bar_retention_days_ck;
 ALTER TABLE vie.scan_settings
-  ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 35);
+  ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 36);
 UPDATE vie.scan_settings
    SET baseline_days=30, bar_retention_days=34,
        updated_at=now(), updated_by='migration_024';
@@ -20,7 +20,7 @@ ALTER TABLE vie.scan_surge_rules
       AND baseline_lookback_days IS NULL
       AND min_baseline_samples BETWEEN 12 AND baseline_lookback_minutes/5)
     OR
-    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 30 AND 1440
+    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 5 AND 1440
       AND window_minutes % 5 = 0 AND baseline_lookback_minutes IS NULL
       AND baseline_lookback_days BETWEEN 1 AND 30
       AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
