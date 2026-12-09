@@ -47,6 +47,10 @@ export class ProductionPublicationsOnly implements ProductData {
     const s = await this.inner.status();
     return s !== null && s.mode === "production";
   }
+  public async marketCatalogue(): Promise<readonly MarketCatalogueInstrument[]> {
+    return this.inner.marketCatalogue === undefined ? [] : this.inner.marketCatalogue();
+  }
+
   public async status(): Promise<{ readonly mode: string; readonly asOf: string; readonly publishedAt: string } | null> {
     const s = await this.inner.status();
     return s !== null && s.mode === "production" ? s : null;
