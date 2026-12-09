@@ -4,6 +4,7 @@ DO $$
 DECLARE
   v_count INTEGER;
   v_symbols TEXT[];
+  v_market INTEGER; v_series UUID;
   v_payload JSONB := jsonb_build_array(
     jsonb_build_object('symbol','BTCUSDT','quoteVolume','1000000','lastPrice','90000'),
     jsonb_build_object('symbol','ETHUSDT','quoteVolume','500000','lastPrice','3000'),
@@ -16,6 +17,16 @@ DECLARE
     jsonb_build_object('symbol','USDCUSDT','quoteVolume','3000000','lastPrice','1')
   );
 BEGIN
+  SELECT market_id,series_1d_id INTO v_market,v_series FROM vie.scan_markets
+   WHERE venue='binance' AND product_type='spot' AND symbol='NVDAUSDT';
+  IF v_market IS NULL OR v_series IS NULL THEN RAISE EXCEPTION 'pre-existing excluded market fixture missing'; END IF;
+  IF EXISTS (SELECT 1 FROM vie.scan_markets WHERE market_id=v_market AND active) THEN
+    RAISE EXCEPTION 'migration 019 did not deactivate the pre-existing non-crypto market';
+  END IF;
+  IF EXISTS (SELECT 1 FROM vie.candle_series WHERE series_id=v_series AND (collection_enabled OR forward_evaluation_enabled)) THEN
+    RAISE EXCEPTION 'migration 019 did not disable collection and forward evaluation for the excluded market';
+  END IF;
+
   IF NOT vie.scan_excluded_base('NVDA') OR NOT vie.scan_excluded_base('SOXL')
      OR NOT vie.scan_excluded_base('XAU') OR NOT vie.scan_excluded_base('NVDAB')
      OR NOT vie.scan_excluded_base('COINX') OR NOT vie.scan_excluded_base('RWUSD')
