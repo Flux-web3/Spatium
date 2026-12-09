@@ -2,10 +2,10 @@
 -- Do not re-enable 5m alerts or restore removed 5m user targets: the product minimum is a deliberate
 -- safety/noise policy, not a schema-only toggle. Remove only the new constraint and grouped cooldown
 -- markers that the previous per-venue implementation cannot interpret.
-ALTER TABLE vie.scan_surge_rules
-  DROP CONSTRAINT IF EXISTS scan_surge_rules_min_alert_window_ck;
+-- Keep the 30-minute user-facing alert policy and database guard in place after rollback.
+-- A rollback must not make it possible for the previous admin UI or scanner to re-enable 5m alerts.
 
--- Restore the migration-018 custom-profile validator when rolling back migration 023.
+-- Restore the custom-profile function with the permanent 30-minute minimum when rolling back delivery grouping.
 CREATE OR REPLACE FUNCTION vie_app.scan_create_surge_rule(
   p_rule_id TEXT,p_label TEXT,p_window_minutes INTEGER,p_baseline_days INTEGER,
   p_alert_multiple NUMERIC,p_high_multiple NUMERIC,p_cooldown_minutes INTEGER,
@@ -18,11 +18,11 @@ BEGIN
     RAISE EXCEPTION 'actor required' USING ERRCODE='22023';
   END IF;
   IF p_rule_id IS NULL OR char_length(p_rule_id) NOT BETWEEN 3 AND 40 OR p_rule_id ~ '[^a-z0-9_]' OR p_label IS NULL OR char_length(btrim(p_label)) NOT BETWEEN 3 AND 80
-     OR p_window_minutes IS NULL OR p_window_minutes NOT BETWEEN 10 AND 1435 OR p_window_minutes % 5 <> 0
+     OR p_window_minutes IS NULL OR p_window_minutes NOT BETWEEN 30 AND 1435 OR p_window_minutes % 5 <> 0
      OR p_baseline_days IS NULL OR p_baseline_days NOT BETWEEN 1 AND 14
      OR p_alert_multiple NOT BETWEEN 1.5 AND 100 OR p_high_multiple NOT BETWEEN p_alert_multiple AND 100
      OR p_cooldown_minutes NOT BETWEEN 5 AND 10080 OR p_min_baseline_turnover <= 0 THEN
-    RAISE EXCEPTION 'invalid custom surge profile: interval must be at least 10 minutes' USING ERRCODE='23514';
+    RAISE EXCEPTION 'invalid custom surge profile: interval must be at least 30 minutes' USING ERRCODE='23514';
   END IF;
   INSERT INTO vie.scan_surge_rules
     (rule_id,label,enabled,source_timeframe,window_minutes,baseline_mode,baseline_lookback_minutes,
