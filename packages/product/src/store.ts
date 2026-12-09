@@ -649,24 +649,25 @@ export class PostgresProductStore {
   public async claimMarketAlerts(limit: number, q: Queryable, readyBeforeMs: number): Promise<readonly { readonly alertId: string; readonly kind: string; readonly createdAtMs: number; readonly alert: MarketAlert }[]> {
     const seeds = (await q.query<{ alert_id: string; kind: string; venue: string; product_type: string; symbol: string;
       audience: "owner" | "public"; severity: string; payload: Record<string, unknown>; created_at: Date }>(
-      `SELECT alert_id::text,kind,venue,product_type,symbol,audience,severity,payload,created_at
-         FROM vie_app.market_alerts
-        WHERE fanned_out_at IS NULL
-          AND (kind <> 'volume_surge' OR (
-            created_at <= $2
+      `SELECT seed_alert.alert_id::text,seed_alert.kind,seed_alert.venue,seed_alert.product_type,seed_alert.symbol,
+              seed_alert.audience,seed_alert.severity,seed_alert.payload,seed_alert.created_at
+         FROM vie_app.market_alerts seed_alert
+        WHERE seed_alert.fanned_out_at IS NULL
+          AND (seed_alert.kind <> 'volume_surge' OR (
+            seed_alert.created_at <= $2
             AND NOT EXISTS (
               SELECT 1 FROM vie_app.market_alerts pending
                WHERE pending.fanned_out_at IS NULL
                  AND pending.kind='volume_surge'
                  AND pending.created_at > $2
-                 AND regexp_replace(upper(pending.symbol),'[-_/:. ]','','g') = regexp_replace(upper(vie_app.market_alerts.symbol),'[-_/:. ]','','g')
-                 AND pending.product_type=vie_app.market_alerts.product_type
-                 AND pending.payload->>'windowMinutes'=vie_app.market_alerts.payload->>'windowMinutes'
-                 AND pending.payload->>'windowStart'=vie_app.market_alerts.payload->>'windowStart'
-                 AND pending.payload->>'windowEnd'=vie_app.market_alerts.payload->>'windowEnd'
+                 AND regexp_replace(upper(pending.symbol),'[-_/:. ]','','g') = regexp_replace(upper(seed_alert.symbol),'[-_/:. ]','','g')
+                 AND pending.product_type=seed_alert.product_type
+                 AND pending.payload->>'windowMinutes'=seed_alert.payload->>'windowMinutes'
+                 AND pending.payload->>'windowStart'=seed_alert.payload->>'windowStart'
+                 AND pending.payload->>'windowEnd'=seed_alert.payload->>'windowEnd'
             )
           ))
-        ORDER BY alert_id
+        ORDER BY seed_alert.alert_id
         LIMIT $1`, [limit, d(readyBeforeMs)])).rows;
     if (seeds.length === 0) return [];
 
