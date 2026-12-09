@@ -273,6 +273,19 @@ SECURITY DEFINER controls `scan_set_venue_enabled`, `scan_update_settings` and `
 NOLOGIN role `vie_engine` for the forward-shadow engine. Backups keep the structure of `vie.scan_bars` and `vie.scan_requests` but
 not their rows. Details: [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md).
 
+## Migration 017: owner-risk operational decision (Stage 14)
+
+Migration 017 adds an append-only `vie.owner_risk_acceptance_events` record for the owner's scoped operational decision.
+It keeps provider entitlement status and permission evidence unchanged. The exact live test scope is:
+- Binance and Bybit public REST Spot/linear-perpetual `klines`: `private_forward_research` collection and separate `third_party_display` for derived alerts and SHADOW/SIMULATED signals.
+- Binance and Bybit public REST `ticker_24h`: `internal_derivation` only, to rank/select the top-30 USDT universe. Raw ticker payloads are not republished.
+
+The scanner requires both its kline and ticker scopes before dispatching a venue ticker request. The product role reads
+`vie_app.v_scan_venue_risk`; it cannot read `vie.owner_risk_acceptance_events` or execute the underlying risk helpers.
+Rollback restores the kline-only scanner functions and removes the active risk helpers/view, but retains the immutable owner-risk
+event history and pending entitlement rows. Provider rights remain pending/not-assessed; owner acceptance is not provider approval.
+See [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md) and the [rights register](MARKET-DATA-RIGHTS-REGISTER.md).
+
 ## Still outstanding
 
 - VIE-001 owner decision on baseline parameters (implementation uses provisional, versioned values; issue #1). The legacy `baseline_snapshots` table is unused by the current slot-aligned implementation.
