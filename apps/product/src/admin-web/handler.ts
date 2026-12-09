@@ -535,7 +535,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
     { key: "max_age_minutes", label: "Maximum 5m data age (minutes)", pattern: /^\d{1,2}$/u }
   ] as const;
   const VENUE_RE = /^\/admin\/scanner\/venues\/(binance|bybit)\/(spot|linear_perpetual)$/u;
-  const SURGE_RULE_RE = /^\/admin\/scanner\/rules\/(surge_5m_6h|surge_30m_3d|surge_1h_7d|surge_1d_4w)$/u;
+  const SURGE_RULE_RE = /^\/admin\/scanner\/rules\/(surge_5m_6h|surge_30m_3d|surge_1h_1_3d|surge_4h_2w|surge_1d_4w)$/u;
   const str = (v: unknown): string => v === null || v === undefined ? "—" : v instanceof Date ? fmtDate(v.getTime()) : String(v);
   const usdt = (v: unknown): string => v === null || v === undefined ? "—" : Math.round(Number(v)).toLocaleString("en-US") + " USDT";
   const audienceChip = (a: unknown, ownerRiskAccepted: boolean): Safe => a === "public" ? html`<span class="chip ${ownerRiskAccepted ? "warn" : "ok"}">${ownerRiskAccepted ? "every user · owner-risk accepted" : "every user · provider-approved"}</span>` : a === "owner" ? html`<span class="chip warn">owner only</span>` : html`<span class="chip bad">nobody (no display rights)</span>`;
@@ -599,12 +599,12 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
             const id = String(r["rule_id"]);
             const mode = String(r["baseline_mode"]);
             const minutes = Number(r["window_minutes"]);
-            const windowLabel = minutes === 1440 ? "1 day" : minutes === 60 ? "1 hour" : minutes + " minutes";
+            const windowLabel = minutes === 1440 ? "1 day" : minutes === 240 ? "4 hours" : minutes === 60 ? "1 hour" : minutes + " minutes";
             const baselineLabel = mode === "rolling_5m" ? "Rolling 5m bars over " + (Number(r["baseline_lookback_minutes"]) / 60) + " hours"
               : mode === "same_slot_daily" ? "Same UTC interval over " + str(r["baseline_lookback_days"]) + " days"
               : "Average of previous " + str(r["baseline_lookback_days"]) + " completed daily candles";
             const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
-            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–28)" : "Baseline lookback (days; 3–7)";
+            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–28)" : id === "surge_1h_1_3d" ? "Baseline lookback (days; 1–3)" : id === "surge_4h_2w" ? "Baseline lookback (days; 7–14)" : "Baseline lookback (days; 3)";
             const lookbackValue = mode === "rolling_5m" ? r["baseline_lookback_minutes"] : r["baseline_lookback_days"];
             return html`<section class="card"><h3>${str(r["label"])}</h3>
               ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Alert / high", str(r["alert_multiple"]) + "× / " + str(r["high_multiple"]) + "×"],
@@ -748,7 +748,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       if (rule === undefined) throw new ServiceError("not_found", 404);
       const mode = String(rule["baseline_mode"]);
       const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
-      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u : mode === "rolling_daily" ? /^\d{1,2}$/u : /^\d$/u;
+      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u : mode === "rolling_daily" ? /^\d{1,2}$/u : m[1] === "surge_1h_1_3d" ? /^[1-3]$/u : m[1] === "surge_4h_2w" ? /^(?:[7-9]|1[0-4])$/u : /^3$/u;
       const changes: Record<string, number | boolean> = {};
       const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
       if (enabled !== (rule["enabled"] === true)) changes["enabled"] = enabled;
