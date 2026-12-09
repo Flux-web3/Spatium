@@ -253,8 +253,9 @@ function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
     if (typeof o["minTurnoverUsdt"] !== "number" || !Number.isFinite(o["minTurnoverUsdt"]) || o["minTurnoverUsdt"] < 0 || o["minTurnoverUsdt"] > 1_000_000_000_000) bad("invalid_field:minTurnoverUsdt");
     const minMultiple = o["minMultiple"] as number;
     const minTurnoverUsdt = o["minTurnoverUsdt"] as number;
-    const scope = o["scope"];
-    if (scope !== "all" && scope !== "watchlists") bad("invalid_field:scope");
+    const scopeValue = o["scope"];
+    if (scopeValue !== "all" && scopeValue !== "watchlists") bad("invalid_field:scope");
+    const scope = scopeValue as "all" | "watchlists";
     return { windowMinutes, enabled: bool(o, "enabled"), minMultiple, minTurnoverUsdt,
       minBaselineSamples: int(o, "minBaselineSamples", 1, 1000), scope, cooldownMinutes: int(o, "cooldownMinutes", 0, 1440) };
   });
