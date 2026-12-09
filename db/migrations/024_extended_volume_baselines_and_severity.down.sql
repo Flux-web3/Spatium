@@ -1,4 +1,16 @@
--- Migration 024 rollback: restore migration-018 baseline horizons.
+-- Migration 024 rollback: restore migration-023 baseline horizons while retaining the additive critical-severity policy.
+DO $rollback_guard$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM vie.scan_surge_rules
+     WHERE rule_id NOT IN ('surge_5m_6h','surge_30m_3d','surge_1h_1_3d','surge_4h_2w','surge_1d_4w')
+       AND baseline_mode='same_slot_daily' AND baseline_lookback_days>14
+  ) THEN
+    RAISE EXCEPTION 'migration 024 rollback blocked: custom scanner profiles exceed the previous 14-day maximum; revise them explicitly first';
+  END IF;
+END;
+$rollback_guard$;
+-- Migration 023 profile limits are restored; no 5m user-facing alert is re-enabled.
 -- Critical severity support and its >15x detection semantics are deliberately retained as
 -- backward-compatible product policy; no 5m user-facing alert is re-enabled.
 ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_named_profile_bounds;
@@ -36,7 +48,7 @@ ALTER TABLE vie.scan_surge_rules
       AND baseline_lookback_minutes BETWEEN 120 AND 720 AND baseline_lookback_minutes % 5 = 0
       AND baseline_lookback_days IS NULL AND min_baseline_samples BETWEEN 12 AND baseline_lookback_minutes/5)
     OR
-    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 30 AND 1440
+    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 5 AND 1440
       AND window_minutes % 5 = 0 AND baseline_lookback_minutes IS NULL
       AND baseline_lookback_days BETWEEN 1 AND 14 AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
     OR
