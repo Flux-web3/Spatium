@@ -73,7 +73,7 @@ const mutations = [
   ["payments flag defaulting on during Free launch", c => { c.flags.find(f => f.id === "payments.enabled").default = true; }, /flag payments\.enabled must default to false/u],
   ["commercial automation flag defaulting on during Free launch", c => { c.flags.find(f => f.id === "commercial.automation.enabled").default = true; }, /flag commercial\.automation\.enabled must default to false/u],
   ["payment provider enabled during Free launch", c => { c.paymentProviders.find(p => p.id === "telegram_stars").status = "enabled"; }, /telegram_stars must remain disabled or test-only until the owner separately authorizes commercial release/u],
-  ["enabled fake provider", c => { c.paymentProviders.find(p => p.id === "fake_provider").status = "enabled"; }, /fake_provider must be disabled or test-only/u],
+  ["enabled fake provider", c => { c.paymentProviders.find(p => p.id === "fake_provider").status = "enabled"; }, /payment provider fake_provider must remain disabled or test-only/u],
   ["feature defaulting to enabled", c => { c.features[0].defaultEnabled = true; }, /default-deny/u],
   ["unauthenticated non-health endpoint", c => { c.endpoints.find(e => e.id === "me.get").auth = "none"; }, /me\.get/u],
   ["initDataUnsafe trusted", c => { c.telegram.initData.trustInitDataUnsafe = true; }, /initDataUnsafe/u],
