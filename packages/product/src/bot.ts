@@ -54,7 +54,7 @@ export function parseCallbackData(raw: string): CallbackAction {
   m = /^vwin:(\d{1,4}):(on|off)$/u.exec(raw);
   if (m !== null) {
     const windowMinutes = Number(m[1]);
-    if (windowMinutes >= 5 && windowMinutes <= 1440 && windowMinutes % 5 === 0)
+    if (windowMinutes >= 30 && windowMinutes <= 1440 && windowMinutes % 5 === 0)
       return { action: "volume_window", windowMinutes, on: m[2] === "on" };
   }
   if (raw === "stop") return { action: "stop" };
