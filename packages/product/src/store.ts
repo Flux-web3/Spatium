@@ -652,7 +652,20 @@ export class PostgresProductStore {
       `SELECT alert_id::text,kind,venue,product_type,symbol,audience,severity,payload,created_at
          FROM vie_app.market_alerts
         WHERE fanned_out_at IS NULL
-          AND (kind <> 'volume_surge' OR created_at <= $2)
+          AND (kind <> 'volume_surge' OR (
+            created_at <= $2
+            AND NOT EXISTS (
+              SELECT 1 FROM vie_app.market_alerts pending
+               WHERE pending.fanned_out_at IS NULL
+                 AND pending.kind='volume_surge'
+                 AND pending.created_at > $2
+                 AND regexp_replace(upper(pending.symbol),'[-_/:. ]','','g') = regexp_replace(upper(vie_app.market_alerts.symbol),'[-_/:. ]','','g')
+                 AND pending.product_type=vie_app.market_alerts.product_type
+                 AND pending.payload->>'windowMinutes'=vie_app.market_alerts.payload->>'windowMinutes'
+                 AND pending.payload->>'windowStart'=vie_app.market_alerts.payload->>'windowStart'
+                 AND pending.payload->>'windowEnd'=vie_app.market_alerts.payload->>'windowEnd'
+            )
+          ))
         ORDER BY alert_id
         LIMIT $1`, [limit, d(readyBeforeMs)])).rows;
     if (seeds.length === 0) return [];
@@ -680,7 +693,7 @@ export class PostgresProductStore {
           AND (
             a.alert_id = ANY($1::bigint[])
             OR (a.kind='volume_surge' AND concat_ws('|',
-                 regexp_replace(upper(a.symbol),'[-_/:.]','','g'),a.product_type,
+                 regexp_replace(upper(a.symbol),'[-_/:. ]','','g'),a.product_type,
                  a.payload->>'windowMinutes',a.payload->>'windowStart',a.payload->>'windowEnd'
                ) = ANY($3::text[]))
           )
