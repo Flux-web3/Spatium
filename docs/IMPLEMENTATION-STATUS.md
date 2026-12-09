@@ -10,6 +10,17 @@
 
 SPATIUM is an independent crypto-only market-intelligence and informational-signal product. VIE is its Volume Intelligence Engine. Supported markets are crypto Spot and linear perpetuals only. SPATIUM is separate from FortaFlow. Repository and package identifiers containing `VIE-MAVI` remain for technical compatibility.
 
+## Current product and release audit — 9 December 2026
+
+- **Open implementation:** PR [#36](https://github.com/Flux-web3/VIE-MAVI/pull/36), branch `feat/spatium-user-experience-release-blockers`. It remains a draft pending CI verification.
+- **Market catalogue:** a read-only production query against the migration-020 eligibility conditions returned 111 scanner instruments. The catalogue view is metadata-only; it must not expose price, turnover or candle values.
+- **Volume alerts:** current production still has five scanner rules enabled, including the legacy 5m rule. No saved user preferences currently contain a sub-30m target. The intended product policy is four user-facing intervals (30m, 1h, 4h and 1d); closed 5m candles remain source data for larger windows.
+- **Cross-exchange delivery:** PR #36 groups matching events by normalized symbol, product type, interval and completed UTC window. Each venue's metrics remain separate, user filters are applied per venue, and one shared per-user cooldown/budget governs the logical alert.
+- **Production schema:** read-only query of `vie.schema_migrations` confirms migrations 001–018 applied. Migrations 019–023 remain pending; no migration from PR #36 has been applied to production.
+- **Production runtime:** the active Render Free service `spatium-mbym` is still on Stage 14 commit `1a88f16276155f098f4907cdcae673f68ae45120`, configured to deploy `main` after checks pass. PR #36 is not deployed.
+- **Security posture:** Supabase's table inventory reports RLS disabled on internal schemas. Direct privilege checks confirm `anon`, `authenticated` and `service_role` have no USAGE on `vie`, `vie_app` or `vie_pub`, and no SELECT on sampled internal tables/views. This is not currently a demonstrated Data API exposure, but internal RLS remains a defense-in-depth improvement that needs designed least-privilege policies, not a blanket toggle.
+- **Release boundary:** production migration/deployment is still pending the latest CI result and ordered release process. No production schema or Render deployment has been changed by this PR work.
+
 ## Current repository state
 
 The functional engineering stack was integrated into `main` on 2 December 2026 using normal merge commits, in dependency order:
@@ -61,10 +72,12 @@ also passed in a rolled-back transaction. Rollback preserves append-only owner-r
 The product role can read only the scoped risk-status view, not the raw scanner market view, risk helper or audit table. This is schema-level verification
 only; it is not a production deployment.
 
-The Stage 13 scanner retains the top-30 USDT market universe per venue/product, closed 5-minute and daily candles, rolling
-60-minute volume-surge checks (3× alert / 5× high, same-UTC-hour 7-day baseline, 2-hour cooldown), and public alert fan-out.
+The Stage 14 scanner retains the top-30 USDT market universe per venue/product and closed 5-minute/daily source candles.
+The intended public volume-alert profiles start at 30 minutes (30m, 1h, 4h and 1d); 5-minute candles remain source inputs,
+not a user-facing alert interval. PR #36 adds metadata-only catalogue access, personal delivery controls and grouped
+cross-exchange notifications while preserving venue-specific metrics. Its migrations 019–023 remain pending production.
 S05 remains SHADOW / SIMULATED. It still requires the isolated engine login secret and forward start after daily history is present.
-No order execution is implemented. Production data, alerts, S05 runs and Telegram market-alert delivery still need direct verification.
+No order execution is implemented. Production data, alert sends, S05 runs and Telegram delivery still require direct runtime verification.
 
 All public-facing product features are available equally to Free registrants: real-time active signals (zero delay), analytics
 breakdowns, reports, watchlists, volume-surge alerts and signal-lifecycle alerts. Payments, Stars invoices, subscriptions,
@@ -178,7 +191,7 @@ S05 remains a long-only, price-only Donchian ensemble candidate: 1d primary and 
 - Publication service remains disabled by default.
 - `vie:release:readiness` is read-only (READ ONLY transaction, no network); it reports any capability enabled without owner authorization as a critical blocker.
 - Payments and commercial automation (trials, offers, invoices) are not implemented and remain disabled; `SPATIUM_PAYMENTS_ENABLED` or `SPATIUM_COMMERCIAL_AUTOMATION_ENABLED` set to anything except empty or `false` is reported as enabled.
-- No cloud resources or production deployment are recorded.
+- Production uses one Render Free web service and Supabase Free database; the active Render service is on Stage 14. PR #36 is not deployed.
 
 ## Open engineering and owner decisions
 
