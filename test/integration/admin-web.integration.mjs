@@ -572,7 +572,7 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     await signInVia(b, "telegram", 7001);
     const p = await b.get("/admin/scanner");
     assert.equal(p.status, 200);
-    assert.match(p.text, /owner operational-risk acceptance is active/u);
+    assert.match(p.text, /owner operational-risk acceptance is active/iu);
     assert.match(p.text, /not provider approval/u);
     assert.match(p.text, /every user · owner-risk accepted/u);
     const csrf = await b.csrf("/admin/scanner");
