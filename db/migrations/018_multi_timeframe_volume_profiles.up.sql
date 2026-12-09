@@ -47,6 +47,13 @@ ALTER TABLE vie.scan_surge_rules
       AND baseline_lookback_minutes IS NULL AND baseline_lookback_days BETWEEN 7 AND 90
       AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
   );
+ALTER TABLE vie.scan_surge_rules
+  ADD CONSTRAINT scan_surge_rules_named_profile_bounds CHECK (
+    (rule_id <> 'surge_30m_3d' OR baseline_lookback_days BETWEEN 1 AND 3)
+    AND (rule_id <> 'surge_1h_1_3d' OR baseline_lookback_days BETWEEN 1 AND 3)
+    AND (rule_id <> 'surge_4h_2w' OR baseline_lookback_days BETWEEN 4 AND 14)
+    AND (rule_id <> 'surge_1d_4w' OR baseline_lookback_days BETWEEN 7 AND 90)
+  );
 
 -- Replace the old 1h/7d profile without losing its per-market evaluation cursor.
 INSERT INTO vie.scan_surge_rules
