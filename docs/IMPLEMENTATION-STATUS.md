@@ -55,9 +55,10 @@ in parallel and does not block the owner's test instruction.
 The migration and expanded smoke have been executed against the live schema inside a rolled-back transaction: all four
 venue/product combinations resolve kline collection, ticker derivation and public display; exchange-backed Binance and Bybit
 series are publishable; the real 3× surge detector queues a public alert; public S05 lifecycle is routed through publication
-fan-out once; and display, ticker derivation and kline collection revocations are independent. Full up/down/reapply/smoke/down
+fan-out once; public surge payloads omit ticker-derived 24-hour volume and rank; the product role cannot read the raw scanner
+market view; and display, ticker derivation and kline collection revocations are independent. Full up/down/reapply/smoke/down
 also passed in a rolled-back transaction. Rollback preserves append-only owner-risk history while removing the active helpers.
-The product role can read only the scoped status view, not the risk helper or audit table. This is schema-level verification
+The product role can read only the scoped risk-status view, not the raw scanner market view, risk helper or audit table. This is schema-level verification
 only; it is not a production deployment.
 
 The Stage 13 scanner retains the top-30 USDT market universe per venue/product, closed 5-minute and daily candles, rolling
