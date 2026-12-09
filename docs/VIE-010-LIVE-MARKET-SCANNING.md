@@ -56,7 +56,7 @@ Five independent, concurrent rules run against completed candles. Each compares 
 | Four-hour | 4 hours | Same UTC 4-hour slot across prior days; 48 complete 5m bars per sample | 14 days (configurable 1–2w) | On each newly closed 4-hour window |
 | Daily | 1 day | Mean of previous completed daily candles | 28 days (configurable 1–4w) | On each newly closed daily candle |
 
-The 5m, 1h, 4h and 1d lookbacks are independently configurable within the stated bounds. The 30m profile uses exactly three days. The 1h and 4h comparisons use like-for-like UTC slots, not arbitrary rolling windows. The 4h profile requires 14 days of 5m source history, so the working set retains 15 days of closed 5m bars.
+The 5m, 1h, 4h and 1d lookbacks are independently configurable within the stated bounds. The 30m profile uses exactly three days. The 1h and 4h comparisons use like-for-like UTC slots, not arbitrary rolling windows. The 4h profile requires 14 days of 5m source history, and the initial market backfill now requests 15 days plus the active window, so the working set retains 16 days of closed 5m bars.
 
 - **3× = alert, 5× = high severity** by default; thresholds are rule-specific (`alert_multiple`, `high_multiple`).
 - Cooldowns are independent per profile: 30 minutes (5m), 120 minutes (30m), 180 minutes (1h), 480 minutes (4h), and 24 hours (1d) at launch.
@@ -145,7 +145,7 @@ provider approval.
 
 ## 7. Free-tier usage (measured or calculated, not guessed)
 
-- 5-minute working set: 120 markets × 15 days × 288 bars ≈ 518,400 rows; at the prior measured 9-day footprint of 53 MB, the linear estimate is approximately **88 MB** including the primary key. Pruned hourly to `bar_retention_days` (15).
+- 5-minute working set: 120 markets × 16 days × 288 bars ≈ 552,960 rows; at the prior measured 9-day footprint of 53 MB, the linear estimate is approximately **88 MB** including the primary key. Pruned hourly to `bar_retention_days` (15).
 - Daily candles: about 120 markets × 400 days ≈ 48,000 rows, growing slowly as markets enter the top 30. Kept as research records.
 - Backups: the 5-minute working set and in-flight requests are excluded from the daily backup's data (structure kept), so the
   30 retained encrypted backups do not carry 53 MB each. Verified locally: backup and restore test passed with every check, 105 tables reconciled.
