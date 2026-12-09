@@ -2,22 +2,10 @@
 -- All comparisons use completed 5m/daily candles and keep each venue/product series isolated.
 -- 1h uses 1-3 historical daily slots; 4h uses 7-14 historical daily slots.
 
-DO $$
-DECLARE c RECORD;
-BEGIN
-  FOR c IN
-    SELECT conname, pg_get_constraintdef(oid) AS definition
-      FROM pg_constraint
-     WHERE conrelid='vie.scan_surge_rules'::regclass AND contype='c'
-  LOOP
-    IF c.definition LIKE '%window_minutes IN%' THEN
-      EXECUTE format('ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT %I', c.conname);
-    ELSIF c.definition LIKE '%rolling_5m%' AND c.definition LIKE '%same_slot_daily%' THEN
-      EXECUTE format('ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT %I', c.conname);
-    END IF;
-  END LOOP;
-END
-$$;
+-- Use PostgreSQL's generated names for the two original migration-017 checks.
+-- pg_get_constraintdef normalizes IN clauses, so textual constraint matching is not reliable.
+ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_window_minutes_check;
+ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_check;
 
 ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_window_minutes_ck
@@ -25,20 +13,7 @@ ALTER TABLE vie.scan_surge_rules
 
 -- A 14-day 4h baseline needs 14 complete days plus the active window.
 -- Retain 15 days of 5m bars so the oldest same-slot comparison is not pruned prematurely.
-DO $migration$
-DECLARE c RECORD;
-BEGIN
-  FOR c IN
-    SELECT conname, pg_get_constraintdef(oid) AS definition
-      FROM pg_constraint
-     WHERE conrelid='vie.scan_settings'::regclass AND contype='c'
-  LOOP
-    IF c.definition LIKE '%bar_retention_days BETWEEN%' THEN
-      EXECUTE format('ALTER TABLE vie.scan_settings DROP CONSTRAINT %I', c.conname);
-    END IF;
-  END LOOP;
-END
-$migration$;
+ALTER TABLE vie.scan_settings DROP CONSTRAINT IF EXISTS scan_settings_bar_retention_days_check;
 ALTER TABLE vie.scan_settings
   ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 16);
 UPDATE vie.scan_settings SET bar_retention_days=15,updated_at=now(),updated_by='migration_018';
