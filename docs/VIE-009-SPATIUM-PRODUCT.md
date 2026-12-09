@@ -44,7 +44,7 @@ One process serves the bot and the Mini App from one `ProductService`, so both s
 
 ## 3. Authorization, tiers and entitlements
 
-Default-deny. Each endpoint in the contract names its required role and feature; a path not in the contract is 404 and an unlisted method is 405. Roles: `user`, `support`, `admin`, `owner` (plus `anonymous` before a session). Tiers: `free`, `pro`. All market, signal, lifecycle, performance, breakdown, report, methodology, watchlist and alert features are available to Free and Pro registrants; production sets `SPATIUM_FREE_ACTIVE_DELAY_SECONDS=0` so active signals are not delayed. Pro grants may still exist for account history/promotions, but they do not unlock an exclusive product feature. Signal content still requires accepted disclaimer consent. Suspended users are refused everywhere.
+Default-deny. Each endpoint in the contract names its required role and feature; a path not in the contract is 404 and an unlisted method is 405. Roles: `user`, `support`, `admin`, `owner` (plus `anonymous` before a session). Tiers: `free`, `pro`. All market, signal, lifecycle, performance, breakdown, report, methodology, watchlist and alert features are available equally to every Free registrant; production sets `SPATIUM_FREE_ACTIVE_DELAY_SECONDS=0` so active signals are immediate. Pro-exclusive access is paused. See [PRODUCT-TIERS-AND-PRO-REACTIVATION.md](PRODUCT-TIERS-AND-PRO-REACTIVATION.md) for the current policy and the exact future Pro reactivation requirements. Signal content still requires accepted disclaimer consent. Suspended users are refused everywhere.
 
 ## 4. Telegram bot
 
@@ -90,7 +90,7 @@ Security: CSP `script-src 'self' https://telegram.org; style-src 'self'` (no inl
 | `SPATIUM_MINIAPP_DIR` | — | Built bundle (`apps/miniapp/dist`) |
 | `SPATIUM_PRODUCT_HOST` / `SPATIUM_PRODUCT_PORT` | `127.0.0.1` / `8090` | Bind behind a TLS proxy |
 | `SPATIUM_TRUST_PROXY` | `false` | Use `X-Forwarded-For` for the auth rate-limit key only when behind a trusted proxy |
-| `SPATIUM_FREE_ACTIVE_DELAY_SECONDS` | code fallback `3600`; production Blueprint `0` | Active-signal delay (0 in production) |
+| `SPATIUM_FREE_ACTIVE_DELAY_SECONDS` | code fallback `0`; production Blueprint `0` | Active-signal delay (0 in production; future Pro policy documents 7,200 seconds for Free) |
 | `SPATIUM_PUBLICATION_RIGHTS_APPROVED` | `false` by default; `true` in production | Product publication switch; migration 017 owner-risk acceptance is separate from provider approval |
 | `SPATIUM_TERMS_URL`, `SPATIUM_SUPPORT_CONTACT`, `SPATIUM_PAYSUPPORT_CONTACT`, `SPATIUM_BOT_USERNAME` | — | Shown by `/terms`, `/support`, `/paysupport` |
 | `SPATIUM_LOOP_UPDATES`, `_DELIVERY`, `_FANOUT`, `_SWEEP` | `true` | Disable individual loops |
