@@ -229,7 +229,7 @@ export const signalDetail: ScreenDef<DetailData> = {
           kv("Cost coverage", str(outcome["costScenario"])))),
       h("div", { class: "card" },
         h("h2", null, "Lifecycle"),
-        !d.lifecycle.ok ? h("p", { class: "muted" }, d.lifecycle.failure.kind === "forbidden" ? "Lifecycle detail is part of SPATIUM Pro." : "Lifecycle is unavailable right now.")
+        !d.lifecycle.ok ? h("p", { class: "muted" }, d."Lifecycle is unavailable right now.")
           : h("ol", { class: "timeline" }, arr(d.lifecycle.data["events"]).map((e, i, all) => h("li", { class: i === all.length - 1 ? "last" : null },
             h("span", { class: "tl-dot", "aria-hidden": "true" }),
             h("div", { class: "tl-body" },
