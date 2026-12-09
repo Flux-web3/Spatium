@@ -1426,12 +1426,12 @@
     },
     {
       "command": "watchlist",
-      "description": "Show watchlists; editing happens in the Mini App",
+      "description": "List and manage personal watchlists in Telegram or the Mini App",
       "feature": "watchlists.manage"
     },
     {
       "command": "settings",
-      "description": "Alert preferences (on/off per alert type) with inline buttons",
+      "description": "Alert preferences and inline controls for personal volume windows",
       "feature": "preferences.manage"
     },
     {
