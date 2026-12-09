@@ -18,7 +18,7 @@ import { dedupeKey, eligible, notBefore, renderNotification, signalTransitionEve
 import { decidePreCheckout, matchPayment, orderFromQuote, starsInvoiceLinkParams, type PaymentProvider, type PreCheckoutQuery, type SuccessfulPayment } from "./payments.js";
 import { AdminStore, normalizeCouponCode } from "./admin-store.js";
 import type { PostgresProductStore, UserRecord } from "./store.js";
-import { MAX_WATCHLISTS_PER_USER, type GrantRequest, type InvoiceRequest, type Preferences, type WatchlistUpsert } from "./validation.js";
+import { MAX_WATCHLISTS_PER_USER, parseWatchlistUpsert, type GrantRequest, type InvoiceRequest, type Preferences, type WatchlistUpsert } from "./validation.js";
 import {
   SHADOW_DISCLOSURE, decodeCursor, encodeCursor, isActive, lifecycleTimeline, marketOverview, performanceBreakdown, performanceSummary, reportSnapshot, signalDetail, signalSummary, visibleTo, type Rec
 } from "./views.js";
@@ -1034,7 +1034,53 @@ export class ProductService {
           await send(renderReport((page["items"] as Record<string, unknown>[])[0] ?? null, kind, app), userId);
           return { outcome: "report" };
         }
-        case "watchlist": await send(renderWatchlists((await this.watchlists(user))["items"] as { name: string; instruments: unknown[] }[], app), userId); return { outcome: "watchlist" };
+        case "watchlist": {
+          const items = (await this.watchlists(user))["items"] as { watchlistId: string; name: string; instruments: WatchlistUpsert["instruments"] }[];
+          if (u.args === "") {
+            await send(renderWatchlists(items, app), userId);
+            return { outcome: "watchlist" };
+          }
+          const [action, ...parts] = u.args.split(/\\s+/u);
+          if (action === "create") {
+            const name = parts.join(" ").trim();
+            if (name === "") { await send({ text: "Usage: /watchlist create <name>", buttons: [] }, userId); return { outcome: "watchlist_usage" }; }
+            await this.createWatchlist(user, parseWatchlistUpsert({ name, instruments: [] }));
+          } else if (action === "add" || action === "remove") {
+            const args = parts.join(" ").split("|").map(v => v.trim());
+            if (args.length !== 4) {
+              await send({ text: "Usage: /watchlist " + action + " <list name>|<binance or bybit>|<spot or linear_perpetual>|<symbol>\\nExample: /watchlist add Majors|binance|spot|BTCUSDT", buttons: [] }, userId);
+              return { outcome: "watchlist_usage" };
+            }
+            const [name, venue, productType, symbol] = args;
+            const list = items.find(w => w.name.toLowerCase() === name!.toLowerCase());
+            if (list === undefined) throw new ServiceError("not_found", 404, "watchlist_not_found");
+            const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
+            const found = catalogue.some(i => i.venue === venue && i.productType === productType && i.symbol === symbol);
+            if (!found) throw new ServiceError("invalid_request", 400, "instrument_not_in_scanner_catalogue");
+            const ref = { venue, productType, symbol };
+            const instruments = action === "add"
+              ? [...list.instruments.filter(i => !(i.venue === venue && i.productType === productType && i.symbol === symbol)), ref]
+              : list.instruments.filter(i => !(i.venue === venue && i.productType === productType && i.symbol === symbol));
+            await this.updateWatchlist(user, list.watchlistId, parseWatchlistUpsert({ name: list.name, instruments }));
+          } else if (action === "rename") {
+            const args = parts.join(" ").split("|").map(v => v.trim());
+            if (args.length !== 2) { await send({ text: "Usage: /watchlist rename <current name>|<new name>", buttons: [] }, userId); return { outcome: "watchlist_usage" }; }
+            const list = items.find(w => w.name.toLowerCase() === args[0]!.toLowerCase());
+            if (list === undefined) throw new ServiceError("not_found", 404, "watchlist_not_found");
+            await this.updateWatchlist(user, list.watchlistId, parseWatchlistUpsert({ name: args[1], instruments: list.instruments }));
+          } else if (action === "delete") {
+            const name = parts.join(" ").trim();
+            const list = items.find(w => w.name.toLowerCase() === name.toLowerCase());
+            if (list === undefined) throw new ServiceError("not_found", 404, "watchlist_not_found");
+            await this.deleteWatchlist(user, list.watchlistId);
+          } else {
+            await send({ text: "Commands: /watchlist create <name>; /watchlist add <name>|<venue>|<productType>|<symbol>; /watchlist remove <name>|<venue>|<productType>|<symbol>; /watchlist rename <old name>|<new name>; /watchlist delete <name>.", buttons: [] }, userId);
+            return { outcome: "watchlist_usage" };
+          }
+          const updated = (await this.watchlists(user))["items"] as { name: string; instruments: unknown[] }[];
+          await send(renderWatchlists(updated, app), userId);
+          return { outcome: "watchlist_updated" };
+        }
         case "settings": await send(renderSettings((await this.preferences(user)).alerts), userId); return { outcome: "settings" };
         case "volume": {
           const prefs = await this.preferences(user);
