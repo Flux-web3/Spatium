@@ -641,11 +641,44 @@ export class PostgresProductStore {
   // -------------------------------------------------------------------------
   // Market alerts queued by the database scanner (migration 016)
   // -------------------------------------------------------------------------
-  /** Alerts not yet fanned out, oldest first, locked so two runtimes never fan out the same alert. */
-  public async claimMarketAlerts(limit: number, q: Queryable): Promise<readonly { readonly alertId: string; readonly kind: string; readonly createdAtMs: number; readonly alert: MarketAlert }[]> {
+  /**
+   * Claim due scanner alerts, expanding the seed batch to include every not-yet-fanned-out venue row
+   * belonging to the same completed surge window. The grace cutoff lets slower exchanges publish their
+   * row before fan-out; one locked transaction therefore sees and marks the complete group together.
+   */
+  public async claimMarketAlerts(limit: number, q: Queryable, readyBeforeMs: number): Promise<readonly { readonly alertId: string; readonly kind: string; readonly createdAtMs: number; readonly alert: MarketAlert }[]> {
     return (await q.query<{ alert_id: string; kind: string; venue: string; product_type: string; symbol: string; audience: "owner" | "public"; severity: string; payload: Record<string, unknown>; created_at: Date }>(
-      `SELECT alert_id::text, kind, venue, product_type, symbol, audience, severity, payload, created_at FROM vie_app.market_alerts
-        WHERE fanned_out_at IS NULL ORDER BY alert_id LIMIT $1 FOR UPDATE SKIP LOCKED`, [limit])).rows
+      `WITH seed AS MATERIALIZED (
+         SELECT alert_id,kind,venue,product_type,symbol,payload
+           FROM vie_app.market_alerts
+          WHERE fanned_out_at IS NULL
+            AND (kind <> 'volume_surge' OR created_at <= $2)
+          ORDER BY alert_id
+          LIMIT $1
+       ),
+       seed_groups AS (
+         SELECT DISTINCT regexp_replace(upper(symbol),'[-_/:.]','','g') AS normalized_symbol,
+                product_type,payload->>'windowMinutes' AS window_minutes,
+                payload->>'windowStart' AS window_start,payload->>'windowEnd' AS window_end
+           FROM seed WHERE kind='volume_surge'
+       )
+       SELECT a.alert_id::text, a.kind, a.venue, a.product_type, a.symbol, a.audience, a.severity, a.payload, a.created_at
+         FROM vie_app.market_alerts a
+        WHERE a.fanned_out_at IS NULL
+          AND (a.kind <> 'volume_surge' OR a.created_at <= $2)
+          AND (
+            a.alert_id IN (SELECT alert_id FROM seed)
+            OR (a.kind='volume_surge' AND EXISTS (
+              SELECT 1 FROM seed_groups g
+               WHERE g.normalized_symbol=regexp_replace(upper(a.symbol),'[-_/:.]','','g')
+                 AND g.product_type=a.product_type
+                 AND g.window_minutes=a.payload->>'windowMinutes'
+                 AND g.window_start=a.payload->>'windowStart'
+                 AND g.window_end=a.payload->>'windowEnd'
+            ))
+          )
+        ORDER BY a.alert_id
+        FOR UPDATE OF a SKIP LOCKED`, [limit, new Date(readyBeforeMs)])).rows
       .map(r => ({ alertId: r.alert_id, kind: r.kind, createdAtMs: new Date(r.created_at).getTime(),
         alert: { venue: r.venue, productType: r.product_type, symbol: r.symbol, audience: r.audience, severity: r.severity, payload: r.payload } }));
   }
