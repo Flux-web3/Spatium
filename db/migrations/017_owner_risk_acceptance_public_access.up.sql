@@ -31,8 +31,8 @@ COMMENT ON TABLE vie.owner_risk_acceptance_events IS
 INSERT INTO vie.operating_profiles
   (territory_code, location_label, location_kind, purpose, recorded_by)
 SELECT 'NG',
-       'Owner-operated from Nigeria; Render Frankfurt and Supabase eu-central-1 hosting',
-       'cloud_region',
+       'Owner operates SPATIUM from Nigeria; Render Frankfurt and Supabase eu-central-1 are hosting locations',
+       'owner_local',
        'private_research',
        'migration_017_owner_risk_acceptance'
 WHERE NOT EXISTS (
