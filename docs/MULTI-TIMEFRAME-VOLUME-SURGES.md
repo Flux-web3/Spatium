@@ -8,7 +8,7 @@
 | Intraday | 30 minutes | Same UTC 30-minute slot over 3 days | 3 days |
 | Hourly | 1 hour | Same UTC hour over 1–3 days | 3 days |
 | Four-hour | 4 hours | Same UTC four-hour slot over 1–2 weeks | 14 days |
-| Daily | 1 day | Previous 1–4 completed daily candles/weeks | 28 days |
+| Daily | 1 day | Previous 7–28 completed daily candles (1–4 weeks) | 28 days |
 
 The daily profile's supported range is 7–28 completed daily candles (one to four weeks). The 1-hour profile defaults to three days but can be reduced to one day. The 4-hour profile defaults to 14 days but can be reduced to seven days. The 30-minute profile uses exactly three days. The 5-minute profile accepts 120–720 minutes in five-minute increments.
 
