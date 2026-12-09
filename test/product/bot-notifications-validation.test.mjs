@@ -230,10 +230,12 @@ test("[P-NOT-02d] personal volume targets independently filter windows, surge mu
 
 test("[P-NOT-02f] surge severity labels distinguish surge, high and critical", () => {
   const surge = renderVolumeSurge({ ...SURGE, severity: "alert", payload: { ...SURGE.payload, multiple: 4.9 } }, null);
-  const high = renderVolumeSurge({ ...SURGE, severity: "high", payload: { ...SURGE.payload, multiple: 15 } }, null);
+  const atFive = renderVolumeSurge({ ...SURGE, severity: "alert", payload: { ...SURGE.payload, multiple: 5 } }, null);
+  const high = renderVolumeSurge({ ...SURGE, severity: "high", payload: { ...SURGE.payload, multiple: 5.01 } }, null);
   const critical = renderVolumeSurge({ ...SURGE, severity: "critical", payload: { ...SURGE.payload, multiple: 15.01 } }, null);
   assert.match(surge.text, /Volume surge/u);
-  assert.match(high.text, /HIGH volume alert/u);
+  assert.match(atFive.text, /Volume surge/u, "exactly 5x remains in the surge tier");
+  assert.match(high.text, /HIGH volume alert/u, "high starts above 5x");
   assert.match(critical.text, /CRITICAL volume alert/u);
 
   const group = renderVolumeSurgeGroup([
