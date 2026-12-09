@@ -1,0 +1,138 @@
+-- Migration 024 smoke: requested multi-week and multi-month baseline horizons.
+\set ON_ERROR_STOP on
+BEGIN;
+DO $$
+DECLARE
+  v_market INTEGER;
+  v_now TIMESTAMPTZ;
+  v_latest_end TIMESTAMPTZ;
+  v_window_end TIMESTAMPTZ;
+  v_window_start TIMESTAMPTZ;
+  v_event UUID;
+  v_samples INTEGER;
+BEGIN
+  IF (SELECT baseline_days FROM vie.scan_settings)<>30
+     OR (SELECT bar_retention_days FROM vie.scan_settings)<>34 THEN
+    RAISE EXCEPTION '5m source backfill/retention must support a 30-day baseline plus the active window';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_5m_6h' AND enabled=false) THEN
+    RAISE EXCEPTION '5m alert rule must remain disabled';
+  END IF;
+  BEGIN
+    UPDATE vie.scan_surge_rules SET enabled=true WHERE rule_id='surge_5m_6h';
+    RAISE EXCEPTION '5m alert rule was re-enabled';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_30m_3d'
+      AND window_minutes=30 AND baseline_lookback_days=14 AND min_baseline_samples=14) THEN
+    RAISE EXCEPTION '30m profile must default to a 14-day same-slot average';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1h_1_3d'
+      AND window_minutes=60 AND baseline_lookback_days=14 AND min_baseline_samples=14) THEN
+    RAISE EXCEPTION '1h profile must default to a 14-day same-slot average';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_4h_2w'
+      AND window_minutes=240 AND baseline_lookback_days=30 AND min_baseline_samples=30) THEN
+    RAISE EXCEPTION '4h profile must default to a 30-day same-slot average';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w'
+      AND window_minutes=1440 AND baseline_lookback_days=180 AND min_baseline_samples=135) THEN
+    RAISE EXCEPTION 'daily profile must default to 180 completed daily candles with a 75% minimum sample threshold';
+  END IF;
+
+  -- 30m and 1h accept both edges of the 7–14 day range and reject values outside it.
+  PERFORM vie_app.scan_update_surge_rule('surge_30m_3d','{"lookback_days":7}'::jsonb,'smoke_024');
+  PERFORM vie_app.scan_update_surge_rule('surge_30m_3d','{"lookback_days":14}'::jsonb,'smoke_024');
+  PERFORM vie_app.scan_update_surge_rule('surge_1h_1_3d','{"lookback_days":7}'::jsonb,'smoke_024');
+  PERFORM vie_app.scan_update_surge_rule('surge_1h_1_3d','{"lookback_days":14}'::jsonb,'smoke_024');
+  BEGIN
+    UPDATE vie.scan_surge_rules SET baseline_lookback_days=6 WHERE rule_id='surge_30m_3d';
+    RAISE EXCEPTION '30m accepted a baseline shorter than seven days';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE vie.scan_surge_rules SET baseline_lookback_days=15 WHERE rule_id='surge_1h_1_3d';
+    RAISE EXCEPTION '1h accepted a baseline longer than fourteen days';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  -- 4h accepts 14 and 30 days, and rejects either side of its supported range.
+  PERFORM vie_app.scan_update_surge_rule('surge_4h_2w','{"lookback_days":14}'::jsonb,'smoke_024');
+  PERFORM vie_app.scan_update_surge_rule('surge_4h_2w','{"lookback_days":30}'::jsonb,'smoke_024');
+  BEGIN
+    UPDATE vie.scan_surge_rules SET baseline_lookback_days=13 WHERE rule_id='surge_4h_2w';
+    RAISE EXCEPTION '4h accepted a baseline shorter than fourteen days';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE vie.scan_surge_rules SET baseline_lookback_days=31 WHERE rule_id='surge_4h_2w';
+    RAISE EXCEPTION '4h accepted a baseline longer than thirty days';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  -- Daily accepts 30 and 180 completed candles, with 135 required at the 180-day setting.
+  PERFORM vie_app.scan_update_surge_rule('surge_1d_4w','{"lookback_days":30}'::jsonb,'smoke_024');
+  PERFORM vie_app.scan_update_surge_rule('surge_1d_4w','{"lookback_days":180}'::jsonb,'smoke_024');
+  SELECT min_baseline_samples INTO v_samples FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w';
+  IF v_samples<>135 THEN RAISE EXCEPTION 'daily 180-day baseline should require 135 real samples, got %',v_samples; END IF;
+  BEGIN
+    UPDATE vie.scan_surge_rules SET baseline_lookback_days=29 WHERE rule_id='surge_1d_4w';
+    RAISE EXCEPTION 'daily profile accepted fewer than thirty days';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE vie.scan_surge_rules SET baseline_lookback_days=181 WHERE rule_id='surge_1d_4w';
+    RAISE EXCEPTION 'daily profile accepted more than 180 days';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  -- Restore 30-day 4h baseline and exercise the actual detector over 30 complete historical UTC slots.
+  PERFORM vie_app.scan_update_surge_rule('surge_4h_2w','{"lookback_days":30}'::jsonb,'smoke_024');
+  PERFORM vie.scan_apply_tickers(
+    'binance','spot',
+    '[{"symbol":"BTCUSDT","quoteVolume":"100000000","lastPrice":"65000"}]'::jsonb,
+    clock_timestamp()
+  );
+  SELECT market_id INTO v_market FROM vie.scan_markets
+   WHERE venue='binance' AND product_type='spot' AND symbol='BTCUSDT';
+  IF v_market IS NULL THEN RAISE EXCEPTION '30-day 4h detector fixture market was not created'; END IF;
+
+  v_now:=clock_timestamp();
+  v_latest_end:=to_timestamp(floor(extract(epoch FROM v_now)/300)*300);
+  v_window_end:=to_timestamp(floor(extract(epoch FROM v_latest_end)/14400)*14400);
+  v_window_start:=v_window_end-interval '4 hours';
+
+  INSERT INTO vie.scan_bars
+    (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
+  SELECT v_market,
+         v_window_start-make_interval(days=>d)+make_interval(mins=>i*5),
+         65000,65200,64900,65100,1000/65000.0,1000,100,v_now
+    FROM generate_series(1,30) AS days(d)
+    CROSS JOIN generate_series(0,47) AS bars(i);
+
+  INSERT INTO vie.scan_bars
+    (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
+  SELECT v_market,v_window_start+make_interval(mins=>i*5),
+         65000,65200,64900,65100,4000/65000.0,4000,100,v_now
+    FROM generate_series(0,47) AS bars(i);
+
+  IF v_latest_end>v_window_end THEN
+    INSERT INTO vie.scan_bars
+      (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
+    SELECT v_market,v_window_end+make_interval(mins=>i*5),
+           65000,65200,64900,65100,1000/65000.0,1000,100,v_now
+      FROM generate_series(0,((extract(epoch FROM (v_latest_end-v_window_end))/300)::integer)-1) AS bars(i)
+    ON CONFLICT (market_id,open_time) DO NOTHING;
+  END IF;
+
+  v_event:=vie.scan_detect(v_market,v_now);
+  IF NOT EXISTS (SELECT 1 FROM vie.volume_surge_events
+                  WHERE market_id=v_market AND rule_id='surge_4h_2w'
+                    AND window_end=v_window_end AND multiple>=3 AND baseline_samples=30) THEN
+    RAISE EXCEPTION '30-day 4h detector failed to create expected event with 30 real samples (returned %)',v_event;
+  END IF;
+END
+$$;
+ROLLBACK;
