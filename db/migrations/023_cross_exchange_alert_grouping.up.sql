@@ -89,6 +89,47 @@ ALTER TABLE vie_app.user_volume_alert_cooldowns
   ADD CONSTRAINT user_volume_alert_cooldowns_window_min_ck
   CHECK (window_minutes >= 30);
 
+-- Enforce the 30-minute floor on persisted user preference payloads as a database invariant as well.
+CREATE OR REPLACE FUNCTION vie_app.volume_alert_targets_min_30(p_alerts JSONB)
+RETURNS BOOLEAN
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
+SET search_path=pg_catalog,pg_temp AS $volume_targets$
+  SELECT CASE
+    WHEN jsonb_typeof(p_alerts->'volumeTargets') <> 'array' THEN TRUE
+    ELSE NOT EXISTS (
+      SELECT 1
+        FROM jsonb_array_elements(p_alerts->'volumeTargets') AS t(target)
+       WHERE CASE
+               WHEN jsonb_typeof(t.target)='object'
+                AND COALESCE(t.target->>'windowMinutes','') ~ '^[0-9]{1,4}-- Use a generic venue-key format rather than a hard-coded exchange allow-list.
+ALTER TABLE vie_app.user_volume_alert_cooldowns
+  DROP CONSTRAINT IF EXISTS user_volume_alert_cooldowns_venue_check;
+ALTER TABLE vie_app.user_volume_alert_cooldowns
+  ADD CONSTRAINT user_volume_alert_cooldowns_venue_format_ck
+  CHECK (venue ~ '^[a-z][a-z0-9_-]{1,31}$');
+
+COMMENT ON CONSTRAINT scan_surge_rules_min_alert_window_ck ON vie.scan_surge_rules IS
+  'User-facing surge alerts start at 30 minutes; shorter scanner intervals may remain only as disabled historical rows.';
+COMMENT ON CONSTRAINT user_volume_alert_cooldowns_venue_format_ck ON vie_app.user_volume_alert_cooldowns IS
+  'Accepts exchange venue identifiers and the reserved all_exchanges key for cross-venue notification cooldowns.';
+
+INSERT INTO vie.schema_migrations(version) VALUES ('023_cross_exchange_alert_grouping');
+
+               THEN (t.target->>'windowMinutes')::integer
+               ELSE 0
+             END < 30
+    )
+  END;
+$volume_targets$;
+REVOKE ALL ON FUNCTION vie_app.volume_alert_targets_min_30(JSONB) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION vie_app.volume_alert_targets_min_30(JSONB) TO vie_product_app;
+
+ALTER TABLE vie_app.notification_preferences
+  DROP CONSTRAINT IF EXISTS notification_preferences_volume_targets_min_30_ck;
+ALTER TABLE vie_app.notification_preferences
+  ADD CONSTRAINT notification_preferences_volume_targets_min_30_ck
+  CHECK (vie_app.volume_alert_targets_min_30(alerts));
+
 -- A grouped alert has one per-user cooldown shared across every exchange, including future venues.
 -- Use a generic venue-key format rather than a hard-coded exchange allow-list.
 ALTER TABLE vie_app.user_volume_alert_cooldowns
