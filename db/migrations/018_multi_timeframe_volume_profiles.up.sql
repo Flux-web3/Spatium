@@ -120,7 +120,7 @@ BEGIN
   IF p_actor IS NULL OR char_length(p_actor) NOT BETWEEN 1 AND 128 THEN
     RAISE EXCEPTION 'actor required' USING ERRCODE='22023';
   END IF;
-  IF p_rule_id IS NULL OR p_rule_id !~ '^[a-z0-9_]{3,40} OR char_length(btrim(p_label)) NOT BETWEEN 3 AND 80
+  IF p_rule_id IS NULL OR char_length(p_rule_id) NOT BETWEEN 3 AND 40 OR p_rule_id ~ '[^a-z0-9_]' OR p_label IS NULL OR char_length(btrim(p_label)) NOT BETWEEN 3 AND 80
      OR p_window_minutes IS NULL OR p_window_minutes NOT BETWEEN 10 AND 1435 OR p_window_minutes % 5 <> 0
      OR p_baseline_days IS NULL OR p_baseline_days NOT BETWEEN 1 AND 14
      OR p_alert_multiple NOT BETWEEN 1.5 AND 100 OR p_high_multiple NOT BETWEEN p_alert_multiple AND 100
