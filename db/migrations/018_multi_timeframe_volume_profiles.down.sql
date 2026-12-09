@@ -1,19 +1,7 @@
 -- Roll back migration 018. Historical surge events remain append-only; live profile configuration is reverted.
 -- Drop the stricter profile constraint before restoring the former 1h/7d rule.
-DO $migration$
-DECLARE c RECORD;
-BEGIN
-  FOR c IN
-    SELECT conname, pg_get_constraintdef(oid) AS definition
-      FROM pg_constraint
-     WHERE conrelid='vie.scan_surge_rules'::regclass AND contype='c'
-  LOOP
-    IF c.definition LIKE '%window_minutes IN%' OR c.conname='scan_surge_rules_profile_valid' THEN
-      EXECUTE format('ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT %I', c.conname);
-    END IF;
-  END LOOP;
-END
-$migration$;
+ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_profile_valid;
+ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_window_minutes_ck;
 
 DELETE FROM vie.scan_surge_rule_state WHERE rule_id='surge_4h_2w';
 DELETE FROM vie.scan_surge_rules WHERE rule_id='surge_4h_2w';
@@ -57,19 +45,7 @@ ALTER TABLE vie.scan_surge_rules
   );
 
 -- Restore the previous 5m working-set retention after removing the 14-day profile.
-DO $migration$
-DECLARE c RECORD;
-BEGIN
-  FOR c IN
-    SELECT conname FROM pg_constraint
-     WHERE conrelid='vie.scan_settings'::regclass AND contype='c'
-  LOOP
-    IF c.conname='scan_settings_bar_retention_days_ck' THEN
-      EXECUTE format('ALTER TABLE vie.scan_settings DROP CONSTRAINT %I', c.conname);
-    END IF;
-  END LOOP;
-END
-$migration$;
+ALTER TABLE vie.scan_settings DROP CONSTRAINT IF EXISTS scan_settings_bar_retention_days_ck;
 UPDATE vie.scan_settings SET bar_retention_days=9,updated_at=now(),updated_by='migration_018_rollback';
 ALTER TABLE vie.scan_settings
   ADD CONSTRAINT scan_settings_bar_retention_days_check CHECK (bar_retention_days BETWEEN 4 AND 14);
