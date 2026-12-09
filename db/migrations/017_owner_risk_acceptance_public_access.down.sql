@@ -11,14 +11,14 @@ SELECT e.*,
   FROM vie.provider_entitlements e;
 
 CREATE OR REPLACE FUNCTION vie.scan_entitlement(p_venue TEXT, p_product TEXT, p_purpose TEXT, p_at TIMESTAMPTZ DEFAULT now()) RETURNS UUID
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT e.entitlement_id FROM vie.provider_entitlements e
    WHERE e.venue = p_venue AND e.product_type = p_product AND e.dataset = 'klines' AND e.access_channel = 'public_rest'
      AND e.purpose = p_purpose AND e.rights_status = 'approved'
      AND vie.entitlement_refusal(e.entitlement_id, p_venue, p_product, 'klines', 'public_rest', p_purpose, p_at) IS NULL
    ORDER BY e.reviewed_at DESC NULLS LAST, e.updated_at DESC
    LIMIT 1;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION vie.series_publication_refusal(p_series_id UUID) RETURNS TEXT
 LANGUAGE plpgsql STABLE
