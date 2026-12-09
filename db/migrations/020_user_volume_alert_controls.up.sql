@@ -7,7 +7,7 @@ CREATE TABLE vie_app.user_volume_alert_cooldowns (
   venue TEXT NOT NULL CHECK (venue IN ('binance','bybit')),
   product_type TEXT NOT NULL CHECK (product_type IN ('spot','linear_perpetual')),
   symbol TEXT NOT NULL CHECK (symbol ~ '^[A-Z0-9_]{2,20}$'),
-  window_minutes INTEGER NOT NULL CHECK (window_minutes IN (5,30,60,240,1440)),
+  window_minutes INTEGER NOT NULL CHECK (window_minutes BETWEEN 5 AND 1440 AND window_minutes % 5 = 0),
   last_sent_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (user_id,venue,product_type,symbol,window_minutes)
