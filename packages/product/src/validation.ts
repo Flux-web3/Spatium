@@ -239,10 +239,10 @@ function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
     const windowMinutes = int(o, "windowMinutes", 5, 1440) as VolumeTarget["windowMinutes"];
     if (!(VOLUME_WINDOWS as readonly number[]).includes(windowMinutes) || seen.has(windowMinutes)) bad("invalid_volume_window");
     seen.add(windowMinutes);
-    const minMultiple = Number(o["minMultiple"]);
-    const minTurnoverUsdt = Number(o["minTurnoverUsdt"]);
-    if (!Number.isFinite(minMultiple) || minMultiple < 1.5 || minMultiple > 20) bad("invalid_field:minMultiple");
-    if (!Number.isFinite(minTurnoverUsdt) || minTurnoverUsdt < 0 || minTurnoverUsdt > 1_000_000_000_000) bad("invalid_field:minTurnoverUsdt");
+    if (typeof o["minMultiple"] !== "number" || !Number.isFinite(o["minMultiple"]) || o["minMultiple"] < 1.5 || o["minMultiple"] > 20) bad("invalid_field:minMultiple");
+    if (typeof o["minTurnoverUsdt"] !== "number" || !Number.isFinite(o["minTurnoverUsdt"]) || o["minTurnoverUsdt"] < 0 || o["minTurnoverUsdt"] > 1_000_000_000_000) bad("invalid_field:minTurnoverUsdt");
+    const minMultiple = o["minMultiple"];
+    const minTurnoverUsdt = o["minTurnoverUsdt"];
     return { windowMinutes, enabled: bool(o, "enabled"), minMultiple, minTurnoverUsdt, cooldownMinutes: int(o, "cooldownMinutes", 0, 1440) };
   });
   return VOLUME_WINDOWS.map(w => targets.find(t => t.windowMinutes === w)!);
