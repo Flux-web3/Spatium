@@ -646,15 +646,34 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
       ["cross_exchange_" + v.venue + "_grouped_fixture",v.venue,JSON.stringify(payload),new Date(clock-60_000)]
     );
   }
+  const prefsBeforeGroup = await store.preferences(a.user.userId);
+  await store.savePreferences(a.user.userId, { ...prefsBeforeGroup, alerts: { ...prefsBeforeGroup.alerts,
+    volumeTargets: prefsBeforeGroup.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 5.5 } : t) } }, clock);
   const groupedFanout = await service.fanOutMarketAlerts();
   assert.equal(groupedFanout.alerts, 3, "all venue scanner rows are claimed together");
-  assert.ok(groupedFanout.queued >= 1);
+  assert.equal(groupedFanout.queued, 3, "eligible users each receive one grouped message");
   const groupedRows = (await db.query(
     "SELECT message_id::text,event,feature,body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%DOGEUSDT%'",
     [b.user.userId]
   )).rows;
   assert.equal(groupedRows.length, 1, "three venue events enqueue one user-facing message");
   assert.equal(groupedRows[0].body.marketAlerts.length, 3);
+
+  const stricterRows = (await db.query(
+    "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%DOGEUSDT%'",
+    [a.user.userId]
+  )).rows;
+  assert.equal(stricterRows.length, 1);
+  assert.equal(stricterRows[0].body.marketAlerts.length, 1,
+    "the 5.5x user threshold filters venue observations independently");
+  assert.equal(stricterRows[0].body.marketAlerts[0].venue, "okx",
+    "only the 6.1x venue observation clears the stricter threshold");
+  const cappedRows = (await db.query(
+    "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%DOGEUSDT%'",
+    [capped.user.userId]
+  )).rows;
+  assert.equal(cappedRows.length, 1, "the hourly cap counts one grouped notification");
+  assert.equal(cappedRows[0].body.marketAlerts.length, 3);
   for (const venueAlert of groupedRows[0].body.marketAlerts) {
     assert.equal("quoteVolume24h" in venueAlert.payload, false, "ticker-derived 24h turnover is not persisted in delivery body");
     assert.equal("tickerRank" in venueAlert.payload, false, "internal ticker rank is not persisted in delivery body");
@@ -668,6 +687,12 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   assert.deepEqual(await service.stillEligible({
     userId: b.user.userId, event: groupedRows[0].event, feature: groupedRows[0].feature, body: groupedRows[0].body
   }),{ok:true,reason:null},"send-time checks every constituent venue independently");
+  const groupedRecipientCounts = (await db.query(
+    "SELECT venue,recipients FROM vie_app.market_alerts WHERE source_ref LIKE 'cross_exchange_%_grouped_fixture' ORDER BY venue"
+  )).rows;
+  assert.deepEqual(groupedRecipientCounts.map(r => [r.venue, r.recipients]), [
+    ["binance",2], ["bybit",2], ["okx",3]
+  ], "source-row recipient counts reflect per-user per-venue eligibility");
   assert.equal(await count(
     "SELECT count(*)::text AS n FROM vie_app.market_alerts WHERE source_ref LIKE 'cross_exchange_%_grouped_fixture' AND fanned_out_at IS NOT NULL",
     []
