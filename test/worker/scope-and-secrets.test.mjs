@@ -52,10 +52,16 @@ test("[24] no API key, signature, secret or private account endpoint is used by 
 
 test("[25] no MAVI or non-crypto market scope in code, schema or config", () => {
   const scope = [/\bMAVI\b/u, /\b(forex|FX market|metals|commodit(y|ies)|equit(y|ies) market|CFD|XAUUSD|EURUSD)\b/iu];
-  for (const file of [...source, ...files(path.join(ROOT, "config"))]) {
+  const exclusionMigrations = source.filter(f => f.endsWith("/019_crypto_only_market_universe.up.sql") || f.endsWith("/019_crypto_only_market_universe.down.sql"));
+  const scopedSource = source.filter(f => !exclusionMigrations.includes(f));
+  for (const file of [...scopedSource, ...files(path.join(ROOT, "config"))]) {
     const text = readFileSync(file, "utf8").replaceAll("VIE-MAVI", "").replaceAll("vie-mavi", "");
     for (const pattern of scope) assert.doesNotMatch(text, pattern, path.relative(ROOT, file) + " matches " + pattern);
   }
+  assert.equal(exclusionMigrations.length, 2, "the only non-crypto references are in the explicit exclusion migration");
+  const exclusionUp = readFileSync(path.join(ROOT, "db/migrations/019_crypto_only_market_universe.up.sql"), "utf8");
+  assert.match(exclusionUp, /scan_excluded_bases/u);
+  assert.ok(exclusionUp.includes("NOT vie.scan_excluded_base"));
   const venues = readFileSync(path.join(ROOT, "packages/domain/src/market-data.ts"), "utf8");
   assert.match(venues, /export type Venue = "binance" \| "bybit";/);
   assert.match(venues, /export type ProductType = "spot" \| "linear_perpetual";/);
