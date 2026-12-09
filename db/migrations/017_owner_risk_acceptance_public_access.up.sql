@@ -1,12 +1,12 @@
 -- Migration 017: explicitly audited owner risk acceptance for limited live market-data use.
 --
 -- IMPORTANT:
--- This is NOT a provider licence, terms review, or provider-granted third-party-display right.
--- Provider entitlements remain pending and every terms/permission field remains unassessed.
--- This records the owner's 2026-12-09 operational instruction for audit purposes only.
--- It does NOT override provider terms, enable collection, authorize derived data, or permit display.
--- Provider-rights gates in migration 016 remain unchanged and fail closed until the relevant
--- provider terms/evidence and permission fields are formally reviewed and approved.
+-- This is an explicit, narrow owner operational-risk override for Binance/Bybit production testing.
+-- It enables the specified public REST kline collection and separate derived third-party-display scope.
+-- It does NOT represent a provider licence, terms review, written provider consent or provider approval.
+-- Provider entitlement rows and permission fields remain pending/not_assessed; the separate owner
+-- decision is append-only, auditable and revocable. The owner's written clarification requests continue
+-- in parallel and do not block this owner-authorized test scope.
 
 CREATE TABLE vie.owner_risk_acceptance_events (
   risk_event_id BIGSERIAL PRIMARY KEY,
