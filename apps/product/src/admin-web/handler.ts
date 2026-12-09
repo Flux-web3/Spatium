@@ -604,7 +604,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
               : mode === "same_slot_daily" ? "Same UTC interval over " + str(r["baseline_lookback_days"]) + " days"
               : "Average of previous " + str(r["baseline_lookback_days"]) + " completed daily candles";
             const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
-            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–90)" : id === "surge_4h_2w" ? "Baseline lookback (days; 4–14)" : "Baseline lookback (days; 1–90)";
+            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–90)" : id === "surge_4h_2w" ? "Baseline lookback (days; 4–14)" : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? "Baseline lookback (days; 1–3)" : "Baseline lookback (days; 1–90)";
             const lookbackValue = mode === "rolling_5m" ? r["baseline_lookback_minutes"] : r["baseline_lookback_days"];
             return html`<section class="card"><h3>${str(r["label"])}</h3>
               ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Alert / high", str(r["alert_multiple"]) + "× / " + str(r["high_multiple"]) + "×"],
@@ -776,7 +776,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       if (rule === undefined) throw new ServiceError("not_found", 404);
       const mode = String(rule["baseline_mode"]);
       const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
-      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u : mode === "rolling_daily" ? /^(?:[7-9]|[1-8]\d|90)$/u : /^(?:[1-9]|[1-8]\d|90)$/u;
+      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u : mode === "rolling_daily" || m[1] === "surge_1d_4w" ? /^(?:[7-9]|[1-8]\d|90)$/u : m[1] === "surge_4h_2w" ? /^(?:[4-9]|1[0-4])$/u : m[1] === "surge_30m_3d" || m[1] === "surge_1h_1_3d" ? /^[1-3]$/u : /^(?:[1-9]|[1-8]\d|90)$/u;
       const changes: Record<string, number | boolean> = {};
       const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
       if (enabled !== (rule["enabled"] === true)) changes["enabled"] = enabled;
