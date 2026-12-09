@@ -61,8 +61,7 @@ These are sensible launch defaults within the requested framework: 5-minute vs 2
 - Cooldowns are rule-specific: 30 minutes (5m), 120 minutes (30m), 180 minutes (1h), and 24 hours (1d) at launch.
 - A rule emits no alert when its current window is incomplete, its baseline has too few complete samples, its data is stale, or its baseline is below the configured liquidity floor. Missing candles are never treated as zero volume.
 - Events are append-only (`vie.volume_surge_events`) and include rule ID, current window, baseline mode/lookback, sample count, turnover, baseline and surge multiple. A market may independently trigger more than one timeframe rule; deduplication and cooldown are per rule, not global.
-- Message (one per user): market and venue, turnover and its UTC window, usual turnover for that hour, multiple, price move with
-  open and close, detection time, and "Market-data alert only: not a trading signal and not financial advice."
+- Message (one per user): market and venue, the exact timeframe, current-window turnover and UTC window, the baseline amount and its comparison method/lookback/sample count, surge multiple, price move with open and close, detection time, and "Market-data alert only: not a trading signal and not financial advice."
 - Alerts older than 20 minutes when the web service wakes are not sent (they would no longer be current).
 
 All thresholds and rule settings are owner-editable on the admin website; database constraints reject invalid timeframe/baseline combinations.
