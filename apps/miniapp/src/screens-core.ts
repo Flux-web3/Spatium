@@ -89,6 +89,8 @@ export const home: ScreenDef<HomeData> = {
     const market = section(d.market), active = section(d.active), perf = section(d.perf);
     const periods = arr(perf?.["periods"]);
     const p0 = periods[0];
+    const scanner = obj(market?.["scanner"]);
+    const scannerState = str(scanner["state"]);
     return h("div", { class: "stack" },
       shadowBanner(),
       h("div", { class: "tiles" },
@@ -99,6 +101,11 @@ export const home: ScreenDef<HomeData> = {
           h("span", { class: "hero-foot" }, d.perf.ok ? (p0 !== undefined && str(p0["label"]) !== "" ? str(p0["label"]) + " · hypothetical" : "Hypothetical outcomes") : "Performance data is currently unavailable", icon("chevron", "icon xs"))),
         h("a", { class: "tile", href: href("/signals") }, h("span", { class: "tile-icon" }, icon("signals", "icon sm")), h("span", { class: "tile-k" }, "Active signals"), h("span", { class: "tile-v", "data-metric": "active-count" }, active === null ? "—" : String(arr(active["items"]).length) + (active["nextCursor"] !== null ? "+" : ""))),
         h("a", { class: "tile", href: href("/market") }, h("span", { class: "tile-icon" }, icon("market", "icon sm")), h("span", { class: "tile-k" }, "Instruments"), h("span", { class: "tile-v" }, market === null ? "—" : String(arr(market["instruments"]).length)))),
+      market === null ? h("p", { class: "muted" }, "Scanner coverage is currently unavailable.")
+        : h("div", { class: "card stack" },
+          h("h2", null, "Scanner coverage"),
+          h("p", null, String(num(scanner["eligibleInstruments"]) ?? arr(market["instruments"]).length) + " eligible instruments across supported spot and perpetual markets."),
+          h("p", { class: "muted" }, "Last successful collection: " + (scanner["lastSuccessfulCollectionAt"] === null ? "not yet recorded" : dateTime(scanner["lastSuccessfulCollectionAt"], tz(ctx))) + " · status: " + (scannerState || "unknown"))),
       sectionHead("Latest active signals", { path: "/signals", label: "See all" }),
       active === null ? h("p", { class: "muted" }, "Active signals are currently unavailable.")
         : arr(active["items"]).length === 0 ? h("p", { class: "muted" }, "No active signals right now.")
@@ -136,7 +143,7 @@ export const market: ScreenDef<R> = {
         h("span", { class: "muted meta" }, venueLabel(i["venue"]) + (str(i["lastIssuedAt"]) === "" ? " · scanner monitored" : " · last signal " + dateOnly(i["lastIssuedAt"])))),
       h("span", { class: "row-side stacked" },
         h("span", { class: "count" }, h("strong", null, String(num(i["active"]) ?? 0)), " active"),
-        h("span", { class: i["dataQuality"] === "complete" ? "chip ok" : "chip warn" }, str(i["dataQuality"])))))))
+        h("span", { class: i["dataQuality"] === "complete" || i["dataQuality"] === "scanner_ready" ? "chip ok" : "chip warn" }, str(i["dataQuality"])))))))
 };
 
 // ---------------------------------------------------------------------------
