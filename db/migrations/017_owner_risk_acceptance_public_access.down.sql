@@ -119,6 +119,7 @@ BEGIN
 END;
 $$;
 
+DROP VIEW IF EXISTS vie_app.v_scan_venue_risk;
 DROP FUNCTION IF EXISTS vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ);
 DROP TABLE IF EXISTS vie.owner_risk_acceptance_events;
 -- The NG operating-territory record is append-only and intentionally remains as owner-provided configuration.
