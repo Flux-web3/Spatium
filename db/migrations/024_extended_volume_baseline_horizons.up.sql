@@ -14,7 +14,7 @@ ALTER TABLE vie.scan_surge_rules
       AND baseline_lookback_days IS NULL
       AND min_baseline_samples BETWEEN 12 AND baseline_lookback_minutes/5)
     OR
-    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 30 AND 1440
+    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 5 AND 1440
       AND window_minutes % 5 = 0 AND baseline_lookback_minutes IS NULL
       AND baseline_lookback_days BETWEEN 1 AND 30
       AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
