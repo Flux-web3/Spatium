@@ -67,6 +67,17 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
 
+  PERFORM vie_app.scan_update_surge_rule('surge_30m_3d',
+    '{"lookback_days":1,"alert_multiple":3,"high_multiple":5,"cooldown_minutes":120,"min_baseline_turnover":5000}'::jsonb,
+    'smoke_018');
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_30m_3d'
+      AND baseline_lookback_days=1 AND min_baseline_samples=1) THEN
+    RAISE EXCEPTION '30m profile must support a one-day baseline';
+  END IF;
+  PERFORM vie_app.scan_update_surge_rule('surge_30m_3d',
+    '{"lookback_days":3,"alert_multiple":3,"high_multiple":5,"cooldown_minutes":120,"min_baseline_turnover":5000}'::jsonb,
+    'smoke_018');
+
   -- The daily rule supports up to three months of completed daily history.
   PERFORM vie_app.scan_update_surge_rule('surge_1d_4w',
     '{"lookback_days":90,"alert_multiple":3,"high_multiple":5,"cooldown_minutes":1440,"min_baseline_turnover":100000}'::jsonb,
