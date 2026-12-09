@@ -577,6 +577,11 @@ test("[PI15c] Telegram commands can configure volume rules and manage personal w
   assert.equal(lists[0].name, "Core Majors");
   assert.equal((await command(7, "/watchlist delete Core Majors")).outcome, "watchlist_updated");
   assert.equal((await service.watchlists(u.user)).items.length, 0);
+  assert.equal((await command(8, "/stop")).outcome, "stopped");
+  prefs = await service.store.preferences(u.user.userId);
+  assert.equal(prefs.alerts.signalLifecycle, false);
+  assert.equal(prefs.alerts.reports, false);
+  assert.equal(prefs.alerts.volumeSurges, false, "/stop must disable every alert category");
 });
 
 test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain isolated", async () => {
