@@ -979,7 +979,7 @@ export class ProductService {
       const prefs = await this.store.preferences(user.userId);
       if (u.data.action === "volume_open") {
         await this.answers?.answerCallbackQuery(u.callbackId, null);
-        if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderVolumeSettings(prefs.alerts.volumeTargets, this.config.miniAppUrl));
+        if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderVolumeSettings(prefs.alerts.volumeTargets, this.config.miniAppUrl, prefs.alerts.maxVolumeAlertsPerHour));
         return { outcome: "volume_settings_opened" };
       }
       if (u.data.action === "volume_window") {
@@ -989,7 +989,7 @@ export class ProductService {
         const nextPrefs: Preferences = { ...prefs, alerts: { ...prefs.alerts, volumeTargets: nextTargets } };
         await this.store.savePreferences(user.userId, nextPrefs, nowMs);
         await this.answers?.answerCallbackQuery(u.callbackId, "Volume target saved.");
-        if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderVolumeSettings(nextTargets, this.config.miniAppUrl));
+        if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderVolumeSettings(nextTargets, this.config.miniAppUrl, prefs.alerts.maxVolumeAlertsPerHour));
         return { outcome: "volume_target_updated" };
       }
       const next: Preferences = u.data.action === "stop"
@@ -1123,8 +1123,20 @@ export class ProductService {
         case "volume": {
           const prefs = await this.preferences(user);
           if (u.args === "") {
-            await send(renderVolumeSettings(prefs.alerts.volumeTargets, app), userId);
+            await send(renderVolumeSettings(prefs.alerts.volumeTargets, app, prefs.alerts.maxVolumeAlertsPerHour), userId);
             return { outcome: "volume_settings" };
+          }
+          const limitMatch = /^limit\\s+(\\d{1,3})$/u.exec(u.args);
+          if (limitMatch !== null) {
+            const maxVolumeAlertsPerHour = Number(limitMatch[1]);
+            if (maxVolumeAlertsPerHour < 1 || maxVolumeAlertsPerHour > 100) {
+              await send({ text: "Hourly cap must be between 1 and 100. Use /volume to see current settings.", buttons: [] }, userId);
+              return { outcome: "volume_limit_invalid" };
+            }
+            const updated = { ...prefs, alerts: { ...prefs.alerts, maxVolumeAlertsPerHour } };
+            await this.store.savePreferences(user.userId, updated, nowMs);
+            await send(renderVolumeSettings(updated.alerts.volumeTargets, app, maxVolumeAlertsPerHour), userId);
+            return { outcome: "volume_limit_saved" };
           }
           const m = /^(5|30|60|240|1440)\\s+(1(?:\\.\\d+)?|[2-9](?:\\.\\d+)?|1[0-9](?:\\.\\d+)?|20(?:\\.0+)?)\\s+(0|[1-9]\\d{0,3})\\s+(0|[1-9]\\d{0,11}(?:\\.\\d+)?)$/u.exec(u.args);
           if (m === null) {
@@ -1138,7 +1150,7 @@ export class ProductService {
           }
           const targets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === windowMinutes ? { ...t, enabled: true, minMultiple, cooldownMinutes, minTurnoverUsdt } : t);
           await this.store.savePreferences(user.userId, { ...prefs, alerts: { ...prefs.alerts, volumeTargets: targets } }, nowMs);
-          await send(renderVolumeSettings(targets, app), userId);
+          await send(renderVolumeSettings(targets, app, prefs.alerts.maxVolumeAlertsPerHour), userId);
           return { outcome: "volume_target_saved" };
         }
         case "plan": {
