@@ -377,7 +377,8 @@ export class AdminStore {
       const settings = (await this.db.query<Record<string, unknown>>("SELECT * FROM vie_app.v_scan_settings")).rows[0];
       if (settings === undefined) return null;
       const venues = (await this.db.query<Record<string, unknown>>(
-        `SELECT v.*, r.collection_owner_risk_accepted, r.display_owner_risk_accepted
+        `SELECT v.*, r.collection_owner_risk_accepted, r.display_owner_risk_accepted,
+                  r.ticker_collection_rights, r.ticker_owner_risk_accepted
            FROM vie_app.v_scan_venues v
            LEFT JOIN vie_app.v_scan_venue_risk r USING (venue, product_type)
           ORDER BY v.venue, v.product_type`)).rows;
