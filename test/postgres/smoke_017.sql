@@ -18,6 +18,9 @@ BEGIN
   IF vie.current_territory() <> 'NG' THEN
     RAISE EXCEPTION 'migration 017 did not record the owner operating territory';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.operating_profiles WHERE territory_code = 'NG' AND location_kind = 'owner_local' AND recorded_by = 'migration_017_owner_risk_acceptance') THEN
+    RAISE EXCEPTION 'NG owner-local operating profile is missing';
+  END IF;
 
   SELECT count(*) INTO v_count
     FROM vie.provider_entitlements
