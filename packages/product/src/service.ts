@@ -14,7 +14,7 @@ import {
 import { featureMap, PUBLIC_FLAGS, type NotificationDef, type ProductContract } from "./contract.js";
 import type { ProductData } from "./data.js";
 import { verifyInitData } from "./init-data.js";
-import { dedupeKey, eligible, notBefore, renderNotification, signalTransitionEvent, type ProductEvent, type RecipientFacts } from "./notifications.js";
+import { dedupeKey, eligible, notBefore, renderNotification, renderVolumeSurgeGroup, signalTransitionEvent, volumeSurgeGroupKey, type GroupedVolumeAlert, type ProductEvent, type RecipientFacts } from "./notifications.js";
 import { decidePreCheckout, matchPayment, orderFromQuote, starsInvoiceLinkParams, type PaymentProvider, type PreCheckoutQuery, type SuccessfulPayment } from "./payments.js";
 import { AdminStore, normalizeCouponCode } from "./admin-store.js";
 import type { PostgresProductStore, UserRecord } from "./store.js";
@@ -88,6 +88,8 @@ const PLAN_LABELS: Readonly<Record<string, string>> = { monthly: "Pro — 30 day
 
 /** How long a queued market alert stays worth sending. A surge is about the last hour; a daily shadow-signal update holds for the day. */
 export const MARKET_ALERT_MAX_AGE_MS = Object.freeze({ volume_surge: 20 * 60_000, shadow_signal: 20 * 3_600_000 });
+/** Give independently polled venues time to publish the same completed surge window before grouping. */
+export const MARKET_ALERT_AGGREGATION_GRACE_MS = 30_000;
 
 export class ProductService {
   public readonly features: ReadonlyMap<string, FeatureDef>;
@@ -831,6 +833,74 @@ export class ProductService {
     return q === undefined ? this.store.tx(run) : run(q);
   }
 
+  /**
+   * Queue one cross-exchange surge message for this user. Every venue is tested independently first,
+   * so entitlements, exact watchlist matches, thresholds, turnover floors and sample floors remain venue-scoped.
+   * Budget and cooldown are then reserved once for the whole logical alert.
+   */
+  public async notifyVolumeAlertGroup(userId: string, entries: readonly GroupedVolumeAlert[], q?: Queryable): Promise<boolean> {
+    if (entries.length === 0) return false;
+    const def = this.notificationDefs.get("market.volume_surge");
+    if (def === undefined) return false;
+    const flags = await this.flags();
+    const r = await this.recipientFacts(userId, def.feature, flags);
+    if (r === null) return false;
+
+    const eligibleEntries = entries.filter(entry => eligible(
+      { event: "market.volume_surge", alertId: entry.alertId, alert: entry.alert }, r.facts
+    ).ok).sort((a,b) => a.alert.venue.localeCompare(b.alert.venue));
+    if (eligibleEntries.length === 0) return false;
+
+    const first = eligibleEntries[0]!.alert;
+    const windowMinutes = Number(first.payload["windowMinutes"]);
+    const target = r.facts.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
+    if (target === undefined || !target.enabled) return false;
+
+    const normalizedSymbol = first.symbol.toUpperCase().replace(/[-_/.: ]/gu, "");
+    const groupKey = volumeSurgeGroupKey(first);
+    const reply = renderVolumeSurgeGroup(eligibleEntries, this.config.miniAppUrl);
+    const notBeforeMs = notBefore(def, r.facts.preferences, this.now());
+    const message = {
+      dedupeKey: "volume-group|u:" + userId + "|" + groupKey,
+      userId, chatId: r.facts.chatId!, event: "market.volume_surge", feature: def.feature, priority: def.priority,
+      body: {
+        reply, event: "market.volume_surge",
+        instrument: { venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol },
+        marketAlert: { alertId: "group:" + groupKey, audience: "public", severity: eligibleEntries.some(x => x.alert.severity === "high") ? "high" : "medium",
+          payload: { grouped: true, windowMinutes, windowStart: first.payload["windowStart"], windowEnd: first.payload["windowEnd"], venueCount: new Set(eligibleEntries.map(x => x.alert.venue)).size } },
+        marketAlerts: eligibleEntries.map(entry => ({ alertId: entry.alertId, venue: entry.alert.venue,
+          productType: entry.alert.productType, symbol: entry.alert.symbol, audience: entry.alert.audience,
+          severity: entry.alert.severity, payload: entry.alert.payload }))
+      },
+      notBeforeMs
+    };
+
+    const run = async (client: Queryable): Promise<boolean> => {
+      const nowMs = this.now();
+      const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
+      if (!budget.allowed) {
+        if (budget.noticeNeeded) await this.store.enqueue({
+          dedupeKey: "volume-cap|" + userId + "|" + budget.hourBucketMs, userId, chatId: r.facts.chatId!, event: "bot.reply",
+          feature: null, priority: "reply",
+          body: { reply: { text: "You reached your personal limit of " + r.facts.preferences.alerts.maxVolumeAlertsPerHour
+            + " volume alerts for this UTC hour. Further alerts are being grouped into an hourly summary; the scanner continues running. Change this limit in Profile → Settings or with /volume limit <1–100>.", buttons: [] } },
+          notBeforeMs: nowMs
+        }, client);
+        return false;
+      }
+      const cooled = await this.store.claimUserVolumeCooldown({
+        userId, venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol,
+        windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs
+      }, client);
+      if (!cooled) {
+        await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
+        return false;
+      }
+      return this.store.enqueue(message, client);
+    };
+    return q === undefined ? this.store.tx(run) : run(q);
+  }
+
   /** Re-check an alert at send time (AC-NOT-03): preferences, entitlement, consent and reachability may have changed since enqueue. */
   public async stillEligible(m: { readonly userId: string | null; readonly event: string; readonly feature: string | null; readonly body: Record<string, unknown> }): Promise<{ readonly ok: boolean; readonly reason: string | null }> {
     if (m.event === "bot.reply") return { ok: true, reason: null };
@@ -839,6 +909,26 @@ export class ProductService {
     if (!flags.has("product.enabled")) return { ok: false, reason: "service_disabled" };
     const r = await this.recipientFacts(m.userId, m.feature, flags);
     if (r === null) return { ok: false, reason: "user_missing" };
+    const grouped = m.body["marketAlerts"];
+    if (m.event === "market.volume_surge" && Array.isArray(grouped)) {
+      let firstFailure = "no_eligible_markets";
+      for (const raw of grouped) {
+        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+        const item = raw as Rec;
+        const rawPayload = item["payload"];
+        const payload = rawPayload !== null && typeof rawPayload === "object" && !Array.isArray(rawPayload) ? rawPayload as Rec : {};
+        const pseudo = {
+          event: "market.volume_surge", alertId: String(item["alertId"] ?? ""),
+          alert: { venue: String(item["venue"] ?? ""), productType: String(item["productType"] ?? ""),
+            symbol: String(item["symbol"] ?? ""), audience: item["audience"] === "public" ? "public" : "owner",
+            severity: String(item["severity"] ?? "medium"), payload }
+        } as ProductEvent;
+        const result = eligible(pseudo, r.facts);
+        if (result.ok) return { ok: true, reason: null };
+        firstFailure = result.reason;
+      }
+      return { ok: false, reason: firstFailure };
+    }
     const instrument = (m.body["instrument"] ?? null) as Rec | null;
     const market = (m.body["marketAlert"] ?? null) as Rec | null;
     const pseudo = (market !== null && instrument !== null
@@ -862,22 +952,60 @@ export class ProductService {
     const flags = await this.flags();
     const enabled = flags.has("product.enabled");
     return this.store.tx(async q => {
-      const claimed = await this.store.claimMarketAlerts(batch, q);
       const nowMs = this.now();
+      const claimed = await this.store.claimMarketAlerts(batch, q, nowMs - MARKET_ALERT_AGGREGATION_GRACE_MS);
       const owners = claimed.length > 0 ? await this.store.ownerUserIds(q) : [];
       const candidates = claimed.some(c => c.alert.audience === "public") ? await this.store.alertCandidates() : [];
       let queued = 0, expired = 0, suppressed = 0;
+
+      const volumeGroups = new Map<string, { entries: GroupedVolumeAlert[]; createdAtMs: number }>();
       for (const c of claimed) {
-        const maxAge = c.kind === "volume_surge" ? MARKET_ALERT_MAX_AGE_MS.volume_surge : MARKET_ALERT_MAX_AGE_MS.shadow_signal;
+        if (c.kind !== "volume_surge") continue;
+        const key = volumeSurgeGroupKey(c.alert);
+        const group = volumeGroups.get(key) ?? { entries: [], createdAtMs: c.createdAtMs };
+        group.entries.push({ alertId: c.alertId, alert: c.alert });
+        group.createdAtMs = Math.min(group.createdAtMs, c.createdAtMs);
+        volumeGroups.set(key, group);
+      }
+
+      // Non-volume market alerts retain their original owner/public delivery path.
+      for (const c of claimed) {
+        if (c.kind === "volume_surge") continue;
+        const maxAge = MARKET_ALERT_MAX_AGE_MS.shadow_signal;
         if (!enabled) { suppressed++; await this.store.markMarketAlertFannedOut(c.alertId, 0, nowMs, q); continue; }
         if (nowMs - c.createdAtMs > maxAge) { expired++; await this.store.markMarketAlertFannedOut(c.alertId, 0, nowMs, q); continue; }
-        const e: ProductEvent = { event: c.kind === "volume_surge" ? "market.volume_surge" : "signal.shadow_update", alertId: c.alertId, alert: c.alert };
+        const e: ProductEvent = { event: "signal.shadow_update", alertId: c.alertId, alert: c.alert };
         const audience = c.alert.audience === "owner" ? owners : [...new Set([...owners, ...candidates])];
         let n = 0;
         for (const userId of audience) if (await this.notifyUser(userId, e, q)) n++;
         queued += n;
         await this.store.markMarketAlertFannedOut(c.alertId, n, nowMs, q);
       }
+
+      // Each group produces one user-facing notification. Venue rows are still recorded and marked independently.
+      for (const group of volumeGroups.values()) {
+        const fresh: GroupedVolumeAlert[] = [];
+        for (const entry of group.entries) {
+          const age = nowMs - group.createdAtMs;
+          if (age > MARKET_ALERT_MAX_AGE_MS.volume_surge) {
+            expired++;
+            const source = claimed.find(c => c.alertId === entry.alertId);
+            if (source !== undefined) await this.store.markMarketAlertFannedOut(source.alertId, 0, nowMs, q);
+          } else fresh.push(entry);
+        }
+        if (fresh.length === 0) continue;
+        if (!enabled) {
+          suppressed += fresh.length;
+          for (const entry of fresh) await this.store.markMarketAlertFannedOut(entry.alertId, 0, nowMs, q);
+          continue;
+        }
+        const audience = [...new Set([...owners, ...candidates])];
+        let recipients = 0;
+        for (const userId of audience) if (await this.notifyVolumeAlertGroup(userId, fresh, q)) recipients++;
+        queued += recipients;
+        for (const entry of fresh) await this.store.markMarketAlertFannedOut(entry.alertId, recipients, nowMs, q);
+      }
+
       if (enabled) {
         const digests = await this.store.claimExpiredVolumeDigests(nowMs, q);
         for (const digest of digests) {
