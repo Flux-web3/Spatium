@@ -190,7 +190,6 @@ test("[E2] free user: analytics breakdowns are already available; a Pro trial do
   await screenState(page, "performance");
   assert.doesNotMatch(await page.textContent("main"), /Breakdowns are part of SPATIUM Pro/u);
   assert.match(await page.textContent("main"), /Breakdown|Venue|Strategy|Instrument/u);
-  assert.match(await page.textContent("main"), /Breakdown|Venue|Strategy|Instrument/u);
   await shot(page, "05-performance-free");
   await page.click(".tabbar-item:has-text('Account')");
   await screenState(page, "profile_access");
@@ -202,6 +201,7 @@ test("[E2] free user: analytics breakdowns are already available; a Pro trial do
   await page.click(".tabbar-item:has-text('Performance')");
   await screenState(page, "performance");
   assert.doesNotMatch(await page.textContent("main"), /Breakdowns are part of SPATIUM Pro/u);
+  assert.match(await page.textContent("main"), /Breakdown|Venue|Strategy|Instrument/u);
   assert.equal((await db.query("SELECT count(*)::int AS n FROM vie_app.entitlement_grants g JOIN vie_app.users u USING (user_id) JOIN vie_app.telegram_identities t USING (user_id) WHERE t.telegram_user_id = 7002 AND g.kind = 'trial'")).rows[0].n, 1);
   assert.deepEqual(problems, []);
   await context.close();
