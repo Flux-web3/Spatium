@@ -107,7 +107,7 @@ BEGIN
   GET DIAGNOSTICS v_count = ROW_COUNT;
   RETURN v_count;
 END;
-$;
+$$;
 
 DROP FUNCTION IF EXISTS vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ);
 DROP TABLE IF EXISTS vie.owner_risk_acceptance_events;
