@@ -1,8 +1,9 @@
-# VIE-010 — Stage 13: live market scanning, volume-surge alerts and forward-shadow signals
+# VIE-010 — Stages 13–14: live market scanning, volume-surge alerts and forward-shadow signals
 
 **Status (9 December 2026):** Stage 13 is merged in `main` and migration 016 is applied in production. Migration 017
-implements an explicit, auditable and revocable owner-risk override for Binance and Bybit public REST klines. Once merged and
-applied, the override activates Spot and linear-perpetual collection and the separate public-display scope for every registrant.
+implements an explicit, auditable and revocable owner-risk override for Binance and Bybit public REST klines and the separate
+24-hour ticker dataset used only for internal top-30 universe derivation. Once merged and applied, it activates Spot and
+linear-perpetual collection, the separate public-display scope for every registrant, and the minimal internal ticker lookup.
 The provider terms remain unreviewed/unclarified and provider entitlement rows remain pending with permission fields
 `not_assessed`; the owner decision is not represented as provider approval or a licence. Written clarification continues
 in parallel and does not block the owner-authorized production test scope.
@@ -31,8 +32,9 @@ No external uptime-ping service is used. The web service sleeps whenever nothing
 - **Closed candles only.** A kline is stored only once its close time has passed by the response time; unclosed, malformed or
   inconsistent rows (high below low, non-positive prices, misaligned open times) are refused and logged, never stored.
 - **Normalised quote turnover:** Binance `quoteAssetVolume`, Bybit `turnover`, in USDT.
-- **Rights at write time:** every 5-minute bar insert re-checks the forward-research entitlement (trigger `vie.scan_bars_rights_gate`).
-  Expiry or revocation stops collection immediately.
+- **Rights at use time:** every venue requires both a current `klines/private_forward_research` scope and a separate
+  `ticker_24h/internal_derivation` scope before a ticker request or universe update. Every 5-minute bar insert re-checks the
+  forward-research kline entitlement. Expiry or revocation stops the matching activity immediately. Ticker payloads are not republished.
 - **Rate limits and health:** per venue and product: request cap per tick, HTTP 429 back-off honouring `Retry-After` (418 IP ban: 30 minutes),
   `X-MBX-USED-WEIGHT-1M` recorded, consecutive-failure back-off, a request with no response after three minutes counts as failed,
   a delisted symbol (HTTP 400) stops that market only. Status per venue is on the admin website (section 5).
@@ -67,7 +69,8 @@ Applies to every registered user, the owner included, except where a line says o
   - provider-approved **internal_display** only → the owner only;
   - neither → nobody; the event is still recorded.
 - The migration 017 path does not change provider terms, provider permission columns or `rights_status`; the rights register
-  continues to show Binance terms pending and Bybit written clarification pending. It is not a provider licence or legal clearance.
+  continues to show Binance terms pending and Bybit written clarification pending. This covers the exact kline collection,
+  ticker internal-derivation and kline third-party-display purposes only. It is not a provider licence or legal clearance.
 - **S05 signals:** the publication gate requires a separate third-party-display scope for the same source. After migration 017,
   the owner's explicit public-display risk decision satisfies that operational gate; the existing signal fan-out delivers the
   `SHADOW / SIMULATED` lifecycle updates to every eligible registrant without duplicating messages.
@@ -95,14 +98,16 @@ The owner has directed SPATIUM to run public Binance/Bybit spot and linear-perpe
 market alerts and SHADOW/SIMULATED signals to every registrant from Nigeria (`NG`), even though the applicable provider terms
 have not yet been fully reviewed or clarified.
 
-Migration 017 records that instruction in the append-only `vie.owner_risk_acceptance_events` table and seeds separate
-pending entitlements for `private_forward_research` and `third_party_display` for B1, B4, Y1 and Y2. The runtime gate
-honours the latest, non-revoked owner event only for these exact provider/product/dataset/channel/purpose/NG scopes. It does
-**not** set `rights_status='approved'`, add a terms document/hash/reviewer, or set a provider permission to `permitted`.
-The rights register remains truthful and the distinct operational decision is separately auditable and revocable.
+Migration 017 records that instruction in the append-only `vie.owner_risk_acceptance_events` table and seeds eight kline
+entitlements (B1, B4, Y1, Y2 × `private_forward_research` and `third_party_display`) plus four separate
+`ticker_24h/internal_derivation` entitlements (B11, B12, Y7, Y8). The ticker scope is used only for internal top-30 market
+selection. The runtime requires both the kline-collection and ticker-derivation decisions before it sends a venue ticker
+request. The latest, non-revoked owner event is matched to exact provider/product/dataset/channel/purpose/NG scope. Rollback
+removes the operational override but preserves the immutable decision log and pending entitlement records. It does **not**
+set `rights_status='approved'`, add a terms document/hash/reviewer, or set a provider permission to `permitted`.
 
 1. **Deploy** (engineering): merge the migration 017 branch after CI passes, then run GitHub Actions → **SPATIUM database
-   (Supabase production)** → `migrate`. Migration 017 records the NG operating profile and risk decisions. The existing
+   (Supabase production)** → `migrate`. Migration 017 records the NG operating profile and the eight kline plus four ticker-purpose risk decisions. The existing
    `spatium-market-scan` cron runs every 30 seconds; no paid service or uptime ping is used.
 2. **Verify ingestion** on the admin website → Market scanner: Binance/Bybit spot and linear-perpetual venues should show
    collection active under the owner-risk decision, market counts increasing, recent closed candles, and no persistent
