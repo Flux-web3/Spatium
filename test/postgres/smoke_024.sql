@@ -221,7 +221,7 @@ BEGIN
   PERFORM vie.scan_detect(v_market_critical,v_now);
   IF NOT EXISTS (SELECT 1 FROM vie.volume_surge_events
                   WHERE market_id=v_market AND rule_id='surge_4h_2w'
-                    AND window_end=v_window_end AND multiple>=3 AND baseline_samples=30 AND severity='alert') THEN
+                    AND window_end=v_window_end AND multiple=4 AND baseline_samples=30 AND severity='alert') THEN
     RAISE EXCEPTION '30-day 4h detector failed to create expected alert severity';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM vie.volume_surge_events
