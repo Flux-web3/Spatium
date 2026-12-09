@@ -566,6 +566,25 @@ export class PostgresProductStore {
     return new Set((await this.db.query<{ snapshot_public_id: string }>("SELECT snapshot_public_id FROM vie_app.report_alert_state")).rows.map(r => r.snapshot_public_id));
   }
 
+  /** Atomically claim a per-user cooldown slot for one instrument and scanner window. */
+  public async claimUserVolumeCooldown(input: { readonly userId: string; readonly venue: string; readonly productType: string; readonly symbol: string;
+    readonly windowMinutes: number; readonly cooldownMinutes: number; readonly nowMs: number }, q: Queryable = this.db): Promise<boolean> {
+    const r = await q.query(
+      `INSERT INTO vie_app.user_volume_alert_cooldowns
+         (user_id,venue,product_type,symbol,window_minutes,last_sent_at,updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$6)
+       ON CONFLICT (user_id,venue,product_type,symbol,window_minutes) DO UPDATE
+         SET last_sent_at=EXCLUDED.last_sent_at, updated_at=EXCLUDED.updated_at
+       WHERE vie_app.user_volume_alert_cooldowns.last_sent_at <= EXCLUDED.last_sent_at - ($7::integer * interval '1 minute')`,
+      [input.userId,input.venue,input.productType,input.symbol,input.windowMinutes,d(input.nowMs),input.cooldownMinutes]);
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  /** Retain cooldown keys for 90 days; inactive keys no longer affect any user's alerts. */
+  public async pruneUserVolumeCooldowns(olderThanMs: number): Promise<number> {
+    return (await this.db.query("DELETE FROM vie_app.user_volume_alert_cooldowns WHERE last_sent_at < $1",[d(olderThanMs)])).rowCount ?? 0;
+  }
+
   // -------------------------------------------------------------------------
   // Market alerts queued by the database scanner (migration 016)
   // -------------------------------------------------------------------------
