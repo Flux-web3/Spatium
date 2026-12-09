@@ -249,7 +249,7 @@ export function renderVolumeSettings(targets: readonly VolumeTarget[], miniAppUr
     lines.push(label(t.windowMinutes) + ": " + (t.enabled ? "ON" : "OFF") + " · minimum " + t.minMultiple.toFixed(1) + "× · cooldown " + t.cooldownMinutes + "m · turnover floor " + t.minTurnoverUsdt.toLocaleString("en-US") + " USDT · baseline samples ≥ " + t.minBaselineSamples + " · scope " + t.scope);
     buttons.push([{ text: label(t.windowMinutes) + ": " + (t.enabled ? "turn off" : "turn on"), callbackData: "vwin:" + t.windowMinutes + ":" + (t.enabled ? "off" : "on") }]);
   }
-  lines.push("", "Hourly cap: " + maxPerHour + " alerts", "Change it with /volume limit <1–100>.", "", "Set thresholds with:", "/volume <window> <multiple> <cooldown-minutes> <min-turnover-USDT> [min-baseline-samples]", "Example: /volume 60 3 60 25000 3", "/volume scope 60 all|watchlists", "Windows must match an enabled scanner profile and be five-minute aligned.");
+  lines.push("", "Hourly cap: " + maxPerHour + " alerts", "Change it with /volume limit <1–100>.", "", "Set thresholds with:", "/volume <window> <multiple> <cooldown-minutes> <min-turnover-USDT> [min-baseline-samples]", "Example: /volume 60 3 60 25000 3", "/volume scope 60 all|watchlists", "Windows must start at 30 minutes, match an enabled scanner profile and be five-minute aligned.");
   const open = miniAppButton(miniAppUrl, "Edit all settings in SPATIUM", "/settings");
   if (open.length > 0) buttons.push(open);
   return { text: clampText(lines.join("\n")), buttons };
