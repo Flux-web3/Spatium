@@ -112,7 +112,7 @@ BEGIN
   IF v_event IS NULL THEN RAISE EXCEPTION '3x volume-surge fixture did not produce an event'; END IF;
   SELECT audience INTO v_audience
     FROM vie_app.market_alerts WHERE source_ref = 'surge:' || v_event;
-  IF v_audience <> 'public' THEN RAISE EXCEPTION 'volume-surge queue should target all registrants, got %', v_audience; END IF;
+  IF v_audience IS DISTINCT FROM 'public' THEN RAISE EXCEPTION 'volume-surge queue should target all registrants, got %', v_audience; END IF;
 
   -- S05 lifecycle fan-out must include the public audience when the matching display decision is active.
   SELECT pg_get_functiondef('vie.scan_signal_alerts(timestamptz)'::regprocedure) INTO v_signal_alert_function;
