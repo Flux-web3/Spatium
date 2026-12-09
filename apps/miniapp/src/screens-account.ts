@@ -78,8 +78,14 @@ export const settings: ScreenDef<R> = {
     const hours = Array.from({ length: 24 }, (_, i) => i);
     const availableWindows = arr(p["availableVolumeProfiles"]).map(v => num(obj(v)["windowMinutes"])).filter((v): v is number => v !== null);
     const targetWindows = availableWindows.length > 0 ? availableWindows : arr(a["volumeTargets"]).map(v => num(obj(v)["windowMinutes"])).filter((v): v is number => v !== null);
-    const target = (windowMinutes: number): R => arr(a["volumeTargets"]).map(obj).find(t => num(t["windowMinutes"]) === windowMinutes)
-      ?? ({ enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: windowMinutes === 5 ? 12 : windowMinutes === 30 || windowMinutes === 60 ? 3 : windowMinutes === 240 ? 14 : 90, scope: "all", cooldownMinutes: windowMinutes === 5 ? 30 : windowMinutes === 30 ? 120 : windowMinutes === 60 ? 180 : windowMinutes === 240 ? 480 : 1440 } as R);
+    const target = (windowMinutes: number): R => {
+      const saved = arr(a["volumeTargets"]).map(obj).find(t => num(t["windowMinutes"]) === windowMinutes);
+      if (saved !== undefined) return saved;
+      const profile = arr(p["availableVolumeProfiles"]).map(obj).find(t => num(t["windowMinutes"]) === windowMinutes);
+      return { enabled: false, minMultiple: num(profile?.["alertMultiple"]) ?? 3, minTurnoverUsdt: 0,
+        minBaselineSamples: num(profile?.["minBaselineSamples"]) ?? 3, scope: "all",
+        cooldownMinutes: num(profile?.["cooldownMinutes"]) ?? 60 };
+    };
     const submit = (e: Event): void => {
       e.preventDefault();
       const f = (e.target as HTMLFormElement).elements;
