@@ -14,6 +14,12 @@ BEGIN
   IF v_market IS NULL OR v_series IS NULL THEN RAISE EXCEPTION 'scanner catalogue fixture was not created'; END IF;
   SELECT count(*) INTO v_count FROM vie_app.v_market_catalogue
    WHERE venue='binance' AND product_type='spot' AND symbol='CATALOGUEUSDT';
+  IF NOT EXISTS (SELECT 1 FROM vie_app.v_market_catalogue WHERE venue='binance' AND product_type='spot' AND symbol='BTCUSDT') THEN
+    RAISE EXCEPTION 'eligible crypto market missing from catalogue';
+  END IF;
+  IF EXISTS (SELECT 1 FROM vie_app.v_market_catalogue WHERE venue='binance' AND product_type='spot' AND symbol='NVDAUSDT') THEN
+    RAISE EXCEPTION 'crypto-only excluded market leaked into product catalogue';
+  END IF;
   IF v_count<>1 THEN RAISE EXCEPTION 'eligible scanner instrument missing from product catalogue'; END IF;
   IF (SELECT count(*) FROM information_schema.columns
        WHERE table_schema='vie_app' AND table_name='v_market_catalogue')<>4 THEN
