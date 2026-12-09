@@ -18,7 +18,7 @@ The Free active-signal delay is **zero seconds**. Production must set `SPATIUM_F
 
 All users remain subject to the same safeguards: accepted terms/disclaimer, active account status, data-quality and publication gates, personal alert opt-outs, Telegram chat availability and the mandatory SHADOW/SIMULATED disclosure. No trade execution is performed.
 
-Payments, subscriptions and billing remain disabled. Historical Pro grants may remain in account/audit records, but they unlock no exclusive capability under the current policy.
+Payments, Telegram Stars invoices, subscriptions, trials, introductory offers, coupon redemption and billing remain disabled. The Telegram Stars provider is disabled in the product contract, and both `payments.enabled` and `commercial.automation.enabled` default to `false` and are explicitly off in production. Historical Pro grants may remain in account/audit records, but they unlock no exclusive capability under the current policy.
 
 ## Future Pro policy (not active)
 
