@@ -597,6 +597,12 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     volumeTargets: prefsA.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 6 } : t) } }, clock);
   assert.equal(await service.notifyUser(a.user.userId, surge(1)), false, "user A's 6x threshold suppresses 5.2x");
   assert.equal(await service.notifyUser(b.user.userId, surge(1)), true, "user B's default threshold remains independent");
+  const queuedAlert = { event: "market.volume_surge", feature: "alerts.volume_surge", body: {
+    instrument: { venue: "binance", productType: "spot", symbol: "BTCUSDT" },
+    marketAlert: { alertId: "1", audience: "public", severity: "high", payload: { windowMinutes: 60, multiple: 5.2, turnover: 48_000_000, baselineSamples: 3 } }
+  } };
+  assert.deepEqual(await service.stillEligible({ ...queuedAlert, userId: b.user.userId }), { ok: true, reason: null }, "send-time recheck retains scanner facts for an eligible recipient");
+  assert.deepEqual(await service.stillEligible({ ...queuedAlert, userId: a.user.userId }), { ok: false, reason: "below_user_threshold" }, "send-time recheck applies the recipient's current threshold");
   const lower = await store.preferences(a.user.userId);
   await store.savePreferences(a.user.userId, { ...lower, alerts: { ...lower.alerts,
     volumeTargets: lower.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 3 } : t) } }, clock);
