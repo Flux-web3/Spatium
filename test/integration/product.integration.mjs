@@ -625,6 +625,47 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   clock += 3_600_000;
   await service.fanOutMarketAlerts();
   assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-digest|%'",[capped.user.userId]),1);
+
+  // The same 1h DOGEUSDT surge appears on three exchanges. One user must receive one message
+  // containing all eligible venue observations, without combining their turnover/baseline values.
+  const windowStart = new Date(clock - 3_600_000).toISOString();
+  const windowEnd = new Date(clock).toISOString();
+  const venueEvents = [
+    { venue: "binance", multiple: 5.2, turnover: 48_000_000, baseline: 9_000_000 },
+    { venue: "bybit", multiple: 4.8, turnover: 31_200_000, baseline: 6_500_000 },
+    { venue: "okx", multiple: 6.1, turnover: 18_400_000, baseline: 3_000_000 }
+  ];
+  for (const v of venueEvents) {
+    const payload = { windowMinutes: 60, multiple: v.multiple, turnover: v.turnover, baseline: v.baseline, baselineSamples: 3,
+      windowStart, windowEnd, detectedAt: windowEnd, baselineMode: "same_slot_daily", baselineLookbackDays: 3,
+      sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1 };
+    await db.query(
+      `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+       VALUES ('volume_surge',$1,$2,'spot','DOGEUSDT','public','high',$3::jsonb,$4)`,
+      ["cross_exchange_" + v.venue + "_grouped_fixture",v.venue,JSON.stringify(payload),new Date(clock-60_000)]
+    );
+  }
+  const groupedFanout = await service.fanOutMarketAlerts();
+  assert.equal(groupedFanout.alerts, 3, "all venue scanner rows are claimed together");
+  assert.ok(groupedFanout.queued >= 1);
+  const groupedRows = (await db.query(
+    "SELECT message_id::text,event,feature,body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%DOGEUSDT%'",
+    [b.user.userId]
+  )).rows;
+  assert.equal(groupedRows.length, 1, "three venue events enqueue one user-facing message");
+  assert.equal(groupedRows[0].body.marketAlerts.length, 3);
+  assert.match(groupedRows[0].body.reply.text,/Detected on 3 exchanges/u);
+  assert.match(groupedRows[0].body.reply.text,/Binance/u);
+  assert.match(groupedRows[0].body.reply.text,/Bybit/u);
+  assert.match(groupedRows[0].body.reply.text,/okx/u);
+  assert.match(groupedRows[0].body.reply.text,/not pooled/u);
+  assert.deepEqual(await service.stillEligible({
+    userId: b.user.userId, event: groupedRows[0].event, feature: groupedRows[0].feature, body: groupedRows[0].body
+  }),{ok:true,reason:null},"send-time checks every constituent venue independently");
+  assert.equal(await count(
+    "SELECT count(*)::text AS n FROM vie_app.market_alerts WHERE source_ref LIKE 'cross_exchange_%_grouped_fixture' AND fanned_out_at IS NOT NULL",
+    []
+  ),3,"every source venue row is marked as fanned out after the single grouped notification");
 });
 
 test("[PI16] product reads come from the current publication only and agree across API views (AC-DATA-01/02)", async () => {
