@@ -1067,7 +1067,7 @@ export class ProductService {
     if (user.status !== "active") { await send(renderRefusal("user_suspended", null), userId); return { outcome: "suspended" }; }
     if (u.command === "stop") {
       const prefs = await this.store.preferences(userId);
-      await this.store.savePreferences(userId, { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false } }, nowMs);
+      await this.store.savePreferences(userId, { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false, volumeSurges: false } }, nowMs);
       await send(renderStop(), userId);
       return { outcome: "stopped" };
     }
