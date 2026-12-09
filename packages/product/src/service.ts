@@ -868,10 +868,12 @@ export class ProductService {
     const normalizedSymbol = first.symbol.toUpperCase().replace(/[-_/.: ]/gu, "");
     const groupKey = volumeSurgeGroupKey(first);
     const reply = renderVolumeSurgeGroup(eligibleEntries, this.config.miniAppUrl);
-    const notBeforeMs = notBefore(def, r.facts.preferences, this.now());
+    const critical = eligibleEntries.some(x => x.alert.severity === "critical");
+    const priority = critical ? "critical" as const : def.priority;
+    const notBeforeMs = critical ? this.now() : notBefore(def, r.facts.preferences, this.now());
     const message = {
       dedupeKey: "volume-group|u:" + userId + "|" + groupKey,
-      userId, chatId: r.facts.chatId!, event: "market.volume_surge", feature: def.feature, priority: def.priority,
+      userId, chatId: r.facts.chatId!, event: "market.volume_surge", feature: def.feature, priority,
       body: {
         reply, event: "market.volume_surge",
         instrument: { venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol },
