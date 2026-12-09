@@ -106,7 +106,9 @@ export async function runBackup(db: Database, o: BackupOptions): Promise<BackupR
   try {
     // 1. Schema and migration health.
     const files = await loadMigrationFiles(o.migrationsDir);
-    const schema = await validateSchema(db, files);
+    // A backup must capture the currently applied schema even when newer migrations are pending.
+    // Keep strict checksum/unknown-version checks; only pending known migrations are allowed here.
+    const schema = await validateSchema(db, files, { allowPending: true });
     if (schema.status !== "ok") throw new Error("Schema not healthy: " + JSON.stringify(schema));
     const dumpMajor = await toolMajorVersion(o.tools, "pg_dump", o.toolConnection);
     const server = (await db.query<{ v: string; db: string; sysid: string | null }>(
