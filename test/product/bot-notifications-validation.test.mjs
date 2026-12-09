@@ -186,6 +186,16 @@ test("[P-NOT-02b] market alerts: owner-only stays with the owner; public alerts 
   assert.throws(() => parsePreferences({ ...legacy, alerts: { ...legacy.alerts, volumeSurges: "yes" } }));
 });
 
+test("[P-BOT-02d] preferences reject legacy 5-minute user-facing targets", () => {
+  assert.deepEqual(DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes), [30,60,240,1440]);
+  const invalid = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: [
+      { windowMinutes: 5, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 12, scope: "all", cooldownMinutes: 30 },
+      ...DEFAULT_PREFERENCES.alerts.volumeTargets.filter(t => t.windowMinutes !== 30)
+    ] } };
+  assert.throws(() => parsePreferences(invalid), /invalid_volume_window/u);
+});
+
 test("[P-BOT-02c] volume settings renderer exposes the supported windows and hourly cap", () => {
   const r = renderVolumeSettings(DEFAULT_PREFERENCES.alerts.volumeTargets, "https://app.example.invalid/", DEFAULT_PREFERENCES.alerts.maxVolumeAlertsPerHour);
   assert.match(r.text, /Hourly cap: 20 alerts/u);
