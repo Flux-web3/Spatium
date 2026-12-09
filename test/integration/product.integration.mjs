@@ -561,18 +561,21 @@ test("[PI15c] Telegram commands can configure volume rules and manage personal w
   assert.equal((await command(1, "/volume 60 4.5 15 25000")).outcome, "volume_target_saved");
   let prefs = await service.store.preferences(u.user.userId);
   assert.deepEqual(prefs.alerts.volumeTargets.find(t => t.windowMinutes === 60),
-    { windowMinutes: 60, enabled: true, minMultiple: 4.5, minTurnoverUsdt: 25000, cooldownMinutes: 15 });
+    { windowMinutes: 60, enabled: true, minMultiple: 4.5, minTurnoverUsdt: 25000, minBaselineSamples: 3, scope: "all", cooldownMinutes: 15 });
   assert.equal((await command(2, "/volume limit 8")).outcome, "volume_limit_saved");
   prefs = await service.store.preferences(u.user.userId);
   assert.equal(prefs.alerts.maxVolumeAlertsPerHour, 8);
-  assert.equal((await command(3, "/volume")).outcome, "volume_settings");
-  assert.equal((await command(4, "/watchlist create Telegram Majors")).outcome, "watchlist_updated");
+  assert.equal((await command(3, "/volume scope 60 watchlists")).outcome, "volume_scope_saved");
+  prefs = await service.store.preferences(u.user.userId);
+  assert.equal(prefs.alerts.volumeTargets.find(t => t.windowMinutes === 60).scope, "watchlists");
+  assert.equal((await command(4, "/volume")).outcome, "volume_settings");
+  assert.equal((await command(5, "/watchlist create Telegram Majors")).outcome, "watchlist_updated");
   let lists = (await service.watchlists(u.user)).items;
   assert.equal(lists[0].name, "Telegram Majors");
-  assert.equal((await command(5, "/watchlist rename Telegram Majors|Core Majors")).outcome, "watchlist_updated");
+  assert.equal((await command(6, "/watchlist rename Telegram Majors|Core Majors")).outcome, "watchlist_updated");
   lists = (await service.watchlists(u.user)).items;
   assert.equal(lists[0].name, "Core Majors");
-  assert.equal((await command(6, "/watchlist delete Core Majors")).outcome, "watchlist_updated");
+  assert.equal((await command(7, "/watchlist delete Core Majors")).outcome, "watchlist_updated");
   assert.equal((await service.watchlists(u.user)).items.length, 0);
 });
 
@@ -585,7 +588,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   const surge = (alertId, symbol = "BTCUSDT", windowMinutes = 60, multiple = 5.2) => ({
     event: "market.volume_surge", alertId: String(alertId),
     alert: { venue: "binance", productType: "spot", symbol, audience: "public", severity: "high",
-      payload: { windowMinutes, multiple, turnover: 48_000_000, baseline: 9_000_000, windowStart: new Date(clock-60_000).toISOString(),
+      payload: { windowMinutes, multiple, turnover: 48_000_000, baseline: 9_000_000, baselineSamples: windowMinutes === 5 ? 12 : windowMinutes === 240 ? 14 : windowMinutes === 1440 ? 90 : 3, windowStart: new Date(clock-60_000).toISOString(),
         windowEnd: new Date(clock).toISOString(), detectedAt: new Date(clock).toISOString(), baselineMode: "same_slot_daily",
         baselineLookbackDays: 3, baselineSamples: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1 } }
   });
