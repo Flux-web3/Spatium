@@ -614,7 +614,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
               ${canChange && minutes >= 30 ? html`<form class="stack" method="post" action="/admin/scanner/rules/${id}">${csrfField(csrf)}
                 <label for="${id}-enabled">Profile</label><select id="${id}-enabled" name="enabled"><option value="on"${raw(r["enabled"] === true ? " selected" : "")}>on</option><option value="off"${raw(r["enabled"] === true ? "" : " selected")}>off</option></select>
                 <label for="${id}-lookback">${lookbackLabel}</label><input id="${id}-lookback" name="${lookbackKey}" type="number" min="${lookbackMin}" max="${lookbackMax}" step="1" value="${str(lookbackValue)}" inputmode="numeric" autocomplete="off">
-                <label for="${id}-alert">Alert multiple</label><input id="${id}-alert" name="alert_multiple" value="${str(r["alert_multiple"])}" inputmode="decimal" autocomplete="off">
+                <label for="${id}-alert">Surge trigger (1.5×–5×)</label><input id="${id}-alert" name="alert_multiple" type="number" min="1.5" max="5" step="0.1" value="${str(r["alert_multiple"])}" inputmode="decimal" autocomplete="off">
                 <label for="${id}-cooldown">Cooldown (minutes)</label><input id="${id}-cooldown" name="cooldown_minutes" value="${str(r["cooldown_minutes"])}" inputmode="numeric" autocomplete="off">
                 <label for="${id}-floor">Minimum baseline turnover (USDT)</label><input id="${id}-floor" name="min_baseline_turnover" value="${str(r["min_baseline_turnover"])}" inputmode="numeric" autocomplete="off">
                 ${reasonField(id + "-reason")}<button class="btn primary" type="submit">Save profile</button></form>` : minutes < 30 ? html`<p class="fine" role="note">Five-minute candles are source data only. User-facing surge alerts start at 30 minutes; this profile cannot be enabled or edited for delivery.</p>` : ""}</section>`;
@@ -628,7 +628,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
             <label for="new-rule-label">Display label</label><input id="new-rule-label" name="label" required minlength="3" maxlength="80" placeholder="2h vs same UTC slot over 1–3d">
             <label for="new-rule-window">Current interval (minutes; 30–1435, divisible by 5)</label><input id="new-rule-window" name="window_minutes" required type="number" min="30" max="1435" step="5" value="120">
             <label for="new-rule-days">Historical baseline (days; 7–30)</label><input id="new-rule-days" name="baseline_days" required type="number" min="7" max="30" value="14">
-            <label for="new-rule-alert">Alert multiple</label><input id="new-rule-alert" name="alert_multiple" required value="3">
+            <label for="new-rule-alert">Surge trigger (1.5×–5×; default 3×)</label><input id="new-rule-alert" name="alert_multiple" required type="number" min="1.5" max="5" step="0.1" value="3">
                         <label for="new-rule-cooldown">Cooldown (minutes)</label><input id="new-rule-cooldown" name="cooldown_minutes" required type="number" min="5" max="10080" value="120">
             <label for="new-rule-floor">Minimum baseline turnover (USDT)</label><input id="new-rule-floor" name="min_baseline_turnover" required type="number" min="1" value="5000">
             ${reasonField("new-rule-reason")}<button class="btn primary" type="submit">Add profile</button></form></section>` : ""}
