@@ -20,6 +20,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_targets) t WHERE (t->>'windowMinutes')::integer=30) THEN
     RAISE EXCEPTION 'migration 023 removed an unrelated 30m target';
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM vie_app.user_volume_alert_cooldowns
+     WHERE user_id='usr_000000000000000000000023' AND window_minutes < 30
+  ) THEN
+    RAISE EXCEPTION 'legacy sub-30m user cooldown rows were not removed';
+  END IF;
 
   BEGIN
     UPDATE vie.scan_surge_rules SET enabled=true WHERE window_minutes < 30;
