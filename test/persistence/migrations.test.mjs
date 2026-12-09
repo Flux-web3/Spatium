@@ -33,6 +33,9 @@ test("backup schema validation still rejects checksum drift and unknown applied 
   const drift = await validateSchema(database([{ version: "001_initial", checksum: "wrong" }]), files, { allowPending: true });
   assert.deepEqual(drift, { status: "invalid", problems: ["checksum_mismatch:001_initial"] });
 
+  const missing = await validateSchema(database([{ version: "001_initial", checksum: null }]), files, { allowPending: true });
+  assert.deepEqual(missing, { status: "invalid", problems: ["checksum_not_recorded:001_initial"] });
+
   const unknown = await validateSchema(database([
     { version: "001_initial", checksum: "sha256-001" },
     { version: "099_unknown", checksum: "sha256-099" }
