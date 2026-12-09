@@ -277,7 +277,7 @@ END;
 $$;
 
 DROP FUNCTION IF EXISTS vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ);
-DROP TABLE IF EXISTS vie.owner_risk_acceptance_events;
+-- Keep the append-only owner-risk audit history. With its helper removed, it cannot authorize collection.
 -- The NG operating-territory record is append-only and intentionally remains as owner-provided configuration.
 DELETE FROM vie.schema_migrations
  WHERE version = '017_owner_risk_acceptance_public_access';
