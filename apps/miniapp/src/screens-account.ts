@@ -101,7 +101,7 @@ export const settings: ScreenDef<R> = {
       h("span", { class: "check-text" }, h("span", { class: "check-label" }, label), hint === undefined ? null : h("span", { class: "muted block" }, hint)),
       h("input", { type: "checkbox", role: "switch", id, name: id, checked: on }));
     return h("form", { class: "stack form", onsubmit: submit },
-      h("fieldset", { class: "card" }, h("legend", null, icon("activity", "icon sm"), "Personal volume targets"),
+      h("fieldset", { class: "card" }, h("legend", null, icon("alert", "icon sm"), "Personal volume targets"),
         h("p", { class: "muted" }, "These rules only filter alerts sent to you. They do not change the shared scanner. Baseline periods are set by the scanner and shown on each alert."),
         h("label", { class: "field", for: "v-max-hour" }, h("span", null, "Maximum volume alerts per hour (1–100)"),
           h("input", { id: "v-max-hour", name: "v-max-hour", type: "number", min: "1", max: "100", step: "1", required: true, value: String(num(a["maxVolumeAlertsPerHour"]) ?? 20) })),
