@@ -295,6 +295,5 @@ SELECT v.venue, v.product_type,
   FROM vie.scan_venues v;
 REVOKE ALL ON vie_app.v_scan_venue_risk FROM PUBLIC;
 GRANT SELECT ON vie_app.v_scan_venue_risk TO vie_product_app;
-GRANT EXECUTE ON FUNCTION vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ) TO vie_product_app;
 
 INSERT INTO vie.schema_migrations (version) VALUES ('017_owner_risk_acceptance_public_access');
