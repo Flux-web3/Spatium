@@ -22,6 +22,7 @@ UPDATE vie_app.notification_preferences AS np
          FROM jsonb_array_elements(np.alerts->'volumeTargets') WITH ORDINALITY AS t(target,ordinal)
         WHERE CASE
                 WHEN jsonb_typeof(t.target)='object'
+                 AND jsonb_typeof(t.target->'windowMinutes')='number'
                  AND COALESCE(t.target->>'windowMinutes','') ~ '^[0-9]{1,4}$'
                 THEN (t.target->>'windowMinutes')::integer
                 ELSE 0
@@ -36,6 +37,7 @@ UPDATE vie_app.notification_preferences AS np
        FROM jsonb_array_elements(np.alerts->'volumeTargets') AS t(target)
       WHERE CASE
               WHEN jsonb_typeof(t.target)='object'
+               AND jsonb_typeof(t.target->'windowMinutes')='number'
                AND COALESCE(t.target->>'windowMinutes','') ~ '^[0-9]{1,4}$'
               THEN (t.target->>'windowMinutes')::integer
               ELSE 0
@@ -110,6 +112,7 @@ SET search_path=pg_catalog,pg_temp AS $volume_targets$
         FROM jsonb_array_elements(p_alerts->'volumeTargets') AS t(target)
        WHERE CASE
                WHEN jsonb_typeof(t.target)='object'
+                AND jsonb_typeof(t.target->'windowMinutes')='number'
                 AND COALESCE(t.target->>'windowMinutes','') ~ '^[0-9]{1,4}$'
                THEN (t.target->>'windowMinutes')::integer
                ELSE 0
