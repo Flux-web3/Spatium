@@ -117,6 +117,8 @@ test("pre-migration backup accepts pending known migrations but retains schema i
   assert.equal(result.status, "completed", result.error ?? "");
   assert.ok(result.manifest.migrations.every(migration => migration.version !== latest.version),
     "manifest records the applied schema state without pretending the pending migration was applied");
+  assert.ok(result.manifest.pendingMigrations.includes(latest.version),
+    "manifest explicitly records known migrations pending at backup time");
 });
 
 test("[42] concurrent backup jobs are prevented (single running job; expired leases recovered)", async () => {
