@@ -320,6 +320,8 @@ test("[P-VAL-05] the fixed-window limiter enforces each class and bounds its mem
 test("[P-VIEW-01] views: free-tier delay is exact, cursors round-trip, detail and reports keep labels", () => {
   assert.deepEqual(visibleTo(SIGNAL, false, 3600, T0 + 3_599_999), { visible: false, delayed: true });
   assert.deepEqual(visibleTo(SIGNAL, false, 3600, T0 + 3_600_000), { visible: true, delayed: true });
+  assert.deepEqual(visibleTo(SIGNAL, false, 7200, T0 + 7_199_999), { visible: false, delayed: true }, "future Free policy: hidden one millisecond before two hours");
+  assert.deepEqual(visibleTo(SIGNAL, false, 7200, T0 + 7_200_000), { visible: true, delayed: true }, "future Free policy: visible exactly at two hours");
   assert.deepEqual(visibleTo(SIGNAL, true, 3600, T0), { visible: true, delayed: false });
   assert.deepEqual(visibleTo({ ...SIGNAL, lifecycleState: "exited" }, false, 3600, T0), { visible: true, delayed: false });
   const cur = encodeCursor(SIGNAL.issuedAt, SIGNAL.publicId);
