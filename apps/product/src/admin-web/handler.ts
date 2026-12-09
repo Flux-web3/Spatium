@@ -535,7 +535,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
     { key: "max_age_minutes", label: "Maximum 5m data age (minutes)", pattern: /^\d{1,2}$/u }
   ] as const;
   const VENUE_RE = /^\/admin\/scanner\/venues\/(binance|bybit)\/(spot|linear_perpetual)$/u;
-  const SURGE_RULE_RE = /^\/admin\/scanner\/rules\/(surge_5m_6h|surge_30m_3d|surge_1h_1_3d|surge_4h_2w|surge_1d_4w)$/u;
+  const SURGE_RULE_RE = /^\/admin\/scanner\/rules\/([a-z0-9_]{3,40})$/u;
   const str = (v: unknown): string => v === null || v === undefined ? "—" : v instanceof Date ? fmtDate(v.getTime()) : String(v);
   const usdt = (v: unknown): string => v === null || v === undefined ? "—" : Math.round(Number(v)).toLocaleString("en-US") + " USDT";
   const audienceChip = (a: unknown, ownerRiskAccepted: boolean): Safe => a === "public" ? html`<span class="chip ${ownerRiskAccepted ? "warn" : "ok"}">${ownerRiskAccepted ? "every user · owner-risk accepted" : "every user · provider-approved"}</span>` : a === "owner" ? html`<span class="chip warn">owner only</span>` : html`<span class="chip bad">nobody (no display rights)</span>`;
@@ -604,7 +604,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
               : mode === "same_slot_daily" ? "Same UTC interval over " + str(r["baseline_lookback_days"]) + " days"
               : "Average of previous " + str(r["baseline_lookback_days"]) + " completed daily candles";
             const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
-            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–28)" : id === "surge_1h_1_3d" ? "Baseline lookback (days; 1–3)" : id === "surge_4h_2w" ? "Baseline lookback (days; 7–14)" : "Baseline lookback (days; 3)";
+            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–90)" : id === "surge_4h_2w" ? "Baseline lookback (days; 4–14)" : "Baseline lookback (days; 1–90)";
             const lookbackValue = mode === "rolling_5m" ? r["baseline_lookback_minutes"] : r["baseline_lookback_days"];
             return html`<section class="card"><h3>${str(r["label"])}</h3>
               ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Alert / high", str(r["alert_multiple"]) + "× / " + str(r["high_multiple"]) + "×"],
@@ -620,7 +620,19 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
           })}
         </div>
       </section>
-      <section class="card"><h2>Latest surges</h2>${st.surges.length === 0 ? html`<p class="muted">None yet.</p>` : html`<table><thead><tr><th>Detected</th><th>Market</th><th>Rule / interval</th><th>Turnover</th><th>Baseline</th><th>Multiple</th><th>Price</th></tr></thead><tbody>
+        ${canChange ? html`<section class="card"><h3>Add a custom volume-surge slot</h3>
+          <p class="fine">Add another 5-minute-aligned interval (for example 15m, 2h or 12h). The new slot compares the same UTC interval against 1–90 previous days.</p>
+          <form class="stack" method="post" action="/admin/scanner/rules/create">${csrfField(csrf)}
+            <label for="new-rule-id">Profile ID</label><input id="new-rule-id" name="rule_id" required minlength="3" maxlength="40" pattern="[a-z0-9_]+" placeholder="surge_15m_3d" autocomplete="off">
+            <label for="new-rule-label">Display label</label><input id="new-rule-label" name="label" required minlength="3" maxlength="80" placeholder="15m vs same UTC slot over 1–3d">
+            <label for="new-rule-window">Current interval (minutes; 10–1435, divisible by 5)</label><input id="new-rule-window" name="window_minutes" required type="number" min="10" max="1435" step="5" value="15">
+            <label for="new-rule-days">Historical baseline (days; 1–90)</label><input id="new-rule-days" name="baseline_days" required type="number" min="1" max="90" value="3">
+            <label for="new-rule-alert">Alert multiple</label><input id="new-rule-alert" name="alert_multiple" required value="3">
+            <label for="new-rule-high">High severity multiple</label><input id="new-rule-high" name="high_multiple" required value="5">
+            <label for="new-rule-cooldown">Cooldown (minutes)</label><input id="new-rule-cooldown" name="cooldown_minutes" required type="number" min="5" max="10080" value="120">
+            <label for="new-rule-floor">Minimum baseline turnover (USDT)</label><input id="new-rule-floor" name="min_baseline_turnover" required type="number" min="1" value="5000">
+            ${reasonField("new-rule-reason")}<button class="btn primary" type="submit">Add profile</button></form></section>` : ""}
+            <section class="card"><h2>Latest surges</h2>${st.surges.length === 0 ? html`<p class="muted">None yet.</p>` : html`<table><thead><tr><th>Detected</th><th>Market</th><th>Rule / interval</th><th>Turnover</th><th>Baseline</th><th>Multiple</th><th>Price</th></tr></thead><tbody>
         ${st.surges.map(x => html`<tr><td>${str(x["detected_at"])}</td><td>${str(x["symbol"])} <span class="fine">${str(x["venue"])} ${str(x["product_type"])}</span></td>
           <td>${str(x["rule_id"])} · ${Number(x["window_minutes"]) === 1440 ? "1d" : Number(x["window_minutes"]) === 240 ? "4h" : Number(x["window_minutes"]) === 60 ? "1h" : Number(x["window_minutes"]) + "m"}</td>
           <td>${usdt(x["window_turnover"])}</td><td>${usdt(x["baseline_turnover"])}</td>
@@ -740,6 +752,22 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       catch (e) { if (["23514", "22023", "22P02", "22003"].includes((e as { code?: string }).code ?? "")) throw new Bad("invalid"); throw e; }
       return "/admin/scanner?m=scanner_settings";
     }
+    if (path === "/admin/scanner/rules/create") {
+      service.requireOwner(actor);
+      const ruleId = field(f, "rule_id", 3, 40, /^[a-z0-9_]{3,40}$/u);
+      const label = field(f, "label", 3, 80);
+      const windowMinutes = Number(field(f, "window_minutes", 2, 4, /^\d{2,4}$/u));
+      const baselineDays = Number(field(f, "baseline_days", 1, 2, /^(?:[1-9]|[1-8]\d|90)$/u));
+      const alertMultiple = Number(field(f, "alert_multiple", 1, 6, /^\d{1,3}(?:\.\d{1,2})?$/u));
+      const highMultiple = Number(field(f, "high_multiple", 1, 6, /^\d{1,3}(?:\.\d{1,2})?$/u));
+      const cooldownMinutes = Number(field(f, "cooldown_minutes", 1, 5, /^\d{1,5}$/u));
+      const minBaselineTurnover = Number(field(f, "min_baseline_turnover", 1, 12, /^\d{1,12}$/u));
+      if (windowMinutes < 10 || windowMinutes > 1435 || windowMinutes % 5 !== 0) throw new Bad("invalid");
+      const reason = reasonOf(f);
+      try { await service.admin.createScanSurgeRule({ ruleId, label, windowMinutes, baselineDays, alertMultiple, highMultiple, cooldownMinutes, minBaselineTurnover }, reason, c.user!.userId, c.requestId, c.nowMs); }
+      catch (e) { if (["23514", "22023", "22P02", "22003", "23505"].includes((e as { code?: string }).code ?? "")) throw new Bad("invalid"); throw e; }
+      return "/admin/scanner?m=surge_rule_created";
+    }
     if ((m = SURGE_RULE_RE.exec(path)) !== null) {
       service.requireOwner(actor);
       const cur = await service.admin.scanner();
@@ -748,7 +776,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       if (rule === undefined) throw new ServiceError("not_found", 404);
       const mode = String(rule["baseline_mode"]);
       const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
-      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u : mode === "rolling_daily" ? /^\d{1,2}$/u : m[1] === "surge_1h_1_3d" ? /^[1-3]$/u : m[1] === "surge_4h_2w" ? /^(?:[7-9]|1[0-4])$/u : /^3$/u;
+      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u : mode === "rolling_daily" ? /^(?:[7-9]|[1-8]\d|90)$/u : /^(?:[1-9]|[1-8]\d|90)$/u;
       const changes: Record<string, number | boolean> = {};
       const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
       if (enabled !== (rule["enabled"] === true)) changes["enabled"] = enabled;
