@@ -272,7 +272,7 @@ BEGIN
     END IF;
   END LOOP;
   IF p_changes ? 'high_multiple' AND (p_changes->>'high_multiple')::numeric IS DISTINCT FROM 5 THEN
-    RAISE EXCEPTION 'high_multiple is fixed at 5x; severity bands are 3x–5x surge, >5x–15x high, >15x critical'
+    RAISE EXCEPTION 'high_multiple is fixed at 5x; SURGE is the configured trigger through 5x, HIGH is >5x through 15x, and CRITICAL is >15x'
       USING ERRCODE='22023';
   END IF;
   SELECT * INTO r FROM vie.scan_surge_rules WHERE rule_id=p_rule_id FOR UPDATE;
