@@ -896,7 +896,9 @@ export class ProductService {
         await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
         return false;
       }
-      return this.store.enqueue(message, client);
+      const queued = await this.store.enqueue(message, client);
+      if (!queued) await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
+      return queued;
     };
     return q === undefined ? this.store.tx(run) : run(q);
   }
