@@ -211,7 +211,11 @@ export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: tru
 /** Stored preferences completed with defaults for keys added after they were saved. */
 export function withPreferenceDefaults(stored: { readonly alerts: Partial<Preferences["alerts"]>; readonly display: Preferences["display"] }): Preferences {
   const supplied = stored.alerts.volumeTargets;
-  const targets = supplied === undefined ? DEFAULT_VOLUME_TARGETS : VOLUME_WINDOWS.map(w => supplied.find(t => t.windowMinutes === w) ?? DEFAULT_VOLUME_TARGETS.find(t => t.windowMinutes === w)!);
+  const targets = supplied === undefined ? DEFAULT_VOLUME_TARGETS : VOLUME_WINDOWS.map(w => {
+    const defaults = DEFAULT_VOLUME_TARGETS.find(t => t.windowMinutes === w)!;
+    const saved = supplied.find(t => t.windowMinutes === w);
+    return saved === undefined ? defaults : { ...defaults, ...saved };
+  });
   return { alerts: { ...DEFAULT_PREFERENCES.alerts, ...stored.alerts, volumeTargets: targets }, display: stored.display };
 }
 
