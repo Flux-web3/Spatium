@@ -17,6 +17,7 @@ import {
   RightsRepository,
   type CandleSeriesRecord,
   type Database,
+  type Dataset,
   type Permission,
   type PermissionKey,
   type Purpose,
@@ -170,7 +171,7 @@ export async function syncRightsRegister(db: Database, file: RightsRegisterFile,
       const permissions = Object.fromEntries(PERMISSION_KEYS.map(k => [k, (p[k] ?? "not_assessed") as Permission])) as Record<PermissionKey, Permission>;
       const id = await repo.record({
         provider: source.provider, legalEntity: source.legalEntity, venue: source.venue as Venue, productType: source.productType as ProductType,
-        dataset: source.dataset as "klines", dataType: source.dataType, accessChannel: source.accessChannel as "public_rest", endpoint: source.endpoints.join(" | "),
+        dataset: source.dataset as Dataset, dataType: source.dataType, accessChannel: source.accessChannel as "public_rest", endpoint: source.endpoints.join(" | "),
         purpose: purpose as Purpose, territoryCode: territory, termsVersion, termsDocument: read.length === 0 ? null : read.map(d => d.title).join("; "),
         termsEffectiveAtMs: read[0]?.lastUpdated === undefined ? null : Date.parse(read[0].lastUpdated + "T00:00:00Z"),
         termsRetrievedAtMs: read[0]?.retrievedAt === undefined ? null : Date.parse(read[0].retrievedAt + "T00:00:00Z"), documentHash: null,
