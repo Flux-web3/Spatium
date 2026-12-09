@@ -38,3 +38,29 @@ export async function ensureProductLoginRole(q: Queryable, roleName: string, pas
   await q.query("ALTER ROLE " + ident.i + " LOGIN PASSWORD " + ident.l);
   return { role: roleName, created: false };
 }
+
+/**
+ * Create (or re-key) the forward-shadow engine's login role as a member of vie_engine (migration 016): reads the
+ * research schema, writes signal, evaluation and publication records, never vie_app. Refuses names of existing
+ * roles that are superusers, product roles or able to use schema vie_app, so it cannot re-key a privileged role
+ * or merge the engine with the web service's identity.
+ */
+export async function ensureEngineLoginRole(q: Queryable, roleName: string, password: string): Promise<{ readonly role: string; readonly created: boolean }> {
+  if (!ROLE_NAME.test(roleName) || roleName.startsWith("pg_") || roleName === "vie_engine" || roleName === "vie_product_app") throw new Error("invalid login role name");
+  const group = (await q.query<{ ok: boolean }>("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_engine') AS ok")).rows[0]!.ok;
+  if (!group) throw new Error("role vie_engine does not exist; apply migration 016 first");
+  const verifier = scramSha256Verifier(password);
+  const existing = (await q.query<{ su: boolean; member: boolean; product: boolean; app: boolean }>(
+    `SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls AS su, pg_has_role(r.oid, 'vie_engine', 'MEMBER') AS member,
+            CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_product_app') THEN pg_has_role(r.oid, 'vie_product_app', 'MEMBER') ELSE false END AS product,
+            CASE WHEN EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'vie_app') THEN has_schema_privilege(r.oid, 'vie_app', 'USAGE') ELSE false END AS app
+       FROM pg_roles r WHERE r.rolname = $1`, [roleName])).rows[0];
+  if (existing !== undefined && (existing.su || existing.product || existing.app || !existing.member)) throw new Error("role " + roleName + " exists and is not a vie_engine-only login role; choose another name");
+  const ident = (await q.query<{ i: string; l: string }>("SELECT quote_ident($1) AS i, quote_literal($2) AS l", [roleName, verifier])).rows[0]!;
+  if (existing === undefined) {
+    await q.query("CREATE ROLE " + ident.i + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT PASSWORD " + ident.l + " IN ROLE vie_engine");
+    return { role: roleName, created: true };
+  }
+  await q.query("ALTER ROLE " + ident.i + " LOGIN PASSWORD " + ident.l);
+  return { role: roleName, created: false };
+}

@@ -186,7 +186,8 @@ SELECT pg_temp.check('rate limit backs off the venue', (SELECT status = 'backoff
 SELECT pg_temp.check('responses consumed', NOT EXISTS (SELECT 1 FROM net._http_response) AND (SELECT count(*) FROM vie.scan_requests) = 1);
 SELECT pg_temp.check('no dispatch during backoff', (vie.scan_dispatch(now()) ->> 'sent')::integer = 0);
 -- A request with no response for three minutes is abandoned and counted as a failure.
-SELECT pg_temp.check('timeout', (vie.scan_harvest(now() + interval '4 minutes') ->> 'processed')::integer = 0);
+-- (test clock: the request was dispatched at ref + 330 s; four minutes later it has timed out)
+SELECT pg_temp.check('timeout', (vie.scan_harvest(pg_temp.at(pg_temp.ref_ms() + 330000 + 240000)) ->> 'processed')::integer = 0);
 SELECT pg_temp.check('timed-out request dropped', NOT EXISTS (SELECT 1 FROM vie.scan_requests)
   AND (SELECT consecutive_failures FROM vie.scan_venues WHERE venue = 'binance' AND product_type = 'spot') >= 1);
 -- A delisted symbol (HTTP 400) stops that market, not the venue.
@@ -242,6 +243,38 @@ $$;
 
 -- 11. Pruning keeps the baseline window.
 SELECT pg_temp.check('prune', (vie.scan_prune(pg_temp.at(pg_temp.ref_ms() + 60000)) ->> 'bars')::integer = 1);
+
+-- 12. Forward-shadow engine: due only with a forward start and a changed daily-candle fingerprint.
+UPDATE vie.scan_settings SET forward_start_at = NULL;
+SELECT pg_temp.check('engine idle without a forward start', (SELECT NOT due FROM vie_app.v_engine_status));
+UPDATE vie.scan_settings SET forward_start_at = pg_temp.at(pg_temp.ref_ms());
+SELECT pg_temp.check('engine due on new daily candles', (SELECT due AND daily_latest_open IS NOT NULL AND daily_series_at_latest >= 1 FROM vie_app.v_engine_status));
+INSERT INTO vie.scan_engine_runs (status, finished_at, daily_latest_open, daily_series_at_latest)
+SELECT 'completed', now(), daily_latest_open, daily_series_at_latest FROM vie_app.v_engine_status;
+SELECT pg_temp.check('engine not due once the fingerprint is evaluated', (SELECT NOT due FROM vie_app.v_engine_status));
+INSERT INTO vie.scan_engine_runs (status) VALUES ('running');
+SELECT pg_temp.check('a running engine does not hide the last completed fingerprint', (SELECT NOT due AND last_run_status = 'running' FROM vie_app.v_engine_status));
+SELECT pg_temp.expect_reject('engine run finished without a status', $$UPDATE vie.scan_engine_runs SET finished_at = now() WHERE status = 'running'$$, 'check constraint');
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_engine') THEN
+    IF has_schema_privilege('vie_engine', 'vie_app', 'USAGE') THEN RAISE EXCEPTION 'smoke_016: engine role reaches vie_app (users, chats)'; END IF;
+    IF has_table_privilege('vie_engine', 'vie.viewer_access_grants', 'SELECT') THEN RAISE EXCEPTION 'smoke_016: engine role reads viewer tokens'; END IF;
+    IF has_table_privilege('vie_engine', 'vie.market_candles', 'INSERT') OR has_table_privilege('vie_engine', 'vie.provider_entitlements', 'UPDATE')
+      THEN RAISE EXCEPTION 'smoke_016: engine role may change candles or rights'; END IF;
+    SET LOCAL ROLE vie_engine;
+    PERFORM count(*) FROM vie.market_candles;
+    PERFORM count(*) FROM vie.candle_series;
+    UPDATE vie.scan_engine_runs SET status = 'failed', finished_at = now() WHERE status = 'running';
+    RESET ROLE;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_product_app') THEN
+    SET LOCAL ROLE vie_product_app;
+    PERFORM due FROM vie_app.v_engine_status;
+    RESET ROLE;
+  END IF;
+END;
+$$;
 
 ROLLBACK;
 SELECT 'smoke_016 passed' AS result;

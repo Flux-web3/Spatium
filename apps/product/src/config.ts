@@ -37,6 +37,12 @@ export interface RuntimeConfig {
   readonly webhookUrl: string | null;
   readonly staticDir: string | null;
   readonly loops: { readonly updates: boolean; readonly delivery: boolean; readonly fanOut: boolean; readonly sweep: boolean };
+  /**
+   * Forward-shadow engine (S05 on the scanner's daily candles, then the rights-gated publication), started as a
+   * child process under its own login (a vie_engine member, never the product role). Null (engine off) unless
+   * SPATIUM_ENGINE_DB_USER and SPATIUM_ENGINE_DB_PASSWORD(_FILE) are set.
+   */
+  readonly engine: { readonly databaseUrl: string; readonly script: string } | null;
   readonly trustProxy: boolean;
   readonly proxyHops: number;
   /**
@@ -117,6 +123,7 @@ export function loadRuntimeConfig(env: Env): RuntimeConfig {
     databaseUrl, sslMode, sslRootCertificate: rootCertificate(env), host: env.SPATIUM_PRODUCT_HOST ?? "127.0.0.1", port, webhookSecret, webhookIntake, webhookUrl,
     staticDir: env.SPATIUM_MINIAPP_DIR ?? null,
     loops: { updates: bool(env, "SPATIUM_LOOP_UPDATES", true), delivery: bool(env, "SPATIUM_LOOP_DELIVERY", true), fanOut: bool(env, "SPATIUM_LOOP_FANOUT", true), sweep: bool(env, "SPATIUM_LOOP_SWEEP", true) },
+    engine: engineConfig(env, databaseUrl),
     trustProxy: bool(env, "SPATIUM_TRUST_PROXY", false),
     proxyHops,
     admin: adminConfig(env, environment, miniAppUrl, botToken)
@@ -187,6 +194,26 @@ export function productDatabaseUrl(env: Env): string {
   u.username = user;
   u.password = password;
   return u.href;
+}
+
+/**
+ * The engine's database URL: the product connection's host, port and database with the engine login
+ * (SPATIUM_ENGINE_DB_USER, SPATIUM_ENGINE_DB_PASSWORD(_FILE)). Through the Supabase session pooler the user is
+ * <role>.<project-ref>; a bare role name takes the product user's project-ref suffix.
+ */
+export function engineConfig(env: Env, productUrl: string): RuntimeConfig["engine"] {
+  const user = env.SPATIUM_ENGINE_DB_USER ?? "";
+  const password = secret(env, "SPATIUM_ENGINE_DB_PASSWORD") ?? "";
+  if (user === "" && password === "") return null;
+  if (!/^[a-z_][a-z0-9_]{0,62}(?:\.[a-z0-9]{8,40})?$/u.test(user) || password === "") throw new ProductConfigError("SPATIUM_ENGINE_DB_USER and SPATIUM_ENGINE_DB_PASSWORD must both be set and valid (or both unset).");
+  const u = new URL(productUrl);
+  const productUser = decodeURIComponent(u.username);
+  if (user.split(".")[0] === productUser.split(".")[0]) throw new ProductConfigError("SPATIUM_ENGINE_DB_USER must be a different login from the product role.");
+  const ref = productUser.includes(".") ? productUser.slice(productUser.indexOf(".")) : "";
+  u.username = user.includes(".") ? user : user + ref;
+  u.password = password;
+  u.search = "";
+  return { databaseUrl: u.href, script: env.SPATIUM_ENGINE_SCRIPT ?? "apps/worker/dist/engine.js" };
 }
 
 export const EDGE_WEBHOOK_PATH = "/functions/v1/telegram-webhook";

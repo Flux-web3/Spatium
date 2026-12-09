@@ -261,15 +261,28 @@ export async function runReportSchedulerPass(ctx: PerformanceContext, options: {
  * snapshot. Production mode refuses non-exchange data and test-only
  * policies (in code and in the database).
  */
-export async function buildPublication(ctx: PerformanceContext, mode: PublicationMode, asOfMs: number, createdBy: string): Promise<{ publicationId: string; status: string; signalCount: number; snapshotCount: number }> {
-  const inputs = await loadForwardInputs(ctx.db);
+export async function buildPublication(ctx: PerformanceContext, mode: PublicationMode, asOfMs: number, createdBy: string,
+  options: { readonly onlyPermittedSeries?: boolean } = {}): Promise<{ publicationId: string; status: string; signalCount: number; snapshotCount: number; withheldSeries: number }> {
+  const loaded = await loadForwardInputs(ctx.db);
+  let inputs = loaded;
+  let withheld = 0;
   if (mode === "production") {
     // Rights gate: every series behind a published signal needs an approved third-party-display (or commercial)
     // entitlement. Private-research approvals, archive imports and Binance Vision provenance never qualify.
+    // Default: one refusal refuses the whole publication. onlyPermittedSeries (the forward engine): series without
+    // those rights are left out of the publication instead; with none permitted, nothing is published.
     const rights = new RightsRepository(ctx.db);
-    for (const series of inputs.seriesByKey.values()) {
+    const refused = new Map<string, string>();
+    for (const [key, series] of loaded.seriesByKey) {
       const refusal = await rights.publicationRefusal(series.seriesId);
-      if (refusal !== null) throw new PublicationError("Production publication refused for series " + series.seriesId + ": " + refusal);
+      if (refusal === null) continue;
+      if (options.onlyPermittedSeries !== true) throw new PublicationError("Production publication refused for series " + series.seriesId + ": " + refusal);
+      refused.set(key, series.seriesId + ": " + refusal);
+    }
+    if (refused.size > 0) {
+      if (refused.size === loaded.seriesByKey.size) throw new PublicationError("Production publication refused: no series has third-party display rights (" + [...refused.values()][0] + ")");
+      withheld = refused.size;
+      inputs = { ...loaded, sources: loaded.sources.filter(s => !refused.has(s.seriesKey)), seriesByKey: new Map([...loaded.seriesByKey].filter(([k]) => !refused.has(k))) };
     }
   }
   const fundingBySeries = new Map([...inputs.seriesByKey.entries()].map(([key, series]) => [key, fundingFor(series)]));
@@ -282,7 +295,8 @@ export async function buildPublication(ctx: PerformanceContext, mode: Publicatio
     return publishSignal({ trade, recordClass: "forward_shadow", dataClass: source.dataClass, direction: "long" }, mode, asOfMs);
   });
   // Exactly one snapshot per period: the latest revision under the policy in force at that period's end.
-  const latest = await new ReportRepository(ctx.db).latest("forward_shadow");
+  // Snapshots aggregate every series, so none is published while any series is withheld.
+  const latest = withheld > 0 ? [] : await new ReportRepository(ctx.db).latest("forward_shadow");
   const chosen = [];
   for (const s of latest) {
     const period = s.content.period;
@@ -293,7 +307,7 @@ export async function buildPublication(ctx: PerformanceContext, mode: Publicatio
     record: publishSnapshot({ reportKey: s.reportKey, revision: s.revision, generatedAtMs: s.generatedAtMs, content: s.content, contentHash: s.contentHash }, mode),
     sourceSnapshotId: s.snapshotId
   }));
-  return new PublicationRepository(ctx.db).publish({ mode, asOfMs, signals, snapshots, methodology: methodologyDocument(), createdBy });
+  return { ...(await new PublicationRepository(ctx.db).publish({ mode, asOfMs, signals, snapshots, methodology: methodologyDocument(), createdBy })), withheldSeries: withheld };
 }
 
 export function currentPeriod(kind: PeriodKind, atMs: number): Period {

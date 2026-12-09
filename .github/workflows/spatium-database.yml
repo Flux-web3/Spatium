@@ -82,6 +82,13 @@ jobs:
           node apps/worker/dist/admin.js migrate
           node apps/worker/dist/admin.js product:login-role
 
+      - name: (Re)key the forward-shadow engine login role (skipped until its secret exists)
+        if: env.OPERATION == 'migrate'
+        env:
+          SPATIUM_ENGINE_DB_USER: ${{ vars.SPATIUM_ENGINE_DB_USER || 'spatium_engine' }}
+          SPATIUM_ENGINE_DB_PASSWORD: ${{ secrets.SPATIUM_ENGINE_DB_PASSWORD }}
+        run: node apps/worker/dist/admin.js engine:login-role
+
       - name: Supabase platform jobs (pg_net wake, pg_cron backstop and retention)
         if: env.OPERATION == 'migrate'
         run: /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -A -v ON_ERROR_STOP=1 -f deploy/supabase/platform.sql
@@ -92,13 +99,18 @@ jobs:
       - name: Exposure and isolation checks
         env:
           SPATIUM_PRODUCT_DB_USER: ${{ vars.SPATIUM_PRODUCT_DB_USER || 'spatium_app' }}
+          SPATIUM_ENGINE_DB_USER: ${{ vars.SPATIUM_ENGINE_DB_USER || 'spatium_engine' }}
         run: |
           # Supabase API roles must have no access to the SPATIUM schemas; the runtime login role must not reach schema vie.
-          out="$(/usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -v app="$SPATIUM_PRODUCT_DB_USER" <<'SQL'
+          out="$(/usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 -v app="$SPATIUM_PRODUCT_DB_USER" -v engine="$SPATIUM_ENGINE_DB_USER" <<'SQL'
           SELECT 'api_role_has_usage:' || r.rolname || ':' || n.nspname FROM pg_roles r CROSS JOIN (VALUES ('vie'), ('vie_app'), ('vie_pub')) n(nspname)
            WHERE r.rolname IN ('anon', 'authenticated', 'service_role') AND has_schema_privilege(r.rolname, n.nspname, 'USAGE');
           SELECT 'product_role_reaches_vie' FROM pg_roles WHERE rolname = :'app' AND has_schema_privilege(rolname, 'vie', 'USAGE');
           SELECT 'product_role_privileged' FROM pg_roles WHERE rolname = :'app' AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls);
+          -- The forward-shadow engine login (when created) reaches the research schema only, never users or chats.
+          SELECT 'engine_role_reaches_vie_app' FROM pg_roles WHERE rolname = :'engine' AND has_schema_privilege(rolname, 'vie_app', 'USAGE');
+          SELECT 'engine_role_privileged' FROM pg_roles WHERE rolname = :'engine' AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls);
+          SELECT 'engine_role_reads_viewer_tokens' FROM pg_roles WHERE rolname = :'engine' AND has_table_privilege(rolname, 'vie.viewer_access_grants', 'SELECT');
           -- The webhook intake wrapper (migration 014) is the only object the Data API can call, and only with the secret key.
           SELECT 'intake_callable_by:' || r.rolname FROM pg_roles r
            WHERE r.rolname IN ('anon', 'authenticated') AND to_regprocedure('public.spatium_telegram_intake(text,jsonb)') IS NOT NULL

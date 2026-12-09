@@ -5,6 +5,7 @@ import type { RuntimeConfig } from "./config.js";
 import { createAdminWeb } from "./admin-web/handler.js";
 import { clientIpOf, createProductServer, loadStaticBundle } from "./server.js";
 import { deliver, loop, processUpdates, type Log } from "./workers.js";
+import { EngineRunner } from "./engine-runner.js";
 
 /** Wire the product runtime: one service instance shared by the HTTP API, the webhook processor and the alert loops. */
 export function buildService(config: RuntimeConfig, db: Database, now: () => number = Date.now): { service: ProductService; api: BotApi | null } {
@@ -37,6 +38,8 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
   let fanOut: ReturnType<typeof loop> | null = null;
   let marketAlerts: ReturnType<typeof loop> | null = null;
   let sweep: ReturnType<typeof loop> | null = null;
+  let engineLoop: ReturnType<typeof loop> | null = null;
+  const engine = new EngineRunner(config, db, log);
   let singleton: Singleton | null = null;
   const adminCfg = config.admin ?? null;
   const adminWeb = adminCfg === null ? undefined : createAdminWeb({ service, config: adminCfg, fetch: (url, init) => fetch(url, init), clientIp: clientIpOf(config), log, runtime: { webhookIntake: config.webhookIntake } });
@@ -65,6 +68,12 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
       if (r.alerts > 0) { log("market_alerts_fanned_out", r); delivery?.kick(); }
     }, log, abort.signal) : null;
     sweep = config.loops.sweep ? loop("sweep", 60_000, () => service.sweep(), log, abort.signal) : null;
+    // Forward-shadow engine: the scanner wakes this service after new daily candles; the first check runs at start.
+    engineLoop = config.engine !== null ? loop("engine", 5 * 60_000, async () => {
+      const r = await engine.tick();
+      if (r.started || (r.reason !== "not_due" && r.reason !== "running_here")) log("engine_check", r);
+    }, log, abort.signal) : null;
+    if (config.engine === null) log("engine_disabled", { reason: "SPATIUM_ENGINE_DB_USER/PASSWORD not set" });
     updates?.kick();
   })();
   return {
@@ -72,7 +81,8 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
       abort.abort();
       await new Promise<void>(r => server.close(() => r()));
       await ready;
-      await Promise.all([updates?.done, delivery?.done, fanOut?.done, marketAlerts?.done, sweep?.done]);
+      await Promise.all([updates?.done, delivery?.done, fanOut?.done, marketAlerts?.done, sweep?.done, engineLoop?.done]);
+      await engine.stop();
       await (singleton as Singleton | null)?.release();
       await db.close();
     }

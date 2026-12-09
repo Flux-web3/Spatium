@@ -215,6 +215,44 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
    LIMIT 1;
 $$;
 
+-- Publication rights for a series. Migration 006 accepts only the entitlement bound to the series, but a scanner
+-- series is bound to its collection entitlement (private_forward_research, required by the collection gate), so
+-- it could never be published. Same refusals as 006, plus one more way to qualify: a separate, current, approved
+-- third-party-display (or commercial-use) entitlement for exactly this source (provider, venue, product, dataset,
+-- channel) that passes the full entitlement gate (territory, review evidence, storage, retention, purpose
+-- permission, expiry). Nothing that 006 refuses for the series itself (fixtures, archive imports, Binance Vision)
+-- becomes publishable.
+CREATE OR REPLACE FUNCTION vie.series_publication_refusal(p_series_id UUID) RETURNS TEXT
+LANGUAGE plpgsql STABLE
+AS $$
+DECLARE
+  s RECORD;
+  ent RECORD;
+  v_reason TEXT;
+BEGIN
+  SELECT * INTO s FROM vie.candle_series WHERE series_id = p_series_id;
+  IF NOT FOUND THEN RETURN 'unknown_series'; END IF;
+  IF s.source_kind = 'fixture' THEN RETURN 'synthetic_fixture_never_publishable'; END IF;
+  IF s.source_kind = 'local_import' THEN RETURN 'archive_import_never_publishable'; END IF;
+  IF s.entitlement_id IS NULL THEN RETURN 'no_entitlement'; END IF;
+  SELECT * INTO ent FROM vie.provider_entitlements WHERE entitlement_id = s.entitlement_id;
+  IF ent.provider = 'binance-vision' THEN RETURN 'binance_vision_archive_never_publishable'; END IF;
+  IF ent.purpose NOT IN ('third_party_display', 'commercial_use') THEN v_reason := 'entitlement_purpose_' || ent.purpose;
+  ELSIF ent.rights_status <> 'approved' THEN v_reason := 'entitlement_' || ent.rights_status;
+  ELSIF ent.third_party_display_permission <> 'permitted' THEN v_reason := 'third_party_display_' || ent.third_party_display_permission;
+  ELSE RETURN NULL;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM vie.provider_entitlements e
+     WHERE e.provider = ent.provider AND e.venue = ent.venue AND e.product_type = ent.product_type AND e.dataset = ent.dataset
+       AND e.access_channel = ent.access_channel AND e.purpose IN ('third_party_display', 'commercial_use') AND e.rights_status = 'approved'
+       AND e.third_party_display_permission = 'permitted'
+       AND vie.entitlement_refusal(e.entitlement_id, e.venue, e.product_type, e.dataset, e.access_channel, e.purpose, now()) IS NULL
+  ) THEN RETURN NULL; END IF;
+  RETURN v_reason;
+END;
+$$;
+
 -- Who may receive alerts derived from this venue and product: 'public', 'owner' or NULL (nobody).
 CREATE FUNCTION vie.market_alert_audience(p_venue TEXT, p_product TEXT, p_at TIMESTAMPTZ DEFAULT now()) RETURNS TEXT
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -556,8 +594,10 @@ BEGIN
 END;
 $$;
 
--- Owner-only lifecycle alerts for forward-shadow (S05) signal events on scanner series, labelled
--- SHADOW / SIMULATED. Re-reads the last hour so events committed late are not missed; idempotent.
+-- Owner-only lifecycle alerts for forward-shadow (S05) signal events on scanner series whose source permits
+-- internal display but not third-party display, labelled SHADOW / SIMULATED. Series with third-party display
+-- rights reach every user through the rights-gated publication (the engine publishes them; the web service's
+-- signal fan-out sends the lifecycle alerts), so they are not queued here twice. Re-reads the last hour so events committed late are not missed; idempotent.
 CREATE FUNCTION vie.scan_signal_alerts(p_now TIMESTAMPTZ DEFAULT now()) RETURNS INTEGER
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -578,7 +618,7 @@ BEGIN
     JOIN vie.candle_series cs ON cs.series_id = sg.candle_series_id
     JOIN vie.scan_markets sm ON sm.series_1d_id = cs.series_id
     CROSS JOIN LATERAL (SELECT vie.market_alert_audience(cs.venue, cs.product_type, p_now) AS audience) aud
-   WHERE e.created_at > greatest(v_since, p_now - interval '1 hour') AND e.event_time >= v_since AND aud.audience IS NOT NULL
+   WHERE e.created_at > greatest(v_since, p_now - interval '1 hour') AND e.event_time >= v_since AND aud.audience = 'owner'
   ON CONFLICT (source_ref) DO NOTHING;
   GET DIAGNOSTICS v_count = ROW_COUNT;
   RETURN v_count;
@@ -790,7 +830,7 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM vie.scan_requests WHERE venue = v.venue AND product_type = v.product_type AND kind = 'tickers') THEN
       v_url := vie.scan_ticker_url(v.venue, v.product_type);
       v_id := vie.scan_http_get(v_url);
-      INSERT INTO vie.scan_requests (request_id, venue, product_type, kind, url) VALUES (v_id, v.venue, v.product_type, 'tickers', v_url);
+      INSERT INTO vie.scan_requests (request_id, venue, product_type, kind, url, dispatched_at) VALUES (v_id, v.venue, v.product_type, 'tickers', v_url, p_now);
       v_budget := v_budget - 1;
       v_sent := v_sent + 1;
     END IF;
@@ -803,8 +843,8 @@ BEGIN
       v_end := least(m.next_5m_ms + 999 * 300000, v_last_5m);
       v_url := vie.scan_kline_url(v.venue, v.product_type, m.symbol, '5m', m.next_5m_ms, v_end, ((v_end - m.next_5m_ms) / 300000 + 1)::integer);
       v_id := vie.scan_http_get(v_url);
-      INSERT INTO vie.scan_requests (request_id, venue, product_type, kind, market_id, start_ms, end_ms, url)
-      VALUES (v_id, v.venue, v.product_type, 'kline_5m', m.market_id, m.next_5m_ms, v_end, v_url);
+      INSERT INTO vie.scan_requests (request_id, venue, product_type, kind, market_id, start_ms, end_ms, url, dispatched_at)
+      VALUES (v_id, v.venue, v.product_type, 'kline_5m', m.market_id, m.next_5m_ms, v_end, v_url, p_now);
       v_budget := v_budget - 1;
       v_sent := v_sent + 1;
     END LOOP;
@@ -817,8 +857,8 @@ BEGIN
       v_end := least(m.next_1d_ms + 999 * 86400000::bigint, v_last_1d);
       v_url := vie.scan_kline_url(v.venue, v.product_type, m.symbol, '1d', m.next_1d_ms, v_end, ((v_end - m.next_1d_ms) / 86400000 + 1)::integer);
       v_id := vie.scan_http_get(v_url);
-      INSERT INTO vie.scan_requests (request_id, venue, product_type, kind, market_id, start_ms, end_ms, url)
-      VALUES (v_id, v.venue, v.product_type, 'kline_1d', m.market_id, m.next_1d_ms, v_end, v_url);
+      INSERT INTO vie.scan_requests (request_id, venue, product_type, kind, market_id, start_ms, end_ms, url, dispatched_at)
+      VALUES (v_id, v.venue, v.product_type, 'kline_1d', m.market_id, m.next_1d_ms, v_end, v_url, p_now);
       v_budget := v_budget - 1;
       v_sent := v_sent + 1;
     END LOOP;
@@ -907,6 +947,37 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Forward-shadow engine (S05 on closed daily candles, then the rights-gated publication)
+-- ---------------------------------------------------------------------------
+-- The web service starts the engine as a short-lived child process under its own login (a member of
+-- vie_engine), never under the product role. Each run is recorded here; the web service sees the record and
+-- the daily-candle fingerprint through vie_app.v_engine_status and starts a run only when it changed.
+CREATE TABLE vie.scan_engine_runs (
+  run_id BIGSERIAL PRIMARY KEY,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at TIMESTAMPTZ,
+  status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
+  -- the daily-candle fingerprint the run evaluated: newest daily open time and how many series had it
+  daily_latest_open TIMESTAMPTZ,
+  daily_series_at_latest INTEGER CHECK (daily_series_at_latest IS NULL OR daily_series_at_latest >= 0),
+  summary JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(summary) = 'object'),
+  CHECK ((status = 'running') = (finished_at IS NULL))
+);
+CREATE INDEX scan_engine_runs_recent_idx ON vie.scan_engine_runs (run_id DESC);
+
+-- Daily-candle fingerprint of the scanner's forward-evaluated series.
+CREATE FUNCTION vie.scan_daily_fingerprint() RETURNS TABLE (latest_open TIMESTAMPTZ, series_at_latest INTEGER, series_total INTEGER)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  WITH s AS (
+    SELECT cs.series_id, (SELECT max(mc.open_time) FROM vie.market_candles mc WHERE mc.series_id = cs.series_id) AS latest
+      FROM vie.candle_series cs
+     WHERE cs.forward_evaluation_enabled AND cs.timeframe = '1d'
+       AND cs.series_id IN (SELECT series_1d_id FROM vie.scan_markets WHERE series_1d_id IS NOT NULL AND active)
+  )
+  SELECT max(latest), count(*) FILTER (WHERE latest = (SELECT max(latest) FROM s))::int, count(*)::int FROM s;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- What the web service (vie_product_app, no access to schema vie) may see and change
 -- ---------------------------------------------------------------------------
 CREATE VIEW vie_app.v_scan_venues AS
@@ -925,6 +996,18 @@ CREATE VIEW vie_app.v_scan_markets AS
   SELECT m.venue, m.product_type, m.symbol, m.base_asset, m.quote_asset, m.active, m.rank, m.quote_volume_24h, m.last_price, m.ranked_at,
          m.evaluated_through, m.last_eval_status, m.last_error
     FROM vie.scan_markets m;
+
+-- Whether the forward-shadow engine has work: the fingerprint now against the last completed run's.
+CREATE VIEW vie_app.v_engine_status AS
+  SELECT st.forward_start_at, f.latest_open AS daily_latest_open, f.series_at_latest AS daily_series_at_latest, f.series_total AS daily_series_total,
+         r.run_id AS last_run_id, r.status AS last_run_status, r.started_at AS last_run_started_at, r.finished_at AS last_run_finished_at,
+         c.daily_latest_open AS done_latest_open, c.daily_series_at_latest AS done_series_at_latest, c.finished_at AS done_at,
+         (st.forward_start_at IS NOT NULL AND f.latest_open IS NOT NULL
+          AND (c.run_id IS NULL OR f.latest_open IS DISTINCT FROM c.daily_latest_open OR f.series_at_latest IS DISTINCT FROM c.daily_series_at_latest)) AS due
+    FROM vie.scan_settings st
+    CROSS JOIN vie.scan_daily_fingerprint() f
+    LEFT JOIN LATERAL (SELECT * FROM vie.scan_engine_runs ORDER BY run_id DESC LIMIT 1) r ON true
+    LEFT JOIN LATERAL (SELECT * FROM vie.scan_engine_runs WHERE status = 'completed' ORDER BY run_id DESC LIMIT 1) c ON true;
 
 CREATE VIEW vie_app.v_scan_settings AS
   SELECT enabled, alert_multiple, high_multiple, window_minutes, baseline_days, cooldown_minutes, min_quote_volume_24h, min_baseline_turnover,
@@ -995,7 +1078,7 @@ REVOKE ALL ON FUNCTION vie.scan_tick(), vie.scan_prune(TIMESTAMPTZ), vie.scan_di
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_product_app') THEN
-    GRANT SELECT ON vie_app.v_scan_venues, vie_app.v_scan_markets, vie_app.v_scan_settings, vie_app.v_volume_surges, vie_app.v_scan_log TO vie_product_app;
+    GRANT SELECT ON vie_app.v_scan_venues, vie_app.v_scan_markets, vie_app.v_scan_settings, vie_app.v_volume_surges, vie_app.v_scan_log, vie_app.v_engine_status TO vie_product_app;
     GRANT SELECT, UPDATE ON vie_app.market_alerts TO vie_product_app;
     GRANT EXECUTE ON FUNCTION vie_app.scan_set_venue_enabled(TEXT, TEXT, BOOLEAN, TEXT), vie_app.scan_update_settings(JSONB, TEXT) TO vie_product_app;
   END IF;
@@ -1003,3 +1086,30 @@ END;
 $$;
 
 INSERT INTO vie.schema_migrations (version) VALUES ('016_spatium_live_market_scan');
+
+-- Forward-shadow engine role (NOLOGIN group; the login is created by `admin.js engine:login-role`).
+-- Reads the research schema (not viewer tokens); writes only strategy, signal, evaluation, simulation and
+-- publication records and its own run log. Publication stays behind the third-party-display rights gate in code
+-- (buildPublication) and the database; no access to vie_app (users, chats, alerts) at all.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_engine') THEN
+    BEGIN
+      CREATE ROLE vie_engine NOLOGIN;
+    EXCEPTION WHEN insufficient_privilege THEN
+      RAISE NOTICE 'vie_engine not created (no CREATEROLE); the forward-shadow engine stays disabled';
+    END;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_engine') THEN
+    GRANT USAGE ON SCHEMA vie, vie_pub TO vie_engine;
+    GRANT SELECT ON ALL TABLES IN SCHEMA vie TO vie_engine;
+    REVOKE SELECT ON vie.viewer_access_grants FROM vie_engine;
+    GRANT SELECT ON ALL TABLES IN SCHEMA vie_pub TO vie_engine;
+    GRANT INSERT, UPDATE ON vie.strategy_definitions, vie.strategy_versions, vie.signals, vie.signal_events, vie.evidence_snapshots,
+      vie.strategy_evaluations, vie.signal_simulation_runs, vie.signal_simulation_legs, vie.research_runs, vie.publication_runs,
+      vie.scan_engine_runs TO vie_engine;
+    GRANT INSERT ON vie_pub.published_signals, vie_pub.published_snapshots, vie_pub.published_methodology TO vie_engine;
+    GRANT INSERT, UPDATE ON vie_pub.current_publication TO vie_engine;
+    GRANT USAGE ON ALL SEQUENCES IN SCHEMA vie, vie_pub TO vie_engine;
+  END IF;
+END $$;

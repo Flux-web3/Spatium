@@ -2,7 +2,9 @@
 -- scanner registered stay (they are research records); collection on them is switched off.
 DROP FUNCTION IF EXISTS vie_app.scan_update_settings(JSONB, TEXT);
 DROP FUNCTION IF EXISTS vie_app.scan_set_venue_enabled(TEXT, TEXT, BOOLEAN, TEXT);
-DROP VIEW IF EXISTS vie_app.v_scan_log, vie_app.v_volume_surges, vie_app.v_scan_settings, vie_app.v_scan_markets, vie_app.v_scan_venues;
+DROP VIEW IF EXISTS vie_app.v_engine_status, vie_app.v_scan_log, vie_app.v_volume_surges, vie_app.v_scan_settings, vie_app.v_scan_markets, vie_app.v_scan_venues;
+DROP FUNCTION IF EXISTS vie.scan_daily_fingerprint();
+DROP TABLE IF EXISTS vie.scan_engine_runs;
 
 -- Restore the migration 014 backstop (Telegram updates and outbox messages only).
 CREATE OR REPLACE FUNCTION vie_app.wake_if_work_due() RETURNS TEXT
@@ -54,3 +56,35 @@ DROP FUNCTION IF EXISTS vie.market_alert_audience(TEXT, TEXT, TIMESTAMPTZ);
 DROP FUNCTION IF EXISTS vie.scan_entitlement(TEXT, TEXT, TEXT, TIMESTAMPTZ);
 
 DELETE FROM vie.schema_migrations WHERE version = '016_spatium_live_market_scan';
+
+-- vie_engine keeps existing (roles are cluster-wide); its grants on the remaining research tables are withdrawn.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_engine') THEN
+    REVOKE ALL ON ALL TABLES IN SCHEMA vie, vie_pub FROM vie_engine;
+    REVOKE ALL ON ALL SEQUENCES IN SCHEMA vie, vie_pub FROM vie_engine;
+    REVOKE USAGE ON SCHEMA vie, vie_pub FROM vie_engine;
+  END IF;
+END $$;
+
+-- Restore the migration 006 publication check (the series' bound entitlement only).
+CREATE OR REPLACE FUNCTION vie.series_publication_refusal(p_series_id UUID) RETURNS TEXT
+LANGUAGE plpgsql STABLE
+AS $$
+DECLARE
+  s RECORD;
+  ent RECORD;
+BEGIN
+  SELECT * INTO s FROM vie.candle_series WHERE series_id = p_series_id;
+  IF NOT FOUND THEN RETURN 'unknown_series'; END IF;
+  IF s.source_kind = 'fixture' THEN RETURN 'synthetic_fixture_never_publishable'; END IF;
+  IF s.source_kind = 'local_import' THEN RETURN 'archive_import_never_publishable'; END IF;
+  IF s.entitlement_id IS NULL THEN RETURN 'no_entitlement'; END IF;
+  SELECT * INTO ent FROM vie.provider_entitlements WHERE entitlement_id = s.entitlement_id;
+  IF ent.provider = 'binance-vision' THEN RETURN 'binance_vision_archive_never_publishable'; END IF;
+  IF ent.purpose NOT IN ('third_party_display', 'commercial_use') THEN RETURN 'entitlement_purpose_' || ent.purpose; END IF;
+  IF ent.rights_status <> 'approved' THEN RETURN 'entitlement_' || ent.rights_status; END IF;
+  IF ent.third_party_display_permission <> 'permitted' THEN RETURN 'third_party_display_' || ent.third_party_display_permission; END IF;
+  RETURN NULL;
+END;
+$$;

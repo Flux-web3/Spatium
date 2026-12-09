@@ -1071,9 +1071,9 @@ test("[PI30] sleep and wake: updates arrive while the web service is down, a wak
     assert.equal(calls[0].timeout_ms, 60000, "long enough for a cold start");
     assert.deepEqual(await store.dueWork(), { updates: 2, messages: 0 });
     // Backstop (pg_cron, every minute): debounced right after a wake, repeated once the debounce passes.
-    assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^debounced:updates=2,messages=0$/u);
+    assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^debounced:updates=2,messages=0,alerts=0$/u);
     await ageWake();
-    assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^woken:updates=2,messages=0$/u);
+    assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^woken:updates=2,messages=0,alerts=0$/u);
     // A runtime that claimed 7001 and then went to sleep (Render stops the instance) leaves a lease.
     const claimed = await store.claimUpdates(1, Date.now());
     assert.equal(claimed[0].updateId, 7001);
@@ -1095,7 +1095,7 @@ test("[PI30] sleep and wake: updates arrive while the web service is down, a wak
     // Replies are queued but not yet sent: the backstop keeps waking the service for them.
     assert.deepEqual(await store.dueWork(), { updates: 0, messages: 2 });
     await ageWake();
-    assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^woken:updates=0,messages=2$/u);
+    assert.match((await db.query("SELECT vie_app.wake_if_work_due() AS r")).rows[0].r, /^woken:updates=0,messages=2,alerts=0$/u);
     clock = Date.now() + 1000; // the test service's clock catches up with the runtime's
     await deliver(service, mockSender(), new SendPacer(), () => undefined);
     assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE state IN ('sent', 'skipped')"), 2);
