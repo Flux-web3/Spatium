@@ -617,6 +617,18 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, alert_multiple: "6" })).location, "/admin/scanner?m=invalid", "surge trigger cannot exceed fixed 5x high boundary");
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, high_multiple: "15" })).location, "/admin/scanner?m=invalid", "high/critical thresholds are fixed and cannot be edited");
 
+    // Each built-in scanner interval enforces its own historical-average range at the admin boundary.
+    for (const [ruleId, below, above] of [
+      ["surge_1h_1_3d", "6", "15"],
+      ["surge_4h_2w", "13", "31"],
+      ["surge_1d_4w", "29", "181"]
+    ]) {
+      assert.equal((await b.post("/admin/scanner/rules/" + ruleId, { ...ruleForm, lookback_days: below })).location,
+        "/admin/scanner?m=invalid", ruleId + " rejects a lookback below its supported range");
+      assert.equal((await b.post("/admin/scanner/rules/" + ruleId, { ...ruleForm, lookback_days: above })).location,
+        "/admin/scanner?m=invalid", ruleId + " rejects a lookback above its supported range");
+    }
+
     // The old 5m rule remains a source-candle profile only: the UI hides its form and the route refuses re-enabling it.
     assert.equal((await b.post("/admin/scanner/rules/surge_5m_6h", {
       _csrf: csrf, enabled: "on", lookback_minutes: "360", alert_multiple: "3",
