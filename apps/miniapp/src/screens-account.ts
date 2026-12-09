@@ -78,7 +78,7 @@ export const settings: ScreenDef<R> = {
     const hours = Array.from({ length: 24 }, (_, i) => i);
     const targetWindows = [5, 30, 60, 240, 1440];
     const target = (windowMinutes: number): R => arr(a["volumeTargets"]).map(obj).find(t => num(t["windowMinutes"]) === windowMinutes)
-      ?? ({ enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: windowMinutes === 5 ? 30 : windowMinutes === 30 || windowMinutes === 60 ? 60 : windowMinutes === 240 ? 240 : 720 } as R);
+      ?? ({ enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: windowMinutes === 5 ? 12 : windowMinutes === 30 || windowMinutes === 60 ? 3 : windowMinutes === 240 ? 14 : 90, scope: "all", cooldownMinutes: windowMinutes === 5 ? 30 : windowMinutes === 30 ? 120 : windowMinutes === 60 ? 180 : windowMinutes === 240 ? 480 : 1440 } as R);
     const submit = (e: Event): void => {
       e.preventDefault();
       const f = (e.target as HTMLFormElement).elements;
@@ -90,6 +90,8 @@ export const settings: ScreenDef<R> = {
         windowMinutes, enabled: checked("v-on-" + windowMinutes),
         minMultiple: Number(val("v-multiple-" + windowMinutes)),
         minTurnoverUsdt: Number(val("v-turnover-" + windowMinutes)),
+        minBaselineSamples: Number(val("v-samples-" + windowMinutes)),
+        scope: val("v-scope-" + windowMinutes),
         cooldownMinutes: Number(val("v-cooldown-" + windowMinutes))
       }));
       ctx.act("Settings saved.", () => ctx.api.send("PUT", "/preferences", {
@@ -116,7 +118,13 @@ export const settings: ScreenDef<R> = {
               h("label", { class: "field", for: "v-cooldown-" + windowMinutes }, h("span", null, "Cooldown (minutes)"),
                 h("input", { id: "v-cooldown-" + windowMinutes, name: "v-cooldown-" + windowMinutes, type: "number", min: "0", max: "1440", step: "5", required: true, value: String(num(t["cooldownMinutes"]) ?? 60) })),
               h("label", { class: "field", for: "v-turnover-" + windowMinutes }, h("span", null, "Minimum turnover (USDT)"),
-                h("input", { id: "v-turnover-" + windowMinutes, name: "v-turnover-" + windowMinutes, type: "number", min: "0", step: "100", required: true, value: String(num(t["minTurnoverUsdt"]) ?? 0) }))));
+                h("input", { id: "v-turnover-" + windowMinutes, name: "v-turnover-" + windowMinutes, type: "number", min: "0", step: "100", required: true, value: String(num(t["minTurnoverUsdt"]) ?? 0) })),
+              h("label", { class: "field", for: "v-samples-" + windowMinutes }, h("span", null, "Minimum baseline samples"),
+                h("input", { id: "v-samples-" + windowMinutes, name: "v-samples-" + windowMinutes, type: "number", min: "1", max: "1000", step: "1", required: true, value: String(num(t["minBaselineSamples"]) ?? 3) })),
+              h("label", { class: "field", for: "v-scope-" + windowMinutes }, h("span", null, "Alert coverage"),
+                h("select", { id: "v-scope-" + windowMinutes, name: "v-scope-" + windowMinutes },
+                  h("option", { value: "all", selected: t["scope"] !== "watchlists" }, "All scanned markets"),
+                  h("option", { value: "watchlists", selected: t["scope"] === "watchlists" }, "Only my watchlists")))));
         })),
       h("fieldset", { class: "card" }, h("legend", null, icon("bell", "icon sm"), "Alerts in the bot chat"),
         toggle("a-signals", "Signal lifecycle alerts", a["signalLifecycle"] === true, "New, entered, stopped and exited signals."),
