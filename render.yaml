@@ -58,6 +58,12 @@ services:
         value: /app/deploy/supabase/prod-ca-2021.crt
       - key: SPATIUM_BOT_TOKEN
         sync: false
+      # Forward-shadow engine login (vie_engine member, created by the migrate workflow from the same secret).
+      # Leave both unset and the engine stays off; the scanner and volume alerts work without it.
+      - key: SPATIUM_ENGINE_DB_USER
+        sync: false
+      - key: SPATIUM_ENGINE_DB_PASSWORD
+        sync: false
       - key: SPATIUM_WEBHOOK_INTAKE
         value: edge
       - key: SPATIUM_BOT_USERNAME

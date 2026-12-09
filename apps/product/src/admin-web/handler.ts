@@ -36,7 +36,7 @@ export interface AdminWebDeps {
   readonly log: (event: string, detail: Record<string, unknown>) => void;
   readonly now?: () => number;
   /** Shown on the System page. */
-  readonly runtime: { readonly webhookIntake: string };
+  readonly runtime: { readonly webhookIntake: string; readonly engineConfigured?: boolean };
 }
 
 export const ADMIN_IDLE_MS = 30 * 60_000;
@@ -101,6 +101,13 @@ const MESSAGES: Readonly<Record<string, { readonly kind: "ok" | "err"; readonly 
   github_unlinked: { kind: "ok", text: "GitHub account unlinked." },
   github_taken: { kind: "err", text: "That GitHub account is linked to another SPATIUM user." },
   sessions_revoked: { kind: "ok", text: "Your other sessions were signed out." },
+  scanner_venue_on: { kind: "ok", text: "Venue switched on: scanning resumes at the next tick (30 seconds)." },
+  scanner_venue_off: { kind: "ok", text: "Venue switched off: nothing more is requested from it." },
+  scanner_settings: { kind: "ok", text: "Scanner settings saved; they apply from the next tick." },
+  scanner_unchanged: { kind: "ok", text: "Nothing changed." },
+  forward_started: { kind: "ok", text: "Forward-shadow tracking starts at the next 00:00 UTC. The start can never be moved." },
+  forward_already_set: { kind: "err", text: "Forward-shadow tracking was already started; its start cannot be moved." },
+  forward_no_rights: { kind: "err", text: "Not started: no venue has an approved forward-research rights record yet (record the terms review first)." },
   invalid: { kind: "err", text: "Some fields are missing or invalid." },
   forbidden: { kind: "err", text: "Your role does not allow that." },
   conflict: { kind: "err", text: "Nothing changed (already in that state)." },
@@ -519,6 +526,77 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
     </div>`);
   };
 
+  // ---------------------------------------------------------------------------
+  // Market scanner
+  // ---------------------------------------------------------------------------
+  const SCAN_FIELDS = [
+    { key: "alert_multiple", label: "Alert at (× usual hourly volume)", pattern: /^\d{1,3}(\.\d{1,2})?$/u },
+    { key: "high_multiple", label: "High severity at (×)", pattern: /^\d{1,3}(\.\d{1,2})?$/u },
+    { key: "cooldown_minutes", label: "Cooldown per coin (minutes)", pattern: /^\d{1,4}$/u },
+    { key: "min_quote_volume_24h", label: "Minimum 24 h volume to be scanned (USDT)", pattern: /^\d{1,13}$/u },
+    { key: "min_baseline_turnover", label: "Minimum usual hourly volume (USDT)", pattern: /^\d{1,12}$/u },
+    { key: "universe_size", label: "Coins per venue and product (top N by volume)", pattern: /^\d{1,2}$/u },
+    { key: "max_age_minutes", label: "Data older than this is never evaluated (minutes)", pattern: /^\d{1,2}$/u }
+  ] as const;
+  const VENUE_RE = /^\/admin\/scanner\/venues\/(binance|bybit)\/(spot|linear_perpetual)$/u;
+  const str = (v: unknown): string => v === null || v === undefined ? "—" : v instanceof Date ? fmtDate(v.getTime()) : String(v);
+  const usdt = (v: unknown): string => v === null || v === undefined ? "—" : Math.round(Number(v)).toLocaleString("en-US") + " USDT";
+  const audienceChip = (a: unknown): Safe => a === "public" ? html`<span class="chip ok">every user</span>` : a === "owner" ? html`<span class="chip warn">owner only</span>` : html`<span class="chip bad">nobody (no display rights)</span>`;
+
+  const scannerPage = async (c: Ctx): Promise<void> => {
+    service.requireAdmin(actorOf(c), false);
+    const st = await service.admin.scanner();
+    if (st === null) {
+      page(c, "Market scanner", "/admin/scanner", html`<p class="note">The market scanner is not installed in this database yet (migration 016).</p>`);
+      return;
+    }
+    const owner = has(c, "owner");
+    const canChange = owner && actorOf(c).recentSignIn;
+    const csrf = csrfOf(c.token!);
+    const s = st.settings;
+    const e = st.engine;
+    const anyRights = st.venues.some(v => v["collection_rights"] === true);
+    page(c, "Market scanner", "/admin/scanner", html`
+      ${anyRights ? "" : html`<p class="note">No venue has an approved rights record for collection yet, so nothing is collected and no alert is sent. Record the terms review and decision with the <span class="mono">SPATIUM market-data rights</span> GitHub workflow (docs/OPERATIONS.md).</p>`}
+      ${owner && !actorOf(c).recentSignIn ? html`<p class="note">Your sign-in is older than 30 minutes. <a href="/admin/login?m=reauth">Sign in again</a> to make changes.</p>` : ""}
+      <div class="stats"><div class="stat"><b>${s["enabled"] === true ? "on" : "off"}</b><span>Scanner</span></div>
+        <div class="stat"><b>${st.alerts.fannedOut24h}</b><span>Alerts sent (24 h)</span></div>
+        <div class="stat"><b>${st.alerts.recipients24h}</b><span>Messages queued (24 h)</span></div>
+        <div class="stat"><b>${st.alerts.pending}</b><span>Alerts waiting</span></div></div>
+      <section class="card"><h2>Venues</h2><table><thead><tr><th>Venue</th><th>Status</th><th>Rights</th><th>Coins</th><th>Last data</th><th>Surges (24 h)</th><th></th></tr></thead><tbody>
+        ${st.venues.map(v => html`<tr><td>${str(v["venue"])} · ${str(v["product_type"])}</td>
+          <td>${v["enabled"] === true ? html`<span class="chip ok">on</span>` : html`<span class="chip">off</span>`} ${str(v["status"])}${v["last_error"] === null ? "" : html`<div class="fine">${str(v["last_error"])} (${str(v["last_error_at"])})</div>`}</td>
+          <td>${v["collection_rights"] === true ? html`<span class="chip ok">collection</span>` : html`<span class="chip bad">no collection</span>`} ${audienceChip(v["alert_audience"])}</td>
+          <td>${str(v["current_markets"])} current of ${str(v["active_markets"])}</td><td>${str(v["latest_window_end"])}</td><td>${str(v["surges_24h"])}</td>
+          <td>${canChange ? html`<form class="inline" method="post" action="/admin/scanner/venues/${str(v["venue"])}/${str(v["product_type"])}">${csrfField(csrf)}<input type="hidden" name="enabled" value="${v["enabled"] === true ? "off" : "on"}"><input name="reason" required minlength="3" maxlength="200" placeholder="Reason" aria-label="Reason" autocomplete="off"><button class="btn sm ${v["enabled"] === true ? "danger" : "primary"}" type="submit">${v["enabled"] === true ? "Switch off" : "Switch on"}</button></form>` : ""}</td></tr>`)}
+      </tbody></table><p class="fine">Alerts reach every registered user only where a third-party display rights record is approved; with internal display rights only the owner receives them.</p></section>
+      <div class="grid">
+        <section class="card"><h2>Volume-surge rule</h2>${kv([["Window", str(s["window_minutes"]) + " minutes, against the same UTC hour over the previous " + str(s["baseline_days"]) + " days"],
+          ["Alert / high", str(s["alert_multiple"]) + "× / " + str(s["high_multiple"]) + "×"], ["Cooldown", str(s["cooldown_minutes"]) + " minutes per coin"],
+          ["Scanned", "top " + str(s["universe_size"]) + " USDT markets per venue and product, at least " + usdt(s["min_quote_volume_24h"]) + " in 24 h"],
+          ["Last changed", str(s["updated_at"]) + " by " + str(s["updated_by"])]])}
+          ${canChange ? html`<form class="stack" method="post" action="/admin/scanner/settings">${csrfField(csrf)}
+            <label for="sc-enabled">Scanner</label><select id="sc-enabled" name="enabled"><option value="on"${raw(s["enabled"] === true ? " selected" : "")}>on</option><option value="off"${raw(s["enabled"] === true ? "" : " selected")}>off</option></select>
+            ${SCAN_FIELDS.map(f => html`<label for="sc-${f.key}">${f.label}</label><input id="sc-${f.key}" name="${f.key}" value="${str(s[f.key])}" inputmode="decimal" autocomplete="off">`)}
+            ${reasonField("sc-reason")}<button class="btn primary" type="submit">Save settings</button></form>` : ""}</section>
+        <section class="card"><h2>Forward-shadow signals (S05)</h2>${kv([["Started", e === null || e["forward_start_at"] === null ? "not started" : str(e["forward_start_at"])],
+          ["Daily candles", e === null ? "—" : str(e["daily_series_at_latest"]) + " of " + str(e["daily_series_total"]) + " series at " + str(e["daily_latest_open"])],
+          ["Last run", e === null || e["last_run_status"] === null ? "never" : str(e["last_run_status"]) + " at " + str(e["last_run_started_at"])],
+          ["Engine", deps.runtime.engineConfigured ? "configured" : html`<span class="chip bad">not configured</span> (SPATIUM_ENGINE_DB_USER / _PASSWORD)`],
+          ["Due now", e !== null && e["due"] === true ? "yes" : "no"]])}
+          <p class="fine">Signals are SHADOW / SIMULATED research output on closed daily candles; no order is ever placed. Costs are gross unless the deployment declares them.</p>
+          ${canChange && e !== null && e["forward_start_at"] === null ? html`<form class="stack" method="post" action="/admin/scanner/forward/start">${csrfField(csrf)}
+            <p class="fine">Starts at the next 00:00 UTC and can never be moved, so the record cannot be chosen with hindsight.</p>
+            <label for="fw-confirm">Type START to confirm</label><input id="fw-confirm" name="confirm" required pattern="START" autocomplete="off">
+            ${reasonField("fw-reason")}<button class="btn primary" type="submit">Start forward-shadow tracking</button></form>` : ""}</section>
+      </div>
+      <section class="card"><h2>Latest surges</h2>${st.surges.length === 0 ? html`<p class="muted">None yet.</p>` : html`<table><thead><tr><th>Detected</th><th>Market</th><th>Hour volume</th><th>Usual</th><th>Multiple</th><th>Price</th></tr></thead><tbody>
+        ${st.surges.map(x => html`<tr><td>${str(x["detected_at"])}</td><td>${str(x["symbol"])} <span class="fine">${str(x["venue"])} ${str(x["product_type"])}</span></td><td>${usdt(x["window_turnover"])}</td><td>${usdt(x["baseline_turnover"])}</td>
+          <td><span class="chip ${x["severity"] === "high" ? "bad" : "warn"}">${Number(x["multiple"]).toFixed(1)}×</span></td><td>${Number(x["price_change_pct"]).toFixed(2)}%</td></tr>`)}</tbody></table>`}</section>
+      <section class="card"><h2>Problems and changes</h2>${st.log.length === 0 ? html`<p class="muted">Nothing recorded.</p>` : html`<table><thead><tr><th>When</th><th>Where</th><th>Event</th></tr></thead><tbody>
+        ${st.log.map(l => html`<tr><td>${str(l["at"])}</td><td>${l["venue"] === null ? "scanner" : str(l["venue"]) + " " + str(l["product_type"])}</td><td><span class="chip ${l["level"] === "error" ? "bad" : l["level"] === "warn" ? "warn" : ""}">${str(l["level"])}</span> ${str(l["event"])}<div class="fine mono">${JSON.stringify(l["detail"]).slice(0, 200)}</div></td></tr>`)}</tbody></table>`}</section>`);
+  };
+
   const accountPage = async (c: Ctx): Promise<void> => {
     const ids = await service.admin.identities(c.user!.userId);
     const gh = ids.find(i => i.provider === "github");
@@ -613,6 +691,35 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       await service.adminRevokeGrant(actor, m[1]!, reasonOf(f), c.requestId);
       return "/admin/users/" + userId + "?m=revoked";
     }
+    if (path === "/admin/scanner/settings") {
+      service.requireOwner(actor);
+      const cur = await service.admin.scanner();
+      if (cur === null) throw new ServiceError("not_found", 404);
+      const changes: Record<string, number | boolean> = {};
+      const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
+      if (enabled !== (cur.settings["enabled"] === true)) changes["enabled"] = enabled;
+      for (const x of SCAN_FIELDS) {
+        const v = field(f, x.key, 1, 16, x.pattern);
+        if (Number(v) !== Number(cur.settings[x.key])) changes[x.key] = Number(v);
+      }
+      const reason = reasonOf(f);
+      if (Object.keys(changes).length === 0) return "/admin/scanner?m=scanner_unchanged";
+      try { await service.admin.updateScanSettings(changes, reason, c.user!.userId, c.requestId, c.nowMs); }
+      catch (e) { if (["23514", "22023", "22P02", "22003"].includes((e as { code?: string }).code ?? "")) throw new Bad("invalid"); throw e; }
+      return "/admin/scanner?m=scanner_settings";
+    }
+    if ((m = VENUE_RE.exec(path)) !== null) {
+      service.requireOwner(actor);
+      const on = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
+      await service.admin.setScanVenue(m[1]!, m[2]!, on, reasonOf(f), c.user!.userId, c.requestId, c.nowMs);
+      return "/admin/scanner?m=" + (on ? "scanner_venue_on" : "scanner_venue_off");
+    }
+    if (path === "/admin/scanner/forward/start") {
+      service.requireOwner(actor);
+      if (field(f, "confirm", 5, 5) !== "START") throw new Bad("invalid");
+      const r = await service.admin.startForward(reasonOf(f), c.user!.userId, c.requestId, c.nowMs);
+      return "/admin/scanner?m=" + (r.started ? "forward_started" : r.reason === "already_set" ? "forward_already_set" : "forward_no_rights");
+    }
     if (path === "/admin/coupons") {
       service.requireAdmin(actor, true);
       const rawCode = field(f, "code", 0, 32);
@@ -682,7 +789,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
           if (to !== "") redirect(res, to);
         } catch (e) {
           if (e instanceof Redirect) throw e;
-          const back = path.match(/^\/admin\/(users\/usr_[0-9a-f]{24}|coupons\/cpn_[0-9a-f]{24}|coupons|flags|account)/u)?.[0] ?? "/admin";
+          const back = path.match(/^\/admin\/(users\/usr_[0-9a-f]{24}|coupons\/cpn_[0-9a-f]{24}|coupons|flags|account|scanner)/u)?.[0] ?? "/admin";
           const code = e instanceof Bad ? e.code : e instanceof ServiceError ? (e.status === 403 ? "forbidden" : e.status === 404 ? "not_found" : e.status === 409 ? "conflict" : e.code === "step_up_required" ? "reauth" : "failed") : null;
           if (code === null) throw e;
           if (code === "reauth") throw new Redirect("/admin/login?m=reauth");
@@ -702,6 +809,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       else if ((m = /^\/admin\/coupons\/(cpn_[0-9a-f]{24})$/u.exec(path)) !== null) await couponPage(c, m[1]!);
       else if (path === "/admin/audit") await auditPage(c);
       else if (path === "/admin/system") await systemPage(c);
+      else if (path === "/admin/scanner") await scannerPage(c);
       else if (path === "/admin/account") await accountPage(c);
       else page(c, "Not found", null, html`<p>That page does not exist. <a href="/admin">Overview</a></p>`, 404);
     } catch (e) {

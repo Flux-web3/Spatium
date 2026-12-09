@@ -20,6 +20,14 @@ import { runTool, toolMajorVersion, type PgConnection, type PgToolsConfig } from
  */
 export const BACKUP_ENGINE_VERSION = "spatium-backup-engine-v1";
 export const BACKUP_SCHEMAS = ["vie", "vie_app", "vie_pub"] as const;
+/**
+ * Tables whose structure is backed up but whose rows are not: the market scanner's 5-minute working set (pruned after
+ * nine days and re-collected from the exchanges) and its in-flight HTTP requests. Volume-surge events, alerts and daily
+ * candles are kept. After a restore the scanner has no baseline for up to baseline_days and makes no decision until it
+ * has one (it never alerts on an incomplete baseline).
+ */
+export const BACKUP_DATA_EXCLUDED = ["vie.scan_bars", "vie.scan_requests"] as const;
+const DATA_EXCLUDED_MARK = "data-excluded";
 
 export interface IntegritySummary {
   readonly tables: Readonly<Record<string, { readonly rows: number; readonly md5: string }>>;
@@ -35,6 +43,10 @@ export async function integritySummary(c: Queryable): Promise<IntegritySummary> 
   )).rows;
   const out: Record<string, { rows: number; md5: string }> = {};
   for (const t of tables) {
+    if ((BACKUP_DATA_EXCLUDED as readonly string[]).includes(t.schemaname + "." + t.tablename)) {
+      out[t.schemaname + "." + t.tablename] = { rows: 0, md5: DATA_EXCLUDED_MARK };
+      continue;
+    }
     const q = `SELECT count(*)::text AS n, coalesce(md5(string_agg(x::text, E'\\n' ORDER BY x::text)), md5('')) AS h FROM "${t.schemaname}"."${t.tablename}" x`;
     const r = (await c.query<{ n: string; h: string }>(q)).rows[0]!;
     out[t.schemaname + "." + t.tablename] = { rows: Number(r.n), md5: r.h };
@@ -109,7 +121,8 @@ export async function runBackup(db: Database, o: BackupOptions): Promise<BackupR
       try {
         const snapshot = (await client.query<{ s: string }>("SELECT pg_export_snapshot() AS s")).rows[0]!.s;
         const s = await integritySummary(client);
-        await runTool(o.tools, "pg_dump", ["--format=custom", "--snapshot=" + snapshot, ...BACKUP_SCHEMAS.flatMap(n => ["--schema=" + n]), "--no-password"],
+        await runTool(o.tools, "pg_dump", ["--format=custom", "--snapshot=" + snapshot, ...BACKUP_SCHEMAS.flatMap(n => ["--schema=" + n]),
+          ...BACKUP_DATA_EXCLUDED.map(t => "--exclude-table-data=" + t), "--no-password"],
           o.toolConnection, { stdoutFile: plain });
         await client.query("COMMIT");
         return s;
@@ -148,6 +161,7 @@ export async function runBackup(db: Database, o: BackupOptions): Promise<BackupR
       recordClass: o.recordClass,
       database: { name: server.db, systemIdentifier: server.sysid, serverVersionNum: server.v },
       schemas: [...BACKUP_SCHEMAS],
+      dataExcluded: [...BACKUP_DATA_EXCLUDED],
       migrations,
       createdAt,
       buildCommit: o.buildCommit,

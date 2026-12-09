@@ -24,7 +24,7 @@ export type BotUpdate =
 
 export type CallbackAction =
   | { readonly action: "consent"; readonly version: string }
-  | { readonly action: "pref"; readonly key: "signalLifecycle" | "reports"; readonly on: boolean }
+  | { readonly action: "pref"; readonly key: "signalLifecycle" | "reports" | "volumeSurges" | "watchlistOnly"; readonly on: boolean }
   | { readonly action: "stop" }
   | { readonly action: "invalid"; readonly raw: string };
 
@@ -45,8 +45,8 @@ export function parseCallbackData(raw: string): CallbackAction {
   if (Buffer.byteLength(raw, "utf8") > CALLBACK_MAX_BYTES) return { action: "invalid", raw: raw.slice(0, 64) };
   let m = /^consent:(\d{4}-\d{2}-\d{2}\.\d{1,3})$/u.exec(raw);
   if (m !== null) return { action: "consent", version: m[1]! };
-  m = /^pref:(signalLifecycle|reports):(on|off)$/u.exec(raw);
-  if (m !== null) return { action: "pref", key: m[1] as "signalLifecycle" | "reports", on: m[2] === "on" };
+  m = /^pref:(signalLifecycle|reports|volumeSurges|watchlistOnly):(on|off)$/u.exec(raw);
+  if (m !== null) return { action: "pref", key: m[1] as "signalLifecycle" | "reports" | "volumeSurges" | "watchlistOnly", on: m[2] === "on" };
   if (raw === "stop") return { action: "stop" };
   return { action: "invalid", raw };
 }
@@ -221,10 +221,14 @@ export function renderReport(snapshot: Record<string, unknown> | null, kind: str
   return { text: clampText(text), buttons: open.length === 0 ? [] : [open] };
 }
 
-export function renderSettings(alerts: { readonly signalLifecycle: boolean; readonly reports: boolean }): BotReply {
-  const b = (key: "signalLifecycle" | "reports", label: string, on: boolean): InlineButton => ({ text: label + ": " + (on ? "ON — turn off" : "OFF — turn on"), callbackData: "pref:" + key + ":" + (on ? "off" : "on") });
-  return { text: "Alert settings\n\nSignal lifecycle alerts: " + (alerts.signalLifecycle ? "on" : "off") + "\nReport alerts: " + (alerts.reports ? "on" : "off") + "\n\nUse /stop to turn every alert off.",
-    buttons: [[b("signalLifecycle", "Signal alerts", alerts.signalLifecycle)], [b("reports", "Report alerts", alerts.reports)]] };
+export function renderSettings(alerts: { readonly signalLifecycle: boolean; readonly reports: boolean; readonly volumeSurges: boolean; readonly watchlistOnly: boolean }): BotReply {
+  const b = (key: "signalLifecycle" | "reports" | "volumeSurges" | "watchlistOnly", label: string, on: boolean): InlineButton => ({ text: label + ": " + (on ? "ON — turn off" : "OFF — turn on"), callbackData: "pref:" + key + ":" + (on ? "off" : "on") });
+  return { text: "Alert settings\n\nSignal lifecycle alerts: " + (alerts.signalLifecycle ? "on" : "off") + "\nVolume-surge alerts: " + (alerts.volumeSurges ? "on" : "off")
+      + "\nReport alerts: " + (alerts.reports ? "on" : "off")
+      + "\nCoverage: " + (alerts.watchlistOnly ? "only coins on your watchlists" : "every scanned coin")
+      + "\n\nSignal and volume alerts cover every scanned coin unless you choose watchlist only. Use /stop to turn every alert off.",
+    buttons: [[b("signalLifecycle", "Signal alerts", alerts.signalLifecycle)], [b("volumeSurges", "Volume alerts", alerts.volumeSurges)], [b("reports", "Report alerts", alerts.reports)],
+      [b("watchlistOnly", "Watchlist only", alerts.watchlistOnly)]] };
 }
 
 export function renderWatchlists(lists: readonly { readonly name: string; readonly instruments: readonly unknown[] }[], miniAppUrl: string | null): BotReply {

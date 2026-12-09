@@ -100,6 +100,17 @@ Binance `GET /fapi/v1/leverageBracket` is a signed USER_DATA endpoint (API key) 
 - Bybit API Terms clauses 6.6, 6.7 and 6.9 are recorded from the owner's brief, not from a copy read by engineering.
 - No source is approved. Every collection, stream and assessment command refuses until a matching approved entitlement is recorded by the owner.
 
+## Stage 13: purposes requested for the live scanner
+
+On the owner's Stage 13 instruction (December 2026) the klines sources B1, B4, Y1 and Y2 also request `internal_display`
+(owner-only alerts) and `third_party_display` (free alerts and research signals to registered Telegram users). These are requests,
+not approvals: every state above is unchanged, and alerts go to users only for a source whose `third_party_display` entitlement the
+owner approves after reading the terms (or obtaining written permission).
+
+In production the commands below run through the **`SPATIUM market-data rights`** GitHub workflow (manual dispatch, environment
+`spatium-production`, database owner connection, every decision attributed to `gh-<GitHub user>` with a link to the run). Step by
+step: [VIE-010 §6](VIE-010-LIVE-MARKET-SCANNING.md#6-activation--owner-steps).
+
 ## Operator workflow
 
 1. `rights:operating-profile --territory <CC> --location-label <text> --location-kind owner_local|cloud_region` — where SPATIUM runs (entitlements must match its territory).

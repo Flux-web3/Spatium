@@ -269,10 +269,10 @@ test("[M10] watchlist and settings forms send exactly the server's schemas", asy
   assert.deepEqual(a.calls.at(-1).body, { name: "Alts", instruments: [{ venue: "bybit", productType: "spot", symbol: "ETHUSDT" }] });
   const b = await makeCtx();
   const sv = stateView(SCREENS.settings, await runScreen(SCREENS.settings, b.ctx, routeFor("settings"), () => true), b.ctx, routeFor("settings"));
-  const el = { "a-signals": { checked: true }, "a-reports": { checked: false }, "a-watch": { checked: true }, "quiet-on": { checked: true }, "quiet-start": { value: "23" }, "quiet-end": { value: "6" }, "d-tz": { value: "Europe/London" }, "d-compact": { checked: false } };
+  const el = { "a-signals": { checked: true }, "a-reports": { checked: false }, "a-watch": { checked: true }, "a-volume": { checked: false }, "quiet-on": { checked: true }, "quiet-start": { value: "23" }, "quiet-end": { value: "6" }, "d-tz": { value: "Europe/London" }, "d-compact": { checked: false } };
   findAll(sv, n => n.tag === "form")[0].props.onsubmit({ preventDefault() {}, target: { elements: { namedItem: n => el[n] } } });
   await b.events.acts[0].fn();
-  assert.deepEqual(b.calls.at(-1).body, { alerts: { signalLifecycle: true, reports: false, watchlistOnly: true, quietHoursUtc: { start: 23, end: 6 } }, display: { timezone: "Europe/London", compact: false } });
+  assert.deepEqual(b.calls.at(-1).body, { alerts: { signalLifecycle: true, reports: false, volumeSurges: false, watchlistOnly: true, quietHoursUtc: { start: 23, end: 6 } }, display: { timezone: "Europe/London", compact: false } });
 });
 
 test("[M11] shell, boot states and Telegram bridge: outside Telegram is refused; bridge never exposes the unverified user object", () => {

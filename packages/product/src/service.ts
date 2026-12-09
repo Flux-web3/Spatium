@@ -86,6 +86,9 @@ export interface AdminActor { readonly user: UserRecord; readonly recentSignIn: 
 
 const PLAN_LABELS: Readonly<Record<string, string>> = { monthly: "Pro — 30 days", quarterly: "Pro — 3 months (one-time)", annual: "Pro — 12 months (one-time)" };
 
+/** How long a queued market alert stays worth sending. A surge is about the last hour; a daily shadow-signal update holds for the day. */
+export const MARKET_ALERT_MAX_AGE_MS = Object.freeze({ volume_surge: 20 * 60_000, shadow_signal: 20 * 3_600_000 });
+
 export class ProductService {
   public readonly features: ReadonlyMap<string, FeatureDef>;
   public readonly terms: CommercialTerms;
@@ -733,7 +736,8 @@ export class ProductService {
     const lists = prefs.alerts.watchlistOnly ? await this.store.watchlists(userId) : [];
     const keys = new Set(lists.flatMap(l => l.instruments.map(i => i.venue + ":" + i.productType + ":" + i.symbol)));
     return { user: u, facts: { userId, chatId: u.telegram?.chatId ?? null, consented: u.consentVersion !== null, botBlocked: u.telegram?.botBlocked ?? true,
-      entitledToFeature: u.status === "active" && this.can(u, feature, flags), preferences: prefs, watchlistKeys: keys } };
+      entitledToFeature: u.status === "active" && this.can(u, feature, flags), preferences: prefs, watchlistKeys: keys,
+      owner: u.status === "active" && hasRole(this.facts(u), "owner") } };
   }
 
   /** Enqueue one event for one user if eligible. Returns whether a new message was queued. */
@@ -747,7 +751,9 @@ export class ProductService {
     const reply = renderNotification(def, e, this.config.miniAppUrl);
     return this.store.enqueue({ dedupeKey: dedupeKey(def, e, userId), userId, chatId: r.facts.chatId!, event: e.event, feature: def.feature, priority: def.priority,
       body: { reply, event: e.event, signalPublicId: "signal" in e ? e.signal["publicId"] : null,
-        instrument: "signal" in e ? { venue: e.signal["venue"], productType: e.signal["productType"], symbol: e.signal["symbol"] } : null },
+        instrument: "signal" in e ? { venue: e.signal["venue"], productType: e.signal["productType"], symbol: e.signal["symbol"] }
+          : "alert" in e ? { venue: e.alert.venue, productType: e.alert.productType, symbol: e.alert.symbol } : null,
+        marketAlert: "alert" in e ? { alertId: e.alertId, audience: e.alert.audience, severity: e.alert.severity } : null },
       notBeforeMs: notBefore(def, r.facts.preferences, this.now()) }, q);
   }
 
@@ -760,11 +766,46 @@ export class ProductService {
     const r = await this.recipientFacts(m.userId, m.feature, flags);
     if (r === null) return { ok: false, reason: "user_missing" };
     const instrument = (m.body["instrument"] ?? null) as Rec | null;
-    const pseudo = (instrument === null
+    const market = (m.body["marketAlert"] ?? null) as Rec | null;
+    const pseudo = (market !== null && instrument !== null
+      ? { event: m.event, alertId: String(market["alertId"]), alert: { venue: String(instrument["venue"]), productType: String(instrument["productType"]), symbol: String(instrument["symbol"]),
+          audience: market["audience"] === "public" ? "public" : "owner", severity: String(market["severity"]), payload: {} } }
+      : instrument === null
       ? { event: m.event, grantId: "", state: "", endsAt: null, tier: "pro" }
       : { event: m.event, signal: instrument, signalEventId: "" }) as unknown as ProductEvent;
     const e = eligible(pseudo, r.facts);
     return e.ok ? { ok: true, reason: null } : { ok: false, reason: e.reason };
+  }
+
+  /**
+   * Fan market alerts queued by the database scanner out to eligible users. Owner-audience alerts (the source's
+   * terms allow internal display only) go to owners and nobody else; public alerts go to every alert candidate,
+   * filtered per user by entitlement, preferences and watchlist. Alerts that waited too long (the service was
+   * asleep or down) are closed without sending: "volume 5× in the last hour" is wrong an hour later.
+   */
+  public async fanOutMarketAlerts(batch = 50): Promise<{ readonly alerts: number; readonly queued: number; readonly expired: number; readonly suppressed: number }> {
+    const flags = await this.flags();
+    const enabled = flags.has("product.enabled");
+    return this.store.tx(async q => {
+      const claimed = await this.store.claimMarketAlerts(batch, q);
+      if (claimed.length === 0) return { alerts: 0, queued: 0, expired: 0, suppressed: 0 };
+      const nowMs = this.now();
+      const owners = await this.store.ownerUserIds(q);
+      const candidates = claimed.some(c => c.alert.audience === "public") ? await this.store.alertCandidates() : [];
+      let queued = 0, expired = 0, suppressed = 0;
+      for (const c of claimed) {
+        const maxAge = c.kind === "volume_surge" ? MARKET_ALERT_MAX_AGE_MS.volume_surge : MARKET_ALERT_MAX_AGE_MS.shadow_signal;
+        if (!enabled) { suppressed++; await this.store.markMarketAlertFannedOut(c.alertId, 0, nowMs, q); continue; }
+        if (nowMs - c.createdAtMs > maxAge) { expired++; await this.store.markMarketAlertFannedOut(c.alertId, 0, nowMs, q); continue; }
+        const e: ProductEvent = { event: c.kind === "volume_surge" ? "market.volume_surge" : "signal.shadow_update", alertId: c.alertId, alert: c.alert };
+        const audience = c.alert.audience === "owner" ? owners : [...new Set([...owners, ...candidates])];
+        let n = 0;
+        for (const userId of audience) if (await this.notifyUser(userId, e, q)) n++;
+        queued += n;
+        await this.store.markMarketAlertFannedOut(c.alertId, n, nowMs, q);
+      }
+      return { alerts: claimed.length, queued, expired, suppressed };
+    });
   }
 
   /** Compare the current publication with alerted state and fan signal and report events out to eligible users. */
@@ -862,7 +903,7 @@ export class ProductService {
       }
       const prefs = await this.store.preferences(user.userId);
       const next: Preferences = u.data.action === "stop"
-        ? { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false } }
+        ? { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false, volumeSurges: false } }
         : { ...prefs, alerts: { ...prefs.alerts, [u.data.key]: u.data.on } };
       await this.store.savePreferences(user.userId, next, nowMs);
       await this.answers?.answerCallbackQuery(u.callbackId, "Saved.");

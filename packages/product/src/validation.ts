@@ -179,14 +179,24 @@ export function parseGrantRequest(v: unknown, nowMs: number): GrantRequest {
 }
 
 export interface Preferences {
-  readonly alerts: { readonly signalLifecycle: boolean; readonly reports: boolean; readonly watchlistOnly: boolean; readonly quietHoursUtc: { readonly start: number; readonly end: number } | null };
+  readonly alerts: {
+    readonly signalLifecycle: boolean; readonly reports: boolean;
+    /** Volume-surge market alerts (Stage 13). Absent in preferences saved before it existed: treated as on. */
+    readonly volumeSurges: boolean;
+    readonly watchlistOnly: boolean; readonly quietHoursUtc: { readonly start: number; readonly end: number } | null;
+  };
   readonly display: { readonly timezone: string; readonly compact: boolean };
 }
-export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, watchlistOnly: false, quietHoursUtc: null }, display: { timezone: "UTC", compact: false } };
+export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, volumeSurges: true, watchlistOnly: false, quietHoursUtc: null }, display: { timezone: "UTC", compact: false } };
+
+/** Stored preferences completed with defaults for keys added after they were saved. */
+export function withPreferenceDefaults(stored: { readonly alerts: Partial<Preferences["alerts"]>; readonly display: Preferences["display"] }): Preferences {
+  return { alerts: { ...DEFAULT_PREFERENCES.alerts, ...stored.alerts }, display: stored.display };
+}
 
 export function parsePreferences(v: unknown): Preferences {
   const o = exactObject(v, ["alerts", "display"]);
-  const a = exactObject(o["alerts"], ["signalLifecycle", "reports", "watchlistOnly", "quietHoursUtc"]);
+  const a = exactObject(o["alerts"], ["signalLifecycle", "reports", "watchlistOnly", "quietHoursUtc"], ["volumeSurges"]);
   let quiet: Preferences["alerts"]["quietHoursUtc"] = null;
   if (a["quietHoursUtc"] !== null) {
     const q = exactObject(a["quietHoursUtc"], ["start", "end"]);
@@ -195,7 +205,8 @@ export function parsePreferences(v: unknown): Preferences {
   }
   const d = exactObject(o["display"], ["timezone", "compact"]);
   return {
-    alerts: { signalLifecycle: bool(a, "signalLifecycle"), reports: bool(a, "reports"), watchlistOnly: bool(a, "watchlistOnly"), quietHoursUtc: quiet },
+    alerts: { signalLifecycle: bool(a, "signalLifecycle"), reports: bool(a, "reports"), volumeSurges: a["volumeSurges"] === undefined ? true : bool(a, "volumeSurges"),
+      watchlistOnly: bool(a, "watchlistOnly"), quietHoursUtc: quiet },
     display: { timezone: str(d, "timezone", 3, 64, IANA_TZ), compact: bool(d, "compact") }
   };
 }

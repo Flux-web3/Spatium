@@ -34,6 +34,21 @@ PR [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) integrated the VIE-005 l
 
 **Merged does not mean deployed or activated.** The stack is now in `main`, but it is not deployed or operationally active. No real market data has been collected, no exchange source is approved, and no Telegram message has been sent.
 
+### Stage 13 — Live market scanning, volume-surge alerts, forward-shadow S05 signals
+
+On branch `ccr-ede86787-r7nszy`; **implemented and tested locally; not deployed; not activated.** See
+[VIE-010-LIVE-MARKET-SCANNING.md](VIE-010-LIVE-MARKET-SCANNING.md). Migration 016 runs the Binance/Bybit scanner inside Supabase
+(`pg_cron` + `pg_net`, so it survives Render sleep): top 30 USDT Spot and linear-perpetual markets per venue, closed 5-minute and
+daily candles, volume surges at 3× (alert) and 5× (high) the same UTC hour over the previous 7 days, 2-hour cooldown. Alerts go to
+every registered user by default (watchlist-only is an opt-in), subject to recorded display rights per source. S05 forward-shadow
+signals run in an isolated engine child process (own database login, no product credentials), labelled SHADOW / SIMULATED.
+
+Activation is blocked on owner decisions: (1) the terms review and approvals for each source, recorded with the new
+`SPATIUM market-data rights` workflow (engineering could not retrieve the exchanges' terms pages); (2) the engine database secret
+(`SPATIUM_ENGINE_DB_PASSWORD`) for S05 signals; (3) cost assumptions (signals are gross until declared). Defects fixed on the way:
+publication refusal NULL handling (would have refused every production publication), scanner series unpublishable by design,
+dispatch/harvest clock mismatch. The daily backup now excludes the scanner's re-collectable 5-minute working set (structure kept).
+
 ### Stage 12 — Admin website, promotion coupons, publication unlocked, payments hidden
 
 On branch `ccr-ede86787-r7nszy`; **implemented and tested locally; not yet deployed** (needs migration 015 and the owner sign-in setup in [ADMIN-PANEL.md](ADMIN-PANEL.md)). Owner instructions (8 December 2026): admin panel on a separate website with Telegram or GitHub sign-in; coupon codes for promotions with editable limits and dates; publication unlocked; payments removed from the UI until commercially approved.

@@ -56,7 +56,8 @@ search results on 2026-12-08 and must be checked on the Render billing page.
 | Edge Function invocations | 500,000 per month | One per Telegram update | Free plan has no overage charges; Supabase restricts service after a grace period (Fair Use Policy) |
 | Database size | 500 MB | Product schema only; retention bounds growth | Read-only mode or restriction, not a charge |
 | Egress | Free quota (organization) | Small JSON rows | Restriction, not a charge |
-| pg_net / pg_cron | Included | 1,440 backstop runs a day, each a single query; a wake request only while work is due | n/a |
+| pg_net / pg_cron | Included | 1,440 backstop runs a day, each a single query; a wake request only while work is due. Market scanner (Stage 13): one tick every 30 s and an hourly prune; at most 30 exchange requests per venue and product per tick, about one per market per 5 minutes in steady state | n/a |
+| Scanner storage | within 500 MB | 5-minute working set ≈ 53 MB for 120 markets × 9 days (measured); daily candles ≈ 48,000 rows; pruned hourly. The 5-minute set is not in backups (re-collectable) | Prune window is `bar_retention_days` |
 | Backups / PITR | None | GitHub Actions daily encrypted `pg_dump` with a restore test | n/a |
 | Pausing | Free projects pause after a week of inactivity | The bot's own traffic and the daily backup touch the database daily. This is a side effect of required functions, not a keep-alive ping. If both stop for a week the project pauses and the bot stops until it is restored in the dashboard. | Supabase docs |
 
@@ -66,7 +67,7 @@ to restrictions). Do not upgrade the organization: on Pro, overage is billable w
 ## 4. GitHub Actions
 
 The repository is private. CI uses about 2 jobs of 5-8 minutes per push; the daily backup about 5 minutes; an
-admin run about 3 minutes. GitHub Free includes 2,000 minutes per month for private repositories. Keep the
+admin or rights run about 3 minutes. GitHub Free includes 2,000 minutes per month for private repositories. Keep the
 account's Actions spending limit at $0 so that exhausting the quota blocks runs instead of billing.
 
 ## 5. Security of the free design

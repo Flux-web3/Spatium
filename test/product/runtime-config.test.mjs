@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { loadRuntimeConfig, ProductConfigError } from "../../apps/product/dist/index.js";
+import { engineEnv, ENGINE_RETRY_AFTER_MS, ENGINE_STALE_RUN_MS, loadRuntimeConfig, ProductConfigError, shouldStartEngine } from "../../apps/product/dist/index.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const dir = mkdtempSync(path.join(tmpdir(), "spatium-config-"));
@@ -110,4 +110,38 @@ test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake
   }
   const config = readFileSync(path.join(ROOT, "apps/product/src/config.ts"), "utf8");
   for (const k of Object.keys(vars)) assert.ok(config.includes('"' + k + '"') || config.includes("env." + k), k + " is read by the runtime");
+});
+
+test("[P-CFG-06] forward-shadow engine: off unless both its login and password are set; its own login (pooler suffix added), never the product role; the child gets no product secret", () => {
+  assert.equal(loadRuntimeConfig(production()).engine, null, "no engine secret: the engine stays disabled and surge alerts still run");
+  const c = loadRuntimeConfig({ ...production(), SPATIUM_ENGINE_DB_USER: "spatium_engine", SPATIUM_ENGINE_DB_PASSWORD_FILE: file("engine-pw", "engine/pw+with:reserved#chars") });
+  const u = new URL(c.engine.databaseUrl);
+  assert.deepEqual([u.hostname, u.port, u.pathname, decodeURIComponent(u.username), decodeURIComponent(u.password), u.search],
+    ["aws-0-eu-central-1.pooler.supabase.com", "5432", "/postgres", "spatium_engine.abcdefghijklmnopqrst", "engine/pw+with:reserved#chars", ""]);
+  assert.equal(c.engine.script, "apps/worker/dist/engine.js");
+  refused({ ...production(), SPATIUM_ENGINE_DB_USER: "spatium_engine" }, /both be set/u);
+  refused({ ...production(), SPATIUM_ENGINE_DB_PASSWORD_FILE: file("engine-pw2", "x".repeat(24)) }, /both be set/u);
+  refused({ ...production(), SPATIUM_ENGINE_DB_USER: "Spatium Engine", SPATIUM_ENGINE_DB_PASSWORD_FILE: file("engine-pw3", "x".repeat(24)) }, /both be set/u);
+  refused({ ...production(), SPATIUM_ENGINE_DB_USER: "spatium_app", SPATIUM_ENGINE_DB_PASSWORD_FILE: file("engine-pw4", "x".repeat(24)) }, /different login/u);
+
+  const parent = { PATH: "/usr/bin", TZ: "UTC", VIE_COST_FEE_BPS: "", SPATIUM_BOT_TOKEN: TOKEN, SPATIUM_PRODUCT_DB_PASSWORD: "p", DATABASE_URL: "postgres://owner:pw@h/db", HOME: "/root" };
+  const env = engineEnv(c, parent);
+  assert.deepEqual(Object.keys(env).sort(), ["DATABASE_URL", "NODE_ENV", "PATH", "TZ", "VIE_DATABASE_SSL_MODE", "VIE_DB_MAX_CONNECTIONS", "VIE_ENVIRONMENT", "VIE_MODE"]);
+  assert.equal(env.DATABASE_URL, c.engine.databaseUrl, "the engine's own login, never the parent's DATABASE_URL");
+  assert.deepEqual([env.VIE_MODE, env.VIE_ENVIRONMENT, env.VIE_DATABASE_SSL_MODE], ["safe", "production", "verify-full"]);
+  assert.ok(!JSON.stringify(env).includes(TOKEN) && !JSON.stringify(env).includes("p@ss"), "no bot token or product password in the child environment");
+});
+
+test("[P-ENG-01] engine scheduling: only when due, one at a time, a cut-off run is taken over after it goes stale, a failed run is retried after a back-off", () => {
+  const now = Date.UTC(2026, 11, 9, 1, 0);
+  const s = (o = {}) => ({ due: true, lastRunStatus: "completed", lastRunStartedAtMs: now - 86_400_000, lastRunFinishedAtMs: now - 86_000_000, ...o });
+  const d = (st, running = false) => shouldStartEngine(st, now, running).reason;
+  assert.equal(d(s()), "due");
+  assert.equal(d(s({ lastRunStatus: null, lastRunStartedAtMs: null, lastRunFinishedAtMs: null })), "due");
+  assert.equal(d(s({ due: false })), "not_due");
+  assert.equal(d(s(), true), "running_here");
+  assert.equal(d(s({ lastRunStatus: "running", lastRunStartedAtMs: now - 60_000, lastRunFinishedAtMs: null })), "running_elsewhere");
+  assert.equal(d(s({ lastRunStatus: "running", lastRunStartedAtMs: now - ENGINE_STALE_RUN_MS - 1, lastRunFinishedAtMs: null })), "due");
+  assert.equal(d(s({ lastRunStatus: "failed", lastRunFinishedAtMs: now - 60_000 })), "retry_backoff");
+  assert.equal(d(s({ lastRunStatus: "failed", lastRunFinishedAtMs: now - ENGINE_RETRY_AFTER_MS })), "due");
 });

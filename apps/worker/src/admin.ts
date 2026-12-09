@@ -3,6 +3,7 @@ import { asNonNegativeDecimalString } from "@vie-mavi/domain";
 import {
   applyMigrations,
   ensureProductLoginRole,
+  ensureEngineLoginRole,
   loadMigrationFiles,
   RegistryRepository,
   validateSchema,
@@ -159,6 +160,18 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const password = (file !== undefined && file !== "" ? readFileSync(file, "utf8") : process.env.SPATIUM_PRODUCT_DB_PASSWORD ?? "").trim();
       if (role === "" || password === "") throw new Error("SPATIUM_PRODUCT_DB_USER and SPATIUM_PRODUCT_DB_PASSWORD(_FILE) are required.");
       print(await ensureProductLoginRole(db, role, password));
+      return;
+    }
+    case "engine:login-role": {
+      // Creates or re-keys the forward-shadow engine login role (member of vie_engine) from SPATIUM_ENGINE_DB_USER and
+      // SPATIUM_ENGINE_DB_PASSWORD(_FILE). Only a SCRAM verifier is sent. Without a password nothing changes: the
+      // engine simply stays off (the web service never starts it without credentials).
+      const role = process.env.SPATIUM_ENGINE_DB_USER ?? "";
+      const file = process.env.SPATIUM_ENGINE_DB_PASSWORD_FILE;
+      const password = (file !== undefined && file !== "" ? readFileSync(file, "utf8") : process.env.SPATIUM_ENGINE_DB_PASSWORD ?? "").trim();
+      if (role === "") throw new Error("SPATIUM_ENGINE_DB_USER is required.");
+      if (password === "") { print({ role, status: "skipped", reason: "SPATIUM_ENGINE_DB_PASSWORD not set; the forward-shadow engine stays disabled" }); return; }
+      print(await ensureEngineLoginRole(db, role, password));
       return;
     }
     case "schema-status": {

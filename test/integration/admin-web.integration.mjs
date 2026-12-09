@@ -10,6 +10,7 @@ import { Database, applyMigrations, loadMigrationFiles } from "../../packages/pe
 import { FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductService, loadProductContract, signInitDataForTest } from "../../packages/product/dist/index.js";
 import { createProductServer, runOperator } from "../../apps/product/dist/index.js";
 import { createAdminWeb } from "../../apps/product/dist/admin-web/handler.js";
+import { approvedEntitlement } from "./rights-fixtures.mjs";
 
 const url = process.env.VIE_TEST_DATABASE_URL;
 if (url === undefined || url === "") throw new Error("VIE_TEST_DATABASE_URL is required (see test/postgres/run-integration.sh).");
@@ -559,4 +560,62 @@ test("[AW08] retention prunes old admin sessions and expired sign-in requests", 
   const r = (await db.query("SELECT vie_app.retention_prune() AS r")).rows[0].r;
   assert.equal(r.prunedAdminSessions, 1);
   assert.ok(r.prunedLoginRequests >= 2);
+});
+
+test("[AW09] market scanner: staff read its status; only the owner changes venues and settings (audited, validated by the database); forward start is refused without rights, then fixed once at the next 00:00 UTC", async () => {
+  const { service, store } = await fresh();
+  await owner(service);
+  const support = await user(service, 7004);
+  await store.setRole(support.user.userId, "support", true, "fixture", clock);
+  await withSite(service, async origin => {
+    const b = browser(origin);
+    await signInVia(b, "telegram", 7001);
+    const p = await b.get("/admin/scanner");
+    assert.equal(p.status, 200);
+    assert.match(p.text, /No venue has an approved rights record/u);
+    assert.match(p.text, /nobody \(no display rights\)/u);
+    const csrf = await b.csrf("/admin/scanner");
+
+    // Forward start without collection rights: refused, nothing stored.
+    assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "start tracking" })).location, "/admin/scanner?m=forward_no_rights");
+    assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "start", reason: "start tracking" })).location, "/admin/scanner?m=invalid");
+    assert.equal((await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at, null);
+
+    // Venue switch and settings: owner only, audited; the database's CHECK constraints refuse bad values.
+    assert.equal((await b.post("/admin/scanner/venues/bybit/spot", { _csrf: csrf, enabled: "off", reason: "pause bybit spot" })).location, "/admin/scanner?m=scanner_venue_off");
+    assert.equal((await db.query("SELECT enabled FROM vie.scan_venues WHERE venue = 'bybit' AND product_type = 'spot'")).rows[0].enabled, false);
+    assert.equal((await b.post("/admin/scanner/venues/okx/spot", { _csrf: csrf, enabled: "off", reason: "no such venue" })).status, 303);
+    const form = { _csrf: csrf, enabled: "on", alert_multiple: "3", high_multiple: "5", cooldown_minutes: "120", min_quote_volume_24h: "5000000", min_baseline_turnover: "50000",
+      universe_size: "30", max_age_minutes: "15", reason: "tune the rule" };
+    assert.equal((await b.post("/admin/scanner/settings", form)).location, "/admin/scanner?m=scanner_unchanged");
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, alert_multiple: "4", cooldown_minutes: "90" })).location, "/admin/scanner?m=scanner_settings");
+    const st = (await db.query("SELECT alert_multiple::text, cooldown_minutes, high_multiple::text FROM vie.scan_settings")).rows[0];
+    assert.deepEqual([st.alert_multiple, st.cooldown_minutes, st.high_multiple], ["4", 90, "5"]);
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, alert_multiple: "6", high_multiple: "5" })).location, "/admin/scanner?m=invalid", "high below alert is refused");
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, universe_size: "99" })).location, "/admin/scanner?m=invalid");
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, alert_multiple: "3;DROP" })).location, "/admin/scanner?m=invalid");
+    assert.equal((await db.query("SELECT alert_multiple::text FROM vie.scan_settings")).rows[0].alert_multiple, "4");
+    const audited = (await db.query("SELECT action FROM vie_app.audit_log WHERE action LIKE 'scanner.%' ORDER BY audit_id")).rows.map(r => r.action);
+    assert.deepEqual(audited, ["scanner.venue.set", "scanner.settings.update"]);
+
+    // Support reads but cannot change anything.
+    const s = browser(origin);
+    await signInVia(s, "telegram", 7004);
+    assert.equal((await s.get("/admin/scanner")).status, 200);
+    const sc = await s.csrf("/admin/scanner");
+    assert.match((await s.post("/admin/scanner/venues/bybit/spot", { _csrf: sc, enabled: "on", reason: "nope" })).location, /m=forbidden$/u);
+    assert.match((await s.post("/admin/scanner/forward/start", { _csrf: sc, confirm: "START", reason: "nope" })).location, /m=forbidden$/u);
+
+    // With approved collection rights the start is fixed at the next 00:00 UTC, once; display rights decide the audience.
+    await approvedEntitlement(db, { purpose: "private_forward_research" });
+    await approvedEntitlement(db, { purpose: "third_party_display" });
+    assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "owner starts tracking" })).location, "/admin/scanner?m=forward_started");
+    const fs = (await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at.getTime();
+    assert.equal(fs, (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000);
+    assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "again" })).location, "/admin/scanner?m=forward_already_set");
+    assert.equal((await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at.getTime(), fs);
+    const after = await b.get("/admin/scanner");
+    assert.match(after.text, /every user/u);
+    assert.doesNotMatch(after.text, /Start forward-shadow tracking<\/button>/u);
+  });
 });

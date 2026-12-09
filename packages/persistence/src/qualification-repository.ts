@@ -199,7 +199,10 @@ export class RightsRepository {
   }
 
   public async publicationRefusal(seriesId: string): Promise<string | null> {
-    return (await this.db.query<{ r: string | null }>("SELECT vie.series_publication_refusal($1) AS r", [seriesId])).rows[0]?.r ?? "unknown";
+    // NULL from the database means "no refusal"; only a missing row is unknown (previously NULL was also turned
+    // into "unknown", which refused every production publication).
+    const row = (await this.db.query<{ r: string | null }>("SELECT vie.series_publication_refusal($1) AS r", [seriesId])).rows[0];
+    return row === undefined ? "unknown" : row.r;
   }
 
   public async list(): Promise<readonly Record<string, unknown>[]> {

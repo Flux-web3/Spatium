@@ -4,15 +4,15 @@
   "preparedAt": "2026-12-01",
   "preparedBy": "engineering (draft for owner review; not legal advice)",
   "intendedUseAssumption": {
-    "description": "Private, owner-only research: historical retrieval, storage and backtesting, and private forward-shadow observation. No resale, redistribution, customer dashboard, paid signals or commercial use.",
+    "description": "Private, owner-only research: historical retrieval, storage and backtesting, and private forward-shadow observation. No resale, redistribution, customer dashboard, paid signals or commercial use. Stage 13 (owner, 2026-12): for the klines sources B1, B4, Y1 and Y2 only, the owner also requests internal_display (owner-only alerts) and third_party_display (free alerts and research signals to registered Telegram users); no resale, redistribution of raw data or paid signals.",
     "purposesRequested": [
       "private_historical_research",
-      "private_forward_research"
+      "private_forward_research",
+      "internal_display",
+      "third_party_display"
     ],
     "notRequested": [
       "internal_derivation",
-      "internal_display",
-      "third_party_display",
       "commercial_use"
     ]
   },
@@ -175,7 +175,8 @@
       "reviewDue": null,
       "implementation": "Collector implemented (PublicCandleClient + CandleCollector); collection refused until an approved entitlement exists.",
       "restrictions": [
-        "The Binance Vision Dataset Terms do not govern this API; it needs its own review."
+        "The Binance Vision Dataset Terms do not govern this API; it needs its own review.",
+        "Stage 13 (owner, 2026-12): internal_display (owner-only volume-surge alerts) and third_party_display (alerts and signals for every registered user) requested for the live market scanner. Requested only; permitted when the owner records the terms review and decision."
       ],
       "sourceId": "B1-binance-spot-klines-rest",
       "provider": "binance",
@@ -196,7 +197,9 @@
       ],
       "intendedPurposes": [
         "private_historical_research",
-        "private_forward_research"
+        "private_forward_research",
+        "internal_display",
+        "third_party_display"
       ],
       "permissionState": "pending_terms_review",
       "permissions": {
@@ -321,7 +324,9 @@
       "reviewer": null,
       "reviewDue": null,
       "implementation": "Collector implemented; refused until approved. Separate host, API and series from Spot.",
-      "restrictions": [],
+      "restrictions": [
+        "Stage 13 (owner, 2026-12): internal_display (owner-only volume-surge alerts) and third_party_display (alerts and signals for every registered user) requested for the live market scanner. Requested only; permitted when the owner records the terms review and decision."
+      ],
       "sourceId": "B4-binance-usdm-klines-rest",
       "provider": "binance",
       "venue": "binance",
@@ -339,7 +344,9 @@
       ],
       "intendedPurposes": [
         "private_historical_research",
-        "private_forward_research"
+        "private_forward_research",
+        "internal_display",
+        "third_party_display"
       ],
       "permissionState": "pending_terms_review",
       "permissions": {
@@ -655,7 +662,8 @@
       "implementation": "Collector implemented; real collection disabled pending written clarification.",
       "restrictions": [
         "No API availability/latency/performance monitoring or benchmarking without written permission (API Terms 6.6 as supplied).",
-        "No repackaging/resale (6.7) or commercial exploitation (6.9)."
+        "No repackaging/resale (6.7) or commercial exploitation (6.9).",
+        "Stage 13 (owner, 2026-12): internal_display (owner-only volume-surge alerts) and third_party_display (alerts and signals for every registered user) requested for the live market scanner. Requested only; permitted when the owner records the terms review and decision."
       ],
       "sourceId": "Y1-bybit-spot-klines-rest",
       "provider": "bybit",
@@ -674,7 +682,9 @@
       ],
       "intendedPurposes": [
         "private_historical_research",
-        "private_forward_research"
+        "private_forward_research",
+        "internal_display",
+        "third_party_display"
       ],
       "permissionState": "pending_written_clarification",
       "permissions": {
@@ -705,7 +715,8 @@
       "reviewDue": null,
       "implementation": "As Y1.",
       "restrictions": [
-        "As Y1."
+        "As Y1.",
+        "Stage 13 (owner, 2026-12): internal_display (owner-only volume-surge alerts) and third_party_display (alerts and signals for every registered user) requested for the live market scanner. Requested only; permitted when the owner records the terms review and decision."
       ],
       "sourceId": "Y2-bybit-linear-klines-rest",
       "provider": "bybit",
@@ -724,7 +735,9 @@
       ],
       "intendedPurposes": [
         "private_historical_research",
-        "private_forward_research"
+        "private_forward_research",
+        "internal_display",
+        "third_party_display"
       ],
       "permissionState": "pending_written_clarification",
       "permissions": {

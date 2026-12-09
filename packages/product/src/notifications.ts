@@ -16,7 +16,20 @@ export type ProductEvent =
   | { readonly event: "signal.confirmed" | "signal.entry_filled" | "signal.stopped" | "signal.exited" | "signal.expired" | "signal.invalidated" | "signal.resolved"; readonly signal: Rec; readonly signalEventId: string }
   | { readonly event: "report.published"; readonly snapshot: Rec }
   | { readonly event: "access.granted" | "access.expiring" | "access.ended"; readonly grantId: string; readonly state: string; readonly endsAt: string | null; readonly tier: string }
-  | { readonly event: "payment.received" | "payment.refunded"; readonly chargeId: string; readonly amountStars: number; readonly orderId: string; readonly description: string };
+  | { readonly event: "payment.received" | "payment.refunded"; readonly chargeId: string; readonly amountStars: number; readonly orderId: string; readonly description: string }
+  /** Queued by the database scanner (vie_app.market_alerts): a volume surge, or an owner-only forward-shadow signal update. */
+  | { readonly event: "market.volume_surge" | "signal.shadow_update"; readonly alertId: string; readonly alert: MarketAlert };
+
+/** One row of vie_app.market_alerts as the fan-out reads it. */
+export interface MarketAlert {
+  readonly venue: string;
+  readonly productType: string;
+  readonly symbol: string;
+  /** owner: only the owner (internal display rights); public: anyone eligible (third-party display rights). */
+  readonly audience: "owner" | "public";
+  readonly severity: string;
+  readonly payload: Rec;
+}
 
 /** Build the dedupe key from the contract pattern, e.g. "signal_id+event:issued+recipient". */
 export function dedupeKey(def: NotificationDef, e: ProductEvent, recipientUserId: string): string {
@@ -31,6 +44,7 @@ export function dedupeKey(def: NotificationDef, e: ProductEvent, recipientUserId
       case "state": return "st:" + ("state" in e ? e.state : "");
       case "period_end": return "pe:" + ("endsAt" in e ? String(e.endsAt) : "");
       case "provider_charge_id": return "ch:" + ("chargeId" in e ? e.chargeId : "");
+      case "alert_id": return "al:" + ("alertId" in e ? e.alertId : "");
       case "refund": return "refund";
       default: throw new Error("unknown dedupe key part " + p);
     }
@@ -46,6 +60,8 @@ export interface RecipientFacts {
   readonly entitledToFeature: boolean;
   readonly preferences: Preferences;
   readonly watchlistKeys: ReadonlySet<string>;
+  /** The SPATIUM owner (receives owner-audience market alerts). */
+  readonly owner?: boolean;
 }
 
 export type Eligibility = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -57,6 +73,7 @@ export function eligible(e: ProductEvent, r: RecipientFacts): Eligibility {
   const service = e.event.startsWith("access.") || e.event.startsWith("payment.");
   if (service) return { ok: true };
   if (!r.consented) return { ok: false, reason: "consent_missing" };
+  if ("alert" in e) return eligibleForMarketAlert(e, r);
   if (!r.entitledToFeature) return { ok: false, reason: "not_entitled" };
   if (e.event === "report.published") return r.preferences.alerts.reports ? { ok: true } : { ok: false, reason: "opted_out" };
   if (!r.preferences.alerts.signalLifecycle) return { ok: false, reason: "opted_out" };
@@ -64,6 +81,27 @@ export function eligible(e: ProductEvent, r: RecipientFacts): Eligibility {
     const key = String(e.signal["venue"]) + ":" + String(e.signal["productType"]) + ":" + String(e.signal["symbol"]);
     if (!r.watchlistKeys.has(key)) return { ok: false, reason: "not_on_watchlist" };
   }
+  return { ok: true };
+}
+
+/**
+ * Market alerts from the scanner. Owner-audience alerts reach the owner only (the source's terms allow internal
+ * display, not third-party distribution). Public alerts follow one rule for every user, owner included: every
+ * instrument by default; with watchlist-only on, only the exact instrument (venue, market type, symbol) on one
+ * of the user's watchlists. Non-owners also need the feature (tier and release flags).
+ */
+function eligibleForMarketAlert(e: Extract<ProductEvent, { alert: MarketAlert }>, r: RecipientFacts): Eligibility {
+  const owner = r.owner === true;
+  if (e.alert.audience === "owner" && !owner) return { ok: false, reason: "owner_only" };
+  if (!owner && !r.entitledToFeature) return { ok: false, reason: "not_entitled" };
+  const key = e.alert.venue + ":" + e.alert.productType + ":" + e.alert.symbol;
+  if (e.event === "market.volume_surge") {
+    if (!r.preferences.alerts.volumeSurges) return { ok: false, reason: "opted_out" };
+    if (r.preferences.alerts.watchlistOnly && !r.watchlistKeys.has(key)) return { ok: false, reason: "not_on_watchlist" };
+    return { ok: true };
+  }
+  if (!r.preferences.alerts.signalLifecycle) return { ok: false, reason: "opted_out" };
+  if (r.preferences.alerts.watchlistOnly && !r.watchlistKeys.has(key)) return { ok: false, reason: "not_on_watchlist" };
   return { ok: true };
 }
 
@@ -106,10 +144,77 @@ export class SendPacer {
   }
 }
 
+const VENUE_NAMES: Readonly<Record<string, string>> = { binance: "Binance", bybit: "Bybit" };
+const marketName = (a: MarketAlert): string => a.symbol + " · " + (VENUE_NAMES[a.venue] ?? a.venue) + " " + (a.productType === "linear_perpetual" ? "perpetual" : a.productType);
+
+/** 48,312,004 → "48.31M"; amounts are USDT quote turnover. */
+export function compactAmount(v: unknown): string {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "n/a";
+  const abs = Math.abs(n);
+  const [div, suffix] = abs >= 1e9 ? [1e9, "B"] : abs >= 1e6 ? [1e6, "M"] : abs >= 1e3 ? [1e3, "K"] : [1, ""];
+  return (n / div).toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: suffix === "" ? 0 : 2 }) + suffix;
+}
+
+const utc = (v: unknown): string => {
+  const t = Date.parse(String(v));
+  return Number.isFinite(t) ? new Date(t).toISOString().slice(11, 16) : "??:??";
+};
+const utcDate = (v: unknown): string => {
+  const t = Date.parse(String(v));
+  return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : "";
+};
+const signed = (v: unknown): string => {
+  const n = Number(v);
+  return Number.isFinite(n) ? (n > 0 ? "+" : "") + n.toFixed(2) + "%" : "n/a";
+};
+const multiple = (v: unknown): string => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n.toFixed(1) + "×" : "n/a";
+};
+
+/** "BTCUSDT volume 5.2× normal in the last 60 min" with turnover, baseline, multiple, price move, venue and time. */
+export function renderVolumeSurge(a: MarketAlert, miniAppUrl: string | null): BotReply {
+  const p = a.payload;
+  const minutes = Number(p["windowMinutes"] ?? 60);
+  const window = minutes % 60 === 0 ? (minutes === 60 ? "hour" : minutes / 60 + " hours") : minutes + " min";
+  const lines = [
+    (a.severity === "high" ? "🔴 High volume surge" : "🟠 Volume surge") + ": " + marketName(a),
+    a.symbol + " volume " + multiple(p["multiple"]) + " normal in the last " + window,
+    "",
+    "Turnover: " + compactAmount(p["turnover"]) + " USDT (" + utc(p["windowStart"]) + "–" + utc(p["windowEnd"]) + " UTC, " + utcDate(p["windowEnd"]) + ")",
+    "Usual for this hour: " + compactAmount(p["baseline"]) + " USDT (average of the same hour over the previous " + String(p["baselineDays"] ?? 7) + " days)",
+    "Price move: " + signed(p["priceChangePct"]) + " (" + String(p["priceOpen"]) + " → " + String(p["priceClose"]) + ")",
+    "Detected: " + utc(p["detectedAt"]) + " UTC · closed 5-minute candles from " + (VENUE_NAMES[a.venue] ?? a.venue) + "'s public market data",
+    "",
+    "Market-data alert only: not a trading signal and not financial advice."
+  ];
+  const open = miniAppButton(miniAppUrl, "Open in SPATIUM", "/");
+  return { text: clampText(lines.join("\n")), buttons: open.length === 0 ? [] : [open] };
+}
+
+/** Forward-shadow (S05) lifecycle update. Hypothetical: nothing is executed. Owner-only unless the source permits third-party display. */
+export function renderShadowSignalUpdate(a: MarketAlert, miniAppUrl: string | null): BotReply {
+  const p = a.payload;
+  const what = String(p["eventType"] ?? "update").replaceAll("_", " ");
+  const lines = [
+    "SHADOW / SIMULATED · " + String(p["strategyId"] ?? "strategy") + " " + what + ": " + marketName(a) + " · " + String(p["timeframe"] ?? ""),
+    "Direction: " + String(p["direction"] ?? "n/a") + (p["toState"] === null || p["toState"] === undefined ? "" : " · state: " + String(p["fromState"] ?? "new") + " → " + String(p["toState"])),
+    "Entry reference: " + String(p["entryPrice"] ?? "n/a") + " (" + String(p["entryType"] ?? "next candle open").replaceAll("_", " ") + ") · stop: " + String(p["stopPrice"] ?? "n/a"),
+    "Targets: " + (Array.isArray(p["targets"]) && (p["targets"] as unknown[]).length > 0 ? (p["targets"] as unknown[]).join(", ") : "none (exit by rule)"),
+    "Event time: " + String(p["eventTime"] ?? "").slice(0, 16).replace("T", " ") + " UTC",
+    "",
+    (a.audience === "owner" ? "Owner-only research output" : "Research output") + " from closed daily candles; no order is placed. " + NOT_ADVICE
+  ];
+  const open = miniAppButton(miniAppUrl, "Open in SPATIUM", "/");
+  return { text: clampText(lines.join("\n")), buttons: open.length === 0 ? [] : [open] };
+}
+
 const sym = (r: Rec): string => String(r["symbol"]) + " " + String(r["productType"]).replace("linear_perpetual", "perp") + " · " + String(r["venue"]) + " · " + String(r["timeframe"]);
 
 /** Render one notification. Signal alerts always carry the shadow label and the not-advice line. */
 export function renderNotification(def: NotificationDef, e: ProductEvent, miniAppUrl: string | null): BotReply {
+  if ("alert" in e) return e.event === "market.volume_surge" ? renderVolumeSurge(e.alert, miniAppUrl) : renderShadowSignalUpdate(e.alert, miniAppUrl);
   const lines: string[] = [];
   let route = "/";
   if ("signal" in e) {

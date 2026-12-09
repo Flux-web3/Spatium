@@ -7,6 +7,16 @@ import type { AuditEntry, PostgresProductStore } from "./store.js";
  * Tokens, OAuth states and browser bindings are stored only as SHA-256 hashes.
  */
 const d = (ms: number): Date => new Date(ms);
+
+/** What the admin website shows about the market scanner; rows are the vie_app views as returned. */
+export interface ScannerStatus {
+  readonly settings: Readonly<Record<string, unknown>>;
+  readonly venues: readonly Readonly<Record<string, unknown>>[];
+  readonly engine: Readonly<Record<string, unknown>> | null;
+  readonly surges: readonly Readonly<Record<string, unknown>>[];
+  readonly log: readonly Readonly<Record<string, unknown>>[];
+  readonly alerts: { readonly pending: number; readonly fannedOut24h: number; readonly recipients24h: number; readonly public24h: number };
+}
 const ms = (v: Date | null): number | null => (v === null ? null : v.getTime());
 
 export type AdminProvider = "telegram" | "github";
@@ -356,5 +366,58 @@ export class AdminStore {
               (SELECT count(DISTINCT user_id) FROM vie_app.user_roles)::text AS staff`, [d(nowMs)])).rows[0]!;
     return { users: Number(r["users"]), activeUsers: Number(r["active"]), suspendedUsers: Number(r["suspended"]), newUsers7d: Number(r["new7"]), consented: Number(r["consented"]),
       proUsers: Number(r["pro"]), activeCoupons: Number(r["coupons"]), redemptions7d: Number(r["red7"]), pendingUpdates: Number(r["pending"]), staff: Number(r["staff"]) };
+  }
+
+  // -------------------------------------------------------------------------
+  // Market scanner (migration 016). The web service reads vie_app views and calls the SECURITY DEFINER controls;
+  // it never reaches schema vie or the rights register.
+  // -------------------------------------------------------------------------
+  public async scanner(): Promise<ScannerStatus | null> {
+    try {
+      const settings = (await this.db.query<Record<string, unknown>>("SELECT * FROM vie_app.v_scan_settings")).rows[0];
+      if (settings === undefined) return null;
+      const venues = (await this.db.query<Record<string, unknown>>("SELECT * FROM vie_app.v_scan_venues ORDER BY venue, product_type")).rows;
+      const engine = (await this.db.query<Record<string, unknown>>("SELECT * FROM vie_app.v_engine_status")).rows[0] ?? null;
+      const surges = (await this.db.query<Record<string, unknown>>(
+        `SELECT venue, product_type, symbol, window_end, window_turnover, baseline_turnover, multiple, severity, price_change_pct, detected_at
+           FROM vie_app.v_volume_surges ORDER BY detected_at DESC LIMIT 20`)).rows;
+      const log = (await this.db.query<Record<string, unknown>>(
+        `SELECT at, venue, product_type, level, event, detail FROM vie_app.v_scan_log WHERE level <> 'info' OR event IN ('settings_changed', 'venue_enabled', 'venue_disabled', 'forward_start_set')
+          ORDER BY at DESC LIMIT 20`)).rows;
+      const alerts = (await this.db.query<Record<string, string>>(
+        `SELECT count(*) FILTER (WHERE fanned_out_at IS NULL)::text AS pending,
+                count(*) FILTER (WHERE fanned_out_at > now() - interval '24 hours')::text AS sent24,
+                coalesce(sum(recipients) FILTER (WHERE fanned_out_at > now() - interval '24 hours'), 0)::text AS recipients24,
+                count(*) FILTER (WHERE fanned_out_at > now() - interval '24 hours' AND audience = 'public')::text AS public24
+           FROM vie_app.market_alerts`)).rows[0]!;
+      return { settings, venues, engine, surges, log,
+        alerts: { pending: Number(alerts["pending"]), fannedOut24h: Number(alerts["sent24"]), recipients24h: Number(alerts["recipients24"]), public24h: Number(alerts["public24"]) } };
+    } catch (e) {
+      if ((e as { code?: string }).code === "42P01") return null; // migration 016 not applied yet
+      throw e;
+    }
+  }
+
+  public async setScanVenue(venue: string, productType: string, enabled: boolean, reason: string, actorUserId: string, requestId: string, nowMs: number): Promise<void> {
+    await this.product.tx(async q => {
+      await q.query("SELECT vie_app.scan_set_venue_enabled($1, $2, $3, $4)", [venue, productType, enabled, "admin:" + actorUserId]);
+      await this.audit({ actorKind: "admin", actorId: actorUserId, action: "scanner.venue.set", entity: "scan_venue", entityId: venue + "/" + productType, requestId, detail: { enabled, reason } }, q, nowMs);
+    });
+  }
+
+  public async updateScanSettings(changes: Readonly<Record<string, number | boolean>>, reason: string, actorUserId: string, requestId: string, nowMs: number): Promise<void> {
+    await this.product.tx(async q => {
+      await q.query("SELECT vie_app.scan_update_settings($1::jsonb, $2)", [JSON.stringify(changes), "admin:" + actorUserId]);
+      await this.audit({ actorKind: "admin", actorId: actorUserId, action: "scanner.settings.update", entity: "scan_settings", entityId: null, requestId, detail: { changes, reason } }, q, nowMs);
+    });
+  }
+
+  /** Fixes the forward-shadow start at the next 00:00 UTC (database clock), once. */
+  public async startForward(reason: string, actorUserId: string, requestId: string, nowMs: number): Promise<{ readonly started: boolean; readonly reason: string | null; readonly forwardStartAt: string | null }> {
+    return this.product.tx(async q => {
+      const r = (await q.query<{ r: { started: boolean; reason: string | null; forward_start_at: string | null } }>("SELECT vie_app.scan_start_forward($1) AS r", ["admin:" + actorUserId])).rows[0]!.r;
+      if (r.started) await this.audit({ actorKind: "admin", actorId: actorUserId, action: "scanner.forward.start", entity: "scan_settings", entityId: null, requestId, detail: { forwardStartAt: r.forward_start_at, reason } }, q, nowMs);
+      return { started: r.started, reason: r.reason, forwardStartAt: r.forward_start_at };
+    });
   }
 }
