@@ -120,6 +120,27 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
 
+  -- Custom intraday profiles may use the full 1–30 day same-slot horizon and the fixed 5x high threshold.
+  PERFORM vie_app.scan_create_surge_rule('surge_custom_30d_024','2h custom 30-day baseline',
+    120,30,4,5,120,5000,'smoke_024');
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_custom_30d_024'
+      AND window_minutes=120 AND baseline_lookback_days=30 AND min_baseline_samples=30
+      AND alert_multiple=4 AND high_multiple=5) THEN
+    RAISE EXCEPTION 'custom 30-day profile creation did not preserve its validated settings';
+  END IF;
+  BEGIN
+    PERFORM vie_app.scan_create_surge_rule('surge_custom_31d_024','2h custom 31-day baseline',
+      120,31,4,5,120,5000,'smoke_024');
+    RAISE EXCEPTION 'custom profile accepted more than thirty baseline days';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    PERFORM vie_app.scan_create_surge_rule('surge_custom_bad_high_024','2h invalid high threshold',
+      120,14,4,6,120,5000,'smoke_024');
+    RAISE EXCEPTION 'custom profile accepted a non-fixed high threshold';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
   -- Restore the 30-day 4h baseline and exercise the actual detector across three severity bands.
   PERFORM vie_app.scan_update_surge_rule('surge_4h_2w','{"lookback_days":30,"alert_multiple":3}'::jsonb,'smoke_024');
   PERFORM vie.scan_apply_tickers(
