@@ -98,6 +98,7 @@ docker cp db/migrations/018_multi_timeframe_volume_profiles.down.sql "${CONTAINE
 docker cp test/postgres/smoke_018.sql "${CONTAINER_NAME}:/tmp/smoke_018.sql"
 docker cp db/migrations/019_crypto_only_market_universe.up.sql "${CONTAINER_NAME}:/tmp/019_crypto_only_market_universe.up.sql"
 docker cp db/migrations/019_crypto_only_market_universe.down.sql "${CONTAINER_NAME}:/tmp/019_crypto_only_market_universe.down.sql"
+docker cp test/postgres/seed_019.sql "${CONTAINER_NAME}:/tmp/seed_019.sql"
 docker cp test/postgres/smoke_019.sql "${CONTAINER_NAME}:/tmp/smoke_019.sql"
 docker cp test/postgres/smoke_019_down.sql "${CONTAINER_NAME}:/tmp/smoke_019_down.sql"
 for f in 020_product_market_catalogue 021_user_volume_alert_controls 022_user_volume_alert_budget; do
@@ -172,6 +173,7 @@ run_psql "migration 018 up over existing data" "/tmp/018_multi_timeframe_volume_
 run_psql "migration 018 five-profile smoke" "/tmp/smoke_018.sql"
 run_psql "migration 018 down (with data)" "/tmp/018_multi_timeframe_volume_profiles.down.sql"
 run_psql "migration 018 re-apply" "/tmp/018_multi_timeframe_volume_profiles.up.sql"
+run_psql "pre-019 excluded-market fixture" "/tmp/seed_019.sql"
 run_psql "migration 019 crypto-only market universe" "/tmp/019_crypto_only_market_universe.up.sql"
 run_psql "migration 019 crypto-only universe smoke" "/tmp/smoke_019.sql"
 run_psql "migration 019 down (with data)" "/tmp/019_crypto_only_market_universe.down.sql"
