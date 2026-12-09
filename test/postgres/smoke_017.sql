@@ -122,6 +122,30 @@ BEGIN
     RAISE EXCEPTION 'Bybit public signal publication failed: %',vie.series_publication_refusal(v_bybit_series);
   END IF;
 
+  -- Verify the complete multi-timeframe volume-surge profile is installed.
+  SELECT count(*) INTO v_count FROM vie.scan_surge_rules WHERE enabled;
+  IF v_count<>4 THEN RAISE EXCEPTION 'expected four enabled volume-surge rules, found %',v_count; END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_5m_6h'
+       AND source_timeframe='5m' AND window_minutes=5 AND baseline_mode='rolling_5m'
+       AND baseline_lookback_minutes=360 AND min_baseline_samples=58) THEN
+    RAISE EXCEPTION '5m vs rolling 6h surge rule is missing or misconfigured';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_30m_3d'
+       AND source_timeframe='5m' AND window_minutes=30 AND baseline_mode='same_slot_daily'
+       AND baseline_lookback_days=3 AND min_baseline_samples=3) THEN
+    RAISE EXCEPTION '30m vs 3d surge rule is missing or misconfigured';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1h_7d'
+       AND source_timeframe='5m' AND window_minutes=60 AND baseline_mode='same_slot_daily'
+       AND baseline_lookback_days=7 AND min_baseline_samples=7) THEN
+    RAISE EXCEPTION '1h vs 7d surge rule is missing or misconfigured';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w'
+       AND source_timeframe='1d' AND window_minutes=1440 AND baseline_mode='rolling_daily'
+       AND baseline_lookback_days=28 AND min_baseline_samples=21) THEN
+    RAISE EXCEPTION '1d vs 4w surge rule is missing or misconfigured';
+  END IF;
+
   -- Exercise the real 3x volume-surge detector and make sure its alert audience is public.
   SELECT market_id INTO v_market_id FROM vie.scan_markets
    WHERE venue='binance' AND product_type='spot' AND symbol='BTCUSDT';
