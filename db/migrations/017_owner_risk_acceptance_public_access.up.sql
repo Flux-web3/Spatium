@@ -1,0 +1,266 @@
+-- Migration 017: explicitly audited owner risk acceptance for limited live market-data use.
+--
+-- IMPORTANT:
+-- This is NOT a provider licence, terms review, or provider-granted third-party-display right.
+-- Provider entitlements remain pending and every terms/permission field remains unassessed.
+-- This records the owner's 2026-12-09 instruction to operate Binance/Bybit public kline
+-- collection and derived public display for production testing despite that unresolved position.
+-- The override is restricted to Binance/Bybit public REST klines, spot/linear perpetuals,
+-- territory NG, and the two exact purposes needed by the Stage 13 scanner.
+
+CREATE TABLE vie.owner_risk_acceptance_events (
+  risk_event_id BIGSERIAL PRIMARY KEY,
+  entitlement_id UUID NOT NULL REFERENCES vie.provider_entitlements(entitlement_id),
+  territory_code TEXT NOT NULL CHECK (territory_code ~ '^[A-Z]{2}$'),
+  action TEXT NOT NULL CHECK (action IN ('accepted', 'revoked')),
+  actor TEXT NOT NULL CHECK (char_length(btrim(actor)) BETWEEN 2 AND 128),
+  reason TEXT NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 20 AND 1200),
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX owner_risk_acceptance_latest
+  ON vie.owner_risk_acceptance_events (entitlement_id, risk_event_id DESC);
+CREATE TRIGGER owner_risk_acceptance_append_only
+  BEFORE UPDATE OR DELETE ON vie.owner_risk_acceptance_events
+  FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+REVOKE ALL ON vie.owner_risk_acceptance_events FROM PUBLIC;
+
+COMMENT ON TABLE vie.owner_risk_acceptance_events IS
+  'Append-only owner operational-risk decisions. These events are not provider permission, a terms review, a licence or a provider approval.';
+
+-- Nigeria is the owner's operating territory. The cloud hosting location is recorded separately in the label.
+INSERT INTO vie.operating_profiles
+  (territory_code, location_label, location_kind, purpose, recorded_by)
+SELECT 'NG',
+       'Owner-operated from Nigeria; Render Frankfurt and Supabase eu-central-1 hosting',
+       'cloud_region',
+       'private_research',
+       'migration_017_owner_risk_acceptance'
+WHERE NOT EXISTS (
+  SELECT 1 FROM vie.operating_profiles
+   WHERE territory_code = 'NG' AND recorded_by = 'migration_017_owner_risk_acceptance'
+);
+
+-- Create two purpose-specific pending entitlements per venue/product: one for collection and one for
+-- third-party display. No terms version, evidence URI, reviewer, retrieval date, document hash or
+-- provider permission is fabricated. Existing reviewed records are never overwritten.
+WITH requested(provider, venue, product_type, purpose, status, source_id, endpoint) AS (
+  VALUES
+    ('binance', 'binance', 'spot', 'private_forward_research', 'pending_terms_review', 'B1-binance-spot-klines-rest', 'https://api.binance.com/api/v3/klines'),
+    ('binance', 'binance', 'spot', 'third_party_display', 'pending_terms_review', 'B1-binance-spot-klines-rest', 'https://api.binance.com/api/v3/klines'),
+    ('binance', 'binance', 'linear_perpetual', 'private_forward_research', 'pending_terms_review', 'B4-binance-usdm-klines-rest', 'https://fapi.binance.com/fapi/v1/klines'),
+    ('binance', 'binance', 'linear_perpetual', 'third_party_display', 'pending_terms_review', 'B4-binance-usdm-klines-rest', 'https://fapi.binance.com/fapi/v1/klines'),
+    ('bybit', 'bybit', 'spot', 'private_forward_research', 'pending_written_clarification', 'Y1-bybit-spot-klines-rest', 'https://api.bybit.com/v5/market/kline?category=spot'),
+    ('bybit', 'bybit', 'spot', 'third_party_display', 'pending_written_clarification', 'Y1-bybit-spot-klines-rest', 'https://api.bybit.com/v5/market/kline?category=spot'),
+    ('bybit', 'bybit', 'linear_perpetual', 'private_forward_research', 'pending_written_clarification', 'Y2-bybit-linear-klines-rest', 'https://api.bybit.com/v5/market/kline?category=linear'),
+    ('bybit', 'bybit', 'linear_perpetual', 'third_party_display', 'pending_written_clarification', 'Y2-bybit-linear-klines-rest', 'https://api.bybit.com/v5/market/kline?category=linear')
+)
+INSERT INTO vie.provider_entitlements (
+  provider, venue, product_type, dataset, access_channel, purpose, territory_code,
+  terms_version, rights_status, review_notes, data_type, endpoint, register_source_id,
+  terms_document, terms_effective_at, terms_retrieved_at, document_hash, relevant_clauses,
+  storage_permission, retention_permission, historical_backtesting_permission,
+  forward_research_permission, internal_signal_permission, derived_data_permission,
+  internal_display_permission, third_party_display_permission, redistribution_permission,
+  commercial_use_permission, service_monitoring_permission, reviewer, review_due_at
+)
+SELECT r.provider, r.venue, r.product_type, 'klines', 'public_rest', r.purpose, 'NG',
+       NULL, r.status,
+       'Provider terms have not been reviewed/clarified. Owner operational-risk acceptance is recorded separately in vie.owner_risk_acceptance_events; it is not provider approval.',
+       'public OHLCV kline data', r.endpoint, r.source_id,
+       NULL, NULL, NULL, NULL, '[]'::jsonb,
+       'not_assessed', 'not_assessed', 'not_assessed', 'not_assessed',
+       'not_assessed', 'not_assessed', 'not_assessed', 'not_assessed',
+       'not_assessed', 'not_assessed', 'not_assessed', NULL, NULL
+  FROM requested r
+ WHERE NOT EXISTS (
+   SELECT 1 FROM vie.provider_entitlements e
+    WHERE e.provider = r.provider AND e.venue = r.venue AND e.product_type = r.product_type
+      AND e.dataset = 'klines' AND e.access_channel = 'public_rest'
+      AND e.purpose = r.purpose AND e.territory_code = 'NG'
+      AND e.terms_version IS NULL
+ );
+
+-- Record the owner's explicit directive as an operational risk decision, not as provider permission.
+INSERT INTO vie.owner_risk_acceptance_events (entitlement_id, territory_code, action, actor, reason)
+SELECT e.entitlement_id, 'NG', 'accepted', 'product_owner',
+       'Owner authorization dated 2026-12-09: enable live Binance and Bybit public spot/linear-perpetual kline collection, derived market alerts and SHADOW/SIMULATED signal display to every registered user for production testing. Provider terms remain unreviewed/unclarified and no provider approval or licence is asserted. Owner accepts the operational and legal risks pending separate review.'
+  FROM vie.provider_entitlements e
+ WHERE e.register_source_id IN (
+   'B1-binance-spot-klines-rest', 'B4-binance-usdm-klines-rest',
+   'Y1-bybit-spot-klines-rest', 'Y2-bybit-linear-klines-rest'
+ )
+   AND e.territory_code = 'NG'
+   AND e.purpose IN ('private_forward_research', 'third_party_display')
+   AND e.rights_status IN ('pending_terms_review', 'pending_written_clarification')
+   AND NOT EXISTS (
+     SELECT 1 FROM vie.owner_risk_acceptance_events a
+      WHERE a.entitlement_id = e.entitlement_id
+        AND a.territory_code = 'NG'
+        AND a.action = 'accepted'
+        AND NOT EXISTS (
+          SELECT 1 FROM vie.owner_risk_acceptance_events r
+           WHERE r.entitlement_id = a.entitlement_id
+             AND r.risk_event_id > a.risk_event_id
+        )
+   );
+
+-- True only for the newest non-revoked owner event on the exact pending public-kline scope.
+-- Restricted/rejected/revoked/expired records can never be overridden by this mechanism.
+CREATE FUNCTION vie.owner_risk_acceptance_active(
+  p_entitlement_id UUID,
+  p_at TIMESTAMPTZ DEFAULT now()
+) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM vie.provider_entitlements e
+      JOIN LATERAL (
+        SELECT a.action, a.territory_code
+          FROM vie.owner_risk_acceptance_events a
+         WHERE a.entitlement_id = e.entitlement_id
+           AND a.recorded_at <= p_at
+         ORDER BY a.risk_event_id DESC
+         LIMIT 1
+      ) latest ON true
+     WHERE e.entitlement_id = p_entitlement_id
+       AND latest.action = 'accepted'
+       AND latest.territory_code = e.territory_code
+       AND e.territory_code = vie.current_territory()
+       AND e.rights_status IN ('pending_terms_review', 'pending_written_clarification')
+       AND e.provider IN ('binance', 'bybit')
+       AND e.venue = e.provider
+       AND e.product_type IN ('spot', 'linear_perpetual')
+       AND e.dataset = 'klines'
+       AND e.access_channel = 'public_rest'
+       AND e.purpose IN ('private_forward_research', 'third_party_display')
+       AND (e.effective_at IS NULL OR e.effective_at <= p_at)
+       AND (e.expires_at IS NULL OR e.expires_at > p_at)
+  );
+$$;
+REVOKE ALL ON FUNCTION vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ) FROM PUBLIC;
+
+-- Keep all scope, territory, effective-date and expiry checks. A matching explicit owner decision
+-- substitutes only for the unresolved provider-permission/review evidence; it never alters those facts.
+CREATE OR REPLACE FUNCTION vie.entitlement_refusal(
+  p_entitlement_id UUID, p_venue TEXT, p_product TEXT, p_dataset TEXT,
+  p_channel TEXT, p_purpose TEXT, p_at TIMESTAMPTZ
+) RETURNS TEXT
+LANGUAGE plpgsql STABLE
+AS $$
+DECLARE
+  ent RECORD;
+  purpose_permission TEXT;
+  territory TEXT := vie.current_territory();
+BEGIN
+  IF p_entitlement_id IS NULL THEN RETURN 'no_entitlement'; END IF;
+  SELECT * INTO ent FROM vie.provider_entitlements WHERE entitlement_id = p_entitlement_id;
+  IF NOT FOUND THEN RETURN 'unknown_entitlement'; END IF;
+  IF ent.effective_at IS NOT NULL AND ent.effective_at > p_at THEN RETURN 'entitlement_not_yet_effective'; END IF;
+  IF ent.expires_at IS NOT NULL AND ent.expires_at <= p_at THEN RETURN 'entitlement_expired'; END IF;
+  IF ent.venue <> p_venue THEN RETURN 'venue_mismatch'; END IF;
+  IF ent.product_type <> p_product THEN RETURN 'product_mismatch'; END IF;
+  IF ent.dataset <> p_dataset THEN RETURN 'dataset_mismatch'; END IF;
+  IF ent.access_channel <> p_channel THEN RETURN 'access_channel_mismatch'; END IF;
+  IF ent.purpose <> p_purpose THEN RETURN 'purpose_mismatch'; END IF;
+  IF territory IS NULL THEN RETURN 'no_operating_territory_recorded'; END IF;
+  IF ent.territory_code <> territory THEN RETURN 'territory_mismatch'; END IF;
+
+  IF vie.owner_risk_acceptance_active(p_entitlement_id, p_at) THEN
+    RETURN NULL;
+  END IF;
+
+  IF ent.rights_status <> 'approved' THEN RETURN 'entitlement_' || ent.rights_status; END IF;
+  IF ent.review_due_at IS NULL OR ent.review_due_at <= p_at THEN RETURN 'entitlement_review_overdue'; END IF;
+  IF ent.storage_permission <> 'permitted' THEN RETURN 'storage_not_permitted'; END IF;
+  IF ent.retention_permission <> 'permitted' THEN RETURN 'retention_basis_not_established'; END IF;
+  purpose_permission := CASE ent.purpose
+    WHEN 'private_historical_research' THEN ent.historical_backtesting_permission
+    WHEN 'private_forward_research' THEN ent.forward_research_permission
+    WHEN 'internal_derivation' THEN ent.derived_data_permission
+    WHEN 'internal_display' THEN ent.internal_display_permission
+    WHEN 'third_party_display' THEN ent.third_party_display_permission
+    WHEN 'commercial_use' THEN ent.commercial_use_permission END;
+  IF purpose_permission IS DISTINCT FROM 'permitted' THEN RETURN 'purpose_permission_' || coalesce(purpose_permission, 'unknown'); END IF;
+  IF ent.provider = 'binance-vision' AND (p_channel <> 'archive_download' OR p_purpose <> 'private_historical_research') THEN RETURN 'binance_vision_archive_scope'; END IF;
+  IF ent.reviewer IS NULL OR ent.terms_retrieved_at IS NULL OR ent.terms_document IS NULL THEN RETURN 'approval_evidence_incomplete'; END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION vie.scan_entitlement(
+  p_venue TEXT, p_product TEXT, p_purpose TEXT, p_at TIMESTAMPTZ DEFAULT now()
+) RETURNS UUID
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT e.entitlement_id FROM vie.provider_entitlements e
+   WHERE e.venue = p_venue AND e.product_type = p_product AND e.dataset = 'klines' AND e.access_channel = 'public_rest'
+     AND e.purpose = p_purpose
+     AND (
+       e.rights_status = 'approved'
+       OR vie.owner_risk_acceptance_active(e.entitlement_id, p_at)
+     )
+     AND vie.entitlement_refusal(e.entitlement_id, p_venue, p_product, 'klines', 'public_rest', p_purpose, p_at) IS NULL
+   ORDER BY e.reviewed_at DESC NULLS LAST, e.updated_at DESC
+   LIMIT 1;
+$$;
+
+-- Publication still requires a separate third_party_display/commercial-use scoped row for the
+-- identical provider/venue/product/dataset/channel. That row can be provider-approved OR explicitly
+-- owner-risk-accepted; private-forward-research by itself never permits public display.
+CREATE OR REPLACE FUNCTION vie.series_publication_refusal(p_series_id UUID) RETURNS TEXT
+LANGUAGE plpgsql STABLE
+AS $$
+DECLARE
+  s RECORD;
+  ent RECORD;
+  v_reason TEXT;
+BEGIN
+  SELECT * INTO s FROM vie.candle_series WHERE series_id = p_series_id;
+  IF NOT FOUND THEN RETURN 'unknown_series'; END IF;
+  IF s.source_kind = 'fixture' THEN RETURN 'synthetic_fixture_never_publishable'; END IF;
+  IF s.source_kind = 'local_import' THEN RETURN 'archive_import_never_publishable'; END IF;
+  IF s.entitlement_id IS NULL THEN RETURN 'no_entitlement'; END IF;
+  SELECT * INTO ent FROM vie.provider_entitlements WHERE entitlement_id = s.entitlement_id;
+  IF ent.provider = 'binance-vision' THEN RETURN 'binance_vision_archive_never_publishable'; END IF;
+
+  v_reason := 'no_third_party_display_entitlement';
+  IF ent.purpose IN ('third_party_display', 'commercial_use') THEN
+    IF vie.entitlement_refusal(ent.entitlement_id, ent.venue, ent.product_type, ent.dataset, ent.access_channel, ent.purpose, now()) IS NULL
+       AND (
+         (ent.rights_status = 'approved' AND ent.third_party_display_permission = 'permitted')
+         OR vie.owner_risk_acceptance_active(ent.entitlement_id, now())
+       ) THEN
+      RETURN NULL;
+    END IF;
+    v_reason := 'third_party_display_' || coalesce(ent.third_party_display_permission, ent.rights_status);
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM vie.provider_entitlements e
+     WHERE e.provider = ent.provider AND e.venue = ent.venue AND e.product_type = ent.product_type
+       AND e.dataset = ent.dataset AND e.access_channel = ent.access_channel
+       AND e.purpose IN ('third_party_display', 'commercial_use')
+       AND vie.entitlement_refusal(e.entitlement_id, e.venue, e.product_type, e.dataset, e.access_channel, e.purpose, now()) IS NULL
+       AND (
+         (e.rights_status = 'approved' AND e.third_party_display_permission = 'permitted')
+         OR vie.owner_risk_acceptance_active(e.entitlement_id, now())
+       )
+  ) THEN RETURN NULL; END IF;
+  RETURN v_reason;
+END;
+$$;
+
+-- Preserve the factual provider status in rights history while exposing the distinct operational override.
+CREATE OR REPLACE VIEW vie.entitlement_register AS
+SELECT e.*,
+       CASE
+         WHEN e.rights_status = 'approved' THEN 'approved_' || e.purpose
+         WHEN vie.owner_risk_acceptance_active(e.entitlement_id, now()) THEN 'owner_risk_accepted'
+         ELSE e.rights_status
+       END AS permission_state
+  FROM vie.provider_entitlements e;
+
+INSERT INTO vie.schema_migrations (version) VALUES ('017_owner_risk_acceptance_public_access');
