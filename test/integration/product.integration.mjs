@@ -616,9 +616,9 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
 
   const p = await store.preferences(capped.user.userId);
   await store.savePreferences(capped.user.userId, { ...p, alerts: { ...p.alerts, maxVolumeAlertsPerHour: 1 } }, clock);
-  assert.equal(await service.notifyUser(capped.user.userId, surge(4, "BTCUSDT", 5)), true);
-  assert.equal(await service.notifyUser(capped.user.userId, surge(5, "ETHUSDT", 5)), false, "hourly cap suppresses excess alerts");
-  assert.equal(await service.notifyUser(capped.user.userId, surge(6, "SOLUSDT", 5)), false, "only one cap notice is created per hour");
+  assert.equal(await service.notifyUser(capped.user.userId, surge(4, "BTCUSDT", 30)), true);
+  assert.equal(await service.notifyUser(capped.user.userId, surge(5, "ETHUSDT", 30)), false, "hourly cap suppresses excess alerts");
+  assert.equal(await service.notifyUser(capped.user.userId, surge(6, "SOLUSDT", 30)), false, "only one cap notice is created per hour");
   const budget = (await db.query("SELECT sent_count,suppressed_count FROM vie_app.user_volume_alert_budget WHERE user_id=$1", [capped.user.userId])).rows[0];
   assert.deepEqual([budget.sent_count,budget.suppressed_count],[1,2]);
   assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-cap|%'",[capped.user.userId]),1);
