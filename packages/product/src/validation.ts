@@ -245,8 +245,8 @@ function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
   const seen = new Set<number>();
   const targets: VolumeTarget[] = list.map((raw: unknown) => {
     const o = exactObject(raw, ["windowMinutes", "enabled", "minMultiple", "minTurnoverUsdt", "minBaselineSamples", "scope", "cooldownMinutes"]);
-    const windowMinutes = int(o, "windowMinutes", 30, 1440);
-    if (windowMinutes % 5 !== 0 || seen.has(windowMinutes)) bad("invalid_volume_window");
+    const windowMinutes = int(o, "windowMinutes", 5, 1440);
+    if (windowMinutes < 30 || windowMinutes % 5 !== 0 || seen.has(windowMinutes)) bad("invalid_volume_window");
     seen.add(windowMinutes);
     if (typeof o["minMultiple"] !== "number" || !Number.isFinite(o["minMultiple"]) || o["minMultiple"] < 1.5 || o["minMultiple"] > 20) bad("invalid_field:minMultiple");
     if (typeof o["minTurnoverUsdt"] !== "number" || !Number.isFinite(o["minTurnoverUsdt"]) || o["minTurnoverUsdt"] < 0 || o["minTurnoverUsdt"] > 1_000_000_000_000) bad("invalid_field:minTurnoverUsdt");
