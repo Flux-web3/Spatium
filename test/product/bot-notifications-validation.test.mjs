@@ -242,8 +242,8 @@ test("[P-NOT-02e] one grouped volume alert preserves each exchange's independent
   assert.match(rendered.text, /Bybit/u);
   assert.match(rendered.text, /okx/u);
   assert.match(rendered.text, /48.31M USDT/u);
-  assert.match(rendered.text, /31.2M USDT/u);
-  assert.match(rendered.text, /18.4M USDT/u);
+  assert.match(rendered.text, /31.20M USDT/u);
+  assert.match(rendered.text, /18.40M USDT/u);
   assert.match(rendered.text, /not pooled/u);
 });
 
