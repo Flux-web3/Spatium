@@ -235,12 +235,12 @@ test("[M08] trial: start and the mutually exclusive no-trial route are offered o
   }
 });
 
-test("[M09] entitlement presentation: Pro-only sections render locked, not broken; unpublished content says so", async () => {
+test("[M09] entitlement presentation: unavailable sections render a neutral error, not a Pro upsell; unpublished content says so", async () => {
   // Free user: breakdown 403 → locked section inside a ready performance screen
   const b = await makeCtx({ fail: { "GET /performance/breakdown": 403 } });
   const p = await runScreen(SCREENS.performance, b.ctx, routeFor("performance"), () => true);
   assert.equal(p.status, "ready");
-  assert.match(textOf(stateView(SCREENS.performance, p, b.ctx, routeFor("performance"))), /Breakdowns are part of SPATIUM Pro/u);
+  assert.match(textOf(stateView(SCREENS.performance, p, b.ctx, routeFor("performance"))), /Breakdown unavailable right now/u);
   // A whole Pro screen refused → locked error with a link to the account screen
   const c = await makeCtx({ fail: { "GET /reports": 403 } });
   const r = await runScreen(SCREENS.reports, c.ctx, routeFor("reports"), () => true);
