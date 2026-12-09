@@ -364,7 +364,9 @@ export class ProductService {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
     const saved = await this.store.preferences(u.userId);
     const profiles = this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles();
-    const targets = [...saved.alerts.volumeTargets];
+    const defaultWindows = new Set([5,30,60,240,1440]);
+    const activeWindows = new Set(profiles.map(profile => profile.windowMinutes));
+    const targets = saved.alerts.volumeTargets.filter(t => defaultWindows.has(t.windowMinutes) || activeWindows.has(t.windowMinutes));
     for (const profile of profiles) {
       if (targets.some(t => t.windowMinutes === profile.windowMinutes)) continue;
       // Newly introduced scanner intervals are opt-in for each user; they never silently add alert volume.
@@ -997,6 +999,10 @@ export class ProductService {
       if (u.data.action === "volume_window") {
         const selectedWindow = u.data.windowMinutes;
         const enabled = u.data.on;
+        if (!prefs.alerts.volumeTargets.some(t => t.windowMinutes === selectedWindow)) {
+          await this.answers?.answerCallbackQuery(u.callbackId, "That scanner interval is no longer available.");
+          return { outcome: "volume_window_unavailable" };
+        }
         const nextTargets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === selectedWindow ? { ...t, enabled } : t);
         const nextPrefs: Preferences = { ...prefs, alerts: { ...prefs.alerts, volumeTargets: nextTargets } };
         await this.store.savePreferences(user.userId, nextPrefs, nowMs);
