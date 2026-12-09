@@ -132,7 +132,6 @@ export function validateProductContract(c: ProductContract): string[] {
 
   // Fail-closed: every release flag, including payments and trial automation, defaults off.
   // Historical authorization of commercial terms does not enable billing or trials for the current Free-only launch.
-  const termsAuthorized = c.subscription?.commercialTerms?.status === "authorized" && c.subscription.commercialTerms.authorization !== null;
   for (const f of c.flags) {
     need(f.default === false, "flag " + f.id + " must default to false");
   }
@@ -186,8 +185,8 @@ export function validateProductContract(c: ProductContract): string[] {
   for (const s of c.subscription?.entitledStates ?? []) need(states.has(s) && !(c.subscription.terminal ?? []).includes(s), "entitled subscription state " + s + " is unknown or terminal");
   need(Number.isInteger(c.subscription?.gracePeriodSeconds) && c.subscription.gracePeriodSeconds >= 0, "grace period must be a non-negative integer");
   for (const pp of c.paymentProviders ?? []) {
-    need(pp.status === "disabled" || pp.status === "test_only" || (pp.status === "enabled" && pp.id === "telegram_stars" && termsAuthorized),
-      "payment provider " + pp.id + " must be disabled or test-only until the commercial terms are authorized (only telegram_stars may then be enabled)");
+    need(pp.status === "disabled" || pp.status === "test_only",
+      "payment provider " + pp.id + " must remain disabled or test-only until the owner separately authorizes commercial release");
     if (pp.status === "test_only") need(pp.environments.length > 0 && pp.environments.every(e => e === "test"), "test provider " + pp.id + " must be restricted to the test environment");
     if (pp.id === "telegram_stars") {
       need(pp.currency === "XTR", "Telegram Stars payments use currency XTR");
