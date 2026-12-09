@@ -242,7 +242,7 @@ BEGIN
   ) THEN RETURN NULL; END IF;
   RETURN v_reason;
 END;
-$;
+$$;
 
 -- Who may receive alerts derived from this venue and product: 'public', 'owner' or NULL (nobod
 
@@ -274,7 +274,7 @@ BEGIN
   GET DIAGNOSTICS v_count = ROW_COUNT;
   RETURN v_count;
 END;
-$;
+$$;
 
 CREATE OR REPLACE VIEW vie.entitlement_register AS
 SELECT e.*,
