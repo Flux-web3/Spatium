@@ -638,7 +638,8 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   for (const v of venueEvents) {
     const payload = { windowMinutes: 60, multiple: v.multiple, turnover: v.turnover, baseline: v.baseline, baselineSamples: 3,
       windowStart, windowEnd, detectedAt: windowEnd, baselineMode: "same_slot_daily", baselineLookbackDays: 3,
-      sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1 };
+      sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1,
+      quoteVolume24h: 987654321, tickerRank: 7, internalTickerSnapshot: { rawRank: 7 } };
     await db.query(
       `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
        VALUES ('volume_surge',$1,$2,'spot','DOGEUSDT','public','high',$3::jsonb,$4)`,
@@ -654,6 +655,11 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   )).rows;
   assert.equal(groupedRows.length, 1, "three venue events enqueue one user-facing message");
   assert.equal(groupedRows[0].body.marketAlerts.length, 3);
+  for (const venueAlert of groupedRows[0].body.marketAlerts) {
+    assert.equal("quoteVolume24h" in venueAlert.payload, false, "ticker-derived 24h turnover is not persisted in delivery body");
+    assert.equal("tickerRank" in venueAlert.payload, false, "internal ticker rank is not persisted in delivery body");
+    assert.equal("internalTickerSnapshot" in venueAlert.payload, false, "raw internal ticker metadata is not persisted in delivery body");
+  }
   assert.match(groupedRows[0].body.reply.text,/Detected on 3 exchanges/u);
   assert.match(groupedRows[0].body.reply.text,/Binance/u);
   assert.match(groupedRows[0].body.reply.text,/Bybit/u);
