@@ -83,6 +83,12 @@ GRANT EXECUTE ON FUNCTION vie_app.scan_create_surge_rule(TEXT,TEXT,INTEGER,INTEG
 -- Discard obsolete user cooldown rows belonging to the removed sub-30m alert interval.
 DELETE FROM vie_app.user_volume_alert_cooldowns WHERE window_minutes < 30;
 
+ALTER TABLE vie_app.user_volume_alert_cooldowns
+  DROP CONSTRAINT IF EXISTS user_volume_alert_cooldowns_window_min_ck;
+ALTER TABLE vie_app.user_volume_alert_cooldowns
+  ADD CONSTRAINT user_volume_alert_cooldowns_window_min_ck
+  CHECK (window_minutes >= 30);
+
 -- A grouped alert has one per-user cooldown shared across every exchange, including future venues.
 -- Use a generic venue-key format rather than a hard-coded exchange allow-list.
 ALTER TABLE vie_app.user_volume_alert_cooldowns
