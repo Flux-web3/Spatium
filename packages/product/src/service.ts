@@ -808,7 +808,7 @@ export class ProductService {
     const windowMinutes = Number(e.alert.payload["windowMinutes"]);
     const target = r.facts.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
     if (target === undefined || !target.enabled) return false;
-    const run = async (client: Queryable): Promise<boolean> => {
+    const run = async (client: Queryable): Promise<readonly string[]> => {
       const nowMs = this.now();
       const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
       if (!budget.allowed) {
