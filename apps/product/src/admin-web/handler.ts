@@ -604,9 +604,9 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
               : mode === "same_slot_daily" ? "Same UTC interval over " + str(r["baseline_lookback_days"]) + " days"
               : "Average of previous " + str(r["baseline_lookback_days"]) + " completed daily candles";
             const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
-            const lookbackMin = mode === "rolling_5m" ? 120 : mode === "rolling_daily" ? 30 : id === "surge_4h_2w" ? 14 : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? 7 : 1;
+            const lookbackMin = mode === "rolling_5m" ? 120 : mode === "rolling_daily" ? 30 : id === "surge_4h_2w" ? 14 : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? 7 : 7;
             const lookbackMax = mode === "rolling_5m" ? 720 : mode === "rolling_daily" ? 180 : id === "surge_4h_2w" ? 30 : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? 14 : 30;
-            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 30–180)" : id === "surge_4h_2w" ? "Baseline lookback (days; 14–30)" : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? "Baseline lookback (days; 7–14)" : "Baseline lookback (days; 1–30)";
+            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 30–180)" : id === "surge_4h_2w" ? "Baseline lookback (days; 14–30)" : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? "Baseline lookback (days; 7–14)" : "Baseline lookback (days; 7–30)";
             const lookbackValue = mode === "rolling_5m" ? r["baseline_lookback_minutes"] : r["baseline_lookback_days"];
             return html`<section class="card"><h3>${str(r["label"])}</h3>
               ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Severity", "SURGE ≥" + str(r["alert_multiple"]) + "× · HIGH 5–15× · CRITICAL >15×"],
