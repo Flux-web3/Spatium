@@ -622,7 +622,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
         </div>
       </section>
         ${canChange ? html`<section class="card"><h3>Add a custom volume-surge slot</h3>
-          <p class="fine">Add another interval of at least 30 minutes, aligned to 5-minute candles (for example 2h or 12h). The new slot compares the same UTC interval against 7–30 previous days. The surge trigger is configurable (1.5×–5×); high and critical thresholds are fixed at 5× and above 15×. Five-minute candles remain source data only.</p>
+          <p class="fine">Add another interval of at least 30 minutes, aligned to 5-minute candles (for example 2h or 12h). The new slot compares the same UTC interval against 7–30 previous days. The surge trigger is configurable (1.5×–5×); HIGH applies strictly above 5× through 15×, and CRITICAL applies above 15×. Five-minute candles remain source data only.</p>
           <form class="stack" method="post" action="/admin/scanner/rules/create">${csrfField(csrf)}
             <label for="new-rule-id">Profile ID</label><input id="new-rule-id" name="rule_id" required minlength="3" maxlength="40" pattern="[a-z0-9_]+" placeholder="surge_2h_3d" autocomplete="off">
             <label for="new-rule-label">Display label</label><input id="new-rule-label" name="label" required minlength="3" maxlength="80" placeholder="2h vs same UTC slot over 1–3d">
