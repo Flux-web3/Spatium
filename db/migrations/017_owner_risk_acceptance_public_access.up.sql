@@ -215,7 +215,7 @@ $$;
 -- owner-risk-accepted; private-forward-research by itself never permits public display.
 CREATE OR REPLACE FUNCTION vie.series_publication_refusal(p_series_id UUID) RETURNS TEXT
 LANGUAGE plpgsql STABLE
-AS $$
+AS $
 DECLARE
   s RECORD;
   ent RECORD;
@@ -228,35 +228,54 @@ BEGIN
   IF s.entitlement_id IS NULL THEN RETURN 'no_entitlement'; END IF;
   SELECT * INTO ent FROM vie.provider_entitlements WHERE entitlement_id = s.entitlement_id;
   IF ent.provider = 'binance-vision' THEN RETURN 'binance_vision_archive_never_publishable'; END IF;
-
-  v_reason := 'no_third_party_display_entitlement';
-  IF ent.purpose IN ('third_party_display', 'commercial_use') THEN
-    IF vie.entitlement_refusal(ent.entitlement_id, ent.venue, ent.product_type, ent.dataset, ent.access_channel, ent.purpose, now()) IS NULL
-       AND (
-         (ent.rights_status = 'approved' AND ent.third_party_display_permission = 'permitted')
-         OR vie.owner_risk_acceptance_active(ent.entitlement_id, now())
-       ) THEN
-      RETURN NULL;
-    END IF;
-    v_reason := 'third_party_display_' || coalesce(ent.third_party_display_permission, ent.rights_status);
+  IF ent.purpose NOT IN ('third_party_display', 'commercial_use') THEN v_reason := 'entitlement_purpose_' || ent.purpose;
+  ELSIF ent.rights_status <> 'approved' THEN v_reason := 'entitlement_' || ent.rights_status;
+  ELSIF ent.third_party_display_permission <> 'permitted' THEN v_reason := 'third_party_display_' || ent.third_party_display_permission;
+  ELSE RETURN NULL;
   END IF;
-
   IF EXISTS (
     SELECT 1 FROM vie.provider_entitlements e
-     WHERE e.provider = ent.provider AND e.venue = ent.venue AND e.product_type = ent.product_type
-       AND e.dataset = ent.dataset AND e.access_channel = ent.access_channel
-       AND e.purpose IN ('third_party_display', 'commercial_use')
+     WHERE e.provider = ent.provider AND e.venue = ent.venue AND e.product_type = ent.product_type AND e.dataset = ent.dataset
+       AND e.access_channel = ent.access_channel AND e.purpose IN ('third_party_display', 'commercial_use') AND e.rights_status = 'approved'
+       AND e.third_party_display_permission = 'permitted'
        AND vie.entitlement_refusal(e.entitlement_id, e.venue, e.product_type, e.dataset, e.access_channel, e.purpose, now()) IS NULL
-       AND (
-         (e.rights_status = 'approved' AND e.third_party_display_permission = 'permitted')
-         OR vie.owner_risk_acceptance_active(e.entitlement_id, now())
-       )
   ) THEN RETURN NULL; END IF;
   RETURN v_reason;
 END;
-$$;
+$;
+
+-- Who may receive alerts derived from this venue and product: 'public', 'owner' or NULL (nobod
 
 -- Preserve the factual provider status in rights history while exposing the distinct operational override.
+CREATE OR REPLACE FUNCTION vie.scan_signal_alerts(p_now TIMESTAMPTZ DEFAULT now()) RETURNS INTEGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+DECLARE
+  v_since TIMESTAMPTZ;
+  v_count INTEGER;
+BEGIN
+  SELECT forward_start_at INTO v_since FROM vie.scan_settings;
+  IF v_since IS NULL THEN RETURN 0; END IF;
+  INSERT INTO vie_app.market_alerts (kind, source_ref, venue, product_type, symbol, audience, severity, payload)
+  SELECT 'shadow_signal', 'signal_event:' || e.signal_event_id, cs.venue, cs.product_type, cs.symbol, aud.audience, 'info',
+         jsonb_build_object('label', 'SHADOW / SIMULATED', 'signalId', sg.signal_id, 'strategyId', sg.strategy_id, 'strategyVersion', sg.strategy_version,
+                            'timeframe', cs.timeframe, 'direction', sg.direction, 'eventType', e.event_type, 'fromState', e.from_state, 'toState', e.to_state,
+                            'eventTime', e.event_time, 'issuedAt', sg.issued_at, 'entryType', sg.entry_type, 'entryPrice', sg.entry_price,
+                            'stopPrice', sg.stop_price, 'targets', sg.target_prices, 'invalidationRule', sg.invalidation_rule_version,
+                            'eventPayload', e.event_payload)
+    FROM vie.signal_events e
+    JOIN vie.signals sg ON sg.signal_id = e.signal_id AND sg.record_class = 'forward_shadow'
+    JOIN vie.candle_series cs ON cs.series_id = sg.candle_series_id
+    JOIN vie.scan_markets sm ON sm.series_1d_id = cs.series_id
+    CROSS JOIN LATERAL (SELECT vie.market_alert_audience(cs.venue, cs.product_type, p_now) AS audience) aud
+   WHERE e.created_at > greatest(v_since, p_now - interval '1 hour')
+     AND e.event_time >= v_since
+     AND aud.audience IN ('owner', 'public')
+  ON CONFLICT (source_ref) DO NOTHING;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$;
+
 CREATE OR REPLACE VIEW vie.entitlement_register AS
 SELECT e.*,
        CASE
