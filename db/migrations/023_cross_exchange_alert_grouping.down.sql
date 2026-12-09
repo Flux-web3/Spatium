@@ -5,7 +5,7 @@
 ALTER TABLE vie.scan_surge_rules
   DROP CONSTRAINT IF EXISTS scan_surge_rules_min_alert_window_ck;
 
-DELETE FROM vie_app.user_volume_alert_cooldowns WHERE venue='all_exchanges';
+DELETE FROM vie_app.user_volume_alert_cooldowns WHERE venue NOT IN ('binance','bybit');
 
 ALTER TABLE vie_app.user_volume_alert_cooldowns
   DROP CONSTRAINT IF EXISTS user_volume_alert_cooldowns_venue_format_ck;
