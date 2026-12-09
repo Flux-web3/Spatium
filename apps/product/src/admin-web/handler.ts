@@ -609,7 +609,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
             const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 30–180)" : id === "surge_4h_2w" ? "Baseline lookback (days; 14–30)" : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? "Baseline lookback (days; 7–14)" : "Baseline lookback (days; 7–30)";
             const lookbackValue = mode === "rolling_5m" ? r["baseline_lookback_minutes"] : r["baseline_lookback_days"];
             return html`<section class="card"><h3>${str(r["label"])}</h3>
-              ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Severity", "SURGE ≥" + str(r["alert_multiple"]) + "× · HIGH 5–15× · CRITICAL >15×"],
+              ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Severity", "SURGE ≥" + str(r["alert_multiple"]) + "× through 5× · HIGH >5–15× · CRITICAL >15×"],
                 ["Cooldown", str(r["cooldown_minutes"]) + " minutes"], ["Minimum baseline", usdt(r["min_baseline_turnover"])], ["Status", r["enabled"] === true ? "on" : "off"]])}
               ${canChange && minutes >= 30 ? html`<form class="stack" method="post" action="/admin/scanner/rules/${id}">${csrfField(csrf)}
                 <label for="${id}-enabled">Profile</label><select id="${id}-enabled" name="enabled"><option value="on"${raw(r["enabled"] === true ? " selected" : "")}>on</option><option value="off"${raw(r["enabled"] === true ? "" : " selected")}>off</option></select>
