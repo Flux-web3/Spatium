@@ -11,12 +11,16 @@ ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_window_minutes_ck
   CHECK (window_minutes IN (5,30,60,240,1440));
 
--- A 14-day 4h baseline needs 14 complete days plus the active window.
--- Retain 15 days of 5m bars so the oldest same-slot comparison is not pruned prematurely.
+-- The first market-universe pass backfills 15 days + the legacy 1h window of closed 5m bars.
+-- The 14-day same-slot 4h baseline needs 16 days of retention to preserve that initial range safely.
 ALTER TABLE vie.scan_settings DROP CONSTRAINT IF EXISTS scan_settings_bar_retention_days_check;
+ALTER TABLE vie.scan_settings DROP CONSTRAINT IF EXISTS scan_settings_baseline_days_check;
 ALTER TABLE vie.scan_settings
-  ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 16);
-UPDATE vie.scan_settings SET bar_retention_days=15,updated_at=now(),updated_by='migration_018';
+  ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 18);
+ALTER TABLE vie.scan_settings
+  ADD CONSTRAINT scan_settings_baseline_days_ck CHECK (baseline_days BETWEEN 3 AND 14);
+UPDATE vie.scan_settings
+   SET baseline_days=14,bar_retention_days=16,updated_at=now(),updated_by='migration_018';
 
 -- Bring the legacy hourly row into the new valid 1–3 day range before adding the stricter check.
 UPDATE vie.scan_surge_rules
