@@ -42,7 +42,7 @@ export interface GroupedVolumeAlert {
  * UTC window across any venues; the venue's own measurements remain separate in the rendered message.
  */
 export function volumeSurgeGroupKey(alert: MarketAlert): string {
-  const symbol = alert.symbol.toUpperCase().replace(/[-_/.:\\s]/gu, "");
+  const symbol = alert.symbol.toUpperCase().replace(/[-_/:. ]/gu, "");
   return [symbol, alert.productType, String(alert.payload["windowMinutes"] ?? ""),
     String(alert.payload["windowStart"] ?? ""), String(alert.payload["windowEnd"] ?? "")].join("|");
 }
@@ -235,7 +235,7 @@ export function renderVolumeSurgeGroup(entries: readonly GroupedVolumeAlert[], m
     "Market-data alert only: not a trading signal and not financial advice."
   );
   const open = miniAppButton(miniAppUrl, "Open in SPATIUM", "/");
-  return { text: clampText(lines.join("\\n")), buttons: open.length === 0 ? [] : [open] };
+  return { text: clampText(lines.join("\n")), buttons: open.length === 0 ? [] : [open] };
 }
 
 export function renderVolumeSurge(a: MarketAlert, miniAppUrl: string | null): BotReply {
