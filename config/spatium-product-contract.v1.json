@@ -1411,7 +1411,7 @@
     },
     {
       "command": "signals",
-      "description": "Latest visible signals for the caller's tier (delayed for free)",
+      "description": "Latest active and historical SHADOW/SIMULATED signals (immediate for all users under the current Free-only launch policy)",
       "feature": "signals.history.view"
     },
     {
