@@ -232,8 +232,9 @@ export function parsePreferences(v: unknown): Preferences {
 function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
   if (v === undefined) return DEFAULT_VOLUME_TARGETS;
   if (!Array.isArray(v) || v.length !== VOLUME_WINDOWS.length) bad("invalid_field:volumeTargets");
+  const list = v as unknown[];
   const seen = new Set<number>();
-  const targets = v.map(raw => {
+  const targets: VolumeTarget[] = list.map((raw: unknown) => {
     const o = exactObject(raw, ["windowMinutes", "enabled", "minMultiple", "minTurnoverUsdt", "cooldownMinutes"]);
     const windowMinutes = int(o, "windowMinutes", 5, 1440) as VolumeTarget["windowMinutes"];
     if (!(VOLUME_WINDOWS as readonly number[]).includes(windowMinutes) || seen.has(windowMinutes)) bad("invalid_volume_window");
