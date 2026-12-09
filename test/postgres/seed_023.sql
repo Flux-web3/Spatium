@@ -14,3 +14,6 @@ ON CONFLICT (user_id) DO UPDATE SET alerts=EXCLUDED.alerts,display=EXCLUDED.disp
 INSERT INTO vie_app.user_volume_alert_cooldowns(user_id,venue,product_type,symbol,window_minutes,last_sent_at,updated_at)
 VALUES ('usr_000000000000000000000023','binance','spot','BTCUSDT',60,now(),now())
 ON CONFLICT DO NOTHING;
+INSERT INTO vie_app.user_volume_alert_cooldowns(user_id,venue,product_type,symbol,window_minutes,last_sent_at,updated_at)
+VALUES ('usr_000000000000000000000023','bybit','spot','BTCUSDT',5,now(),now())
+ON CONFLICT DO NOTHING;
