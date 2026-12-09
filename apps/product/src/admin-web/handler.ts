@@ -604,7 +604,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
               : mode === "same_slot_daily" ? "Same UTC interval over " + str(r["baseline_lookback_days"]) + " days"
               : "Average of previous " + str(r["baseline_lookback_days"]) + " completed daily candles";
             const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
-            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–90)" : id === "surge_4h_2w" ? "Baseline lookback (days; 4–14)" : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? "Baseline lookback (days; 1–3)" : "Baseline lookback (days; 1–90)";
+            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–90)" : id === "surge_4h_2w" ? "Baseline lookback (days; 4–14)" : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? "Baseline lookback (days; 1–3)" : "Baseline lookback (days; 1–14)";
             const lookbackValue = mode === "rolling_5m" ? r["baseline_lookback_minutes"] : r["baseline_lookback_days"];
             return html`<section class="card"><h3>${str(r["label"])}</h3>
               ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Alert / high", str(r["alert_multiple"]) + "× / " + str(r["high_multiple"]) + "×"],
@@ -626,7 +626,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
             <label for="new-rule-id">Profile ID</label><input id="new-rule-id" name="rule_id" required minlength="3" maxlength="40" pattern="[a-z0-9_]+" placeholder="surge_15m_3d" autocomplete="off">
             <label for="new-rule-label">Display label</label><input id="new-rule-label" name="label" required minlength="3" maxlength="80" placeholder="15m vs same UTC slot over 1–3d">
             <label for="new-rule-window">Current interval (minutes; 10–1435, divisible by 5)</label><input id="new-rule-window" name="window_minutes" required type="number" min="10" max="1435" step="5" value="15">
-            <label for="new-rule-days">Historical baseline (days; 1–90)</label><input id="new-rule-days" name="baseline_days" required type="number" min="1" max="90" value="3">
+            <label for="new-rule-days">Historical baseline (days; 1–14)</label><input id="new-rule-days" name="baseline_days" required type="number" min="1" max="14" value="3">
             <label for="new-rule-alert">Alert multiple</label><input id="new-rule-alert" name="alert_multiple" required value="3">
             <label for="new-rule-high">High severity multiple</label><input id="new-rule-high" name="high_multiple" required value="5">
             <label for="new-rule-cooldown">Cooldown (minutes)</label><input id="new-rule-cooldown" name="cooldown_minutes" required type="number" min="5" max="10080" value="120">
