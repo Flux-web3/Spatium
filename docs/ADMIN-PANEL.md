@@ -12,7 +12,7 @@ same Render Free web service, so there is no second service, no extra cost and n
 | Users | all staff (read) · admin, owner (changes) | Search by name, @username or Telegram id; grant or revoke Pro days; suspend and reinstate. The owner can also give or remove support/admin roles and erase a user's personal data |
 | Coupons | all staff (read) · admin, owner (changes) | Create promotion codes, edit their terms, pause and resume them, send a code to a user through the bot, see who redeemed. See [Coupon codes](#coupon-codes) |
 | Features | owner | Switch feature flags on and off. Flags locked by the release configuration (payments, commercial automation) are shown as locked and cannot be turned on here |
-| Market scanner | all staff (read) · owner (changes) | Venue status and data freshness, rights per venue (collection; alerts to every user, owner only or nobody), latest surges, problems. The owner can switch venues off and on, change the surge rule (multiples, cooldown, minimum volume, coins per venue) and start forward-shadow tracking once (fixed at the next 00:00 UTC, never movable). Rights themselves are recorded only with the `SPATIUM market-data rights` GitHub workflow, never here |
+| Market scanner | all staff (read) · owner (changes) | Venue status and data freshness, collection status, publication audience (every registrant, owner only or nobody), latest surges and problems. The owner can switch venues off/on, change surge thresholds, and start forward-shadow tracking once. The migration 017 owner-risk decision is separately recorded in the append-only database event log; provider terms and permissions remain pending until the formal rights workflow records actual evidence. |
 | System | all staff | Runtime: environment, Telegram intake mode, release locks, delivery and queue state |
 | Audit log | all staff | Every change, by whom and when |
 | Account | all staff | Your sessions (sign out of other devices); link or unlink a GitHub account |
@@ -144,9 +144,7 @@ Before production use, check the following:
 - **Telegram's OpenID sign-in.** It follows Telegram's documentation, but the endpoint could not be reached
   from the build sandbox. It is verified only once you sign in for real. If it fails, use GitHub sign-in
   via `link-github`.
-- **Exchange data redistribution rights.** These are an owner decision. Publishing exchange-derived data
-  without them is a legal and commercial risk the owner has chosen to accept.
+- **Provider terms and redistribution rights.** Binance terms remain unread and Bybit clarification remains outstanding. Migration 017 records an owner operational-risk decision for the limited Stage 13 Binance/Bybit public-kline collection and public derived-output scope. This is not provider approval or a licence; formal review remains outstanding.
 - **The signal strategy (S05/VIE-008).** It has not passed qualification. Signals stay labelled SHADOW and
   SIMULATED, and nothing implies validated performance.
-- **Data pipeline.** Free-tier production has none yet. Screens show "Nothing published yet" until
-  ingestion and signal generation run in production.
+- **Data pipeline.** Stage 13 scanner code and migration 016 are deployed, but the production audit found zero market candles, alerts or signals because the scanner's provider gate was still closed. Migration 017 must be merged and applied before live collection begins; then verify actual ingested candles, volume events, publication and Telegram delivery.
