@@ -82,6 +82,33 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION vie.scan_signal_alerts(p_now TIMESTAMPTZ DEFAULT now()) RETURNS INTEGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+DECLARE
+  v_since TIMESTAMPTZ;
+  v_count INTEGER;
+BEGIN
+  SELECT forward_start_at INTO v_since FROM vie.scan_settings;
+  IF v_since IS NULL THEN RETURN 0; END IF;
+  INSERT INTO vie_app.market_alerts (kind, source_ref, venue, product_type, symbol, audience, severity, payload)
+  SELECT 'shadow_signal', 'signal_event:' || e.signal_event_id, cs.venue, cs.product_type, cs.symbol, aud.audience, 'info',
+         jsonb_build_object('label', 'SHADOW / SIMULATED', 'signalId', sg.signal_id, 'strategyId', sg.strategy_id, 'strategyVersion', sg.strategy_version,
+                            'timeframe', cs.timeframe, 'direction', sg.direction, 'eventType', e.event_type, 'fromState', e.from_state, 'toState', e.to_state,
+                            'eventTime', e.event_time, 'issuedAt', sg.issued_at, 'entryType', sg.entry_type, 'entryPrice', sg.entry_price,
+                            'stopPrice', sg.stop_price, 'targets', sg.target_prices, 'invalidationRule', sg.invalidation_rule_version,
+                            'eventPayload', e.event_payload)
+    FROM vie.signal_events e
+    JOIN vie.signals sg ON sg.signal_id = e.signal_id AND sg.record_class = 'forward_shadow'
+    JOIN vie.candle_series cs ON cs.series_id = sg.candle_series_id
+    JOIN vie.scan_markets sm ON sm.series_1d_id = cs.series_id
+    CROSS JOIN LATERAL (SELECT vie.market_alert_audience(cs.venue, cs.product_type, p_now) AS audience) aud
+   WHERE e.created_at > greatest(v_since, p_now - interval '1 hour') AND e.event_time >= v_since AND aud.audience = 'owner'
+  ON CONFLICT (source_ref) DO NOTHING;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$;
+
 DROP FUNCTION IF EXISTS vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ);
 DROP TABLE IF EXISTS vie.owner_risk_acceptance_events;
 DELETE FROM vie.operating_profiles
