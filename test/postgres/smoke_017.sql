@@ -142,6 +142,9 @@ BEGIN
   IF v_event IS NULL THEN RAISE EXCEPTION '3x volume-surge detector did not create an event'; END IF;
   SELECT audience INTO v_audience FROM vie_app.market_alerts WHERE source_ref='surge:'||v_event;
   IF v_audience IS DISTINCT FROM 'public' THEN RAISE EXCEPTION 'volume-surge audience is not public: %',v_audience; END IF;
+  IF (SELECT payload ? 'quoteVolume24h' FROM vie_app.market_alerts WHERE source_ref='surge:'||v_event) THEN
+    RAISE EXCEPTION 'public surge payload contains 24-hour ticker data outside internal_derivation scope';
+  END IF;
 
   SELECT pg_get_functiondef('vie.scan_signal_alerts(timestamptz)'::regprocedure) INTO v_signal_alert_function;
   IF position('aud.audience = ''owner''' IN v_signal_alert_function)=0
