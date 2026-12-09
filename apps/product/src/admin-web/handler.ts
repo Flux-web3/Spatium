@@ -609,13 +609,12 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
             const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 30–180)" : id === "surge_4h_2w" ? "Baseline lookback (days; 14–30)" : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? "Baseline lookback (days; 7–14)" : "Baseline lookback (days; 1–30)";
             const lookbackValue = mode === "rolling_5m" ? r["baseline_lookback_minutes"] : r["baseline_lookback_days"];
             return html`<section class="card"><h3>${str(r["label"])}</h3>
-              ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Alert / high", str(r["alert_multiple"]) + "× / " + str(r["high_multiple"]) + "×"],
+              ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Severity", "SURGE ≥" + str(r["alert_multiple"]) + "× · HIGH 5–15× · CRITICAL >15×"],
                 ["Cooldown", str(r["cooldown_minutes"]) + " minutes"], ["Minimum baseline", usdt(r["min_baseline_turnover"])], ["Status", r["enabled"] === true ? "on" : "off"]])}
               ${canChange && minutes >= 30 ? html`<form class="stack" method="post" action="/admin/scanner/rules/${id}">${csrfField(csrf)}
                 <label for="${id}-enabled">Profile</label><select id="${id}-enabled" name="enabled"><option value="on"${raw(r["enabled"] === true ? " selected" : "")}>on</option><option value="off"${raw(r["enabled"] === true ? "" : " selected")}>off</option></select>
                 <label for="${id}-lookback">${lookbackLabel}</label><input id="${id}-lookback" name="${lookbackKey}" type="number" min="${lookbackMin}" max="${lookbackMax}" step="1" value="${str(lookbackValue)}" inputmode="numeric" autocomplete="off">
                 <label for="${id}-alert">Alert multiple</label><input id="${id}-alert" name="alert_multiple" value="${str(r["alert_multiple"])}" inputmode="decimal" autocomplete="off">
-                <label for="${id}-high">High severity multiple</label><input id="${id}-high" name="high_multiple" value="${str(r["high_multiple"])}" inputmode="decimal" autocomplete="off">
                 <label for="${id}-cooldown">Cooldown (minutes)</label><input id="${id}-cooldown" name="cooldown_minutes" value="${str(r["cooldown_minutes"])}" inputmode="numeric" autocomplete="off">
                 <label for="${id}-floor">Minimum baseline turnover (USDT)</label><input id="${id}-floor" name="min_baseline_turnover" value="${str(r["min_baseline_turnover"])}" inputmode="numeric" autocomplete="off">
                 ${reasonField(id + "-reason")}<button class="btn primary" type="submit">Save profile</button></form>` : minutes < 30 ? html`<p class="fine" role="note">Five-minute candles are source data only. User-facing surge alerts start at 30 minutes; this profile cannot be enabled or edited for delivery.</p>` : ""}</section>`;
@@ -623,15 +622,14 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
         </div>
       </section>
         ${canChange ? html`<section class="card"><h3>Add a custom volume-surge slot</h3>
-          <p class="fine">Add another interval of at least 30 minutes, aligned to 5-minute candles (for example 2h or 12h). The new slot compares the same UTC interval against 1–30 previous days. Five-minute candles remain source data only.</p>
+          <p class="fine">Add another interval of at least 30 minutes, aligned to 5-minute candles (for example 2h or 12h). The new slot compares the same UTC interval against 7–30 previous days. The surge trigger is configurable (1.5×–5×); high and critical thresholds are fixed at 5× and above 15×. Five-minute candles remain source data only.</p>
           <form class="stack" method="post" action="/admin/scanner/rules/create">${csrfField(csrf)}
             <label for="new-rule-id">Profile ID</label><input id="new-rule-id" name="rule_id" required minlength="3" maxlength="40" pattern="[a-z0-9_]+" placeholder="surge_2h_3d" autocomplete="off">
             <label for="new-rule-label">Display label</label><input id="new-rule-label" name="label" required minlength="3" maxlength="80" placeholder="2h vs same UTC slot over 1–3d">
             <label for="new-rule-window">Current interval (minutes; 30–1435, divisible by 5)</label><input id="new-rule-window" name="window_minutes" required type="number" min="30" max="1435" step="5" value="120">
-            <label for="new-rule-days">Historical baseline (days; 1–30)</label><input id="new-rule-days" name="baseline_days" required type="number" min="1" max="30" value="14">
+            <label for="new-rule-days">Historical baseline (days; 7–30)</label><input id="new-rule-days" name="baseline_days" required type="number" min="7" max="30" value="14">
             <label for="new-rule-alert">Alert multiple</label><input id="new-rule-alert" name="alert_multiple" required value="3">
-            <label for="new-rule-high">High severity multiple</label><input id="new-rule-high" name="high_multiple" required value="5">
-            <label for="new-rule-cooldown">Cooldown (minutes)</label><input id="new-rule-cooldown" name="cooldown_minutes" required type="number" min="5" max="10080" value="120">
+                        <label for="new-rule-cooldown">Cooldown (minutes)</label><input id="new-rule-cooldown" name="cooldown_minutes" required type="number" min="5" max="10080" value="120">
             <label for="new-rule-floor">Minimum baseline turnover (USDT)</label><input id="new-rule-floor" name="min_baseline_turnover" required type="number" min="1" value="5000">
             ${reasonField("new-rule-reason")}<button class="btn primary" type="submit">Add profile</button></form></section>` : ""}
             <section class="card"><h2>Latest surges</h2>${st.surges.length === 0 ? html`<p class="muted">None yet.</p>` : html`<table><thead><tr><th>Detected</th><th>Market</th><th>Rule / interval</th><th>Turnover</th><th>Baseline</th><th>Multiple</th><th>Price</th></tr></thead><tbody>
@@ -741,6 +739,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       service.requireOwner(actor);
       const cur = await service.admin.scanner();
       if (cur === null) throw new ServiceError("not_found", 404);
+      if ("high_multiple" in f) throw new Bad("invalid");
       const changes: Record<string, number | boolean> = {};
       const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
       if (enabled !== (cur.settings["enabled"] === true)) changes["enabled"] = enabled;
@@ -759,9 +758,10 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       const ruleId = field(f, "rule_id", 3, 40, /^[a-z0-9_]{3,40}$/u);
       const label = field(f, "label", 3, 80);
       const windowMinutes = Number(field(f, "window_minutes", 2, 4, /^\d{2,4}$/u));
-      const baselineDays = Number(field(f, "baseline_days", 1, 2, /^(?:[1-9]|[1-8]\d|90)$/u));
+      const baselineDays = Number(field(f, "baseline_days", 1, 2, /^(?:[7-9]|1\d|2\d|30)$/u));
       const alertMultiple = Number(field(f, "alert_multiple", 1, 6, /^\d{1,3}(?:\.\d{1,2})?$/u));
-      const highMultiple = Number(field(f, "high_multiple", 1, 6, /^\d{1,3}(?:\.\d{1,2})?$/u));
+      if ("high_multiple" in f || alertMultiple < 1.5 || alertMultiple > 5) throw new Bad("invalid");
+      const highMultiple = 5;
       const cooldownMinutes = Number(field(f, "cooldown_minutes", 1, 5, /^\d{1,5}$/u));
       const minBaselineTurnover = Number(field(f, "min_baseline_turnover", 1, 12, /^\d{1,12}$/u));
       if (windowMinutes < 30 || windowMinutes > 1435 || windowMinutes % 5 !== 0) throw new Bad("invalid");
@@ -778,7 +778,11 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       if (rule === undefined) throw new ServiceError("not_found", 404);
       const mode = String(rule["baseline_mode"]);
       const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
-      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u : mode === "rolling_daily" || m[1] === "surge_1d_4w" ? /^(?:[7-9]|[1-8]\d|90)$/u : m[1] === "surge_4h_2w" ? /^(?:[4-9]|1[0-4])$/u : m[1] === "surge_30m_3d" || m[1] === "surge_1h_1_3d" ? /^[1-3]$/u : /^(?:[1-9]|[1-8]\d|90)$/u;
+      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u
+        : mode === "rolling_daily" || m[1] === "surge_1d_4w" ? /^(?:[3-9]\d|1[0-7]\d|180)$/u
+        : m[1] === "surge_4h_2w" ? /^(?:1[4-9]|2\d|30)$/u
+        : m[1] === "surge_30m_3d" || m[1] === "surge_1h_1_3d" ? /^(?:[7-9]|1[0-4])$/u
+        : /^(?:[7-9]|1\d|2\d|30)$/u;
       const changes: Record<string, number | boolean> = {};
       const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
       if (Number(rule["window_minutes"]) < 30) throw new Bad("invalid");
@@ -786,9 +790,10 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       const lookback = Number(field(f, lookbackKey, 1, 4, lookbackPattern));
       const oldLookback = Number(mode === "rolling_5m" ? rule["baseline_lookback_minutes"] : rule["baseline_lookback_days"]);
       if (lookback !== oldLookback) changes[lookbackKey] = lookback;
-      for (const key of ["alert_multiple", "high_multiple", "cooldown_minutes", "min_baseline_turnover"] as const) {
-        const pattern = key.endsWith("_multiple") ? /^\d{1,3}(\.\d{1,2})?$/u : /^\d{1,8}$/u;
+      for (const key of ["alert_multiple", "cooldown_minutes", "min_baseline_turnover"] as const) {
+        const pattern = key === "alert_multiple" ? /^\d{1,3}(\.\d{1,2})?$/u : /^\d{1,8}$/u;
         const value = Number(field(f, key, 1, 16, pattern));
+        if (key === "alert_multiple" && (value < 1.5 || value > 5)) throw new Bad("invalid");
         if (value !== Number(rule[key])) changes[key] = value;
       }
       const reason = reasonOf(f);
