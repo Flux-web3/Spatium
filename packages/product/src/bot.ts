@@ -26,6 +26,8 @@ export type BotUpdate =
 export type CallbackAction =
   | { readonly action: "consent"; readonly version: string }
   | { readonly action: "pref"; readonly key: "signalLifecycle" | "reports" | "volumeSurges" | "watchlistOnly"; readonly on: boolean }
+  | { readonly action: "volume_open" }
+  | { readonly action: "volume_window"; readonly windowMinutes: number; readonly on: boolean }
   | { readonly action: "stop" }
   | { readonly action: "invalid"; readonly raw: string };
 
