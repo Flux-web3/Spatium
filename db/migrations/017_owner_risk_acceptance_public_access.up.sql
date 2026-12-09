@@ -215,7 +215,7 @@ $$;
 -- owner-risk-accepted; private-forward-research by itself never permits public display.
 CREATE OR REPLACE FUNCTION vie.series_publication_refusal(p_series_id UUID) RETURNS TEXT
 LANGUAGE plpgsql STABLE
-AS $
+AS $$
 DECLARE
   s RECORD;
   ent RECORD;
@@ -248,7 +248,7 @@ $$;
 
 -- Preserve the factual provider status in rights history while exposing the distinct operational override.
 CREATE OR REPLACE FUNCTION vie.scan_signal_alerts(p_now TIMESTAMPTZ DEFAULT now()) RETURNS INTEGER
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_since TIMESTAMPTZ;
   v_count INTEGER;
