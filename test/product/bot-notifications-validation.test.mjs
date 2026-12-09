@@ -205,7 +205,7 @@ test("[P-NOT-02d] personal volume targets independently filter windows, surge mu
   const disabledWindow = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
     volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, enabled: false } : t) } };
   assert.equal(eligible(surge, recipient({ preferences: disabledWindow })).reason, "volume_window_disabled");
-  const otherWindow = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload, windowMinutes: 240 } } };
+  const otherWindow = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload, windowMinutes: 240, baselineSamples: 14 } } };
   assert.deepEqual(eligible(otherWindow, recipient({ preferences: highThreshold })), { ok: true }, "a 1h rule must not affect a 4h alert");
 });
 
@@ -312,7 +312,7 @@ test("[P-VAL-02] request schemas reject unknown fields and invalid values", () =
   rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, maxVolumeAlertsPerHour: 101 } }));
   const customized = parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
     volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 3.5, cooldownMinutes: 15, minTurnoverUsdt: 25000 } : t) } });
-  assert.deepEqual(customized.alerts.volumeTargets.find(t => t.windowMinutes === 60), { windowMinutes: 60, enabled: true, minMultiple: 3.5, minTurnoverUsdt: 25000, cooldownMinutes: 15 });
+  assert.deepEqual(customized.alerts.volumeTargets.find(t => t.windowMinutes === 60), { windowMinutes: 60, enabled: true, minMultiple: 3.5, minTurnoverUsdt: 25000, minBaselineSamples: 3, scope: "all", cooldownMinutes: 15 });
   rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, volumeTargets: [{ windowMinutes: 60, enabled: true, minMultiple: "2", minTurnoverUsdt: 0, cooldownMinutes: 60 }] } }));
   rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, extra: 1 }));
   rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, quietHoursUtc: { start: 5, end: 5 } } }));
