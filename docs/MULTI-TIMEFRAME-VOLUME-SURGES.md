@@ -4,12 +4,12 @@
 
 | Profile | Current completed window | Historical comparison | Supported lookback | Default |
 |---|---:|---|---:|---:|
-| Intraday | 30 minutes | Same UTC 30-minute slot on prior days | 7–14 days (1–2 weeks) | 14 days |
+| Intraday | 30 minutes | Same UTC 30-minute slot on prior days | 7–14 days (1–2 weeks) | 7 days |
 | Hourly | 1 hour | Same UTC hour on prior days | 7–14 days (1–2 weeks) | 14 days |
 | Four-hour | 4 hours | Same UTC four-hour slot on prior days | 14–30 days (2 weeks–1 month) | 30 days |
-| Daily | 1 day | Mean of previous completed daily candles | 30–180 days (1–6 months) | 180 days |
+| Daily | 1 day | Mean of previous completed daily candles | 30–180 days (1–6 months) | 90 days |
 
-The 30-minute and 1-hour profiles use the same UTC-aligned interval from each of the previous 7–14 days. The 4-hour profile compares the same UTC four-hour slot from the previous 14–30 days. The daily profile compares the latest completed daily candle with the mean of 30–180 previous completed daily candles. The daily profile requires at least 75% of the requested sample count (rounded up); at the 180-day default this means at least 135 real daily candles. Missing candles are not zero-filled.
+The 30-minute profile defaults to a 7-day same-slot average and supports 7–14 days; the 1-hour profile defaults to 14 days and supports 7–14 days. The 4-hour profile defaults to 30 days and supports 14–30 days. The daily profile compares the latest completed daily candle with the mean of 30–180 previous completed daily candles and defaults to 90 days. It requires at least 75% of the requested sample count (rounded up); at the 90-day default this means at least 68 real daily candles. Missing candles are not zero-filled.
 
 There is no 5-minute alert. Closed 5-minute bars remain the source for the 30-minute, 1-hour and 4-hour profiles. The 4-hour profile requires 48 complete 5-minute bars for the current window and for every historical sample.
 
@@ -26,7 +26,7 @@ There is no 5-minute alert. Closed 5-minute bars remain the source for the 30-mi
 
 ## Data retention and implementation
 
-Migration 024 sets the 5-minute scanner backfill horizon to 30 days plus one day of margin and the active window, and retains 34 days of closed 5-minute bars. This supports the 30-day 4h baseline without dropping the current window. Daily candle history is already configured for 400 days, which covers the 180-day daily baseline. The 5-minute alert rule remains disabled under migration 023.
+Migration 024 sets the 5-minute scanner backfill horizon to 30 days plus one day of margin and the active window, and retains 34 days of closed 5-minute bars. This supports the 30-day 4h baseline without dropping the current window. Daily candle history is already configured for 400 days, which covers the 90-day default and the full 180-day supported maximum. The 5-minute alert rule remains disabled under migration 023.
 
 The admin website exposes bounded lookback controls for each built-in profile: 7–14 days for 30m/1h, 14–30 days for 4h, and 30–180 days for daily. Owner-created custom intraday slots remain 30-minute minimum, five-minute aligned, and use a 7–30 day same-slot baseline. The global surge trigger can be tuned from 1.5× to 5×; high and critical boundaries remain fixed. Migration 024 adds database constraints and changes defaults; it does not weaken the 30-minute alert floor or cross-exchange grouping.
 
