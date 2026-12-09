@@ -876,9 +876,16 @@ export class ProductService {
         instrument: { venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol },
         marketAlert: { alertId: "group:" + groupKey, audience: "public", severity: eligibleEntries.some(x => x.alert.severity === "high") ? "high" : "medium",
           payload: { grouped: true, windowMinutes, windowStart: first.payload["windowStart"], windowEnd: first.payload["windowEnd"], venueCount: new Set(eligibleEntries.map(x => x.alert.venue)).size } },
-        marketAlerts: eligibleEntries.map(entry => ({ alertId: entry.alertId, venue: entry.alert.venue,
-          productType: entry.alert.productType, symbol: entry.alert.symbol, audience: entry.alert.audience,
-          severity: entry.alert.severity, payload: entry.alert.payload }))
+        marketAlerts: eligibleEntries.map(entry => {
+          const allowedPayloadKeys = ["windowMinutes","windowStart","windowEnd","multiple","turnover","baseline","baselineSamples",
+            "baselineMode","baselineLookbackMinutes","baselineLookbackDays","priceOpen","priceClose","priceChangePct","detectedAt"] as const;
+          const payload = Object.fromEntries(allowedPayloadKeys
+            .filter(key => entry.alert.payload[key] !== undefined)
+            .map(key => [key, entry.alert.payload[key]]));
+          return { alertId: entry.alertId, venue: entry.alert.venue,
+            productType: entry.alert.productType, symbol: entry.alert.symbol, audience: entry.alert.audience,
+            severity: entry.alert.severity, payload };
+        })
       },
       notBeforeMs
     };
