@@ -595,7 +595,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     alert: { venue: "binance", productType: "spot", symbol, audience: "public", severity: "high",
       payload: { windowMinutes, multiple, turnover: 48_000_000, baseline: 9_000_000, baselineSamples: windowMinutes === 5 ? 12 : windowMinutes === 240 ? 14 : windowMinutes === 1440 ? 90 : 3, windowStart: new Date(clock-60_000).toISOString(),
         windowEnd: new Date(clock).toISOString(), detectedAt: new Date(clock).toISOString(), baselineMode: "same_slot_daily",
-        baselineLookbackDays: 3, baselineSamples: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1 } }
+        baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1 } }
   });
   const prefsA = await store.preferences(a.user.userId);
   await store.savePreferences(a.user.userId, { ...prefsA, alerts: { ...prefsA.alerts,
