@@ -575,6 +575,9 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.match(p.text, /owner operational-risk acceptance is active/iu);
     assert.match(p.text, /not provider approval/u);
     assert.match(p.text, /every user · owner-risk accepted/u);
+    assert.match(p.text, /Five-minute candles are source data only/u);
+    assert.match(p.text, /Current interval \(minutes; 30–1435, divisible by 5\)/u);
+    assert.doesNotMatch(p.text, /id="surge_5m_6h-enabled"/u, "5m source-only profile has no enable control");
     const csrf = await b.csrf("/admin/scanner");
 
     // Revoke the four scoped collection decisions: forward start must fail closed even while display remains active.
@@ -611,8 +614,25 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.deepEqual([rule.baseline_lookback_days, rule.min_baseline_samples], [1, 1]);
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "4" })).location, "/admin/scanner?m=invalid", "30m baseline is limited to 1–3 days");
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, alert_multiple: "6", high_multiple: "5" })).location, "/admin/scanner?m=invalid", "high below alert is refused");
+
+    // The old 5m rule remains a source-candle profile only: the UI hides its form and the route refuses re-enabling it.
+    assert.equal((await b.post("/admin/scanner/rules/surge_5m_6h", {
+      _csrf: csrf, enabled: "on", lookback_minutes: "360", alert_multiple: "3", high_multiple: "5",
+      cooldown_minutes: "30", min_baseline_turnover: "25000", reason: "5m is source data only"
+    })).location, "/admin/scanner?m=invalid");
+    assert.equal((await db.query("SELECT enabled FROM vie.scan_surge_rules WHERE rule_id='surge_5m_6h'")).rows[0].enabled, false);
+
+    // The owner-facing custom interval form and server boundary both start at 30m.
+    const custom = { _csrf: csrf, rule_id: "surge_15m_admin_ci", label: "15m must be rejected", window_minutes: "15",
+      baseline_days: "3", alert_multiple: "3", high_multiple: "5", cooldown_minutes: "120",
+      min_baseline_turnover: "5000", reason: "CI verifies the 30m custom minimum." };
+    assert.equal((await b.post("/admin/scanner/rules/create", custom)).location, "/admin/scanner?m=invalid");
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.scan_surge_rules WHERE rule_id='surge_15m_admin_ci'")).rows[0].n, 0);
+    assert.equal((await b.post("/admin/scanner/rules/create", { ...custom, rule_id: "surge_2h_admin_ci", label: "2h custom profile", window_minutes: "120" })).location, "/admin/scanner?m=surge_rule_created");
+    assert.equal((await db.query("SELECT window_minutes FROM vie.scan_surge_rules WHERE rule_id='surge_2h_admin_ci'")).rows[0].window_minutes, 120);
+
     const audited = (await db.query("SELECT action FROM vie_app.audit_log WHERE action LIKE 'scanner.%' ORDER BY audit_id")).rows.map(r => r.action);
-    assert.deepEqual(audited, ["scanner.venue.set", "scanner.settings.update", "scanner.surge_rule.update"]);
+    assert.deepEqual(audited, ["scanner.venue.set", "scanner.settings.update", "scanner.surge_rule.update", "scanner.surge_rule.create"]);
 
     // Support reads but cannot change anything.
     const s = browser(origin);
