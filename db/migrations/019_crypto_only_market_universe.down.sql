@@ -30,8 +30,8 @@ LANGUAGE sql IMMUTABLE AS $$
                                        WHEN p_venue = 'bybit' AND jsonb_typeof(p_payload -> 'result' -> 'list') = 'array' THEN p_payload -> 'result' -> 'list'
                                        ELSE '[]'::jsonb END) t
     ) raw
-    CROSS JOIN LATERAL (SELECT CASE WHEN raw.qv_text ~ '^[0-9]+(\\.[0-9]+)?$' THEN raw.qv_text::numeric END AS qv,
-                               CASE WHEN raw.lp_text ~ '^[0-9]+(\\.[0-9]+)?$' AND raw.lp_text::numeric > 0 THEN raw.lp_text::numeric END AS lp) n
+    CROSS JOIN LATERAL (SELECT CASE WHEN raw.qv_text ~ '^[0-9]+([.][0-9]+)?$' THEN raw.qv_text::numeric END AS qv,
+                               CASE WHEN raw.lp_text ~ '^[0-9]+([.][0-9]+)?$' AND raw.lp_text::numeric > 0 THEN raw.lp_text::numeric END AS lp) n
    WHERE raw.symbol ~ '^[A-Z0-9]{2,26}USDT$' AND NOT vie.scan_excluded_base(left(raw.symbol, -4))
      AND n.qv IS NOT NULL AND n.lp IS NOT NULL AND n.qv >= p_min_quote_volume;
 $$;
