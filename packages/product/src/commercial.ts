@@ -7,11 +7,11 @@
  * the terms are authorized AND the commercial flags are on. All amounts are
  * integer Stars (XTR has no fractional unit) and are computed exactly.
  *
- * Owner decision (Stage 10, 7 December 2026): commercial automation (trials,
- * introductory offers, one-time Stars invoices and payment collection) is NOT
- * disabled; recurring Telegram Stars subscriptions ARE disabled "for now".
- * RECURRING_SUBSCRIPTIONS_ENABLED is a code constant, so no flag, environment
- * variable or contract edit can sell a recurring subscription in this build.
+ * Historical commercial terms were approved on 7 December 2026, but the later
+ * Free-launch owner policy keeps payments, trials, offers and invoices disabled.
+ * The product contract flags and production feature-flag overrides must both
+ * remain false until the owner separately authorizes commercial activation.
+ * Recurring Telegram Stars subscriptions are also disabled in code.
  */
 export const RECURRING_SUBSCRIPTIONS_ENABLED = false as const;
 export const RECURRING_PERIOD_SECONDS = 2_592_000;
