@@ -1137,17 +1137,28 @@ export class ProductService {
             await send(renderVolumeSettings(updated.alerts.volumeTargets, app, maxVolumeAlertsPerHour), userId);
             return { outcome: "volume_limit_saved" };
           }
-          const m = /^(5|30|60|240|1440)\s+(1(?:\.\d+)?|[2-9](?:\.\d+)?|1[0-9](?:\.\d+)?|20(?:\.0+)?)\s+(0|[1-9]\d{0,3})\s+(0|[1-9]\d{0,11}(?:\.\d+)?)$/u.exec(u.args);
+          const scopeMatch = /^scope\s+(5|30|60|240|1440)\s+(all|watchlists)$/u.exec(u.args);
+          if (scopeMatch !== null) {
+            const windowMinutes = Number(scopeMatch[1]);
+            const scope = scopeMatch[2] as "all" | "watchlists";
+            const targets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === windowMinutes ? { ...t, scope } : t);
+            await this.store.savePreferences(user.userId, { ...prefs, alerts: { ...prefs.alerts, volumeTargets: targets } }, nowMs);
+            await send(renderVolumeSettings(targets, app, prefs.alerts.maxVolumeAlertsPerHour), userId);
+            return { outcome: "volume_scope_saved" };
+          }
+          const m = /^(5|30|60|240|1440)\s+(1(?:\.\d+)?|[2-9](?:\.\d+)?|1[0-9](?:\.\d+)?|20(?:\.0+)?)\s+(0|[1-9]\d{0,3})\s+(0|[1-9]\d{0,11}(?:\.\d+)?)(?:\s+(\d{1,3}))?$/u.exec(u.args);
           if (m === null) {
             await send({ text: "Usage: /volume <window> <minimum-multiple> <cooldown-minutes> <minimum-turnover-USDT>\\nExample: /volume 60 3 60 25000\\nWindows: 5, 30, 60, 240 or 1440 minutes. Minimum multiple: 1.5–20; cooldown: 0–1440 minutes.", buttons: [] }, userId);
             return { outcome: "volume_usage" };
           }
           const windowMinutes = Number(m[1]), minMultiple = Number(m[2]), cooldownMinutes = Number(m[3]), minTurnoverUsdt = Number(m[4]);
-          if (minMultiple < 1.5 || minMultiple > 20 || cooldownMinutes > 1440 || minTurnoverUsdt > 1_000_000_000_000) {
+          const currentTarget = prefs.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes)!;
+          const minBaselineSamples = m[5] === undefined ? currentTarget.minBaselineSamples : Number(m[5]);
+          if (minMultiple < 1.5 || minMultiple > 20 || cooldownMinutes > 1440 || minTurnoverUsdt > 1_000_000_000_000 || minBaselineSamples < 1 || minBaselineSamples > 1000) {
             await send({ text: "One or more values are outside the allowed range. Use /volume for current settings and valid ranges.", buttons: [] }, userId);
             return { outcome: "volume_invalid_values" };
           }
-          const targets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === windowMinutes ? { ...t, enabled: true, minMultiple, cooldownMinutes, minTurnoverUsdt } : t);
+          const targets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === windowMinutes ? { ...t, enabled: true, minMultiple, cooldownMinutes, minTurnoverUsdt, minBaselineSamples } : t);
           await this.store.savePreferences(user.userId, { ...prefs, alerts: { ...prefs.alerts, volumeTargets: targets } }, nowMs);
           await send(renderVolumeSettings(targets, app, prefs.alerts.maxVolumeAlertsPerHour), userId);
           return { outcome: "volume_target_saved" };
