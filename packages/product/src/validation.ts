@@ -183,15 +183,17 @@ export interface VolumeTarget {
   readonly enabled: boolean;
   readonly minMultiple: number;
   readonly minTurnoverUsdt: number;
+  readonly minBaselineSamples: number;
+  readonly scope: "all" | "watchlists";
   readonly cooldownMinutes: number;
 }
 export const VOLUME_WINDOWS = [5, 30, 60, 240, 1440] as const;
 export const DEFAULT_VOLUME_TARGETS: readonly VolumeTarget[] = [
-  { windowMinutes: 5, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 30 },
-  { windowMinutes: 30, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 120 },
-  { windowMinutes: 60, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 180 },
-  { windowMinutes: 240, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 480 },
-  { windowMinutes: 1440, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 1440 }
+  { windowMinutes: 5, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 12, scope: "all", cooldownMinutes: 30 },
+  { windowMinutes: 30, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 3, scope: "all", cooldownMinutes: 120 },
+  { windowMinutes: 60, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 3, scope: "all", cooldownMinutes: 180 },
+  { windowMinutes: 240, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 14, scope: "all", cooldownMinutes: 480 },
+  { windowMinutes: 1440, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 90, scope: "all", cooldownMinutes: 1440 }
 ];
 export interface Preferences {
   readonly alerts: {
@@ -237,7 +239,7 @@ function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
   const list = v as unknown[];
   const seen = new Set<number>();
   const targets: VolumeTarget[] = list.map((raw: unknown) => {
-    const o = exactObject(raw, ["windowMinutes", "enabled", "minMultiple", "minTurnoverUsdt", "cooldownMinutes"]);
+    const o = exactObject(raw, ["windowMinutes", "enabled", "minMultiple", "minTurnoverUsdt", "minBaselineSamples", "scope", "cooldownMinutes"]);
     const windowMinutes = int(o, "windowMinutes", 5, 1440) as VolumeTarget["windowMinutes"];
     if (!(VOLUME_WINDOWS as readonly number[]).includes(windowMinutes) || seen.has(windowMinutes)) bad("invalid_volume_window");
     seen.add(windowMinutes);
@@ -245,7 +247,9 @@ function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
     if (typeof o["minTurnoverUsdt"] !== "number" || !Number.isFinite(o["minTurnoverUsdt"]) || o["minTurnoverUsdt"] < 0 || o["minTurnoverUsdt"] > 1_000_000_000_000) bad("invalid_field:minTurnoverUsdt");
     const minMultiple = o["minMultiple"] as number;
     const minTurnoverUsdt = o["minTurnoverUsdt"] as number;
-    return { windowMinutes, enabled: bool(o, "enabled"), minMultiple, minTurnoverUsdt, cooldownMinutes: int(o, "cooldownMinutes", 0, 1440) };
+    if (o["scope"] !== "all" && o["scope"] !== "watchlists") bad("invalid_field:scope");
+    return { windowMinutes, enabled: bool(o, "enabled"), minMultiple, minTurnoverUsdt,
+      minBaselineSamples: int(o, "minBaselineSamples", 1, 1000), scope: o["scope"], cooldownMinutes: int(o, "cooldownMinutes", 0, 1440) };
   });
   return VOLUME_WINDOWS.map(w => targets.find(t => t.windowMinutes === w)!);
 }
