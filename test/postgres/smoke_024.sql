@@ -78,6 +78,8 @@ BEGIN
 
   -- Daily accepts 30 and 180 completed candles; the 90-day default requires 68 real observations.
   PERFORM vie_app.scan_update_surge_rule('surge_1d_4w','{"lookback_days":30}'::jsonb,'smoke_024');
+  SELECT min_baseline_samples INTO v_samples FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w';
+  IF v_samples<>23 THEN RAISE EXCEPTION 'daily 30-day baseline should require 23 real samples, got %',v_samples; END IF;
   PERFORM vie_app.scan_update_surge_rule('surge_1d_4w','{"lookback_days":180}'::jsonb,'smoke_024');
   SELECT min_baseline_samples INTO v_samples FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w';
   IF v_samples<>135 THEN RAISE EXCEPTION 'daily 180-day baseline should require 135 real samples, got %',v_samples; END IF;
