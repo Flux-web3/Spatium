@@ -253,8 +253,15 @@ export function renderVolumeSettings(targets: readonly VolumeTarget[], miniAppUr
 
 export function renderWatchlists(lists: readonly { readonly name: string; readonly instruments: readonly unknown[] }[], miniAppUrl: string | null): BotReply {
   const open = miniAppButton(miniAppUrl, "Edit watchlists", "/watchlists");
-  const text = lists.length === 0 ? "You have no watchlists yet. Create one in the app." : "Your watchlists\n\n" + lists.map(l => "• " + l.name + " (" + l.instruments.length + " instruments)").join("\n");
-  return { text, buttons: open.length === 0 ? [] : [open] };
+  const text = (lists.length === 0 ? "You have no watchlists yet." : "Your watchlists\n\n" + lists.map(l => "• " + l.name + " (" + l.instruments.length + " instruments)").join("\n"))
+    + "\n\nManage here in Telegram:"
+    + "\n/watchlist create <name>"
+    + "\n/watchlist add <name>|<venue>|<productType>|<symbol>"
+    + "\n/watchlist remove <name>|<venue>|<productType>|<symbol>"
+    + "\n/watchlist rename <old name>|<new name>"
+    + "\n/watchlist delete <name>"
+    + "\nVenues: binance/bybit · products: spot/linear_perpetual";
+  return { text: clampText(text), buttons: open.length === 0 ? [] : [open] };
 }
 
 /**
