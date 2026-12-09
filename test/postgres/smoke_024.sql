@@ -3,7 +3,9 @@
 BEGIN;
 DO $$
 DECLARE
-  v_market INTEGER;\n  v_market_high INTEGER;\n  v_market_critical INTEGER;
+  v_market INTEGER;
+  v_market_high INTEGER;
+  v_market_critical INTEGER;
   v_now TIMESTAMPTZ;
   v_latest_end TIMESTAMPTZ;
   v_window_end TIMESTAMPTZ;
