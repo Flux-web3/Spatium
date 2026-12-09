@@ -36,6 +36,15 @@ BEGIN
   END;
 
   BEGIN
+    UPDATE vie_app.notification_preferences
+       SET alerts=jsonb_set(alerts,'{volumeTargets}',
+         (alerts->'volumeTargets') || '[{"windowMinutes":5,"enabled":true}]'::jsonb)
+     WHERE user_id='usr_000000000000000000000023';
+    RAISE EXCEPTION 'rollback made a sub-30m user preference possible';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
     PERFORM vie_app.scan_create_surge_rule('rollback_15m_test','Rejected 15m rollback rule',15,3,3,5,120,25000,'migration_023_down_smoke');
     RAISE EXCEPTION 'rollback allowed a custom interval below 30 minutes';
   EXCEPTION WHEN check_violation THEN NULL;
