@@ -25,7 +25,7 @@ ALTER TABLE vie.scan_surge_rules
 
 -- A 14-day 4h baseline needs 14 complete days plus the active window.
 -- Retain 15 days of 5m bars so the oldest same-slot comparison is not pruned prematurely.
-DO $
+DO $migration$
 DECLARE c RECORD;
 BEGIN
   FOR c IN
@@ -38,7 +38,7 @@ BEGIN
     END IF;
   END LOOP;
 END
-$;
+$migration$;
 ALTER TABLE vie.scan_settings
   ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 16);
 UPDATE vie.scan_settings SET bar_retention_days=15,updated_at=now(),updated_by='migration_018';
