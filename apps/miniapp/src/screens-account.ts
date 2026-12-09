@@ -76,7 +76,8 @@ export const settings: ScreenDef<R> = {
     const a = obj(p["alerts"]), d = obj(p["display"]);
     const quiet = a["quietHoursUtc"] === null ? null : obj(a["quietHoursUtc"]);
     const hours = Array.from({ length: 24 }, (_, i) => i);
-    const targetWindows = [5, 30, 60, 240, 1440];
+    const availableWindows = arr(p["availableVolumeProfiles"]).map(v => num(obj(v)["windowMinutes"])).filter((v): v is number => v !== null);
+    const targetWindows = availableWindows.length > 0 ? availableWindows : arr(a["volumeTargets"]).map(v => num(obj(v)["windowMinutes"])).filter((v): v is number => v !== null);
     const target = (windowMinutes: number): R => arr(a["volumeTargets"]).map(obj).find(t => num(t["windowMinutes"]) === windowMinutes)
       ?? ({ enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: windowMinutes === 5 ? 12 : windowMinutes === 30 || windowMinutes === 60 ? 3 : windowMinutes === 240 ? 14 : 90, scope: "all", cooldownMinutes: windowMinutes === 5 ? 30 : windowMinutes === 30 ? 120 : windowMinutes === 60 ? 180 : windowMinutes === 240 ? 480 : 1440 } as R);
     const submit = (e: Event): void => {
@@ -104,13 +105,15 @@ export const settings: ScreenDef<R> = {
       h("input", { type: "checkbox", role: "switch", id, name: id, checked: on }));
     return h("form", { class: "stack form", onsubmit: submit },
       h("fieldset", { class: "card" }, h("legend", null, icon("alert", "icon sm"), "Personal volume targets"),
-        h("p", { class: "muted" }, "These rules only filter alerts sent to you. They do not change the shared scanner. Baseline periods are set by the scanner and shown on each alert."),
+        h("p", { class: "muted" }, "These rules only filter alerts sent to you. They do not change the shared scanner. You can add a personal target for any enabled scanner interval; the scanner's baseline method and lookback remain shared."),
         h("label", { class: "field", for: "v-max-hour" }, h("span", null, "Maximum volume alerts per hour (1–100)"),
           h("input", { id: "v-max-hour", name: "v-max-hour", type: "number", min: "1", max: "100", step: "1", required: true, value: String(num(a["maxVolumeAlertsPerHour"]) ?? 20) })),
         targetWindows.map(windowMinutes => {
           const t = target(windowMinutes);
-          const label = windowMinutes < 60 ? windowMinutes + " minutes" : windowMinutes === 60 ? "1 hour" : windowMinutes === 240 ? "4 hours" : "1 day";
+          const profile = arr(p["availableVolumeProfiles"]).map(obj).find(v => num(v["windowMinutes"]) === windowMinutes);
+          const label = windowMinutes < 60 ? windowMinutes + " minutes" : windowMinutes === 60 ? "1 hour" : windowMinutes === 240 ? "4 hours" : windowMinutes === 1440 ? "1 day" : windowMinutes % 60 === 0 ? (windowMinutes / 60) + " hours" : windowMinutes + " minutes";
           return h("div", { class: "card stack volume-target" },
+            h("p", { class: "muted" }, str(profile?.["label"]) || "Scanner interval " + label + " · " + str(profile?.["baselineMode"])),
             toggle("v-on-" + windowMinutes, label + " window", t["enabled"] !== false, "Alert only when this scanner window meets your threshold."),
             h("div", { class: "filters" },
               h("label", { class: "field", for: "v-multiple-" + windowMinutes }, h("span", null, "Minimum surge (×)"),
