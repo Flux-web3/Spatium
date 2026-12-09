@@ -129,8 +129,9 @@ BEGIN
   IF v_audience IS DISTINCT FROM 'public' THEN RAISE EXCEPTION 'volume-surge audience is not public: %',v_audience; END IF;
 
   SELECT pg_get_functiondef('vie.scan_signal_alerts(timestamptz)'::regprocedure) INTO v_signal_alert_function;
-  IF position('aud.audience IN (''owner'', ''public'')' IN v_signal_alert_function)=0 THEN
-    RAISE EXCEPTION 'S05 lifecycle fan-out does not include public audiences';
+  IF position('aud.audience = ''owner''' IN v_signal_alert_function)=0
+     OR position('aud.audience IN' IN v_signal_alert_function)>0 THEN
+    RAISE EXCEPTION 'public S05 lifecycle events must use publication fan-out and must not be queued twice';
   END IF;
 
   -- Public display can be revoked without revoking collection; collection is then independently revocable.
