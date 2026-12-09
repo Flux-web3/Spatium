@@ -530,15 +530,12 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
   // Market scanner
   // ---------------------------------------------------------------------------
   const SCAN_FIELDS = [
-    { key: "alert_multiple", label: "Alert at (× usual hourly volume)", pattern: /^\d{1,3}(\.\d{1,2})?$/u },
-    { key: "high_multiple", label: "High severity at (×)", pattern: /^\d{1,3}(\.\d{1,2})?$/u },
-    { key: "cooldown_minutes", label: "Cooldown per coin (minutes)", pattern: /^\d{1,4}$/u },
-    { key: "min_quote_volume_24h", label: "Minimum 24 h volume to be scanned (USDT)", pattern: /^\d{1,13}$/u },
-    { key: "min_baseline_turnover", label: "Minimum usual hourly volume (USDT)", pattern: /^\d{1,12}$/u },
-    { key: "universe_size", label: "Coins per venue and product (top N by volume)", pattern: /^\d{1,2}$/u },
-    { key: "max_age_minutes", label: "Data older than this is never evaluated (minutes)", pattern: /^\d{1,2}$/u }
+    { key: "min_quote_volume_24h", label: "Minimum 24 h volume for market selection (USDT)", pattern: /^\d{1,13}$/u },
+    { key: "universe_size", label: "Markets per venue and product (top N)", pattern: /^\d{1,2}$/u },
+    { key: "max_age_minutes", label: "Maximum 5m data age (minutes)", pattern: /^\d{1,2}$/u }
   ] as const;
   const VENUE_RE = /^\/admin\/scanner\/venues\/(binance|bybit)\/(spot|linear_perpetual)$/u;
+  const SURGE_RULE_RE = /^\/admin\/scanner\/rules\/(surge_5m_6h|surge_30m_3d|surge_1h_7d|surge_1d_4w)$/u;
   const str = (v: unknown): string => v === null || v === undefined ? "—" : v instanceof Date ? fmtDate(v.getTime()) : String(v);
   const usdt = (v: unknown): string => v === null || v === undefined ? "—" : Math.round(Number(v)).toLocaleString("en-US") + " USDT";
   const audienceChip = (a: unknown, ownerRiskAccepted: boolean): Safe => a === "public" ? html`<span class="chip ${ownerRiskAccepted ? "warn" : "ok"}">${ownerRiskAccepted ? "every user · owner-risk accepted" : "every user · provider-approved"}</span>` : a === "owner" ? html`<span class="chip warn">owner only</span>` : html`<span class="chip bad">nobody (no display rights)</span>`;
@@ -577,9 +574,8 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
           <td>${canChange ? html`<form class="inline" method="post" action="/admin/scanner/venues/${str(v["venue"])}/${str(v["product_type"])}">${csrfField(csrf)}<input type="hidden" name="enabled" value="${v["enabled"] === true ? "off" : "on"}"><input name="reason" required minlength="3" maxlength="200" placeholder="Reason" aria-label="Reason" autocomplete="off"><button class="btn sm ${v["enabled"] === true ? "danger" : "primary"}" type="submit">${v["enabled"] === true ? "Switch off" : "Switch on"}</button></form>` : ""}</td></tr>`)}
       </tbody></table><p class="fine">The ticker endpoint is used only for internal market-universe ranking. Public alerts contain derived event and signal information only. Owner-risk acceptance is shown separately from provider approval; public delivery does not mean the provider has approved raw-data redistribution or commercial use.</p></section>
       <div class="grid">
-        <section class="card"><h2>Volume-surge rule</h2>${kv([["Window", str(s["window_minutes"]) + " minutes, against the same UTC hour over the previous " + str(s["baseline_days"]) + " days"],
-          ["Alert / high", str(s["alert_multiple"]) + "× / " + str(s["high_multiple"]) + "×"], ["Cooldown", str(s["cooldown_minutes"]) + " minutes per coin"],
-          ["Scanned", "top " + str(s["universe_size"]) + " USDT markets per venue and product, at least " + usdt(s["min_quote_volume_24h"]) + " in 24 h"],
+        <section class="card"><h2>Scanner and market universe</h2>${kv([["Markets", "top " + str(s["universe_size"]) + " USDT markets per venue/product"],
+          ["Liquidity floor", usdt(s["min_quote_volume_24h"]) + " 24h quote turnover"], ["Maximum data age", str(s["max_age_minutes"]) + " minutes"],
           ["Last changed", str(s["updated_at"]) + " by " + str(s["updated_by"])]])}
           ${canChange ? html`<form class="stack" method="post" action="/admin/scanner/settings">${csrfField(csrf)}
             <label for="sc-enabled">Scanner</label><select id="sc-enabled" name="enabled"><option value="on"${raw(s["enabled"] === true ? " selected" : "")}>on</option><option value="off"${raw(s["enabled"] === true ? "" : " selected")}>off</option></select>
@@ -596,8 +592,38 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
             <label for="fw-confirm">Type START to confirm</label><input id="fw-confirm" name="confirm" required pattern="START" autocomplete="off">
             ${reasonField("fw-reason")}<button class="btn primary" type="submit">Start forward-shadow tracking</button></form>` : ""}</section>
       </div>
-      <section class="card"><h2>Latest surges</h2>${st.surges.length === 0 ? html`<p class="muted">None yet.</p>` : html`<table><thead><tr><th>Detected</th><th>Market</th><th>Hour volume</th><th>Usual</th><th>Multiple</th><th>Price</th></tr></thead><tbody>
-        ${st.surges.map(x => html`<tr><td>${str(x["detected_at"])}</td><td>${str(x["symbol"])} <span class="fine">${str(x["venue"])} ${str(x["product_type"])}</span></td><td>${usdt(x["window_turnover"])}</td><td>${usdt(x["baseline_turnover"])}</td>
+      <section class="card"><h2>Concurrent volume-surge profiles</h2>
+        <p class="fine">Each profile runs independently. The baseline is compared with like-for-like turnover windows; missing or stale data cannot trigger an alert.</p>
+        <div class="grid">
+          ${st.rules.map(r => {
+            const id = String(r["rule_id"]);
+            const mode = String(r["baseline_mode"]);
+            const minutes = Number(r["window_minutes"]);
+            const windowLabel = minutes === 1440 ? "1 day" : minutes === 60 ? "1 hour" : minutes + " minutes";
+            const baselineLabel = mode === "rolling_5m" ? "Rolling 5m bars over " + (Number(r["baseline_lookback_minutes"]) / 60) + " hours"
+              : mode === "same_slot_daily" ? "Same UTC interval over " + str(r["baseline_lookback_days"]) + " days"
+              : "Average of previous " + str(r["baseline_lookback_days"]) + " completed daily candles";
+            const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
+            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–28)" : "Baseline lookback (days; 3–7)";
+            const lookbackValue = mode === "rolling_5m" ? r["baseline_lookback_minutes"] : r["baseline_lookback_days"];
+            return html`<section class="card"><h3>${str(r["label"])}</h3>
+              ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Alert / high", str(r["alert_multiple"]) + "× / " + str(r["high_multiple"]) + "×"],
+                ["Cooldown", str(r["cooldown_minutes"]) + " minutes"], ["Minimum baseline", usdt(r["min_baseline_turnover"])], ["Status", r["enabled"] === true ? "on" : "off"]])}
+              ${canChange ? html`<form class="stack" method="post" action="/admin/scanner/rules/${id}">${csrfField(csrf)}
+                <label for="${id}-enabled">Profile</label><select id="${id}-enabled" name="enabled"><option value="on"${raw(r["enabled"] === true ? " selected" : "")}>on</option><option value="off"${raw(r["enabled"] === true ? "" : " selected")}>off</option></select>
+                <label for="${id}-lookback">${lookbackLabel}</label><input id="${id}-lookback" name="${lookbackKey}" value="${str(lookbackValue)}" inputmode="numeric" autocomplete="off">
+                <label for="${id}-alert">Alert multiple</label><input id="${id}-alert" name="alert_multiple" value="${str(r["alert_multiple"])}" inputmode="decimal" autocomplete="off">
+                <label for="${id}-high">High severity multiple</label><input id="${id}-high" name="high_multiple" value="${str(r["high_multiple"])}" inputmode="decimal" autocomplete="off">
+                <label for="${id}-cooldown">Cooldown (minutes)</label><input id="${id}-cooldown" name="cooldown_minutes" value="${str(r["cooldown_minutes"])}" inputmode="numeric" autocomplete="off">
+                <label for="${id}-floor">Minimum baseline turnover (USDT)</label><input id="${id}-floor" name="min_baseline_turnover" value="${str(r["min_baseline_turnover"])}" inputmode="numeric" autocomplete="off">
+                ${reasonField(id + "-reason")}<button class="btn primary" type="submit">Save profile</button></form>` : ""}</section>`;
+          })}
+        </div>
+      </section>
+      <section class="card"><h2>Latest surges</h2>${st.surges.length === 0 ? html`<p class="muted">None yet.</p>` : html`<table><thead><tr><th>Detected</th><th>Market</th><th>Rule / interval</th><th>Turnover</th><th>Baseline</th><th>Multiple</th><th>Price</th></tr></thead><tbody>
+        ${st.surges.map(x => html`<tr><td>${str(x["detected_at"])}</td><td>${str(x["symbol"])} <span class="fine">${str(x["venue"])} ${str(x["product_type"])}</span></td>
+          <td>${str(x["rule_id"])} · ${Number(x["window_minutes"]) === 1440 ? "1d" : Number(x["window_minutes"]) + "m"}</td>
+          <td>${usdt(x["window_turnover"])}</td><td>${usdt(x["baseline_turnover"])}</td>
           <td><span class="chip ${x["severity"] === "high" ? "bad" : "warn"}">${Number(x["multiple"]).toFixed(1)}×</span></td><td>${Number(x["price_change_pct"]).toFixed(2)}%</td></tr>`)}</tbody></table>`}</section>
       <section class="card"><h2>Problems and changes</h2>${st.log.length === 0 ? html`<p class="muted">Nothing recorded.</p>` : html`<table><thead><tr><th>When</th><th>Where</th><th>Event</th></tr></thead><tbody>
         ${st.log.map(l => html`<tr><td>${str(l["at"])}</td><td>${l["venue"] === null ? "scanner" : str(l["venue"]) + " " + str(l["product_type"])}</td><td><span class="chip ${l["level"] === "error" ? "bad" : l["level"] === "warn" ? "warn" : ""}">${str(l["level"])}</span> ${str(l["event"])}<div class="fine mono">${JSON.stringify(l["detail"]).slice(0, 200)}</div></td></tr>`)}</tbody></table>`}</section>`);
