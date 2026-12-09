@@ -8,7 +8,7 @@ import {
   CONSENT_VERSION, DEFAULT_PREFERENCES, FixedWindowLimiter, GLOBAL_MAX_PER_SECOND, MAX_DELIVERY_ATTEMPTS, NOT_ADVICE, QUERY_ALLOWLISTS, RequestValidationError,
   SHADOW_DISCLOSURE, SendPacer, decodeCursor, dedupeKey, eligible, encodeCursor, lifecycleTimeline, loadProductContract, matchEndpoint, notBefore,
   parseCallbackData, parseInvoiceRequest, parsePreferences, parseStrictJson, parseUpdate, parseWatchlistUpsert, renderMyId, renderNotification, renderPlan,
-  renderSignals, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
+  renderSignals, renderVolumeSettings, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
 } from "../../packages/product/dist/index.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -186,6 +186,13 @@ test("[P-NOT-02b] market alerts: owner-only stays with the owner; public alerts 
   assert.throws(() => parsePreferences({ ...legacy, alerts: { ...legacy.alerts, volumeSurges: "yes" } }));
 });
 
+test("[P-BOT-02c] volume settings renderer exposes the supported windows and hourly cap", () => {
+  const r = renderVolumeSettings(DEFAULT_PREFERENCES.alerts.volumeTargets, "https://app.example.invalid/", DEFAULT_PREFERENCES.alerts.maxVolumeAlertsPerHour);
+  assert.match(r.text, /Hourly cap: 20 alerts/u);
+  for (const window of ["5m", "30m", "1h", "4h", "1d"]) assert.ok(r.text.includes(window), window);
+  assert.ok(r.buttons.flat().some(b => b.callbackData === "vwin:60:off"));
+});
+
 test("[P-NOT-02d] personal volume targets independently filter windows, surge multiples and turnover", () => {
   const surge = { event: "market.volume_surge", alertId: "17", alert: SURGE };
   assert.deepEqual(eligible(surge, recipient()), { ok: true });
@@ -300,6 +307,9 @@ test("[P-VAL-02] request schemas reject unknown fields and invalid values", () =
   rejects(() => parseInvoiceRequest({ planId: "lifetime" }));
   rejects(() => parseInvoiceRequest({ planId: "monthly", offer: "half_off" }));
   assert.deepEqual(parsePreferences(DEFAULT_PREFERENCES), DEFAULT_PREFERENCES);
+  assert.equal(DEFAULT_PREFERENCES.alerts.maxVolumeAlertsPerHour, 20);
+  assert.equal(parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, maxVolumeAlertsPerHour: 7 } }).alerts.maxVolumeAlertsPerHour, 7);
+  rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, maxVolumeAlertsPerHour: 101 } }));
   const customized = parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
     volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 3.5, cooldownMinutes: 15, minTurnoverUsdt: 25000 } : t) } });
   assert.deepEqual(customized.alerts.volumeTargets.find(t => t.windowMinutes === 60), { windowMinutes: 60, enabled: true, minMultiple: 3.5, minTurnoverUsdt: 25000, cooldownMinutes: 15 });
