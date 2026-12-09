@@ -43,7 +43,7 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w'
       AND window_minutes=1440 AND baseline_lookback_days=180 AND min_baseline_samples=135) THEN
-    RAISE EXCEPTION 'daily profile must default to 180 completed daily candles with a 75% minimum sample threshold';
+    RAISE EXCEPTION 'daily profile must default to 180 completed daily candles with a 75%% minimum sample threshold';
   END IF;
 
   -- 30m and 1h accept both edges of the 7–14 day range and reject values outside it.
