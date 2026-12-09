@@ -2,10 +2,14 @@
 \set ON_ERROR_STOP on
 BEGIN;
 DO $$
-DECLARE n INTEGER;
+DECLARE n INTEGER; v_market INTEGER; v_now TIMESTAMPTZ; v_latest_end TIMESTAMPTZ; v_window_end TIMESTAMPTZ; v_window_start TIMESTAMPTZ; v_event UUID;
 BEGIN
   SELECT count(*) INTO n FROM vie.scan_surge_rules WHERE enabled;
   IF n<>5 THEN RAISE EXCEPTION 'expected five enabled surge profiles, found %',n; END IF;
+
+  IF (SELECT bar_retention_days FROM vie.scan_settings)<>15 THEN
+    RAISE EXCEPTION '5m working-set retention must be 15 days for the 14-day 4h baseline';
+  END IF;
 
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_5m_6h'
       AND window_minutes=5 AND baseline_mode='rolling_5m'
@@ -62,6 +66,57 @@ BEGIN
     RAISE EXCEPTION '4h profile accepted an unsupported 120-minute window';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+
+  -- Exercise the real 4h detector with 14 same-slot historical windows and one elevated current window.
+  PERFORM vie.scan_apply_tickers(
+    'binance','spot',
+    '[{"symbol":"BTCUSDT","quoteVolume":"100000000","lastPrice":"65000"}]'::jsonb,
+    clock_timestamp()
+  );
+  SELECT market_id INTO v_market FROM vie.scan_markets
+   WHERE venue='binance' AND product_type='spot' AND symbol='BTCUSDT';
+  IF v_market IS NULL THEN RAISE EXCEPTION '4h detector fixture market was not created'; END IF;
+
+  v_now:=clock_timestamp();
+  v_latest_end:=to_timestamp(floor(extract(epoch FROM v_now)/300)*300);
+  v_window_end:=to_timestamp(floor(extract(epoch FROM v_latest_end)/14400)*14400);
+  v_window_start:=v_window_end-interval '4 hours';
+
+  INSERT INTO vie.scan_bars
+    (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
+  SELECT v_market,
+         v_window_start-make_interval(days=>d)+make_interval(mins=>i*5),
+         65000,65200,64900,65100,1000/65000.0,1000,100,v_now
+    FROM generate_series(1,14) AS days(d)
+    CROSS JOIN generate_series(0,47) AS bars(i);
+
+  INSERT INTO vie.scan_bars
+    (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
+  SELECT v_market,v_window_start+make_interval(mins=>i*5),
+         65000,65200,64900,65100,4000/65000.0,4000,100,v_now
+    FROM generate_series(0,47) AS bars(i);
+
+  -- Keep the latest source bar fresh; this is not part of the 4h completed comparison window.
+  IF v_latest_end>v_window_end THEN
+    INSERT INTO vie.scan_bars
+      (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
+    SELECT v_market, v_window_end+make_interval(mins=>i*5),
+           65000,65200,64900,65100,1000/65000.0,1000,100,v_now
+      FROM generate_series(0,((extract(epoch FROM (v_latest_end-v_window_end))/300)::integer)-1) AS bars(i)
+    ON CONFLICT (market_id,open_time) DO NOTHING;
+  END IF;
+
+  v_event:=vie.scan_detect(v_market,v_now);
+  IF NOT EXISTS (SELECT 1 FROM vie.volume_surge_events
+                  WHERE market_id=v_market AND rule_id='surge_4h_2w'
+                    AND window_end=v_window_end AND multiple>=3) THEN
+    RAISE EXCEPTION '4h detector did not create the expected 3x event (returned %)',v_event;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie_app.market_alerts a
+                  JOIN vie.volume_surge_events e ON a.source_ref='surge:'||e.event_id
+                 WHERE e.market_id=v_market AND e.rule_id='surge_4h_2w' AND a.audience='public') THEN
+    RAISE EXCEPTION '4h event was not queued for the public audience';
+  END IF;
 END
 $$;
 ROLLBACK;
