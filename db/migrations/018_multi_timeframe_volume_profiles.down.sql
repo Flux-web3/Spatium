@@ -29,6 +29,10 @@ ON CONFLICT (market_id,rule_id) DO UPDATE
 DELETE FROM vie.scan_surge_rule_state WHERE rule_id='surge_1h_1_3d';
 DELETE FROM vie.scan_surge_rules WHERE rule_id='surge_1h_1_3d';
 
+UPDATE vie.scan_surge_rules SET baseline_lookback_days=28,min_baseline_samples=21,
+       label='1d vs previous 4w',updated_at=now(),updated_by='migration_018_rollback'
+ WHERE rule_id='surge_1d_4w';
+
 ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_window_minutes_check CHECK (window_minutes IN (5,30,60,1440));
 ALTER TABLE vie.scan_surge_rules
@@ -61,8 +65,4 @@ UPDATE vie.scan_surge_rules SET label='5m vs rolling 6h',updated_at=now(),update
 UPDATE vie.scan_surge_rules SET baseline_lookback_days=3,min_baseline_samples=3,
        label='30m vs same UTC slot over 3d',updated_at=now(),updated_by='migration_018_rollback'
  WHERE rule_id='surge_30m_3d';
-UPDATE vie.scan_surge_rules SET baseline_lookback_days=28,min_baseline_samples=21,
-       label='1d vs previous 4w',updated_at=now(),updated_by='migration_018_rollback'
- WHERE rule_id='surge_1d_4w';
-
 DELETE FROM vie.schema_migrations WHERE version='018_multi_timeframe_volume_profiles';
