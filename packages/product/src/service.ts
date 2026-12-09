@@ -775,6 +775,17 @@ export class ProductService {
     const r = await this.recipientFacts(userId, def.feature, flags);
     if (r === null) return false;
     if (!eligible(e, r.facts).ok) return false;
+    if (e.event === "market.volume_surge") {
+      const windowMinutes = Number(e.alert.payload["windowMinutes"]);
+      const target = r.facts.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
+      if (target === undefined || !target.enabled) return false;
+      const claim = (client: Queryable): Promise<boolean> => this.store.claimUserVolumeCooldown({
+        userId, venue: e.alert.venue, productType: e.alert.productType, symbol: e.alert.symbol,
+        windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs: this.now()
+      }, client);
+      const allowed = q === undefined ? await this.store.tx(claim) : await claim(q);
+      if (!allowed) return false;
+    }
     const reply = renderNotification(def, e, this.config.miniAppUrl);
     return this.store.enqueue({ dedupeKey: dedupeKey(def, e, userId), userId, chatId: r.facts.chatId!, event: e.event, feature: def.feature, priority: def.priority,
       body: { reply, event: e.event, signalPublicId: "signal" in e ? e.signal["publicId"] : null,
@@ -883,7 +894,8 @@ export class ProductService {
     const prunedUpdates = await this.store.pruneUpdates(nowMs - RETENTION_DAYS.telegramUpdates * 86_400_000);
     const prunedSessions = await this.store.pruneSessions(nowMs - RETENTION_DAYS.sessions * 86_400_000);
     const prunedMessages = await this.store.pruneMessages(nowMs - RETENTION_DAYS.botMessages * 86_400_000);
-    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates, prunedSessions, prunedMessages };
+    const prunedVolumeCooldowns = await this.store.pruneUserVolumeCooldowns(nowMs - 90 * 86_400_000);
+    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates, prunedSessions, prunedMessages, prunedVolumeCooldowns };
   }
 
   // -------------------------------------------------------------------------
