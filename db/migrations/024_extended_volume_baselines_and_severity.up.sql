@@ -30,7 +30,7 @@ ALTER TABLE vie.scan_surge_rules
       AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
   );
 -- Preserve each profile's rule ID and per-market cursor while moving its default baseline.
-UPDATE vie.scan_surge_rules SET baseline_lookback_days=14,min_baseline_samples=14,
+UPDATE vie.scan_surge_rules SET baseline_lookback_days=7,min_baseline_samples=7,
        label='30m vs same UTC slot over 7–14d',updated_at=now(),updated_by='migration_024'
  WHERE rule_id='surge_30m_3d';
 UPDATE vie.scan_surge_rules SET baseline_lookback_days=14,min_baseline_samples=14,
@@ -39,7 +39,7 @@ UPDATE vie.scan_surge_rules SET baseline_lookback_days=14,min_baseline_samples=1
 UPDATE vie.scan_surge_rules SET baseline_lookback_days=30,min_baseline_samples=30,
        label='4h vs same UTC 4h slot over 14–30d',updated_at=now(),updated_by='migration_024'
  WHERE rule_id='surge_4h_2w';
-UPDATE vie.scan_surge_rules SET baseline_lookback_days=180,min_baseline_samples=135,
+UPDATE vie.scan_surge_rules SET baseline_lookback_days=90,min_baseline_samples=68,
        label='1d vs previous 1–6 months',updated_at=now(),updated_by='migration_024'
  WHERE rule_id='surge_1d_4w';
 
