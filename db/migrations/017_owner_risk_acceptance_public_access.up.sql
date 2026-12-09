@@ -140,6 +140,9 @@ AS $$
   );
 $$;
 REVOKE ALL ON FUNCTION vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ) FROM PUBLIC;
+-- The isolated forward-shadow engine must evaluate publication eligibility, but receives no table access
+-- to the owner application schema. It can only execute this narrow boolean gate.
+GRANT EXECUTE ON FUNCTION vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ) TO vie_engine;
 
 -- Keep all scope, territory, effective-date and expiry checks. A matching explicit owner decision
 -- substitutes only for the unresolved provider-permission/review evidence; it never alters those facts.
