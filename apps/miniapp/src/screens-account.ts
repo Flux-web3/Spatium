@@ -22,7 +22,7 @@ export const watchlists: ScreenDef<WatchData> = {
     return { lists: must(lists), instruments: inst.ok ? arr(inst.data["instruments"]) : [] };
   },
   isEmpty: d => arr(d.lists["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, emptyNote("No watchlists yet", "Create a watchlist to follow instruments. In Settings you can limit alerts to your watchlists."), editor(d, ctx, null)),
+  empty: (d, ctx) => h("div", { class: "stack" }, emptyNote("No watchlists yet", "Create a watchlist to follow instruments. You can limit volume alerts to your selected watchlists in your profile settings."), editor(d, ctx, null)),
   view: (d, ctx) => {
     const items = arr(d.lists["items"]);
     const editing = ctx.local["edit"] ?? null;
@@ -54,7 +54,7 @@ function editor(d: WatchData, ctx: Ctx, current: R | null): VNode {
   return h("form", { class: "card form", onsubmit: submit, "aria-label": current === null ? "New watchlist" : "Edit watchlist" },
     h("h2", null, current === null ? "New watchlist" : "Edit " + str(current["name"])),
     h("label", { class: "field", for: "wl-name" }, h("span", null, "Name"), h("input", { id: "wl-name", name: "wl-name", required: true, maxlength: "40", pattern: "[\\p{L}\\p{N} _.\\-]+", value: str(current?.["name"]) })),
-    d.instruments.length === 0 ? h("p", { class: "muted" }, "No instruments are published yet.")
+    d.instruments.length === 0 ? h("p", { class: "muted" }, "The scanner catalogue is currently unavailable. Try again when market coverage is restored.")
       : h("fieldset", { class: "checks" }, h("legend", null, "Instruments"), d.instruments.map(i => h("label", { class: "check" },
         h("input", { type: "checkbox", name: "i:" + instKey(i), checked: selected.has(instKey(i)) }), " " + instLabel(i)))),
     h("div", { class: "pager" },
@@ -140,6 +140,7 @@ export const profileAccess: ScreenDef<AccountData> = {
           kv("Pro until", a["proUntil"] === null ? (pro ? "No end date" : "—") : dateTime(a["proUntil"], ctx.local["tz"] ?? "UTC")),
           canBuy ? kv("Trial", trialText(obj(a["trial"]))) : null,
           kv("Roles", (d.me?.roles ?? []).join(", ") || "user"))),
+      h("div", { class: "card stack" }, h("h2", null, "Your preferences"), h("p", { class: "muted" }, "Manage volume-surge alerts, signal notifications, quiet hours and display settings."), h("a", { class: "btn block-btn", href: href("/settings") }, icon("settings", "icon sm"), " Settings"), h("a", { class: "btn block-btn", href: href("/watchlists") }, icon("watchlists", "icon sm"), " Manage watchlists")),
       a["couponsEnabled"] === true ? redeemForm(ctx) : null,
       canBuy ? commerce(d, ctx) : null,
       arr(a["grants"]).length === 0 ? null : h("div", { class: "card" }, h("h2", null, "Access history"),
