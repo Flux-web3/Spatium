@@ -189,7 +189,9 @@ test("[P-NOT-02b] market alerts: owner-only stays with the owner; public alerts 
 test("[P-BOT-02c] volume settings renderer exposes the supported windows and hourly cap", () => {
   const r = renderVolumeSettings(DEFAULT_PREFERENCES.alerts.volumeTargets, "https://app.example.invalid/", DEFAULT_PREFERENCES.alerts.maxVolumeAlertsPerHour);
   assert.match(r.text, /Hourly cap: 20 alerts/u);
-  for (const window of ["5m", "30m", "1h", "4h", "1d"]) assert.ok(r.text.includes(window), window);
+  for (const window of ["30m", "1h", "4h", "1d"]) assert.ok(r.text.includes(window), window);
+  assert.doesNotMatch(r.text, /(^|\\n)5m:/u);
+  assert.deepEqual(DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes), [30,60,240,1440]);
   assert.ok(r.buttons.flat().some(b => b.callbackData === "vwin:60:off"));
 });
 
