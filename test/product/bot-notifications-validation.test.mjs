@@ -193,7 +193,7 @@ test("[P-BOT-02d] preferences reject legacy 5-minute user-facing targets", () =>
       { windowMinutes: 5, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 12, scope: "all", cooldownMinutes: 30 },
       ...DEFAULT_PREFERENCES.alerts.volumeTargets.filter(t => t.windowMinutes !== 30)
     ] } };
-  assert.throws(() => parsePreferences(invalid), /invalid_field:windowMinutes/u);
+  assert.throws(() => parsePreferences(invalid), /invalid_volume_window/u);
 });
 
 test("[P-BOT-02c] volume settings renderer exposes the supported windows and hourly cap", () => {
