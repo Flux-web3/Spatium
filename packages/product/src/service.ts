@@ -947,7 +947,9 @@ export class ProductService {
         return { outcome: "volume_settings_opened" };
       }
       if (u.data.action === "volume_window") {
-        const nextTargets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === u.data.windowMinutes ? { ...t, enabled: u.data.on } : t);
+        const selectedWindow = u.data.windowMinutes;
+        const enabled = u.data.on;
+        const nextTargets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === selectedWindow ? { ...t, enabled } : t);
         const nextPrefs: Preferences = { ...prefs, alerts: { ...prefs.alerts, volumeTargets: nextTargets } };
         await this.store.savePreferences(user.userId, nextPrefs, nowMs);
         await this.answers?.answerCallbackQuery(u.callbackId, "Volume target saved.");
