@@ -422,6 +422,17 @@ export class AdminStore {
     });
   }
 
+  public async createScanSurgeRule(input: { ruleId: string; label: string; windowMinutes: number; baselineDays: number; alertMultiple: number; highMultiple: number; cooldownMinutes: number; minBaselineTurnover: number }, reason: string, actorUserId: string, requestId: string, nowMs: number): Promise<void> {
+    await this.product.tx(async q => {
+      await q.query("SELECT vie_app.scan_create_surge_rule($1,$2,$3,$4,$5,$6,$7,$8,$9)", [
+        input.ruleId, input.label, input.windowMinutes, input.baselineDays, input.alertMultiple,
+        input.highMultiple, input.cooldownMinutes, input.minBaselineTurnover, "admin:" + actorUserId
+      ]);
+      await this.audit({ actorKind: "admin", actorId: actorUserId, action: "scanner.surge_rule.create", entity: "scan_surge_rule", entityId: input.ruleId,
+        requestId, detail: { ...input, reason } }, q, nowMs);
+    });
+  }
+
   public async updateScanSurgeRule(ruleId: string, changes: Readonly<Record<string, number | boolean>>, reason: string, actorUserId: string, requestId: string, nowMs: number): Promise<void> {
     await this.product.tx(async q => {
       await q.query("SELECT vie_app.scan_update_surge_rule($1,$2::jsonb,$3)", [ruleId, JSON.stringify(changes), "admin:" + actorUserId]);
