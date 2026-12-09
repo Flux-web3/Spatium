@@ -132,7 +132,13 @@ $$;
 
 REVOKE ALL ON FUNCTION vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ) FROM PUBLIC;
 
-GRANT EXECUTE ON FUNCTION vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ) TO vie_engine;
+DO $
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_engine') THEN
+    GRANT EXECUTE ON FUNCTION vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ) TO vie_engine;
+  END IF;
+END
+$;
 
 CREATE OR REPLACE FUNCTION vie.entitlement_refusal(
   p_entitlement_id UUID, p_venue TEXT, p_product TEXT, p_dataset TEXT,
