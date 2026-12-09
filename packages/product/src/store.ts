@@ -3,8 +3,9 @@ import type { Database, Queryable } from "@vie-mavi/persistence";
 import type { Grant, Role, SubscriptionFacts, SessionTimes } from "./access.js";
 import type { CommercialHistory, Entitlement, OfferRouteId, TrialState } from "./commercial.js";
 import type { OrderState, PaymentOrder } from "./payments.js";
-import { DEFAULT_PREFERENCES, type Preferences, type WatchlistUpsert } from "./validation.js";
+import { DEFAULT_PREFERENCES, withPreferenceDefaults, type Preferences, type WatchlistUpsert } from "./validation.js";
 import type { TelegramUser } from "./init-data.js";
+import type { MarketAlert } from "./notifications.js";
 
 /**
  * PostgreSQL persistence for schema vie_app (migration 013). Every query is
@@ -336,7 +337,7 @@ export class PostgresProductStore {
   // -------------------------------------------------------------------------
   public async preferences(userId: string): Promise<Preferences> {
     const r = (await this.db.query<{ alerts: Preferences["alerts"]; display: Preferences["display"] }>("SELECT alerts, display FROM vie_app.notification_preferences WHERE user_id = $1", [userId])).rows[0];
-    return r === undefined ? DEFAULT_PREFERENCES : { alerts: r.alerts, display: r.display };
+    return r === undefined ? DEFAULT_PREFERENCES : withPreferenceDefaults({ alerts: r.alerts, display: r.display });
   }
 
   public async savePreferences(userId: string, p: Preferences, nowMs: number, actor: AuditEntry["actorKind"] = "user"): Promise<void> {
@@ -563,6 +564,27 @@ export class PostgresProductStore {
 
   public async alertedReports(): Promise<ReadonlySet<string>> {
     return new Set((await this.db.query<{ snapshot_public_id: string }>("SELECT snapshot_public_id FROM vie_app.report_alert_state")).rows.map(r => r.snapshot_public_id));
+  }
+
+  // -------------------------------------------------------------------------
+  // Market alerts queued by the database scanner (migration 016)
+  // -------------------------------------------------------------------------
+  /** Alerts not yet fanned out, oldest first, locked so two runtimes never fan out the same alert. */
+  public async claimMarketAlerts(limit: number, q: Queryable): Promise<readonly { readonly alertId: string; readonly kind: string; readonly createdAtMs: number; readonly alert: MarketAlert }[]> {
+    return (await q.query<{ alert_id: string; kind: string; venue: string; product_type: string; symbol: string; audience: "owner" | "public"; severity: string; payload: Record<string, unknown>; created_at: Date }>(
+      `SELECT alert_id::text, kind, venue, product_type, symbol, audience, severity, payload, created_at FROM vie_app.market_alerts
+        WHERE fanned_out_at IS NULL ORDER BY alert_id LIMIT $1 FOR UPDATE SKIP LOCKED`, [limit])).rows
+      .map(r => ({ alertId: r.alert_id, kind: r.kind, createdAtMs: new Date(r.created_at).getTime(),
+        alert: { venue: r.venue, productType: r.product_type, symbol: r.symbol, audience: r.audience, severity: r.severity, payload: r.payload } }));
+  }
+
+  public async markMarketAlertFannedOut(alertId: string, recipients: number, nowMs: number, q: Queryable): Promise<void> {
+    await q.query("UPDATE vie_app.market_alerts SET fanned_out_at = $2, recipients = $3 WHERE alert_id = $1::bigint AND fanned_out_at IS NULL", [alertId, d(nowMs), recipients]);
+  }
+
+  /** Users holding the owner role. */
+  public async ownerUserIds(q: Queryable = this.db): Promise<readonly string[]> {
+    return (await q.query<{ user_id: string }>("SELECT user_id FROM vie_app.user_roles WHERE role = 'owner' ORDER BY user_id")).rows.map(r => r.user_id);
   }
 
   /** Users who could receive alerts at all: a chat, consent, not blocked, active. Entitlement and preferences are evaluated by the caller. */

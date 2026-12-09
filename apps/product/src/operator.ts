@@ -220,7 +220,7 @@ export async function runOperator(argv: readonly string[], deps: OperatorDeps): 
       case "delivery": out(await service.store.deliveryStatus(now())); return 0;
       case "queue": out({ ...(await service.store.dueWork()), delivery: await service.store.deliveryStatus(now()) }); return 0;
       case "sweep": out(await service.sweep()); return 0;
-      case "fanout": out(await service.fanOut()); return 0;
+      case "fanout": out({ ...(await service.fanOut()), market: await service.fanOutMarketAlerts() }); return 0;
       case "telegram": return await telegram();
       default:
         deps.err("commands: flags | flag | user | erase-user | bootstrap-owner | link-github | role | refund | delivery | queue | sweep | fanout | telegram status|preflight|webhook-set|webhook-remove\n");

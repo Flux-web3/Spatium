@@ -35,6 +35,7 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
   let updates: ReturnType<typeof loop> | null = null;
   let delivery: ReturnType<typeof loop> | null = null;
   let fanOut: ReturnType<typeof loop> | null = null;
+  let marketAlerts: ReturnType<typeof loop> | null = null;
   let sweep: ReturnType<typeof loop> | null = null;
   let singleton: Singleton | null = null;
   const adminCfg = config.admin ?? null;
@@ -57,6 +58,12 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
     updates = config.loops.updates ? loop("updates", 500, () => processUpdates(service, log), log, abort.signal) : null;
     delivery = config.loops.delivery ? loop("delivery", 1000, () => deliver(service, api, pacer, log), log, abort.signal) : null;
     fanOut = config.loops.fanOut ? loop("fanout", 30_000, () => service.fanOut(), log, abort.signal) : null;
+    // Market alerts queued by the database scanner (volume surges, owner-only shadow-signal updates). The scanner
+    // wakes this service when one is queued, so the first pass runs at start.
+    marketAlerts = config.loops.fanOut ? loop("market-alerts", 15_000, async () => {
+      const r = await service.fanOutMarketAlerts();
+      if (r.alerts > 0) { log("market_alerts_fanned_out", r); delivery?.kick(); }
+    }, log, abort.signal) : null;
     sweep = config.loops.sweep ? loop("sweep", 60_000, () => service.sweep(), log, abort.signal) : null;
     updates?.kick();
   })();
@@ -65,7 +72,7 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
       abort.abort();
       await new Promise<void>(r => server.close(() => r()));
       await ready;
-      await Promise.all([updates?.done, delivery?.done, fanOut?.done, sweep?.done]);
+      await Promise.all([updates?.done, delivery?.done, fanOut?.done, marketAlerts?.done, sweep?.done]);
       await (singleton as Singleton | null)?.release();
       await db.close();
     }

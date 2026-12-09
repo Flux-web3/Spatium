@@ -109,10 +109,15 @@ test("[P-BOT-05] AC-BOT-04: one ProductService serves the HTTP API, the bot and 
 // ---------------------------------------------------------------------------
 // Notifications: dedupe, eligibility, quiet hours, retries, pacing
 // ---------------------------------------------------------------------------
+/** Clearly labelled fixture shaped like vie_app.market_alerts (kind volume_surge). Not real data. */
+const SURGE = Object.freeze({ venue: "binance", productType: "spot", symbol: "BTCUSDT", audience: "public", severity: "high",
+  payload: { windowStart: "2027-01-31T11:00:00Z", windowEnd: "2027-01-31T12:00:00Z", windowMinutes: 60, turnover: 48312004.5, baseline: 9290000, multiple: 5.2,
+    priceOpen: 100, priceClose: 103.4, priceChangePct: 3.4, baselineDays: 7, detectedAt: "2027-01-31T12:00:10Z" } });
 const recipient = (over = {}) => ({ userId: "usr_a", chatId: "777", consented: true, botBlocked: false, entitledToFeature: true, preferences: DEFAULT_PREFERENCES, watchlistKeys: new Set(), ...over });
 
 test("[P-NOT-01] every contract notification has a per-recipient dedupe key that differs by recipient and is stable", () => {
-  const ev = n => n.event.startsWith("signal.") ? { event: n.event, signal: SIGNAL, signalEventId: "se_1" } : n.event === "report.published" ? { event: n.event, snapshot: { snapshotPublicId: "rp_1" } }
+  const ev = n => n.event === "market.volume_surge" || n.event === "signal.shadow_update" ? { event: n.event, alertId: "17", alert: SURGE }
+    : n.event.startsWith("signal.") ? { event: n.event, signal: SIGNAL, signalEventId: "se_1" } : n.event === "report.published" ? { event: n.event, snapshot: { snapshotPublicId: "rp_1" } }
     : n.event.startsWith("access.") ? { event: n.event, grantId: "gr_1", state: "active", endsAt: "2027-03-01T00:00:00.000Z", tier: "pro" } : { event: n.event, chargeId: "ch_1", amountStars: 7500, orderId: "ord_1", description: "x" };
   for (const n of contract.notifications) {
     const a = dedupeKey(n, ev(n), "usr_a");
@@ -136,6 +141,58 @@ test("[P-NOT-02] eligibility honours chat, block, consent, entitlement, opt-outs
   const pay = { event: "payment.received", chargeId: "c", amountStars: 7500, orderId: "o", description: "d" };
   assert.deepEqual(eligible(pay, recipient({ consented: false, entitledToFeature: false })), { ok: true });
   assert.equal(eligible(pay, recipient({ botBlocked: true })).reason, "bot_blocked");
+});
+
+test("[P-NOT-02b] market alerts: owner-only stays with the owner; public alerts reach every registered user for every instrument unless they chose watchlist-only", () => {
+  const surge = { event: "market.volume_surge", alertId: "17", alert: SURGE };
+  const owned = { ...surge, alert: { ...SURGE, audience: "owner" } };
+  const onList = new Set(["binance:spot:BTCUSDT"]);
+  assert.equal(eligible(owned, recipient({ watchlistKeys: onList })).reason, "owner_only");
+  assert.deepEqual(eligible(owned, recipient({ owner: true })), { ok: true });
+  // default: any registered, consented, entitled user gets every coin, watchlist or not; owner and users alike
+  assert.deepEqual(eligible(surge, recipient()), { ok: true });
+  assert.deepEqual(eligible(surge, recipient({ owner: true })), { ok: true });
+  const watchOnlyUser = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, watchlistOnly: true } };
+  assert.equal(DEFAULT_PREFERENCES.alerts.watchlistOnly, false, "watchlist-only is opt-in");
+  assert.equal(eligible(surge, recipient({ preferences: watchOnlyUser })).reason, "not_on_watchlist");
+  assert.deepEqual(eligible(surge, recipient({ preferences: watchOnlyUser, watchlistKeys: onList })), { ok: true });
+  // the same symbol on another venue or market type is a different instrument
+  assert.equal(eligible(surge, recipient({ preferences: watchOnlyUser, watchlistKeys: new Set(["bybit:spot:BTCUSDT", "binance:linear_perpetual:BTCUSDT"]) })).reason, "not_on_watchlist");
+  assert.equal(eligible(surge, recipient({ watchlistKeys: onList, entitledToFeature: false })).reason, "not_entitled");
+  assert.equal(eligible(surge, recipient({ watchlistKeys: onList, consented: false })).reason, "consent_missing");
+  assert.equal(eligible(surge, recipient({ watchlistKeys: onList, botBlocked: true })).reason, "bot_blocked");
+  const off = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, volumeSurges: false } };
+  assert.equal(eligible(surge, recipient({ watchlistKeys: onList, preferences: off })).reason, "opted_out");
+  assert.equal(eligible(surge, recipient({ owner: true, preferences: off })).reason, "opted_out");
+  const watchOnly = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, watchlistOnly: true } };
+  assert.equal(eligible(surge, recipient({ owner: true, preferences: watchOnly })).reason, "not_on_watchlist");
+  const shadow = { event: "signal.shadow_update", alertId: "18", alert: { ...SURGE, audience: "owner", severity: "info", payload: { eventType: "issued" } } };
+  assert.equal(eligible(shadow, recipient({ watchlistKeys: onList })).reason, "owner_only");
+  assert.deepEqual(eligible(shadow, recipient({ owner: true })), { ok: true });
+  const publicShadow = { ...shadow, alert: { ...shadow.alert, audience: "public" } };
+  assert.deepEqual(eligible(publicShadow, recipient()), { ok: true }, "with third-party display rights every user gets signal updates");
+  // every alert feature is open to the free tier: registering is enough
+  for (const id of ["alerts.volume_surge", "alerts.signal_lifecycle", "alerts.reports"]) assert.ok(contract.features.find(f => f.id === id).tiers.includes("free"), id);
+  assert.equal(DEFAULT_PREFERENCES.alerts.volumeSurges, true);
+  // preferences saved before volume alerts existed parse with the alert on; an explicit choice is kept
+  const legacy = { alerts: { signalLifecycle: true, reports: true, watchlistOnly: false, quietHoursUtc: null }, display: DEFAULT_PREFERENCES.display };
+  assert.equal(parsePreferences(legacy).alerts.volumeSurges, true);
+  assert.equal(parsePreferences({ ...legacy, alerts: { ...legacy.alerts, volumeSurges: false } }).alerts.volumeSurges, false);
+  assert.throws(() => parsePreferences({ ...legacy, alerts: { ...legacy.alerts, volumeSurges: "yes" } }));
+});
+
+test("[P-NOT-02c] volume-surge and shadow-signal messages show the facts and their labels", () => {
+  const def = contract.notifications.find(n => n.event === "market.volume_surge");
+  const t = renderNotification(def, { event: "market.volume_surge", alertId: "17", alert: SURGE }, null).text;
+  for (const part of ["High volume surge: BTCUSDT · Binance spot", "BTCUSDT volume 5.2× normal in the last hour", "Turnover: 48.31M USDT (11:00–12:00 UTC, 2027-01-31)",
+    "Usual for this hour: 9.29M USDT", "previous 7 days", "Price move: +3.40% (100 → 103.4)", "Detected: 12:00 UTC", "not a trading signal and not financial advice"]) assert.ok(t.includes(part), part + "\n" + t);
+  const perp = renderNotification(def, { event: "market.volume_surge", alertId: "19", alert: { ...SURGE, venue: "bybit", productType: "linear_perpetual", severity: "alert" } }, null).text;
+  assert.ok(perp.startsWith("🟠 Volume surge: BTCUSDT · Bybit perpetual"), perp);
+  const sdef = contract.notifications.find(n => n.event === "signal.shadow_update");
+  const s = renderNotification(sdef, { event: "signal.shadow_update", alertId: "18", alert: { ...SURGE, audience: "owner", severity: "info",
+    payload: { strategyId: "s05", eventType: "issued", timeframe: "1d", direction: "long", entryPrice: "100", stopPrice: "95", targets: [], eventTime: "2027-01-31T00:00:00Z" } } }, null).text;
+  assert.ok(s.startsWith("SHADOW / SIMULATED"), s);
+  assert.ok(s.includes(NOT_ADVICE));
 });
 
 test("[P-NOT-03] quiet hours hold non-critical alerts until the window ends; retry policy honours retry_after and dead-letters", () => {

@@ -84,7 +84,7 @@ export const settings: ScreenDef<R> = {
       const q = checked("quiet-on") ? { start: Number(val("quiet-start")), end: Number(val("quiet-end")) } : null;
       if (q !== null && q.start === q.end) { ctx.act("", async () => ({ ok: false, failure: { kind: "error", status: 400, code: "quiet_hours_empty", requestId: null } } as Result<unknown>)); return; }
       ctx.act("Settings saved.", () => ctx.api.send("PUT", "/preferences", {
-        alerts: { signalLifecycle: checked("a-signals"), reports: checked("a-reports"), watchlistOnly: checked("a-watch"), quietHoursUtc: q },
+        alerts: { signalLifecycle: checked("a-signals"), reports: checked("a-reports"), volumeSurges: checked("a-volume"), watchlistOnly: checked("a-watch"), quietHoursUtc: q },
         display: { timezone: val("d-tz"), compact: checked("d-compact") }
       }), () => { ctx.setLocal({ tz: val("d-tz") }, true); });
     };
@@ -94,6 +94,7 @@ export const settings: ScreenDef<R> = {
     return h("form", { class: "stack form", onsubmit: submit },
       h("fieldset", { class: "card" }, h("legend", null, icon("bell", "icon sm"), "Alerts in the bot chat"),
         toggle("a-signals", "Signal lifecycle alerts", a["signalLifecycle"] === true, "New, entered, stopped and exited signals."),
+        toggle("a-volume", "Volume-surge alerts", a["volumeSurges"] !== false, "When a coin trades 3× or more its usual hourly volume. Every scanned coin, or only your watchlists if you choose below."),
         toggle("a-reports", "Report alerts", a["reports"] === true, "Daily, weekly, monthly, quarterly and yearly reports."),
         toggle("a-watch", "Only for my watchlists", a["watchlistOnly"] === true),
         toggle("quiet-on", "Quiet hours (UTC)", quiet !== null, "Non-urgent alerts wait until quiet hours end."),
