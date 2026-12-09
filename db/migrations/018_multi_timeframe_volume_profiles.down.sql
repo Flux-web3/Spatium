@@ -44,11 +44,15 @@ ALTER TABLE vie.scan_surge_rules
       AND min_baseline_samples BETWEEN 7 AND baseline_lookback_days)
   );
 
--- Restore the previous 5m working-set retention after removing the 14-day profile.
+-- Restore the previous 7-day initial backfill and 9-day working set.
 ALTER TABLE vie.scan_settings DROP CONSTRAINT IF EXISTS scan_settings_bar_retention_days_ck;
-UPDATE vie.scan_settings SET bar_retention_days=9,updated_at=now(),updated_by='migration_018_rollback';
+ALTER TABLE vie.scan_settings DROP CONSTRAINT IF EXISTS scan_settings_baseline_days_ck;
+UPDATE vie.scan_settings
+   SET baseline_days=7,bar_retention_days=9,updated_at=now(),updated_by='migration_018_rollback';
 ALTER TABLE vie.scan_settings
   ADD CONSTRAINT scan_settings_bar_retention_days_check CHECK (bar_retention_days BETWEEN 4 AND 14);
+ALTER TABLE vie.scan_settings
+  ADD CONSTRAINT scan_settings_baseline_days_check CHECK (baseline_days BETWEEN 3 AND 8);
 
 UPDATE vie.scan_surge_rules SET label='5m vs rolling 6h',updated_at=now(),updated_by='migration_018_rollback'
  WHERE rule_id='surge_5m_6h';
