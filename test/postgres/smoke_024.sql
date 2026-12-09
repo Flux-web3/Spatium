@@ -10,6 +10,7 @@ DECLARE
   v_window_start TIMESTAMPTZ;
   v_event UUID;
   v_samples INTEGER;
+  v_fn TEXT;
 BEGIN
   IF (SELECT baseline_days FROM vie.scan_settings)<>30
      OR (SELECT bar_retention_days FROM vie.scan_settings)<>34 THEN
@@ -87,6 +88,28 @@ BEGIN
     RAISE EXCEPTION 'daily profile accepted more than 180 days';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+
+  -- The product severity boundaries are fixed: 5x starts high, exactly 15x remains high, >15x is critical.
+  BEGIN
+    PERFORM vie_app.scan_update_surge_rule('surge_30m_3d','{"high_multiple":15}'::jsonb,'smoke_024');
+    RAISE EXCEPTION 'owner API accepted a modified 5x high-alert boundary';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    IF SQLERRM NOT LIKE '%high_multiple is fixed at 5x%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    UPDATE vie.scan_surge_rules SET high_multiple=15 WHERE rule_id='surge_30m_3d';
+    RAISE EXCEPTION 'database accepted high_multiple other than 5x';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  SELECT pg_get_functiondef('vie.scan_detect(integer,timestamp with time zone)'::regprocedure) INTO v_fn;
+  IF position('v_multiple>15' IN replace(v_fn,' ',''))=0 OR position('''critical''' IN v_fn)=0 THEN
+    RAISE EXCEPTION 'scanner does not implement a strict >15x critical boundary';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='volume_surge_events_severity_check') THEN
+    RAISE EXCEPTION 'append-only volume events cannot persist critical severity';
+  END IF;
+  INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload)
+  VALUES ('volume_surge','migration_024_critical_fixture','binance','spot','BTCUSDT','public','critical','{}'::jsonb);
 
   -- Restore 30-day 4h baseline and exercise the actual detector over 30 complete historical UTC slots.
   PERFORM vie_app.scan_update_surge_rule('surge_4h_2w','{"lookback_days":30}'::jsonb,'smoke_024');
