@@ -4,12 +4,15 @@
 
 -- Use PostgreSQL's generated names for the two original migration-017 checks.
 -- pg_get_constraintdef normalizes IN clauses, so textual constraint matching is not reliable.
+-- Drop the original generated CHECK names from migration 017. The composite rule check
+-- was generated as scan_surge_rules_check1, not scan_surge_rules_check.
+ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_check1;
 ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_window_minutes_check;
-ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_check;
+ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_window_minutes_ck;
 
 ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_window_minutes_ck
-  CHECK (window_minutes IN (5,30,60,240,1440));
+  CHECK (window_minutes BETWEEN 5 AND 1440 AND window_minutes % 5 = 0);
 
 -- The first market-universe pass backfills 15 days + the legacy 1h window of closed 5m bars.
 -- The 14-day same-slot 4h baseline needs 16 days of retention to preserve that initial range safely.
@@ -18,7 +21,7 @@ ALTER TABLE vie.scan_settings DROP CONSTRAINT IF EXISTS scan_settings_baseline_d
 ALTER TABLE vie.scan_settings
   ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 18);
 ALTER TABLE vie.scan_settings
-  ADD CONSTRAINT scan_settings_baseline_days_ck CHECK (baseline_days BETWEEN 3 AND 14);
+  ADD CONSTRAINT scan_settings_baseline_days_ck CHECK (baseline_days BETWEEN 3 AND 90);
 UPDATE vie.scan_settings
    SET baseline_days=14,bar_retention_days=16,updated_at=now(),updated_by='migration_018';
 
@@ -35,21 +38,14 @@ ALTER TABLE vie.scan_surge_rules
       AND baseline_lookback_days IS NULL
       AND min_baseline_samples BETWEEN 12 AND baseline_lookback_minutes/5)
     OR
-    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes=30
-      AND baseline_lookback_minutes IS NULL AND baseline_lookback_days=3
-      AND min_baseline_samples=3)
-    OR
-    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes=60
-      AND baseline_lookback_minutes IS NULL AND baseline_lookback_days BETWEEN 1 AND 3
+    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 5 AND 1440
+      AND window_minutes % 5 = 0 AND baseline_lookback_minutes IS NULL
+      AND baseline_lookback_days BETWEEN 1 AND 90
       AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
     OR
-    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes=240
-      AND baseline_lookback_minutes IS NULL AND baseline_lookback_days BETWEEN 7 AND 14
-      AND min_baseline_samples BETWEEN 7 AND baseline_lookback_days)
-    OR
     (baseline_mode='rolling_daily' AND source_timeframe='1d' AND window_minutes=1440
-      AND baseline_lookback_minutes IS NULL AND baseline_lookback_days BETWEEN 7 AND 28
-      AND min_baseline_samples BETWEEN 7 AND baseline_lookback_days)
+      AND baseline_lookback_minutes IS NULL AND baseline_lookback_days BETWEEN 7 AND 90
+      AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
   );
 
 -- Replace the old 1h/7d profile without losing its per-market evaluation cursor.
@@ -78,10 +74,11 @@ UPDATE vie.scan_surge_rules
    SET label='5m vs rolling 2–12h',updated_at=now(),updated_by='migration_018'
  WHERE rule_id='surge_5m_6h';
 UPDATE vie.scan_surge_rules
-   SET label='30m vs same UTC slot over 3d',updated_at=now(),updated_by='migration_018'
+   SET label='30m vs same UTC slot over 1–3d',updated_at=now(),updated_by='migration_018'
  WHERE rule_id='surge_30m_3d';
 UPDATE vie.scan_surge_rules
-   SET label='1d vs previous 1–4w',updated_at=now(),updated_by='migration_018'
+   SET baseline_lookback_days=90,min_baseline_samples=90,
+       label='1d vs previous 1w–3mo',updated_at=now(),updated_by='migration_018'
  WHERE rule_id='surge_1d_4w';
 
 INSERT INTO vie.scan_surge_rules
@@ -89,7 +86,7 @@ INSERT INTO vie.scan_surge_rules
    baseline_lookback_days,min_baseline_samples,alert_multiple,high_multiple,cooldown_minutes,
    min_baseline_turnover,max_data_age_minutes,updated_by)
 VALUES
-  ('surge_4h_2w','4h vs same UTC 4h slot over 1–2w',true,'5m',240,'same_slot_daily',
+  ('surge_4h_2w','4h vs same UTC 4h slot over 4d–2w',true,'5m',240,'same_slot_daily',
    NULL,14,14,3,5,480,25000,15,'migration_018')
 ON CONFLICT (rule_id) DO NOTHING;
 
