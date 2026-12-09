@@ -16,7 +16,7 @@ ALTER TABLE vie.provider_entitlements
   CHECK (dataset IN ('klines','trades','risk_limits','funding_history','fee_schedule','ticker_24h')) NOT VALID;
 ALTER TABLE vie.provider_entitlements VALIDATE CONSTRAINT provider_entitlements_dataset_values;
 
-CREATE TABLE vie.owner_risk_acceptance_events (
+CREATE TABLE IF NOT EXISTS vie.owner_risk_acceptance_events (
   risk_event_id BIGSERIAL PRIMARY KEY,
   entitlement_id UUID NOT NULL REFERENCES vie.provider_entitlements(entitlement_id),
   territory_code TEXT NOT NULL CHECK (territory_code ~ '^[A-Z]{2}$'),
@@ -25,8 +25,9 @@ CREATE TABLE vie.owner_risk_acceptance_events (
   reason TEXT NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 20 AND 1200),
   recorded_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp()
 );
-CREATE INDEX owner_risk_acceptance_latest
+CREATE INDEX IF NOT EXISTS owner_risk_acceptance_latest
   ON vie.owner_risk_acceptance_events (entitlement_id, risk_event_id DESC);
+DROP TRIGGER IF EXISTS owner_risk_acceptance_append_only ON vie.owner_risk_acceptance_events;
 CREATE TRIGGER owner_risk_acceptance_append_only
   BEFORE UPDATE OR DELETE ON vie.owner_risk_acceptance_events
   FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
