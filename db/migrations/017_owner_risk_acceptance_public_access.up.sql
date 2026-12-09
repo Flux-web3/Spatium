@@ -153,10 +153,10 @@ BEGIN
   IF p_entitlement_id IS NULL THEN RETURN 'no_entitlement'; END IF;
   SELECT * INTO ent FROM vie.provider_entitlements WHERE entitlement_id = p_entitlement_id;
   IF NOT FOUND THEN RETURN 'unknown_entitlement'; END IF;
-  IF ent.rights_status <> 'approved' THEN RETURN 'entitlement_' || ent.rights_status; END IF;
+
+  -- Scope, expiry and operating territory are never overridden.
   IF ent.effective_at IS NOT NULL AND ent.effective_at > p_at THEN RETURN 'entitlement_not_yet_effective'; END IF;
   IF ent.expires_at IS NOT NULL AND ent.expires_at <= p_at THEN RETURN 'entitlement_expired'; END IF;
-  IF ent.review_due_at IS NULL OR ent.review_due_at <= p_at THEN RETURN 'entitlement_review_overdue'; END IF;
   IF ent.venue <> p_venue THEN RETURN 'venue_mismatch'; END IF;
   IF ent.product_type <> p_product THEN RETURN 'product_mismatch'; END IF;
   IF ent.dataset <> p_dataset THEN RETURN 'dataset_mismatch'; END IF;
@@ -164,7 +164,13 @@ BEGIN
   IF ent.purpose <> p_purpose THEN RETURN 'purpose_mismatch'; END IF;
   IF territory IS NULL THEN RETURN 'no_operating_territory_recorded'; END IF;
   IF ent.territory_code <> territory THEN RETURN 'territory_mismatch'; END IF;
+
+  -- The owner's exact, separately revocable operational decision applies only to the scoped
+  -- Binance/Bybit public-kline test entitlements. It does not change provider evidence fields.
   IF vie.owner_risk_acceptance_active(p_entitlement_id, p_at) THEN RETURN NULL; END IF;
+
+  IF ent.rights_status <> 'approved' THEN RETURN 'entitlement_' || ent.rights_status; END IF;
+  IF ent.review_due_at IS NULL OR ent.review_due_at <= p_at THEN RETURN 'entitlement_review_overdue'; END IF;
   IF ent.storage_permission <> 'permitted' THEN RETURN 'storage_not_permitted'; END IF;
   IF ent.retention_permission <> 'permitted' THEN RETURN 'retention_basis_not_established'; END IF;
   purpose_permission := CASE ent.purpose
