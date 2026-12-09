@@ -3,7 +3,7 @@
 BEGIN;
 DO $$
 DECLARE
-  v_market INTEGER;
+  v_market INTEGER;\n  v_market_high INTEGER;\n  v_market_critical INTEGER;
   v_now TIMESTAMPTZ;
   v_latest_end TIMESTAMPTZ;
   v_window_end TIMESTAMPTZ;
@@ -111,16 +111,31 @@ BEGIN
   INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload)
   VALUES ('volume_surge','migration_024_critical_fixture','binance','spot','BTCUSDT','public','critical','{}'::jsonb);
 
-  -- Restore 30-day 4h baseline and exercise the actual detector over 30 complete historical UTC slots.
-  PERFORM vie_app.scan_update_surge_rule('surge_4h_2w','{"lookback_days":30}'::jsonb,'smoke_024');
+  -- High severity is fixed at 5x; >15x is critical, while exactly 15x remains high.
+  BEGIN
+    PERFORM vie_app.scan_update_surge_rule('surge_4h_2w','{"high_multiple":4}'::jsonb,'smoke_024');
+    RAISE EXCEPTION 'admin update changed the fixed 5x high-severity threshold';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  -- Restore the 30-day 4h baseline and exercise the actual detector across three severity bands.
+  PERFORM vie_app.scan_update_surge_rule('surge_4h_2w','{"lookback_days":30,"alert_multiple":3}'::jsonb,'smoke_024');
   PERFORM vie.scan_apply_tickers(
     'binance','spot',
-    '[{"symbol":"BTCUSDT","quoteVolume":"100000000","lastPrice":"65000"}]'::jsonb,
+    '[{"symbol":"BTCUSDT","quoteVolume":"100000000","lastPrice":"65000"},
+      {"symbol":"ETHUSDT","quoteVolume":"100000000","lastPrice":"3000"},
+      {"symbol":"SOLUSDT","quoteVolume":"100000000","lastPrice":"150"}]'::jsonb,
     clock_timestamp()
   );
   SELECT market_id INTO v_market FROM vie.scan_markets
    WHERE venue='binance' AND product_type='spot' AND symbol='BTCUSDT';
-  IF v_market IS NULL THEN RAISE EXCEPTION '30-day 4h detector fixture market was not created'; END IF;
+  SELECT market_id INTO v_market_high FROM vie.scan_markets
+   WHERE venue='binance' AND product_type='spot' AND symbol='ETHUSDT';
+  SELECT market_id INTO v_market_critical FROM vie.scan_markets
+   WHERE venue='binance' AND product_type='spot' AND symbol='SOLUSDT';
+  IF v_market IS NULL OR v_market_high IS NULL OR v_market_critical IS NULL THEN
+    RAISE EXCEPTION '30-day 4h severity fixture markets were not created';
+  END IF;
 
   v_now:=clock_timestamp();
   v_latest_end:=to_timestamp(floor(extract(epoch FROM v_now)/300)*300);
@@ -129,32 +144,70 @@ BEGIN
 
   INSERT INTO vie.scan_bars
     (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
-  SELECT v_market,
+  SELECT m.market_id,
          v_window_start-make_interval(days=>d)+make_interval(mins=>i*5),
-         65000,65200,64900,65100,1000/65000.0,1000,100,v_now
-    FROM generate_series(1,30) AS days(d)
-    CROSS JOIN generate_series(0,47) AS bars(i);
+         CASE m.symbol WHEN 'BTCUSDT' THEN 65000 WHEN 'ETHUSDT' THEN 3000 ELSE 150 END,
+         CASE m.symbol WHEN 'BTCUSDT' THEN 65200 WHEN 'ETHUSDT' THEN 3020 ELSE 151 END,
+         CASE m.symbol WHEN 'BTCUSDT' THEN 64900 WHEN 'ETHUSDT' THEN 2990 ELSE 149 END,
+         CASE m.symbol WHEN 'BTCUSDT' THEN 65100 WHEN 'ETHUSDT' THEN 3010 ELSE 150.5 END,
+         1000/CASE m.symbol WHEN 'BTCUSDT' THEN 65000.0 WHEN 'ETHUSDT' THEN 3000.0 ELSE 150.0 END,
+         1000,100,v_now
+    FROM vie.scan_markets m
+    CROSS JOIN generate_series(1,30) AS days(d)
+    CROSS JOIN generate_series(0,47) AS bars(i)
+   WHERE m.market_id IN (v_market,v_market_high,v_market_critical);
 
   INSERT INTO vie.scan_bars
     (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
-  SELECT v_market,v_window_start+make_interval(mins=>i*5),
-         65000,65200,64900,65100,4000/65000.0,4000,100,v_now
-    FROM generate_series(0,47) AS bars(i);
+  SELECT m.market_id,v_window_start+make_interval(mins=>i*5),
+         CASE m.symbol WHEN 'BTCUSDT' THEN 65000 WHEN 'ETHUSDT' THEN 3000 ELSE 150 END,
+         CASE m.symbol WHEN 'BTCUSDT' THEN 65200 WHEN 'ETHUSDT' THEN 3020 ELSE 151 END,
+         CASE m.symbol WHEN 'BTCUSDT' THEN 64900 WHEN 'ETHUSDT' THEN 2990 ELSE 149 END,
+         CASE m.symbol WHEN 'BTCUSDT' THEN 65100 WHEN 'ETHUSDT' THEN 3010 ELSE 150.5 END,
+         CASE m.symbol WHEN 'BTCUSDT' THEN 4000/65000.0 WHEN 'ETHUSDT' THEN 15000/3000.0 ELSE 16000/150.0 END,
+         CASE m.symbol WHEN 'BTCUSDT' THEN 4000 WHEN 'ETHUSDT' THEN 15000 ELSE 16000 END,
+         100,v_now
+    FROM vie.scan_markets m
+    CROSS JOIN generate_series(0,47) AS bars(i)
+   WHERE m.market_id IN (v_market,v_market_high,v_market_critical);
 
   IF v_latest_end>v_window_end THEN
     INSERT INTO vie.scan_bars
       (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
-    SELECT v_market,v_window_end+make_interval(mins=>i*5),
-           65000,65200,64900,65100,1000/65000.0,1000,100,v_now
-      FROM generate_series(0,((extract(epoch FROM (v_latest_end-v_window_end))/300)::integer)-1) AS bars(i)
+    SELECT m.market_id,v_window_end+make_interval(mins=>i*5),
+           CASE m.symbol WHEN 'BTCUSDT' THEN 65000 WHEN 'ETHUSDT' THEN 3000 ELSE 150 END,
+           CASE m.symbol WHEN 'BTCUSDT' THEN 65200 WHEN 'ETHUSDT' THEN 3020 ELSE 151 END,
+           CASE m.symbol WHEN 'BTCUSDT' THEN 64900 WHEN 'ETHUSDT' THEN 2990 ELSE 149 END,
+           CASE m.symbol WHEN 'BTCUSDT' THEN 65100 WHEN 'ETHUSDT' THEN 3010 ELSE 150.5 END,
+           1000/CASE m.symbol WHEN 'BTCUSDT' THEN 65000.0 WHEN 'ETHUSDT' THEN 3000.0 ELSE 150.0 END,
+           1000,100,v_now
+      FROM vie.scan_markets m
+      CROSS JOIN generate_series(0,((extract(epoch FROM (v_latest_end-v_window_end))/300)::integer)-1) AS bars(i)
+     WHERE m.market_id IN (v_market,v_market_high,v_market_critical)
     ON CONFLICT (market_id,open_time) DO NOTHING;
   END IF;
 
-  v_event:=vie.scan_detect(v_market,v_now);
+  PERFORM vie.scan_detect(v_market,v_now);
+  PERFORM vie.scan_detect(v_market_high,v_now);
+  PERFORM vie.scan_detect(v_market_critical,v_now);
   IF NOT EXISTS (SELECT 1 FROM vie.volume_surge_events
                   WHERE market_id=v_market AND rule_id='surge_4h_2w'
-                    AND window_end=v_window_end AND multiple>=3 AND baseline_samples=30) THEN
-    RAISE EXCEPTION '30-day 4h detector failed to create expected event with 30 real samples (returned %)',v_event;
+                    AND window_end=v_window_end AND multiple>=3 AND baseline_samples=30 AND severity='alert') THEN
+    RAISE EXCEPTION '30-day 4h detector failed to create expected alert severity';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.volume_surge_events
+                  WHERE market_id=v_market_high AND rule_id='surge_4h_2w'
+                    AND window_end=v_window_end AND multiple=15 AND baseline_samples=30 AND severity='high') THEN
+    RAISE EXCEPTION 'exactly 15x must remain high severity';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.volume_surge_events
+                  WHERE market_id=v_market_critical AND rule_id='surge_4h_2w'
+                    AND window_end=v_window_end AND multiple>15 AND baseline_samples=30 AND severity='critical') THEN
+    RAISE EXCEPTION 'greater than 15x must be critical severity';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie_app.market_alerts
+                  WHERE symbol='SOLUSDT' AND severity='critical' AND kind='volume_surge') THEN
+    RAISE EXCEPTION 'critical severity did not reach the market alert queue';
   END IF;
 END
 $$;
