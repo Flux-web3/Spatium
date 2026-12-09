@@ -1,0 +1,65 @@
+-- Roll back migration 018. Historical surge events are retained; only live rule configuration is reverted.
+DELETE FROM vie.scan_surge_rule_state WHERE rule_id='surge_4h_2w';
+DELETE FROM vie.scan_surge_rules WHERE rule_id='surge_4h_2w';
+
+INSERT INTO vie.scan_surge_rules
+  (rule_id,label,enabled,source_timeframe,window_minutes,baseline_mode,baseline_lookback_minutes,
+   baseline_lookback_days,min_baseline_samples,alert_multiple,high_multiple,cooldown_minutes,
+   min_baseline_turnover,max_data_age_minutes,updated_by)
+SELECT 'surge_1h_7d','1h vs same UTC slot over 7d',enabled,source_timeframe,window_minutes,
+       baseline_mode,baseline_lookback_minutes,7,7,alert_multiple,high_multiple,cooldown_minutes,
+       min_baseline_turnover,max_data_age_minutes,'migration_018_rollback'
+  FROM vie.scan_surge_rules WHERE rule_id='surge_1h_1_3d'
+ON CONFLICT (rule_id) DO NOTHING;
+
+INSERT INTO vie.scan_surge_rule_state
+  (market_id,rule_id,last_window_end,last_eval_status,updated_at)
+SELECT market_id,'surge_1h_7d',last_window_end,last_eval_status,updated_at
+  FROM vie.scan_surge_rule_state WHERE rule_id='surge_1h_1_3d'
+ON CONFLICT (market_id,rule_id) DO UPDATE
+  SET last_window_end=greatest(vie.scan_surge_rule_state.last_window_end,EXCLUDED.last_window_end),
+      last_eval_status=EXCLUDED.last_eval_status,updated_at=greatest(vie.scan_surge_rule_state.updated_at,EXCLUDED.updated_at);
+
+DELETE FROM vie.scan_surge_rule_state WHERE rule_id='surge_1h_1_3d';
+DELETE FROM vie.scan_surge_rules WHERE rule_id='surge_1h_1_3d';
+
+DO $$
+DECLARE c RECORD;
+BEGIN
+  FOR c IN
+    SELECT conname, pg_get_constraintdef(oid) AS definition
+      FROM pg_constraint
+     WHERE conrelid='vie.scan_surge_rules'::regclass AND contype='c'
+  LOOP
+    IF c.definition LIKE '%window_minutes IN%' OR c.conname='scan_surge_rules_profile_valid' THEN
+      EXECUTE format('ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT %I', c.conname);
+    END IF;
+  END LOOP;
+END
+$$;
+
+ALTER TABLE vie.scan_surge_rules
+  ADD CONSTRAINT scan_surge_rules_window_minutes_check CHECK (window_minutes IN (5,30,60,1440));
+ALTER TABLE vie.scan_surge_rules
+  ADD CONSTRAINT scan_surge_rules_check CHECK (
+    (baseline_mode='rolling_5m' AND source_timeframe='5m' AND window_minutes=5
+      AND baseline_lookback_minutes BETWEEN 120 AND 720 AND baseline_lookback_minutes % 5 = 0
+      AND baseline_lookback_days IS NULL AND min_baseline_samples BETWEEN 12 AND baseline_lookback_minutes/5)
+    OR
+    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes IN (30,60)
+      AND baseline_lookback_minutes IS NULL AND baseline_lookback_days BETWEEN 3 AND 7
+      AND min_baseline_samples BETWEEN 3 AND baseline_lookback_days)
+    OR
+    (baseline_mode='rolling_daily' AND source_timeframe='1d' AND window_minutes=1440
+      AND baseline_lookback_minutes IS NULL AND baseline_lookback_days BETWEEN 7 AND 28
+      AND min_baseline_samples BETWEEN 7 AND baseline_lookback_days)
+  );
+
+UPDATE vie.scan_surge_rules SET label='5m vs rolling 6h',updated_at=now(),updated_by='migration_018_rollback'
+ WHERE rule_id='surge_5m_6h';
+UPDATE vie.scan_surge_rules SET label='30m vs same UTC slot over 3d',updated_at=now(),updated_by='migration_018_rollback'
+ WHERE rule_id='surge_30m_3d';
+UPDATE vie.scan_surge_rules SET label='1d vs previous 4w',updated_at=now(),updated_by='migration_018_rollback'
+ WHERE rule_id='surge_1d_4w';
+
+DELETE FROM vie.schema_migrations WHERE version='018_multi_timeframe_volume_profiles';
