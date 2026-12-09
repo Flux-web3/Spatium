@@ -43,7 +43,7 @@ BEGIN
        'B1-binance-spot-klines-rest', 'B4-binance-usdm-klines-rest',
        'Y1-bybit-spot-klines-rest', 'Y2-bybit-linear-klines-rest'
      )
-       AND NOT vie.owner_risk_acceptance_active(e.entitlement_id, now())
+       AND NOT vie.owner_risk_acceptance_active(e.entitlement_id, clock_timestamp())
   ) THEN RAISE EXCEPTION 'one or more owner risk acceptance records are missing or inactive'; END IF;
 
   SELECT entitlement_id INTO v_forward
@@ -58,13 +58,13 @@ BEGIN
    ORDER BY created_at DESC LIMIT 1;
 
   IF v_forward IS NULL OR v_public IS NULL THEN RAISE EXCEPTION 'missing spot research or display entitlement'; END IF;
-  IF vie.scan_entitlement('binance', 'spot', 'private_forward_research', now()) IS NULL THEN
+  IF vie.scan_entitlement('binance', 'spot', 'private_forward_research', clock_timestamp()) IS NULL THEN
     RAISE EXCEPTION 'scanner collection did not resolve the owner-risk-accepted Binance entitlement';
   END IF;
-  IF vie.scan_entitlement('binance', 'spot', 'third_party_display', now()) IS NULL THEN
+  IF vie.scan_entitlement('binance', 'spot', 'third_party_display', clock_timestamp()) IS NULL THEN
     RAISE EXCEPTION 'third-party display did not resolve the owner-risk-accepted Binance entitlement';
   END IF;
-  v_audience := vie.market_alert_audience('binance', 'spot', now());
+  v_audience := vie.market_alert_audience('binance', 'spot', clock_timestamp());
   IF v_audience <> 'public' THEN RAISE EXCEPTION 'market alerts should be public under the explicit owner risk decision, got %', v_audience; END IF;
 
   -- Exercise the normal series creation and DB collection gate, then verify the independent
@@ -72,7 +72,7 @@ BEGIN
   PERFORM vie.scan_apply_tickers(
     'binance', 'spot',
     '[{"symbol":"BTCUSDT","quoteVolume":"100000000","lastPrice":"65000"}]'::jsonb,
-    now()
+    clock_timestamp()
   );
   SELECT series_1d_id INTO v_series
     FROM vie.scan_markets
@@ -88,8 +88,8 @@ BEGIN
   INSERT INTO vie.owner_risk_acceptance_events
     (entitlement_id, territory_code, action, actor, reason)
   VALUES (v_public, 'NG', 'revoked', 'smoke_017', 'Smoke test: revoke the public display risk decision and verify immediate denial.');
-  IF vie.owner_risk_acceptance_active(v_public, now()) THEN RAISE EXCEPTION 'revoked public display decision is still active'; END IF;
-  IF vie.market_alert_audience('binance', 'spot', now()) IS NOT NULL THEN
+  IF vie.owner_risk_acceptance_active(v_public, clock_timestamp()) THEN RAISE EXCEPTION 'revoked public display decision is still active'; END IF;
+  IF vie.market_alert_audience('binance', 'spot', clock_timestamp()) IS NOT NULL THEN
     RAISE EXCEPTION 'public alert audience must stop immediately after display decision revocation';
   END IF;
   IF vie.series_publication_refusal(v_series) IS NULL THEN
@@ -99,7 +99,7 @@ BEGIN
   INSERT INTO vie.owner_risk_acceptance_events
     (entitlement_id, territory_code, action, actor, reason)
   VALUES (v_forward, 'NG', 'revoked', 'smoke_017', 'Smoke test: revoke the collection risk decision and verify immediate denial.');
-  IF vie.scan_entitlement('binance', 'spot', 'private_forward_research', now()) IS NOT NULL THEN
+  IF vie.scan_entitlement('binance', 'spot', 'private_forward_research', clock_timestamp()) IS NOT NULL THEN
     RAISE EXCEPTION 'scanner collection must stop immediately after collection decision revocation';
   END IF;
 END;
