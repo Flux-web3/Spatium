@@ -78,12 +78,12 @@ BEGIN
   IF p_rule_id IS NULL OR char_length(p_rule_id) NOT BETWEEN 3 AND 40 OR p_rule_id ~ '[^a-z0-9_]'
      OR p_label IS NULL OR char_length(btrim(p_label)) NOT BETWEEN 3 AND 80
      OR p_window_minutes IS NULL OR p_window_minutes NOT BETWEEN 30 AND 1435 OR p_window_minutes % 5 <> 0
-     OR p_baseline_days IS NULL OR p_baseline_days NOT BETWEEN 1 AND 14
+     OR p_baseline_days IS NULL OR p_baseline_days NOT BETWEEN 7 AND 14
      OR p_alert_multiple IS NULL OR p_alert_multiple NOT BETWEEN 1.5 AND 5
      OR p_high_multiple IS DISTINCT FROM 5
      OR p_cooldown_minutes IS NULL OR p_cooldown_minutes NOT BETWEEN 5 AND 10080
      OR p_min_baseline_turnover IS NULL OR p_min_baseline_turnover <= 0 THEN
-    RAISE EXCEPTION 'invalid custom surge profile: use a 30m+ window, 1–14 day baseline and fixed 5x high threshold' USING ERRCODE='23514';
+    RAISE EXCEPTION 'invalid custom surge profile: use a 30m+ window, 7–14 day baseline and fixed 5x high threshold' USING ERRCODE='23514';
   END IF;
   INSERT INTO vie.scan_surge_rules
     (rule_id,label,enabled,source_timeframe,window_minutes,baseline_mode,baseline_lookback_minutes,
