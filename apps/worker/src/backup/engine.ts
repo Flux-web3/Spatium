@@ -165,6 +165,7 @@ export async function runBackup(db: Database, o: BackupOptions): Promise<BackupR
       schemas: [...BACKUP_SCHEMAS],
       dataExcluded: [...BACKUP_DATA_EXCLUDED],
       migrations,
+      pendingMigrations: schema.pending ?? [],
       createdAt,
       buildCommit: o.buildCommit,
       format: { tool: "pg_dump", toolMajor: dumpMajor, archive: "custom", compression: "pg_dump custom-format internal compression (zlib default)" },
