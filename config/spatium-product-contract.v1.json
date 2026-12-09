@@ -725,7 +725,7 @@
     {
       "id": "telegram_stars",
       "currency": "XTR",
-      "status": "enabled",
+      "status": "disabled",
       "inTelegramDigitalGoods": true,
       "subscriptionPeriodSeconds": 2592000,
       "maxSubscriptionPriceStars": 10000,
