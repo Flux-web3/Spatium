@@ -36,8 +36,6 @@ UPDATE vie.scan_settings SET baseline_days=14,bar_retention_days=16,
        updated_at=now(),updated_by='migration_024_rollback';
 ALTER TABLE vie.scan_settings
   ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 18);
-ALTER TABLE vie.scan_settings
-  ADD CONSTRAINT scan_settings_baseline_days_ck CHECK (baseline_days BETWEEN 3 AND 90);
 
 ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_profile_valid CHECK (
