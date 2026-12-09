@@ -846,9 +846,16 @@ export class ProductService {
     const r = await this.recipientFacts(userId, def.feature, flags);
     if (r === null) return false;
 
-    const eligibleEntries = entries.filter(entry => eligible(
-      { event: "market.volume_surge", alertId: entry.alertId, alert: entry.alert }, r.facts
-    ).ok).sort((a,b) => a.alert.venue.localeCompare(b.alert.venue));
+    const eligibleByVenue = new Map<string, GroupedVolumeAlert>();
+    for (const entry of entries) {
+      if (!eligible({ event: "market.volume_surge", alertId: entry.alertId, alert: entry.alert }, r.facts).ok) continue;
+      const previous = eligibleByVenue.get(entry.alert.venue);
+      const score = (entry.alert.severity === "high" ? 1_000 : 0) + (Number(entry.alert.payload["multiple"]) || 0);
+      const previousScore = previous === undefined ? -Infinity
+        : (previous.alert.severity === "high" ? 1_000 : 0) + (Number(previous.alert.payload["multiple"]) || 0);
+      if (previous === undefined || score > previousScore) eligibleByVenue.set(entry.alert.venue, entry);
+    }
+    const eligibleEntries = [...eligibleByVenue.values()].sort((a,b) => a.alert.venue.localeCompare(b.alert.venue));
     if (eligibleEntries.length === 0) return false;
 
     const first = eligibleEntries[0]!.alert;
@@ -913,9 +920,9 @@ export class ProductService {
     if (r === null) return { ok: false, reason: "user_missing" };
     const grouped = m.body["marketAlerts"];
     if (m.event === "market.volume_surge" && Array.isArray(grouped)) {
-      let firstFailure = "no_eligible_markets";
+      let checked = 0;
       for (const raw of grouped) {
-        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, reason: "malformed_grouped_alert" };
         const item = raw as Rec;
         const rawPayload = item["payload"];
         const payload = rawPayload !== null && typeof rawPayload === "object" && !Array.isArray(rawPayload) ? rawPayload as Rec : {};
@@ -926,10 +933,10 @@ export class ProductService {
             severity: String(item["severity"] ?? "medium"), payload }
         } as ProductEvent;
         const result = eligible(pseudo, r.facts);
-        if (result.ok) return { ok: true, reason: null };
-        firstFailure = result.reason;
+        if (!result.ok) return { ok: false, reason: result.reason };
+        checked++;
       }
-      return { ok: false, reason: firstFailure };
+      return checked > 0 ? { ok: true, reason: null } : { ok: false, reason: "no_eligible_markets" };
     }
     const instrument = (m.body["instrument"] ?? null) as Rec | null;
     const market = (m.body["marketAlert"] ?? null) as Rec | null;
