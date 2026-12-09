@@ -254,7 +254,7 @@ END;
 $$;
 
 -- Owner profile updates cannot redefine the 5x high boundary.
-CREATE FUNCTION vie_app.scan_update_surge_rule(p_rule_id TEXT,p_changes JSONB,p_actor TEXT) RETURNS JSONB
+CREATE OR REPLACE FUNCTION vie_app.scan_update_surge_rule(p_rule_id TEXT,p_changes JSONB,p_actor TEXT) RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $surge_rule$
 DECLARE
   k TEXT;
