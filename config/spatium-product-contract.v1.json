@@ -1349,7 +1349,7 @@
       "limit": "integer"
     },
     "Preferences": {
-      "alerts": "{ signalLifecycle: boolean, reports: boolean, volumeSurges: boolean, watchlistOnly: boolean, quietHoursUtc: { start: integer, end: integer } | null, volumeTargets: { windowMinutes: 5|30|60|240|1440, enabled: boolean, minMultiple: 1.5-20, minTurnoverUsdt: number, cooldownMinutes: 0-1440 }[5], maxVolumeAlertsPerHour: 1-100 }",
+      "alerts": "{ signalLifecycle: boolean, reports: boolean, volumeSurges: boolean, watchlistOnly: boolean, quietHoursUtc: { start: integer, end: integer } | null, volumeTargets: { windowMinutes: 5|30|60|240|1440, enabled: boolean, minMultiple: 1.5-20, minTurnoverUsdt: number, minBaselineSamples: 1-1000, scope: all|watchlists, cooldownMinutes: 0-1440 }[5], maxVolumeAlertsPerHour: 1-100 }",
       "display": "{ timezone: IANA string, compact: boolean }"
     },
     "AccessState": {
@@ -1436,7 +1436,7 @@
     },
     {
       "command": "volume",
-      "description": "Show and configure your personal volume-alert windows, thresholds, turnover floors and cooldowns",
+      "description": "Show and configure personal volume windows, thresholds, baseline sample floors, market/watchlist scope, turnover floors, cooldowns and hourly caps",
       "feature": "preferences.manage"
     },
     {
