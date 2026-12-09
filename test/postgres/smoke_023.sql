@@ -27,6 +27,17 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
 
+  BEGIN
+    PERFORM vie_app.scan_create_surge_rule('custom_15m_test','Rejected 15m rule',15,3,3,5,120,25000,'migration_023_smoke');
+    RAISE EXCEPTION 'custom profile below 30m was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  PERFORM vie_app.scan_create_surge_rule('custom_30m_test','Accepted 30m rule',30,3,3,5,120,25000,'migration_023_smoke');
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='custom_30m_test' AND enabled AND window_minutes=30) THEN
+    RAISE EXCEPTION 'custom 30m profile was not created';
+  END IF;
+
   INSERT INTO vie_app.user_volume_alert_cooldowns
     (user_id,venue,product_type,symbol,window_minutes,last_sent_at,updated_at)
   VALUES
