@@ -364,7 +364,7 @@ export class ProductService {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
     const saved = await this.store.preferences(u.userId);
     const profiles = this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles();
-    const defaultWindows = new Set([5,30,60,240,1440]);
+    const defaultWindows = new Set([30,60,240,1440]);
     const activeWindows = new Set(profiles.map(profile => profile.windowMinutes));
     const targets = saved.alerts.volumeTargets.filter(t => defaultWindows.has(t.windowMinutes) || activeWindows.has(t.windowMinutes));
     for (const profile of profiles) {
@@ -380,7 +380,7 @@ export class ProductService {
   public async savePreferences(u: UserRecord, p: Preferences): Promise<Preferences> {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
     const profiles = this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles();
-    const allowed = new Set([5,30,60,240,1440, ...profiles.map(x => x.windowMinutes)]);
+    const allowed = new Set([30,60,240,1440, ...profiles.map(x => x.windowMinutes)]);
     if (p.alerts.volumeTargets.some(t => !allowed.has(t.windowMinutes))) throw new ServiceError("invalid_request", 400, "volume_window_not_scanned");
     await this.store.savePreferences(u.userId, p, this.now());
     return p;
@@ -1163,7 +1163,7 @@ export class ProductService {
           if (scopeMatch !== null) {
             const windowMinutes = Number(scopeMatch[1]);
             const scope = scopeMatch[2] as "all" | "watchlists";
-            if (windowMinutes < 5 || windowMinutes > 1440 || windowMinutes % 5 !== 0 || !prefs.alerts.volumeTargets.some(t => t.windowMinutes === windowMinutes)) {
+            if (windowMinutes < 30 || windowMinutes > 1440 || windowMinutes % 5 !== 0 || !prefs.alerts.volumeTargets.some(t => t.windowMinutes === windowMinutes)) {
               await send({ text: "That interval is not currently enabled by the scanner. Use /volume to see available intervals.", buttons: [] }, userId);
               return { outcome: "volume_scope_unsupported" };
             }
@@ -1174,12 +1174,12 @@ export class ProductService {
           }
           const m = /^(\d{1,4})\s+(1(?:\.\d+)?|[2-9](?:\.\d+)?|1[0-9](?:\.\d+)?|20(?:\.0+)?)\s+(0|[1-9]\d{0,3})\s+(0|[1-9]\d{0,11}(?:\.\d+)?)(?:\s+(\d{1,3}))?$/u.exec(u.args);
           if (m === null) {
-            await send({ text: "Usage: /volume <window> <minimum-multiple> <cooldown-minutes> <minimum-turnover-USDT> [min-baseline-samples]\\nExample: /volume 60 3 60 25000 3\\nUse /volume scope <window> all|watchlists. Intervals must match an enabled scanner profile and be five-minute aligned.", buttons: [] }, userId);
+            await send({ text: "Usage: /volume <window> <minimum-multiple> <cooldown-minutes> <minimum-turnover-USDT> [min-baseline-samples]\\nExample: /volume 60 3 60 25000 3\\nUse /volume scope <window> all|watchlists. Intervals must be at least 30 minutes, match an enabled scanner profile and be five-minute aligned.", buttons: [] }, userId);
             return { outcome: "volume_usage" };
           }
           const windowMinutes = Number(m[1]), minMultiple = Number(m[2]), cooldownMinutes = Number(m[3]), minTurnoverUsdt = Number(m[4]);
           const currentTarget = prefs.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
-          if (windowMinutes < 5 || windowMinutes > 1440 || windowMinutes % 5 !== 0 || currentTarget === undefined) {
+          if (windowMinutes < 30 || windowMinutes > 1440 || windowMinutes % 5 !== 0 || currentTarget === undefined) {
             await send({ text: "That interval is not currently enabled by the scanner. Use /volume to see available intervals.", buttons: [] }, userId);
             return { outcome: "volume_window_unsupported" };
           }
