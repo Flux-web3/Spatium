@@ -253,7 +253,7 @@ BEGIN
     CROSS JOIN LATERAL (SELECT vie.market_alert_audience(cs.venue, cs.product_type, p_now) AS audience) aud
    WHERE e.created_at > greatest(v_since, p_now - interval '1 hour')
      AND e.event_time >= v_since
-     AND aud.audience IN ('owner', 'public')
+     AND aud.audience = 'owner'
   ON CONFLICT (source_ref) DO NOTHING;
   GET DIAGNOSTICS v_count = ROW_COUNT;
   RETURN v_count;
@@ -274,5 +274,27 @@ SELECT e.*,
          ELSE e.rights_status
        END AS permission_state
   FROM vie.provider_entitlements e;
+
+
+
+-- The product admin surface can distinguish provider approval from the owner's operational-risk override.
+CREATE VIEW vie_app.v_scan_venue_risk AS
+SELECT v.venue, v.product_type,
+       EXISTS (
+         SELECT 1 FROM vie.provider_entitlements e
+          WHERE e.venue=v.venue AND e.product_type=v.product_type AND e.dataset='klines' AND e.access_channel='public_rest'
+            AND e.purpose='private_forward_research'
+            AND vie.owner_risk_acceptance_active(e.entitlement_id, now())
+       ) AS collection_owner_risk_accepted,
+       EXISTS (
+         SELECT 1 FROM vie.provider_entitlements e
+          WHERE e.venue=v.venue AND e.product_type=v.product_type AND e.dataset='klines' AND e.access_channel='public_rest'
+            AND e.purpose='third_party_display'
+            AND vie.owner_risk_acceptance_active(e.entitlement_id, now())
+       ) AS display_owner_risk_accepted
+  FROM vie.scan_venues v;
+REVOKE ALL ON vie_app.v_scan_venue_risk FROM PUBLIC;
+GRANT SELECT ON vie_app.v_scan_venue_risk TO vie_product_app;
+GRANT EXECUTE ON FUNCTION vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ) TO vie_product_app;
 
 INSERT INTO vie.schema_migrations (version) VALUES ('017_owner_risk_acceptance_public_access');
