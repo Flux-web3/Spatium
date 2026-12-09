@@ -187,11 +187,11 @@ export interface VolumeTarget {
 }
 export const VOLUME_WINDOWS = [5, 30, 60, 240, 1440] as const;
 export const DEFAULT_VOLUME_TARGETS: readonly VolumeTarget[] = [
-  { windowMinutes: 5, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 30 },
-  { windowMinutes: 30, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 60 },
-  { windowMinutes: 60, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 60 },
-  { windowMinutes: 240, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 240 },
-  { windowMinutes: 1440, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 720 }
+  { windowMinutes: 5, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 30 },
+  { windowMinutes: 30, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 120 },
+  { windowMinutes: 60, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 180 },
+  { windowMinutes: 240, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 480 },
+  { windowMinutes: 1440, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, cooldownMinutes: 1440 }
 ];
 export interface Preferences {
   readonly alerts: {
@@ -199,10 +199,12 @@ export interface Preferences {
     readonly volumeSurges: boolean; readonly watchlistOnly: boolean;
     readonly quietHoursUtc: { readonly start: number; readonly end: number } | null;
     readonly volumeTargets: readonly VolumeTarget[];
+    /** Maximum per-user volume notifications per rolling UTC hour; excess events are summarized once. */
+    readonly maxVolumeAlertsPerHour: number;
   };
   readonly display: { readonly timezone: string; readonly compact: boolean };
 }
-export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, volumeSurges: true, watchlistOnly: false, quietHoursUtc: null, volumeTargets: DEFAULT_VOLUME_TARGETS }, display: { timezone: "UTC", compact: false } };
+export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, volumeSurges: true, watchlistOnly: false, quietHoursUtc: null, volumeTargets: DEFAULT_VOLUME_TARGETS, maxVolumeAlertsPerHour: 20 }, display: { timezone: "UTC", compact: false } };
 
 /** Stored preferences completed with defaults for keys added after they were saved. */
 export function withPreferenceDefaults(stored: { readonly alerts: Partial<Preferences["alerts"]>; readonly display: Preferences["display"] }): Preferences {
@@ -213,7 +215,7 @@ export function withPreferenceDefaults(stored: { readonly alerts: Partial<Prefer
 
 export function parsePreferences(v: unknown): Preferences {
   const o = exactObject(v, ["alerts", "display"]);
-  const a = exactObject(o["alerts"], ["signalLifecycle", "reports", "watchlistOnly", "quietHoursUtc"], ["volumeSurges", "volumeTargets"]);
+  const a = exactObject(o["alerts"], ["signalLifecycle", "reports", "watchlistOnly", "quietHoursUtc"], ["volumeSurges", "volumeTargets", "maxVolumeAlertsPerHour"]);
   let quiet: Preferences["alerts"]["quietHoursUtc"] = null;
   if (a["quietHoursUtc"] !== null) {
     const q = exactObject(a["quietHoursUtc"], ["start", "end"]);
@@ -224,7 +226,7 @@ export function parsePreferences(v: unknown): Preferences {
   return {
     alerts: { signalLifecycle: bool(a, "signalLifecycle"), reports: bool(a, "reports"), volumeSurges: a["volumeSurges"] === undefined ? true : bool(a, "volumeSurges"),
       watchlistOnly: bool(a, "watchlistOnly"), quietHoursUtc: quiet,
-      volumeTargets: parseVolumeTargets(a["volumeTargets"]) },
+      volumeTargets: parseVolumeTargets(a["volumeTargets"]), maxVolumeAlertsPerHour: a["maxVolumeAlertsPerHour"] === undefined ? 20 : int(a, "maxVolumeAlertsPerHour", 1, 100) },
     display: { timezone: str(d, "timezone", 3, 64, IANA_TZ), compact: bool(d, "compact") }
   };
 }
