@@ -14,7 +14,16 @@ export interface SignalQuery {
   readonly limit: number;
 }
 
+export interface MarketCatalogueInstrument {
+  readonly venue: string;
+  readonly productType: string;
+  readonly symbol: string;
+  readonly lastSuccessAt: string | null;
+}
+
 export interface ProductData {
+  /** Scanner catalogue is independent of publication; optional only for legacy test adapters. */
+  marketCatalogue?(): Promise<readonly MarketCatalogueInstrument[]>;
   status(): Promise<{ readonly mode: string; readonly asOf: string; readonly publishedAt: string } | null>;
   signals(q: SignalQuery): Promise<readonly Rec[]>;
   signal(publicId: string): Promise<Rec | null>;
@@ -55,6 +64,21 @@ export class ProductionPublicationsOnly implements ProductData {
 
 export class PostgresProductData implements ProductData {
   public constructor(private readonly db: Queryable) {}
+
+  /**
+   * Rights-scoped instrument metadata from the live scanner universe. This deliberately
+   * returns no price, volume, ticker, or candle fields. It is not derived from published
+   * signals, so the market and watchlist catalogue works before the first signal exists.
+   */
+  public async marketCatalogue(): Promise<readonly MarketCatalogueInstrument[]> {
+    const rows = (await this.db.query<{ venue: string; product_type: string; symbol: string; last_success_at: Date | null }>(
+      `SELECT venue, product_type, symbol, last_success_at
+         FROM vie_app.v_market_catalogue
+        ORDER BY venue, product_type, symbol
+        LIMIT 500`)).rows;
+    return rows.map(r => ({ venue: r.venue, productType: r.product_type, symbol: r.symbol,
+      lastSuccessAt: r.last_success_at?.toISOString() ?? null }));
+  }
 
   public async status(): Promise<{ readonly mode: string; readonly asOf: string; readonly publishedAt: string } | null> {
     const r = (await this.db.query<{ mode: string; as_of: Date; published_at: Date }>("SELECT mode, as_of, published_at FROM vie_pub.v_status")).rows[0];
