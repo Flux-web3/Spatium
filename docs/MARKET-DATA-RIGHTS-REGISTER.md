@@ -4,11 +4,13 @@
 
 ## Status in one paragraph
 
-**No source is approved.** Every Binance API source is `pending_terms_review` (terms not readable from the build environment). Every Bybit source is `pending_written_clarification` (API Terms §6.6/6.7/6.9 as supplied by the owner). The Binance Vision archives are `owner_acceptance_required`: the Vision Dataset Terms v1.0 (26 Aug 2026) were read and permit personal, non-production historical backtesting, but the owner must accept them and record the decision. The signed Binance `leverageBracket` endpoint is `restricted` and excluded. Collection, streams, connectivity probes and feed observation therefore all **refuse** today.
+**No provider source is approved.** Every Binance API source remains `pending_terms_review` (the current Binance API/market-data terms have not been read into the evidence register). Every Bybit source remains `pending_written_clarification` (the API Terms §6.6/6.7/6.9 are owner-supplied excerpts only; the current PDF has not been read or answered in writing). The Binance Vision archives are `owner_acceptance_required`: the Vision Dataset Terms v1.0 (26 Aug 2026) were read and permit personal, non-production historical backtesting only. The signed Binance `leverageBracket` endpoint remains `restricted` and excluded.
+
+**Separate operational decision (migration 017):** the owner has explicitly accepted the operational risk of collecting Binance/Bybit public Spot and linear-perpetual klines and displaying derived volume alerts and SHADOW/SIMULATED signals to every registrant from territory `NG`. This is recorded in the append-only `vie.owner_risk_acceptance_events` table, not as provider approval. The eight Stage 13 entitlement rows remain pending; terms documents, retrieval dates, hashes, reviewers and all provider permission fields remain empty or `not_assessed`. For those exact four venue/product pairs and the `private_forward_research` / `third_party_display` purposes only, migration 017 authorizes the product to operate under the owner's risk decision. Other datasets, channels, venues, endpoints and purposes remain blocked until separately approved.
 
 ## Intended use (assumption to confirm)
 
-Private, owner-only research: historical retrieval, storage and backtesting, and private forward-shadow observation. No resale, redistribution, customer dashboard, paid signals or commercial use. Purposes requested: `private_historical_research`, `private_forward_research`. Not requested: `internal_derivation`, `internal_display`, `third_party_display`, `commercial_use`.
+SPATIUM is currently configured for a public, free-access test release: public registration; crypto Spot and linear perpetual market overview; signals and lifecycle; performance and reports; and Telegram volume/signal alerts. The Stage 13 owner-risk decision covers only live Binance/Bybit public REST klines for `private_forward_research` and `third_party_display`. Payments and commercial billing remain disabled. No raw exchange account data or order execution is used.
 
 ## Permission-state vocabulary
 
