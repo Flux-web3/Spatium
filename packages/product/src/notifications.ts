@@ -97,14 +97,16 @@ function eligibleForMarketAlert(e: Extract<ProductEvent, { alert: MarketAlert }>
   const key = e.alert.venue + ":" + e.alert.productType + ":" + e.alert.symbol;
   if (e.event === "market.volume_surge") {
     if (!r.preferences.alerts.volumeSurges) return { ok: false, reason: "opted_out" };
-    if (r.preferences.alerts.watchlistOnly && !r.watchlistKeys.has(key)) return { ok: false, reason: "not_on_watchlist" };
     const windowMinutes = Number(e.alert.payload["windowMinutes"]);
     const target = r.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
     if (target === undefined || !target.enabled) return { ok: false, reason: "volume_window_disabled" };
+    if ((r.preferences.alerts.watchlistOnly || target.scope === "watchlists") && !r.watchlistKeys.has(key)) return { ok: false, reason: "not_on_watchlist" };
     const multiple = Number(e.alert.payload["multiple"]);
     const turnover = Number(e.alert.payload["turnover"]);
+    const baselineSamples = Number(e.alert.payload["baselineSamples"]);
     if (!Number.isFinite(multiple) || multiple < target.minMultiple) return { ok: false, reason: "below_user_threshold" };
     if (!Number.isFinite(turnover) || turnover < target.minTurnoverUsdt) return { ok: false, reason: "below_user_turnover_floor" };
+    if (!Number.isFinite(baselineSamples) || baselineSamples < target.minBaselineSamples) return { ok: false, reason: "below_user_baseline_samples" };
     return { ok: true };
   }
   if (!r.preferences.alerts.signalLifecycle) return { ok: false, reason: "opted_out" };
