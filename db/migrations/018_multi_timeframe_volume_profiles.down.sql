@@ -8,6 +8,15 @@ ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_wind
 DELETE FROM vie.scan_surge_rule_state WHERE rule_id='surge_4h_2w';
 DELETE FROM vie.scan_surge_rules WHERE rule_id='surge_4h_2w';
 
+-- Custom slots require the expanded migration-018 constraint model. A full rollback removes their
+-- active rule configuration/state but deliberately retains append-only historical surge events.
+DELETE FROM vie.scan_surge_rule_state s
+ USING vie.scan_surge_rules r
+ WHERE s.rule_id=r.rule_id
+   AND r.rule_id NOT IN ('surge_5m_6h','surge_30m_3d','surge_1h_7d','surge_1h_1_3d','surge_1d_4w');
+DELETE FROM vie.scan_surge_rules
+ WHERE rule_id NOT IN ('surge_5m_6h','surge_30m_3d','surge_1h_7d','surge_1h_1_3d','surge_1d_4w');
+
 INSERT INTO vie.scan_surge_rules
   (rule_id,label,enabled,source_timeframe,window_minutes,baseline_mode,baseline_lookback_minutes,
    baseline_lookback_days,min_baseline_samples,alert_multiple,high_multiple,cooldown_minutes,
