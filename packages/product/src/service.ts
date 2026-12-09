@@ -1165,7 +1165,7 @@ export class ProductService {
           }
           const m = /^(\d{1,4})\s+(1(?:\.\d+)?|[2-9](?:\.\d+)?|1[0-9](?:\.\d+)?|20(?:\.0+)?)\s+(0|[1-9]\d{0,3})\s+(0|[1-9]\d{0,11}(?:\.\d+)?)(?:\s+(\d{1,3}))?$/u.exec(u.args);
           if (m === null) {
-            await send({ text: "Usage: /volume <window> <minimum-multiple> <cooldown-minutes> <minimum-turnover-USDT>\\nExample: /volume 60 3 60 25000\\nWindows: 5, 30, 60, 240 or 1440 minutes. Minimum multiple: 1.5–20; cooldown: 0–1440 minutes.", buttons: [] }, userId);
+            await send({ text: "Usage: /volume <window> <minimum-multiple> <cooldown-minutes> <minimum-turnover-USDT> [min-baseline-samples]\\nExample: /volume 60 3 60 25000 3\\nUse /volume scope <window> all|watchlists. Intervals must match an enabled scanner profile and be five-minute aligned.", buttons: [] }, userId);
             return { outcome: "volume_usage" };
           }
           const windowMinutes = Number(m[1]), minMultiple = Number(m[2]), cooldownMinutes = Number(m[3]), minTurnoverUsdt = Number(m[4]);
