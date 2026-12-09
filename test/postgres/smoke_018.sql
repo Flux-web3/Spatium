@@ -7,8 +7,8 @@ BEGIN
   SELECT count(*) INTO n FROM vie.scan_surge_rules WHERE enabled;
   IF n<>5 THEN RAISE EXCEPTION 'expected five enabled surge profiles, found %',n; END IF;
 
-  IF (SELECT bar_retention_days FROM vie.scan_settings)<>15 THEN
-    RAISE EXCEPTION '5m working-set retention must be 15 days for the 14-day 4h baseline';
+  IF (SELECT bar_retention_days FROM vie.scan_settings)<>16 OR (SELECT baseline_days FROM vie.scan_settings)<>14 THEN
+    RAISE EXCEPTION 'initial 5m backfill must cover 15 days plus the active window and retain 16 days';
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_5m_6h'
