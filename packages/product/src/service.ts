@@ -821,7 +821,7 @@ export class ProductService {
         return false;
       }
       const cooled = await this.store.claimUserVolumeCooldown({
-        userId, venue: e.alert.venue, productType: e.alert.productType, symbol: e.alert.symbol,
+        userId, venue: "all_exchanges", productType: e.alert.productType, symbol: e.alert.symbol.toUpperCase().replace(/[-_/.: ]/gu, ""),
         windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs
       }, client);
       if (!cooled) {
@@ -958,13 +958,12 @@ export class ProductService {
       const candidates = claimed.some(c => c.alert.audience === "public") ? await this.store.alertCandidates() : [];
       let queued = 0, expired = 0, suppressed = 0;
 
-      const volumeGroups = new Map<string, { entries: GroupedVolumeAlert[]; createdAtMs: number }>();
+      const volumeGroups = new Map<string, { entries: { entry: GroupedVolumeAlert; createdAtMs: number }[] }>();
       for (const c of claimed) {
         if (c.kind !== "volume_surge") continue;
         const key = volumeSurgeGroupKey(c.alert);
-        const group = volumeGroups.get(key) ?? { entries: [], createdAtMs: c.createdAtMs };
-        group.entries.push({ alertId: c.alertId, alert: c.alert });
-        group.createdAtMs = Math.min(group.createdAtMs, c.createdAtMs);
+        const group = volumeGroups.get(key) ?? { entries: [] };
+        group.entries.push({ entry: { alertId: c.alertId, alert: c.alert }, createdAtMs: c.createdAtMs });
         volumeGroups.set(key, group);
       }
 
@@ -985,13 +984,11 @@ export class ProductService {
       // Each group produces one user-facing notification. Venue rows are still recorded and marked independently.
       for (const group of volumeGroups.values()) {
         const fresh: GroupedVolumeAlert[] = [];
-        for (const entry of group.entries) {
-          const age = nowMs - group.createdAtMs;
-          if (age > MARKET_ALERT_MAX_AGE_MS.volume_surge) {
+        for (const candidate of group.entries) {
+          if (nowMs - candidate.createdAtMs > MARKET_ALERT_MAX_AGE_MS.volume_surge) {
             expired++;
-            const source = claimed.find(c => c.alertId === entry.alertId);
-            if (source !== undefined) await this.store.markMarketAlertFannedOut(source.alertId, 0, nowMs, q);
-          } else fresh.push(entry);
+            await this.store.markMarketAlertFannedOut(candidate.entry.alertId, 0, nowMs, q);
+          } else fresh.push(candidate.entry);
         }
         if (fresh.length === 0) continue;
         if (!enabled) {
