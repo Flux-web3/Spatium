@@ -92,7 +92,11 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   assert.equal(cli("rights:sync-register", "--file", path.join(ROOT, "config/market-data-rights-register.v2.json"), "--territory", "ZZ").recorded, 0, "idempotent");
   const listed = cli("rights:list");
   assert.ok(listed.entitlements.every(e => !String(e.permission_state).startsWith("approved")));
-  assert.ok(listed.entitlements.filter(e => e.provider === "bybit").every(e => e.permission_state === "pending_written_clarification"));
+  const bybit = listed.entitlements.filter(e => e.provider === "bybit");
+  assert.ok(bybit.filter(e => e.territory_code === "ZZ").every(e => e.permission_state === "pending_written_clarification"));
+  assert.ok(bybit.filter(e => e.territory_code === "NG" && ["private_forward_research", "third_party_display"].includes(e.purpose))
+    .every(e => e.permission_state === "owner_risk_accepted_pending_provider_review"));
+  assert.ok(bybit.every(e => !String(e.permission_state).startsWith("approved")), "owner risk is never presented as provider approval");
 
   // Bybit API benchmarking / connectivity probes are refused without written permission (API Terms 6.6).
   for (const command of ["qualify:benchmark", "qualify:connectivity"]) {
