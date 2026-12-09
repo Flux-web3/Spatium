@@ -205,6 +205,13 @@ test("[P-NOT-02d] personal volume targets independently filter windows, surge mu
   const disabledWindow = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
     volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, enabled: false } : t) } };
   assert.equal(eligible(surge, recipient({ preferences: disabledWindow })).reason, "volume_window_disabled");
+  const baselineFilter = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minBaselineSamples: 8 } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: baselineFilter })).reason, "below_user_baseline_samples");
+  const scoped = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, scope: "watchlists" } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: scoped })).reason, "not_on_watchlist");
+  assert.deepEqual(eligible(surge, recipient({ preferences: scoped, watchlistKeys: new Set(["binance:spot:BTCUSDT"]) })), { ok: true });
   const otherWindow = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload, windowMinutes: 240, baselineSamples: 14 } } };
   assert.deepEqual(eligible(otherWindow, recipient({ preferences: highThreshold })), { ok: true }, "a 1h rule must not affect a 4h alert");
 });
