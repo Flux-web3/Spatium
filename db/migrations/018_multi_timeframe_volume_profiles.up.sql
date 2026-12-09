@@ -1,6 +1,6 @@
 -- Migration 018: five concurrent, configurable volume-surge profiles.
 -- All comparisons use completed 5m/daily candles and keep each venue/product series isolated.
--- 1h uses 1-3 historical daily slots; 4h uses 7-14 historical daily slots.
+-- 1h uses 1-3 historical daily slots; 4h uses 4-14 historical daily slots.
 
 -- Use PostgreSQL's generated names for the two original migration-017 checks.
 -- pg_get_constraintdef normalizes IN clauses, so textual constraint matching is not reliable.
