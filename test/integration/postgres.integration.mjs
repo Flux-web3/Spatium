@@ -78,7 +78,7 @@ async function activeSpotMapping(registry, { symbol = "BTCUSDT", now = Date.now(
 }
 
 test("migration runner applies all migrations, is idempotent and detects edited migrations", async () => {
-  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store", "013_spatium_product", "014_spatium_free_tier", "015_spatium_admin_web", "016_spatium_live_market_scan"];
+  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store", "013_spatium_product", "014_spatium_free_tier", "015_spatium_admin_web", "016_spatium_live_market_scan", "017_owner_risk_acceptance_public_access", "018_multi_timeframe_volume_profiles"];
   const report = await freshSchema();
   assert.deepEqual(report.applied, all);
   const again = await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));

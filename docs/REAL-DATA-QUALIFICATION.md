@@ -1,8 +1,8 @@
 # SPATIUM real-market-data qualification (Phase 3)
 
-**Product:** SPATIUM (VIE engine), crypto Spot and linear perpetuals only. **Status:** merged into `main` via PR #14 on 2 December 2026. Not deployed; no source is approved and no real data has been collected. **Date:** 2026-12-02.
+**Product:** SPATIUM (VIE engine), crypto Spot and linear perpetuals only. **Status:** qualification framework merged via PR #14; Stage 13 scanner merged in PR #31 and migration 016 is applied in production. Migration 017 adds a separate, explicit owner operational-risk acceptance for the exact Binance/Bybit public-kline scanner scope; it does not constitute provider approval. **Date:** 2026-12-09.
 
-**Bottom line:** the qualification framework is implemented and tested offline. **No real market data has been collected, imported or validated**, because no source has sufficiently clear rights yet. Every collection, stream, connectivity and assessment path refuses until the owner records a matching, evidenced approval. SPATIUM has **no** validated market data, **no** working production feed and **no** evidence that S05 is profitable.
+**Bottom line:** the qualification framework is implemented and tested offline. The production audit before migration 017 found no scanner candles, volume events, signals or S05 runs. Provider terms remain unreviewed for Binance and unclarified for Bybit. Migration 017 allows only the named Stage 13 public kline collection and derived public display under the owner's risk decision; it does not qualify the resulting data, verify provider permissions, or prove S05 profitability. Historical backfill, trades/WebSockets, margin/funding endpoints, connectivity benchmarking and all other providers remain under their existing rights and qualification gates.
 
 Status labels: **designed** · **implemented** · **tested locally** · **passed CI** · **merged** · **rights-approved** · **real-data verified** · **deployed** · **operationally active**.
 
@@ -39,7 +39,7 @@ See [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md). Summary:
 | Owner environment | all | `scripts/qualify-region.sh` (one GET of the public server-time endpoint, no retries) | gated: `qualify:connectivity` must report `permitted` | **not run — unverified** |
 | Proposed cloud region (Frankfurt, unconfirmed) | all | same script from a host in the region | gated as above | **not run — unverified**; no paid resource created |
 
-`qualify:connectivity` refuses today for every source: Binance `service_monitoring_not_permitted_in_register`; Bybit `bybit_api_terms_6_6_written_permission_required`. Once the owner records the review, the script records DNS, TCP/TLS timing, HTTP status, schema validity, server vs local clock difference and rate-limit headers; 403/451 → `blocked_region`, 418 → `banned`, 429 → `rate_limited`, never retried, never rerouted.
+`qualify:connectivity` remains separate from the migration 017 live-kline operational decision. The override does not authorize endpoint benchmarking, connectivity probes or service monitoring. Once those permissions are separately reviewed, the script records DNS, TCP/TLS timing, HTTP status, schema validity, server vs local clock difference and rate-limit headers; 403/451 → `blocked_region`, 418 → `banned`, 429 → `rate_limited`, never retried, never rerouted.
 
 ## 4. Historical OHLCV qualification
 

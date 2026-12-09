@@ -173,19 +173,29 @@ const multiple = (v: unknown): string => {
   return Number.isFinite(n) ? n.toFixed(1) + "×" : "n/a";
 };
 
-/** "BTCUSDT volume 5.2× normal in the last 60 min" with turnover, baseline, multiple, price move, venue and time. */
+/** Every surge notification names its own window and the exact historical comparison used. */
 export function renderVolumeSurge(a: MarketAlert, miniAppUrl: string | null): BotReply {
   const p = a.payload;
   const minutes = Number(p["windowMinutes"] ?? 60);
-  const window = minutes % 60 === 0 ? (minutes === 60 ? "hour" : minutes / 60 + " hours") : minutes + " min";
+  const window = minutes === 1440 ? "1 day" : minutes === 60 ? "1 hour" : minutes < 60 ? minutes + " minutes" : minutes / 60 + " hours";
+  const mode = String(p["baselineMode"] ?? "same_slot_daily");
+  const lookbackMinutes = Number(p["baselineLookbackMinutes"] ?? 0);
+  const lookbackDays = Number(p["baselineLookbackDays"] ?? p["baselineDays"] ?? 7);
+  const samples = Number(p["baselineSamples"] ?? 0);
+  const baselineDescription = mode === "rolling_5m"
+    ? "rolling average of " + samples + " closed 5-minute bars over the previous " + (lookbackMinutes / 60) + " hours"
+    : mode === "same_slot_daily"
+      ? "same UTC window over the previous " + lookbackDays + " days (" + samples + " complete samples)"
+      : "average of the previous " + lookbackDays + " completed daily candles (" + samples + " samples)";
+  const source = String(p["sourceTimeframe"] ?? "5m") === "1d" ? "closed daily candles" : "closed 5-minute candles";
   const lines = [
     (a.severity === "high" ? "🔴 High volume surge" : "🟠 Volume surge") + ": " + marketName(a),
-    a.symbol + " volume " + multiple(p["multiple"]) + " normal in the last " + window,
+    a.symbol + " volume " + multiple(p["multiple"]) + " normal in " + (minutes === 60 ? "the last hour" : "the last " + window),
     "",
     "Turnover: " + compactAmount(p["turnover"]) + " USDT (" + utc(p["windowStart"]) + "–" + utc(p["windowEnd"]) + " UTC, " + utcDate(p["windowEnd"]) + ")",
-    "Usual for this hour: " + compactAmount(p["baseline"]) + " USDT (average of the same hour over the previous " + String(p["baselineDays"] ?? 7) + " days)",
+    "Baseline: " + compactAmount(p["baseline"]) + " USDT · " + baselineDescription,
     "Price move: " + signed(p["priceChangePct"]) + " (" + String(p["priceOpen"]) + " → " + String(p["priceClose"]) + ")",
-    "Detected: " + utc(p["detectedAt"]) + " UTC · closed 5-minute candles from " + (VENUE_NAMES[a.venue] ?? a.venue) + "'s public market data",
+    "Detected: " + utc(p["detectedAt"]) + " UTC · " + source + " from " + (VENUE_NAMES[a.venue] ?? a.venue) + "'s public market data",
     "",
     "Market-data alert only: not a trading signal and not financial advice."
   ];

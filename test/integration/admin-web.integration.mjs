@@ -572,11 +572,20 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     await signInVia(b, "telegram", 7001);
     const p = await b.get("/admin/scanner");
     assert.equal(p.status, 200);
-    assert.match(p.text, /No venue has an approved rights record/u);
-    assert.match(p.text, /nobody \(no display rights\)/u);
+    assert.match(p.text, /owner operational-risk acceptance is active/iu);
+    assert.match(p.text, /not provider approval/u);
+    assert.match(p.text, /every user · owner-risk accepted/u);
     const csrf = await b.csrf("/admin/scanner");
 
-    // Forward start without collection rights: refused, nothing stored.
+    // Revoke the four scoped collection decisions: forward start must fail closed even while display remains active.
+    await db.query(
+      `INSERT INTO vie.owner_risk_acceptance_events (entitlement_id, territory_code, action, actor, reason)
+       SELECT entitlement_id, 'NG', 'revoked', 'test_owner', 'CI verifies that collection can be independently revoked.'
+         FROM vie.provider_entitlements
+        WHERE territory_code = 'NG' AND purpose = 'private_forward_research'
+          AND venue IN ('binance', 'bybit') AND product_type IN ('spot', 'linear_perpetual')`
+    );
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie_app.v_scan_venues WHERE collection_rights")).rows[0].n, 0);
     assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "start tracking" })).location, "/admin/scanner?m=forward_no_rights");
     assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "start", reason: "start tracking" })).location, "/admin/scanner?m=invalid");
     assert.equal((await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at, null);
@@ -585,18 +594,25 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.equal((await b.post("/admin/scanner/venues/bybit/spot", { _csrf: csrf, enabled: "off", reason: "pause bybit spot" })).location, "/admin/scanner?m=scanner_venue_off");
     assert.equal((await db.query("SELECT enabled FROM vie.scan_venues WHERE venue = 'bybit' AND product_type = 'spot'")).rows[0].enabled, false);
     assert.equal((await b.post("/admin/scanner/venues/okx/spot", { _csrf: csrf, enabled: "off", reason: "no such venue" })).status, 303);
-    const form = { _csrf: csrf, enabled: "on", alert_multiple: "3", high_multiple: "5", cooldown_minutes: "120", min_quote_volume_24h: "5000000", min_baseline_turnover: "50000",
-      universe_size: "30", max_age_minutes: "15", reason: "tune the rule" };
+    const form = { _csrf: csrf, enabled: "on", min_quote_volume_24h: "5000000", universe_size: "30", max_age_minutes: "15", reason: "tune the market universe" };
     assert.equal((await b.post("/admin/scanner/settings", form)).location, "/admin/scanner?m=scanner_unchanged");
-    assert.equal((await b.post("/admin/scanner/settings", { ...form, alert_multiple: "4", cooldown_minutes: "90" })).location, "/admin/scanner?m=scanner_settings");
-    const st = (await db.query("SELECT alert_multiple::text, cooldown_minutes, high_multiple::text FROM vie.scan_settings")).rows[0];
-    assert.deepEqual([st.alert_multiple, st.cooldown_minutes, st.high_multiple], ["4", 90, "5"]);
-    assert.equal((await b.post("/admin/scanner/settings", { ...form, alert_multiple: "6", high_multiple: "5" })).location, "/admin/scanner?m=invalid", "high below alert is refused");
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, min_quote_volume_24h: "6000000" })).location, "/admin/scanner?m=scanner_settings");
+    const st = (await db.query("SELECT min_quote_volume_24h::text, universe_size, max_age_minutes FROM vie.scan_settings")).rows[0];
+    assert.deepEqual([st.min_quote_volume_24h, st.universe_size, st.max_age_minutes], ["6000000", 30, 15]);
     assert.equal((await b.post("/admin/scanner/settings", { ...form, universe_size: "99" })).location, "/admin/scanner?m=invalid");
-    assert.equal((await b.post("/admin/scanner/settings", { ...form, alert_multiple: "3;DROP" })).location, "/admin/scanner?m=invalid");
-    assert.equal((await db.query("SELECT alert_multiple::text FROM vie.scan_settings")).rows[0].alert_multiple, "4");
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, min_quote_volume_24h: "3;DROP" })).location, "/admin/scanner?m=invalid");
+    assert.equal((await db.query("SELECT min_quote_volume_24h::text FROM vie.scan_settings")).rows[0].min_quote_volume_24h, "6000000");
+
+    const ruleForm = { _csrf: csrf, enabled: "on", lookback_days: "3", alert_multiple: "3", high_multiple: "5", cooldown_minutes: "120",
+      min_baseline_turnover: "5000", reason: "Adjust the 30-minute comparison horizon." };
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", ruleForm)).location, "/admin/scanner?m=scanner_unchanged");
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "1" })).location, "/admin/scanner?m=surge_rule_updated");
+    const rule = (await db.query("SELECT baseline_lookback_days, min_baseline_samples FROM vie.scan_surge_rules WHERE rule_id='surge_30m_3d'")).rows[0];
+    assert.deepEqual([rule.baseline_lookback_days, rule.min_baseline_samples], [1, 1]);
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "4" })).location, "/admin/scanner?m=invalid", "30m baseline is limited to 1–3 days");
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, alert_multiple: "6", high_multiple: "5" })).location, "/admin/scanner?m=invalid", "high below alert is refused");
     const audited = (await db.query("SELECT action FROM vie_app.audit_log WHERE action LIKE 'scanner.%' ORDER BY audit_id")).rows.map(r => r.action);
-    assert.deepEqual(audited, ["scanner.venue.set", "scanner.settings.update"]);
+    assert.deepEqual(audited, ["scanner.venue.set", "scanner.settings.update", "scanner.surge_rule.update"]);
 
     // Support reads but cannot change anything.
     const s = browser(origin);
@@ -605,17 +621,25 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     const sc = await s.csrf("/admin/scanner");
     assert.match((await s.post("/admin/scanner/venues/bybit/spot", { _csrf: sc, enabled: "on", reason: "nope" })).location, /m=forbidden$/u);
     assert.match((await s.post("/admin/scanner/forward/start", { _csrf: sc, confirm: "START", reason: "nope" })).location, /m=forbidden$/u);
+    assert.match((await s.post("/admin/scanner/rules/surge_30m_3d", { _csrf: sc, enabled: "off", lookback_days: "3", alert_multiple: "3", high_multiple: "5", cooldown_minutes: "120", min_baseline_turnover: "5000", reason: "nope" })).location, /m=forbidden$/u);
 
-    // With approved collection rights the start is fixed at the next 00:00 UTC, once; display rights decide the audience.
-    await approvedEntitlement(db, { purpose: "private_forward_research" });
-    await approvedEntitlement(db, { purpose: "third_party_display" });
+    // Reaccept only the owner's existing scoped collection decision (provider records remain pending).
+    await db.query(
+      `INSERT INTO vie.owner_risk_acceptance_events (entitlement_id, territory_code, action, actor, reason)
+       SELECT entitlement_id, 'NG', 'accepted', 'test_owner', 'CI re-enables the exact owner-authorized collection scope.'
+         FROM vie.provider_entitlements
+        WHERE territory_code = 'NG' AND purpose = 'private_forward_research'
+          AND venue IN ('binance', 'bybit') AND product_type IN ('spot', 'linear_perpetual')`
+    );
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie_app.v_scan_venues WHERE collection_rights")).rows[0].n, 4);
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.provider_entitlements WHERE territory_code = 'NG' AND purpose IN ('private_forward_research','third_party_display') AND rights_status <> 'approved'")).rows[0].n, 8);
     assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "owner starts tracking" })).location, "/admin/scanner?m=forward_started");
     const fs = (await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at.getTime();
     assert.equal(fs, (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000);
     assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "again" })).location, "/admin/scanner?m=forward_already_set");
     assert.equal((await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at.getTime(), fs);
     const after = await b.get("/admin/scanner");
-    assert.match(after.text, /every user/u);
+    assert.match(after.text, /every user · owner-risk accepted/u);
     assert.doesNotMatch(after.text, /Start forward-shadow tracking<\/button>/u);
   });
 });

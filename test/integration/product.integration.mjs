@@ -30,7 +30,7 @@ test.after(async () => { await db.close(); });
 let clock = Math.floor(Date.now() / 1000) * 1000;
 const now = () => clock;
 const DAY = 86_400_000;
-const CONFIG = Object.freeze({ environment: "test", botToken: TOKEN, botUsername: "spatium_fixture_bot", miniAppUrl: "https://miniapp.example.invalid/", freeActiveDelaySeconds: 3600,
+const CONFIG = Object.freeze({ environment: "test", botToken: TOKEN, botUsername: "spatium_fixture_bot", miniAppUrl: "https://miniapp.example.invalid/", freeActiveDelaySeconds: 0,
   publicationRights: true, termsUrl: "https://example.invalid/terms", supportContact: "@support_fixture", paySupportContact: "@paysupport_fixture" });
 const ALL_ON = ["product.enabled", "registration.open", "market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled", "telegram.delivery.enabled", "payments.enabled", "commercial.automation.enabled"];
 
@@ -357,7 +357,7 @@ test("[PI09] AC-API-01: unknown or duplicate query parameters, unexpected bodies
   });
 });
 
-test("[PI10] AC-API-03 / AC-ACC-02 / AC-ACC-05: no cross-user writes; free users cannot reach paid features or admin endpoints through the API", async () => {
+test("[PI10] AC-API-03 / AC-ACC-02 / AC-ACC-05: no cross-user writes; free users receive the full product feature set but cannot access admin endpoints", async () => {
   const ctx = await fresh();
   const a = await consented(ctx.service, 8101);
   const b = await consented(ctx.service, 8102);
@@ -369,12 +369,12 @@ test("[PI10] AC-API-03 / AC-ACC-02 / AC-ACC-05: no cross-user writes; free users
     assert.equal((await call(base, "DELETE", "/api/app/v1/watchlists/" + id, { token: b.token })).status, 404);
     assert.equal((await call(base, "GET", "/api/app/v1/watchlists", { token: b.token })).json.items.length, 0);
     assert.equal((await call(base, "GET", "/api/app/v1/watchlists", { token: a.token })).json.items[0].name, "A list");
-    // Free tier: breakdowns are paid; active signals are delayed (the 10-minute-old signal is hidden, the 2-hour-old one is shown delayed)
-    assert.equal((await call(base, "GET", "/api/app/v1/performance/breakdown?by=venue", { token: a.token })).status, 403);
+    // Free and Pro receive the same product capabilities: analytics breakdowns work and active signals are immediate.
+    assert.equal((await call(base, "GET", "/api/app/v1/performance/breakdown?by=venue", { token: a.token })).status, 200);
     const active = await call(base, "GET", "/api/app/v1/signals?view=active", { token: a.token });
     assert.equal(active.status, 200);
-    assert.deepEqual(active.json.items.map(i => [i.publicId, i.delayed]), [[SIGNALS[1].publicId, true]]);
-    assert.equal(active.json.realTime, false);
+    assert.deepEqual(active.json.items.map(i => [i.publicId, i.delayed]), [[SIGNALS[0].publicId, false], [SIGNALS[1].publicId, false]]);
+    assert.equal(active.json.realTime, true);
     // Stage 12: the admin API left the Mini App; nothing under /api/app/v1/admin answers any more.
     assert.equal(contract.endpoints.filter(x => x.path.includes("/admin/")).length, 0);
     for (const [m, p] of [["GET", "/api/app/v1/admin/users"], ["POST", "/api/app/v1/admin/grants"]]) {

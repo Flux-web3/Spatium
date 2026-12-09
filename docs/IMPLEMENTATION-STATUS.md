@@ -1,6 +1,6 @@
 # SPATIUM implementation status
 
-**Snapshot:** 8 December 2026  
+**Snapshot:** 9 December 2026  
 **Repository:** [Flux-web3/VIE-MAVI](https://github.com/Flux-web3/VIE-MAVI)  
 **Stage 7 integration commit:** `955d9f832984a9815daa946d7ead610dd9ad07b4` (PR #20 merge)  
 **Phase 6 implementation commit:** `ab740a075e82b2fa780cf3effc9d438f2d73078d`  
@@ -36,19 +36,39 @@ PR [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) integrated the VIE-005 l
 
 ### Stage 13 — Live market scanning, volume-surge alerts, forward-shadow S05 signals
 
-On branch `ccr-ede86787-r7nszy`; **implemented and tested locally; not deployed; not activated.** See
-[VIE-010-LIVE-MARKET-SCANNING.md](VIE-010-LIVE-MARKET-SCANNING.md). Migration 016 runs the Binance/Bybit scanner inside Supabase
-(`pg_cron` + `pg_net`, so it survives Render sleep): top 30 USDT Spot and linear-perpetual markets per venue, closed 5-minute and
-daily candles, volume surges at 3× (alert) and 5× (high) the same UTC hour over the previous 7 days, 2-hour cooldown. Alerts go to
-every registered user by default (watchlist-only is an opt-in), subject to recorded display rights per source. S05 forward-shadow
-signals run in an isolated engine child process (own database login, no product credentials), labelled SHADOW / SIMULATED.
+PR #31 is merged as `b7d5a92`; migration 016 is applied to production and the Supabase scanner cron is active every 30 seconds. The
+production audit on 9 December found **zero** instruments, candles, surge events, alerts, signals or S05 engine runs. The scanner
+was intentionally refusing collection because the provider-entitlement register was empty. The Render health endpoint is healthy,
+and the Supabase `telegram-webhook` Edge Function is active; real Telegram bot updates and ordinary bot replies have been stored
+and processed, but no market-alert message has been sent because no market alert exists.
 
-Activation is blocked on owner decisions: (1) the terms review and approvals for each source, recorded with the new
-`SPATIUM market-data rights` workflow (engineering could not retrieve the exchanges' terms pages); (2) the engine database secret
-(`SPATIUM_ENGINE_DB_PASSWORD`) for S05 signals; (3) cost assumptions (signals are gross until declared). Defects fixed on the way:
-publication refusal NULL handling (would have refused every production publication), scanner series unpublishable by design,
-dispatch/harvest clock mismatch. The daily backup now excludes the scanner's re-collectable 5-minute working set (structure kept).
+Migration 017 is implemented on branch `feat/017-owner-risk-acceptance-public-access` and is undergoing its final CI verification.
+It records the owner's Nigeria (`NG`) operating territory and an explicit, append-only, revocable operational-risk decision for
+Binance and Bybit public REST Spot and linear-perpetual klines, plus four separate `ticker_24h/internal_derivation` scopes
+for the 24-hour ticker endpoints used only to rank the top-30 market universe. The decision covers `private_forward_research`
+kline collection, `third_party_display` derived-public publication, and ticker `internal_derivation` only. The scanner requires
+both kline collection and ticker derivation before requesting venue data. It enables the requested production test scope
+without changing provider records: Binance remains `pending_terms_review`; Bybit remains `pending_written_clarification`;
+provider permission fields remain `not_assessed`. This is not provider approval or a licence; written clarification continues
+in parallel and does not block the owner's test instruction.
 
+The migration and expanded smoke have been executed against the live schema inside a rolled-back transaction: all four
+venue/product combinations resolve kline collection, ticker derivation and public display; exchange-backed Binance and Bybit
+series are publishable; the real 3× surge detector queues a public alert; public S05 lifecycle is routed through publication
+fan-out once; public surge payloads omit ticker-derived 24-hour volume and rank; the product role cannot read the raw scanner
+market view; and display, ticker derivation and kline collection revocations are independent. Full up/down/reapply/smoke/down
+also passed in a rolled-back transaction. Rollback preserves append-only owner-risk history while removing the active helpers.
+The product role can read only the scoped risk-status view, not the raw scanner market view, risk helper or audit table. This is schema-level verification
+only; it is not a production deployment.
+
+The Stage 13 scanner retains the top-30 USDT market universe per venue/product, closed 5-minute and daily candles, rolling
+60-minute volume-surge checks (3× alert / 5× high, same-UTC-hour 7-day baseline, 2-hour cooldown), and public alert fan-out.
+S05 remains SHADOW / SIMULATED. It still requires the isolated engine login secret and forward start after daily history is present.
+No order execution is implemented. Production data, alerts, S05 runs and Telegram market-alert delivery still need direct verification.
+
+All public-facing product features are available equally to Free registrants: real-time active signals (zero delay), analytics
+breakdowns, reports, watchlists, volume-surge alerts and signal-lifecycle alerts. Payments, Stars invoices, subscriptions,
+trials, coupons/redemption and billing remain disabled.
 ### Stage 12 — Admin website, promotion coupons, publication unlocked, payments hidden
 
 On branch `ccr-ede86787-r7nszy`; **implemented and tested locally; not yet deployed** (needs migration 015 and the owner sign-in setup in [ADMIN-PANEL.md](ADMIN-PANEL.md)). Owner instructions (8 December 2026): admin panel on a separate website with Telegram or GitHub sign-in; coupon codes for promotions with editable limits and dates; publication unlocked; payments removed from the UI until commercially approved.

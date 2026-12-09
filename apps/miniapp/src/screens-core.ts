@@ -95,12 +95,12 @@ export const home: ScreenDef<HomeData> = {
         h("a", { class: "tile hero", href: href("/performance") },
           h("span", { class: "hero-orbit", "aria-hidden": "true" }, h("span", null), h("span", null)),
           h("span", { class: "tile-k" }, p0 !== undefined ? periodLabel(p0["kind"]) + " net (sim.)" : "Performance"),
-          h("span", { class: "tile-v " + (d.perf.ok && p0 !== undefined ? signedClass(p0["netReturnPct"]) : "flat") }, d.perf.ok ? (p0 !== undefined ? pctText(p0["netReturnPct"]) : "—") : "Pro"),
-          h("span", { class: "hero-foot" }, d.perf.ok ? (p0 !== undefined && str(p0["label"]) !== "" ? str(p0["label"]) + " · hypothetical" : "Hypothetical outcomes") : "Unlock analytics with Pro", icon("chevron", "icon xs"))),
+          h("span", { class: "tile-v " + (d.perf.ok && p0 !== undefined ? signedClass(p0["netReturnPct"]) : "flat") }, d.perf.ok ? (p0 !== undefined ? pctText(p0["netReturnPct"]) : "—") : "—"),
+          h("span", { class: "hero-foot" }, d.perf.ok ? (p0 !== undefined && str(p0["label"]) !== "" ? str(p0["label"]) + " · hypothetical" : "Hypothetical outcomes") : "Performance data is currently unavailable", icon("chevron", "icon xs"))),
         h("a", { class: "tile", href: href("/signals") }, h("span", { class: "tile-icon" }, icon("signals", "icon sm")), h("span", { class: "tile-k" }, "Active signals"), h("span", { class: "tile-v", "data-metric": "active-count" }, active === null ? "—" : String(arr(active["items"]).length) + (active["nextCursor"] !== null ? "+" : ""))),
         h("a", { class: "tile", href: href("/market") }, h("span", { class: "tile-icon" }, icon("market", "icon sm")), h("span", { class: "tile-k" }, "Instruments"), h("span", { class: "tile-v" }, market === null ? "—" : String(arr(market["instruments"]).length)))),
       sectionHead("Latest active signals", { path: "/signals", label: "See all" }),
-      active === null ? h("p", { class: "muted" }, "Not available with your access.")
+      active === null ? h("p", { class: "muted" }, "Active signals are currently unavailable.")
         : arr(active["items"]).length === 0 ? h("p", { class: "muted" }, "No active signals right now.")
           : h("ul", { class: "list cards" }, arr(active["items"]).map(signalRow)),
       active !== null && active["realTime"] === false ? h("p", { class: "callout" }, icon("clock", "icon sm"), h("span", null, "Free access: active signals appear after a delay. ", h("a", { href: href("/account") }, "Your access"))) : null,
@@ -229,7 +229,7 @@ export const signalDetail: ScreenDef<DetailData> = {
           kv("Cost coverage", str(outcome["costScenario"])))),
       h("div", { class: "card" },
         h("h2", null, "Lifecycle"),
-        !d.lifecycle.ok ? h("p", { class: "muted" }, d.lifecycle.failure.kind === "forbidden" ? "Lifecycle detail is part of SPATIUM Pro." : "Lifecycle is unavailable right now.")
+        !d.lifecycle.ok ? h("p", { class: "muted" }, "Lifecycle is unavailable right now.")
           : h("ol", { class: "timeline" }, arr(d.lifecycle.data["events"]).map((e, i, all) => h("li", { class: i === all.length - 1 ? "last" : null },
             h("span", { class: "tl-dot", "aria-hidden": "true" }),
             h("div", { class: "tl-body" },
@@ -322,7 +322,7 @@ export const performance: ScreenDef<PerfData> = {
         h("h2", null, "Breakdown"),
         h("div", { class: "tabs seg", role: "tablist", "aria-label": "Breakdown by" }, ([["strategy", "Strategy"], ["instrument", "Instrument"], ["venue", "Venue"], ["productType", "Market"]] as const).map(([k, t]) =>
           h("button", { class: by === k ? "tab active" : "tab", type: "button", role: "tab", "aria-selected": by === k ? "true" : "false", onclick: () => ctx.setLocal({ by: k }, true) }, t))),
-        !d.breakdown.ok ? h("div", { class: "notice locked" }, h("p", null, d.breakdown.failure.kind === "forbidden" ? "Breakdowns are part of SPATIUM Pro." : "Breakdown unavailable right now."), d.breakdown.failure.kind === "forbidden" ? h("a", { class: "btn", href: href("/account") }, "Your access") : null)
+        !d.breakdown.ok ? h("div", { class: "notice" }, h("p", null, "Breakdown unavailable right now."))
           : arr(d.breakdown.data["rows"]).length === 0 ? h("p", { class: "muted" }, "No resolved signals yet.")
             : h("table", { class: "table" }, h("thead", null, h("tr", null, h("th", { scope: "col" }, "Group"), h("th", { scope: "col" }, "Trades"), h("th", { scope: "col" }, "Win rate"), h("th", { scope: "col" }, "Net exp. (sim.)"))),
               h("tbody", null, arr(d.breakdown.data["rows"]).map(r => h("tr", null, h("th", { scope: "row" }, str(r["key"])), h("td", { class: "num" }, String(num(r["trades"]) ?? 0)), h("td", { class: "num" }, rateText(r["winRate"], false)), h("td", { class: "num " + signedClass(r["netExpectancyPct"]) }, pctText(r["netExpectancyPct"]))))))),

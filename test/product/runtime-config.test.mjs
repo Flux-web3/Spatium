@@ -41,7 +41,9 @@ test("[P-CFG-02] telegram_test: secrets come from files (database URL included),
 test("[P-CFG-03] production defaults: the environment defaults to production and requires verify-full TLS to the database", () => {
   const env = { ...base(), SPATIUM_PRODUCT_ENVIRONMENT: undefined };
   refused(env, /verify-full/u);
-  assert.equal(loadRuntimeConfig({ ...env, VIE_DATABASE_SSL_MODE: "verify-full" }).product.environment, "production");
+  const runtime = loadRuntimeConfig({ ...env, VIE_DATABASE_SSL_MODE: "verify-full" });
+  assert.equal(runtime.product.environment, "production");
+  assert.equal(runtime.product.freeActiveDelaySeconds, 0, "Free active signals are immediate by default");
 });
 
 const PARTS = { SPATIUM_PRODUCT_DATABASE_URL_FILE: undefined, SPATIUM_PRODUCT_DB_HOST: "aws-0-eu-central-1.pooler.supabase.com", SPATIUM_PRODUCT_DB_PORT: "5432",
@@ -95,6 +97,7 @@ test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake
   assert.equal(vars.VIE_DATABASE_SSL_MODE.value, "verify-full");
   assert.equal(vars.SPATIUM_PUBLICATION_RIGHTS_APPROVED.value, "true", "publication unlocked by the owner (Stage 12)");
   assert.equal(vars.SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED.value, "false");
+  assert.equal(vars.SPATIUM_FREE_ACTIVE_DELAY_SECONDS.value, "0", "production does not delay Free active signals");
   assert.equal(vars.DATABASE_URL, undefined, "the web service never holds the database owner's credentials");
   for (const k of ["SPATIUM_BOT_TOKEN", "SPATIUM_PRODUCT_DB_PASSWORD", "SPATIUM_PRODUCT_DB_USER", "SPATIUM_PRODUCT_DB_HOST"]) assert.equal(vars[k].kind, "sync", k + " is entered in the dashboard");
   // Free plan only: no paid plan, disk, worker, cron or database service; deploys only after CI passes.

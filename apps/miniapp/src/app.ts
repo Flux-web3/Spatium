@@ -84,7 +84,7 @@ export function failureMessage(f: Failure): { readonly title: string; readonly b
         ? { title: "Nothing published yet", body: "SPATIUM has not published this yet. It appears here as soon as it is published.", locked: false }
         : { title: "Not available yet", body: "This feature is switched off at the moment.", locked: false };
       if (f.code === "registration_closed") return { title: "Registration closed", body: "New accounts are not being accepted right now.", locked: false };
-      return { title: "Pro feature", body: "This feature is part of SPATIUM Pro.", locked: true };
+      return { title: "Feature unavailable", body: "This capability is not available under the current access policy.", locked: true };
     case "not_found": return { title: "Not found", body: "This item is not in the current publication.", locked: false };
     case "rate_limited": return { title: "Too many requests", body: "Wait " + f.retryAfterSeconds + " s and try again.", locked: false };
     case "unavailable": return { title: "Service unavailable", body: f.code === "payments_disabled" ? "This is not available right now." : "SPATIUM is not available right now. Try again later.", locked: false };

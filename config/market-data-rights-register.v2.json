@@ -4,15 +4,15 @@
   "preparedAt": "2026-12-01",
   "preparedBy": "engineering (draft for owner review; not legal advice)",
   "intendedUseAssumption": {
-    "description": "Private, owner-only research: historical retrieval, storage and backtesting, and private forward-shadow observation. No resale, redistribution, customer dashboard, paid signals or commercial use. Stage 13 (owner, 2026-12): for the klines sources B1, B4, Y1 and Y2 only, the owner also requests internal_display (owner-only alerts) and third_party_display (free alerts and research signals to registered Telegram users); no resale, redistribution of raw data or paid signals.",
+    "description": "Public equal-Free SPATIUM test release: public registration; crypto Spot and linear-perpetual market overview; active/history SHADOW-SIMULATED signals; analytics and Telegram alerts. Owner operational-risk decision (migration 017) includes Binance and Bybit public REST 24-hour ticker metadata solely for internal top-30 market-universe derivation, plus Spot/linear-perpetual kline collection and derived third-party display. Provider statuses remain pending and permission fields not_assessed; this is not provider consent or approval. No raw market-data resale, paid signals, private exchange accounts or order execution.",
     "purposesRequested": [
       "private_historical_research",
       "private_forward_research",
       "internal_display",
-      "third_party_display"
+      "third_party_display",
+      "internal_derivation"
     ],
     "notRequested": [
-      "internal_derivation",
       "commercial_use"
     ]
   },
@@ -39,13 +39,13 @@
     "owner_acceptance_required",
     "not_assessed"
   ],
-  "operatingTerritory": "owner_to_confirm",
+  "operatingTerritory": "NG",
   "evidenceLimitations": [
-    "On 2026-12-01 the build environment's network policy blocked www.binance.com, developers.binance.com, data.binance.vision, www.bybit.com and bybit-exchange.github.io (DNS refused for the page-reading tool; HTTP proxy refusal for curl). The owner declined a network change for this session.",
-    "Only the Binance Vision Dataset Terms were retrieved (from github.com/binance/binance-public-data). Every other source's terms are unread and their permissions are not assessed.",
-    "No status below is an approval. An HTTP 200 from an endpoint is never a licence.",
-    "Bybit API Terms clauses 6.6, 6.7 and 6.9 are recorded from the owner's brief, not from a copy read by engineering.",
-    "No source is approved. Every collection, stream and assessment command refuses until a matching approved entitlement is recorded by the owner."
+    "On 2026-12-01 the build environment's network policy blocked the official Binance and Bybit terms/documentation sites; only Binance Vision Dataset Terms were retrieved.",
+    "Binance API terms and Bybit API Terms have not been recorded as reviewed evidence. Bybit clauses 6.6, 6.7 and 6.9 in this register are owner-supplied excerpts only.",
+    "No provider permission or licence is asserted by migration 017. Provider rights_status remains pending; permission fields remain not_assessed.",
+    "Migration 017 records the owner's separately revocable operational-risk decision for Binance/Bybit public REST klines, Spot and linear perpetuals, collection and third-party-display purposes, territory NG.",
+    "An HTTP 200 from a public endpoint is never treated as a licence; the owner will continue written clarification in parallel."
   ],
   "documents": [
     {
@@ -173,10 +173,10 @@
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Collector implemented (PublicCandleClient + CandleCollector); collection refused until an approved entitlement exists.",
+      "implementation": "Collector implemented. Migration 017 enables the exact owner-authorized public Spot test scope for private_forward_research collection and third_party_display after production migration; provider status remains pending_terms_review.",
       "restrictions": [
-        "The Binance Vision Dataset Terms do not govern this API; it needs its own review.",
-        "Stage 13 (owner, 2026-12): internal_display (owner-only volume-surge alerts) and third_party_display (alerts and signals for every registered user) requested for the live market scanner. Requested only; permitted when the owner records the terms review and decision."
+        "Binance Vision Dataset Terms do not govern this API; separate Binance API terms review remains outstanding.",
+        "Migration 017 records owner operational-risk acceptance for public Spot kline collection and derived signals/volume alerts to all registrants. This is not provider approval or a licence."
       ],
       "sourceId": "B1-binance-spot-klines-rest",
       "provider": "binance",
@@ -323,9 +323,9 @@
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Collector implemented; refused until approved. Separate host, API and series from Spot.",
+      "implementation": "Collector implemented. Migration 017 enables the exact owner-authorized public linear-perpetual test scope for private_forward_research collection and third_party_display after production migration; provider status remains pending_terms_review.",
       "restrictions": [
-        "Stage 13 (owner, 2026-12): internal_display (owner-only volume-surge alerts) and third_party_display (alerts and signals for every registered user) requested for the live market scanner. Requested only; permitted when the owner records the terms review and decision."
+        "Migration 017 records owner operational-risk acceptance for public linear-perpetual kline collection and derived signals/volume alerts to all registrants. This is not provider approval or a licence."
       ],
       "sourceId": "B4-binance-usdm-klines-rest",
       "provider": "binance",
@@ -659,11 +659,11 @@
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Collector implemented; real collection disabled pending written clarification.",
+      "implementation": "Collector implemented. Migration 017 includes Bybit public Spot klines in the owner-authorized collection and public-signal test scope after production migration; provider status remains pending_written_clarification.",
       "restrictions": [
-        "No API availability/latency/performance monitoring or benchmarking without written permission (API Terms 6.6 as supplied).",
-        "No repackaging/resale (6.7) or commercial exploitation (6.9).",
-        "Stage 13 (owner, 2026-12): internal_display (owner-only volume-surge alerts) and third_party_display (alerts and signals for every registered user) requested for the live market scanner. Requested only; permitted when the owner records the terms review and decision."
+        "Owner instruction explicitly includes public Bybit Spot SHADOW/SIMULATED signals and derived volume alerts for every registrant under migration 017; do not disable this scoped source merely because written clarification is outstanding.",
+        "Bybit API Terms clauses 6.6, 6.7 and 6.9 remain unresolved owner-supplied excerpts; this operational risk decision does not amend those terms, confer provider consent, or mark any permission permitted.",
+        "No raw Service Data resale/repackaging, paid signals or commercial use. Do not add provider availability/latency benchmarking or monitoring."
       ],
       "sourceId": "Y1-bybit-spot-klines-rest",
       "provider": "bybit",
@@ -713,10 +713,11 @@
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "As Y1.",
+      "implementation": "Collector implemented. Migration 017 includes Bybit public linear-perpetual klines in the owner-authorized collection and public-signal test scope after production migration; provider status remains pending_written_clarification.",
       "restrictions": [
-        "As Y1.",
-        "Stage 13 (owner, 2026-12): internal_display (owner-only volume-surge alerts) and third_party_display (alerts and signals for every registered user) requested for the live market scanner. Requested only; permitted when the owner records the terms review and decision."
+        "Owner instruction explicitly includes public Bybit linear-perpetual SHADOW/SIMULATED signals and derived volume alerts for every registrant under migration 017; do not disable this scoped source merely because written clarification is outstanding.",
+        "Bybit API Terms clauses 6.6, 6.7 and 6.9 remain unresolved owner-supplied excerpts; this operational risk decision does not amend those terms, confer provider consent, or mark any permission permitted.",
+        "No raw Service Data resale/repackaging, paid signals or commercial use. Do not add provider availability/latency benchmarking or monitoring."
       ],
       "sourceId": "Y2-bybit-linear-klines-rest",
       "provider": "bybit",
@@ -947,6 +948,207 @@
         "redistribution": "pending_written_clarification",
         "commercialUse": "pending_written_clarification",
         "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Binance Terms of Use/API terms are read; HTTP 451/403 regional refusals are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Used only to rank the top-30 USDT Spot/linear-perpetual market universe. Migration 017 records a separate owner operational-risk decision for internal_derivation; no raw ticker payload is republished. Provider approval remains pending.",
+      "restrictions": [
+        "Used only for internal top-30 market-universe derivation; raw ticker payloads are not displayed, redistributed or sold.",
+        "Migration 017 records owner operational-risk acceptance for this exact public REST ticker_24h/internal_derivation scope. It is not provider approval, a licence or written provider consent."
+      ],
+      "sourceId": "B11-binance-spot-tickers-rest",
+      "provider": "binance",
+      "venue": "binance",
+      "productType": "spot",
+      "dataset": "ticker_24h",
+      "dataType": "public 24-hour ticker metadata: symbol, last price and 24-hour quote volume",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.binance.com/api/v3/ticker/24hr"
+      ],
+      "termsDocuments": [
+        "binance-terms-of-use",
+        "binance-api-terms",
+        "binance-spot-api-docs",
+        "binance-spot-market-data-only"
+      ],
+      "intendedPurposes": [
+        "internal_derivation"
+      ],
+      "permissionState": "pending_terms_review",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BINANCE-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Binance Terms of Use/API terms are read; HTTP 451/403 regional refusals are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": null,
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Used only to rank the top-30 USDT Spot/linear-perpetual market universe. Migration 017 records a separate owner operational-risk decision for internal_derivation; no raw ticker payload is republished. Provider approval remains pending.",
+      "restrictions": [
+        "Used only for internal top-30 market-universe derivation; raw ticker payloads are not displayed, redistributed or sold.",
+        "Migration 017 records owner operational-risk acceptance for this exact public REST ticker_24h/internal_derivation scope. It is not provider approval, a licence or written provider consent."
+      ],
+      "sourceId": "B12-binance-usdm-tickers-rest",
+      "provider": "binance",
+      "venue": "binance",
+      "productType": "linear_perpetual",
+      "dataset": "ticker_24h",
+      "dataType": "public 24-hour ticker metadata: symbol, last price and 24-hour quote volume",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://fapi.binance.com/fapi/v1/ticker/24hr"
+      ],
+      "termsDocuments": [
+        "binance-terms-of-use",
+        "binance-api-terms",
+        "binance-usdm-market-data-docs"
+      ],
+      "intendedPurposes": [
+        "internal_derivation"
+      ],
+      "permissionState": "pending_terms_review",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BINANCE-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Bybit Terms of Service/API terms are read; regional refusals (403) are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001 questions 1-9 (historical storage, backtesting, forward shadow, data-integrity processing, derived signals, feature retention, internal display, third-party access, commercial use) and whether connectivity/data-integrity observation falls under clause 6.6.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Used only to rank the top-30 USDT Spot/linear-perpetual market universe. Migration 017 records a separate owner operational-risk decision for internal_derivation; no raw ticker payload is republished. Provider approval remains pending.",
+      "restrictions": [
+        "Used only for internal top-30 market-universe derivation; raw ticker payloads are not displayed, redistributed or sold.",
+        "Migration 017 records owner operational-risk acceptance for this exact public REST ticker_24h/internal_derivation scope. It is not provider approval, a licence or written provider consent."
+      ],
+      "sourceId": "Y7-bybit-spot-tickers-rest",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "spot",
+      "dataset": "ticker_24h",
+      "dataType": "public 24-hour ticker metadata: symbol, last price and 24-hour quote volume",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.bybit.com/v5/market/tickers?category=spot"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs"
+      ],
+      "intendedPurposes": [
+        "internal_derivation"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "to be confirmed from the applicable terms",
+      "geographicRestrictions": "Unknown until the Bybit Terms of Service/API terms are read; regional refusals (403) are honoured and never circumvented.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001 questions 1-9 (historical storage, backtesting, forward shadow, data-integrity processing, derived signals, feature retention, internal display, third-party access, commercial use) and whether connectivity/data-integrity observation falls under clause 6.6.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Used only to rank the top-30 USDT Spot/linear-perpetual market universe. Migration 017 records a separate owner operational-risk decision for internal_derivation; no raw ticker payload is republished. Provider approval remains pending.",
+      "restrictions": [
+        "Used only for internal top-30 market-universe derivation; raw ticker payloads are not displayed, redistributed or sold.",
+        "Migration 017 records owner operational-risk acceptance for this exact public REST ticker_24h/internal_derivation scope. It is not provider approval, a licence or written provider consent."
+      ],
+      "sourceId": "Y8-bybit-linear-tickers-rest",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "dataset": "ticker_24h",
+      "dataType": "public 24-hour ticker metadata: symbol, last price and 24-hour quote volume",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.bybit.com/v5/market/tickers?category=linear"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs"
+      ],
+      "intendedPurposes": [
+        "internal_derivation"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "not_assessed",
+        "retention": "not_assessed",
+        "historicalBacktesting": "not_assessed",
+        "forwardResearch": "not_assessed",
+        "internalSignal": "not_assessed",
+        "derivedData": "not_assessed",
+        "internalDisplay": "not_assessed",
+        "thirdPartyDisplay": "not_assessed",
+        "redistribution": "not_assessed",
+        "commercialUse": "not_assessed",
+        "serviceMonitoring": "not_assessed"
       },
       "inquiry": "INQ-BYBIT-API-001"
     }

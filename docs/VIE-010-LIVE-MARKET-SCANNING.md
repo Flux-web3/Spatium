@@ -1,8 +1,12 @@
-# VIE-010 — Stage 13: live market scanning, volume-surge alerts and forward-shadow signals
+# VIE-010 — Stages 13–14: live market scanning, volume-surge alerts and forward-shadow signals
 
-**Status (9 December 2026):** implemented and tested locally on branch `ccr-ede86787-r7nszy`. **Not activated.** Nothing collects
-market data in production until the owner records a terms review and an approval for each source (section 6). Until then the
-scanner runs, finds no approved source, sends no request to any exchange and queues no alert.
+**Status (9 December 2026):** Stage 13 is merged in `main` and migration 016 is applied in production. Migration 017
+implements an explicit, auditable and revocable owner-risk override for Binance and Bybit public REST klines and the separate
+24-hour ticker dataset used only for internal top-30 universe derivation. Once merged and applied, it activates Spot and
+linear-perpetual collection, the separate public-display scope for every registrant, and the minimal internal ticker lookup.
+The provider terms remain unreviewed/unclarified and provider entitlement rows remain pending with permission fields
+`not_assessed`; the owner decision is not represented as provider approval or a licence. Written clarification continues
+in parallel and does not block the owner-authorized production test scope.
 
 Scope: crypto only. Binance and Bybit public market data, USDT Spot and USDT linear perpetuals. No order placement, no user
 exchange accounts, no withdrawals, no FX, no prediction markets. Strict $0: Supabase Free and one Render Free web service.
@@ -28,8 +32,10 @@ No external uptime-ping service is used. The web service sleeps whenever nothing
 - **Closed candles only.** A kline is stored only once its close time has passed by the response time; unclosed, malformed or
   inconsistent rows (high below low, non-positive prices, misaligned open times) are refused and logged, never stored.
 - **Normalised quote turnover:** Binance `quoteAssetVolume`, Bybit `turnover`, in USDT.
-- **Rights at write time:** every 5-minute bar insert re-checks the forward-research entitlement (trigger `vie.scan_bars_rights_gate`).
-  Expiry or revocation stops collection immediately.
+- **Rights at use time:** every venue requires both a current `klines/private_forward_research` scope and a separate
+  `ticker_24h/internal_derivation` scope before a ticker request or universe update. Every 5-minute bar insert re-checks the
+  forward-research kline entitlement. Expiry or revocation stops the matching activity immediately. Ticker payloads are not republished.
+- **Ticker-data boundary:** 24-hour quote volume and last price are retained only in the internal scanner table for universe selection and the liquidity floor. The product role cannot read `vie_app.v_scan_markets`; the public surge queue does not include ticker quote volume or ticker-derived rank. The public market overview is built from published signals and leaves price/change/24-hour-volume fields null.
 - **Rate limits and health:** per venue and product: request cap per tick, HTTP 429 back-off honouring `Retry-After` (418 IP ban: 30 minutes),
   `X-MBX-USED-WEIGHT-1M` recorded, consecutive-failure back-off, a request with no response after three minutes counts as failed,
   a delisted symbol (HTTP 400) stops that market only. Status per venue is on the admin website (section 5).
@@ -40,16 +46,26 @@ No external uptime-ping service is used. The web service sleeps whenever nothing
 
 Separate from the 14-class VIE-006 anomaly engine.
 
-- Window: rolling 60 minutes of closed 5-minute bars (`window_minutes`).
-- Baseline: the same UTC hour on each of the previous 7 days (`baseline_days`), averaged; at least `min_baseline_turnover` (default 50,000 USDT).
-- **3× = alert, 5× = high severity** (`alert_multiple`, `high_multiple`).
-- Cooldown: one alert per market per 120 minutes (`cooldown_minutes`).
-- Events are append-only (`vie.volume_surge_events`).
-- Message (one per user): market and venue, turnover and its UTC window, usual turnover for that hour, multiple, price move with
-  open and close, detection time, and "Market-data alert only: not a trading signal and not financial advice."
+Five independent, concurrent rules run against completed candles. Each compares the current window's USDT quote turnover with a historical baseline for the same market and venue; no cross-exchange volume is blended.
+
+| Rule | Current window | Baseline | Default lookback | Evaluation |
+|---|---:|---|---:|---|
+| Fast surge | 5 minutes | Rolling mean of completed 5-minute bars | 6 hours (configurable 2–12h) | On each new closed 5-minute candle |
+| Intraday | 30 minutes | Same UTC 30-minute slot across prior days | 3 days (configurable 1–3d) | On each newly closed 30-minute window |
+| Hourly | 1 hour | Same UTC hour across prior days | 3 days (configurable 1–3d) | On each newly closed hourly window |
+| Four-hour | 4 hours | Same UTC 4-hour slot across prior days; 48 complete 5m bars per sample | 14 days (configurable 4d–2w) | On each newly closed 4-hour window |
+| Daily | 1 day | Mean of previous completed daily candles | 90 days (configurable 1w–3mo) | On each newly closed daily candle |
+
+The 5m, 30m, 1h, 4h and 1d lookbacks are independently configurable within their stated bounds. The 30m and 1h profiles support 1–3 days; 4h supports 4–14 days; daily supports 7–90 completed daily candles. The 1h, 30m and 4h comparisons use like-for-like UTC slots, not arbitrary rolling windows. The admin website also allows an owner to add additional 5-minute-aligned intraday slots (e.g. 15m, 2h or 12h) with their own 1–14 day same-slot baselines (the 5m working set retains 16 days). The 4h profile requires 14 days of 5m source history, and the initial market backfill now requests 15 days plus the active window, so the working set retains 16 days of closed 5m bars.
+
+- **3× = alert, 5× = high severity** by default; thresholds are rule-specific (`alert_multiple`, `high_multiple`).
+- Cooldowns are independent per profile: 30 minutes (5m), 120 minutes (30m), 180 minutes (1h), 480 minutes (4h), and 24 hours (1d) at launch.
+- A rule emits no alert when its current window is incomplete, its baseline has too few complete samples, its data is stale, or its baseline is below the configured liquidity floor. Missing candles are never treated as zero volume.
+- Events are append-only (`vie.volume_surge_events`) and include rule ID, current window, baseline mode/lookback, sample count, turnover, baseline and surge multiple. A market may independently trigger more than one timeframe rule; deduplication and cooldown are per rule, not global.
+- Message (one per user): market and venue, the exact timeframe, current-window turnover and UTC window, the baseline amount and its comparison method/lookback/sample count, surge multiple, price move with open and close, detection time, and "Market-data alert only: not a trading signal and not financial advice."
 - Alerts older than 20 minutes when the web service wakes are not sent (they would no longer be current).
 
-All thresholds are owner-editable on the admin website; the database's CHECK constraints refuse invalid combinations.
+All thresholds and rule settings are owner-editable on the admin website; database constraints reject invalid timeframe/baseline combinations.
 
 ## 4. Who receives what
 
@@ -58,21 +74,25 @@ Applies to every registered user, the owner included, except where a line says o
 - **By default every user gets alerts for every scanned coin.** A user can switch alerts off, or limit them to coins on their
   watchlists (bot: Settings → "Watchlist only"; Mini App: Account). Users must be active, have accepted the terms and have the
   feature on their tier (free and Pro both include volume-surge and signal alerts).
-- **Audience depends on recorded rights, per venue and product** (`vie.market_alert_audience`):
-  - approved **third_party_display** (or commercial_use) entitlement → every user;
-  - approved **internal_display** only → the owner only;
+- **Audience depends on the source's active publication decision** (`vie.market_alert_audience`):
+  - provider-approved **third_party_display** (or commercial_use) → every eligible registrant;
+  - migration 017 owner-risk acceptance for the exact Binance/Bybit public-kline scope → every eligible registrant;
+  - provider-approved **internal_display** only → the owner only;
   - neither → nobody; the event is still recorded.
-- **S05 signals:** where the source permits third-party display the engine publishes them (`vie_pub`) and the existing signal fan-out
-  sends lifecycle alerts to every user. Where only internal display is approved, the owner receives "SHADOW / SIMULATED — owner-only
-  research output" alerts. A signal is never sent twice.
+- The migration 017 path does not change provider terms, provider permission columns or `rights_status`; the rights register
+  continues to show Binance terms pending and Bybit written clarification pending. This covers the exact kline collection,
+  ticker internal-derivation and kline third-party-display purposes only. It is not a provider licence or legal clearance.
+- **S05 signals:** the publication gate requires a separate third-party-display scope for the same source. After migration 017,
+  the owner's explicit public-display risk decision satisfies that operational gate; the existing signal fan-out delivers the
+  `SHADOW / SIMULATED` lifecycle updates to every eligible registrant without duplicating messages.
 
 ## 5. S05 forward-shadow signals
 
 - Strategy: S05 as frozen in `config/s05-real-data-protocol.v1.json`, on closed daily candles of active scanner series. Forward-only:
   the replay window starts at `forward_start_at`; signals are issued only on candles that closed after it. No lookahead.
 - `forward_start_at` is set once by the owner (admin website, Market scanner → "Start forward-shadow tracking"). It is the next
-  00:00 UTC by the database clock and can never be moved, so the record cannot be chosen with hindsight. It is refused until a
-  forward-research entitlement is approved.
+  00:00 UTC by the database clock and can never be moved, so the record cannot be chosen with hindsight. It is available after
+  the matching private-forward entitlement is provider-approved or has an active migration 017 owner-risk acceptance.
 - Every signal and report is labelled **SHADOW / SIMULATED**. Nothing is executed. No profitability claim is made.
 - **Costs:** gross unless the deployment sets `VIE_COST_FEE_BPS`, `VIE_COST_HALF_SPREAD_BPS` and `VIE_COST_SLIPPAGE_BPS`. Fee
   assumptions are an owner decision and are not invented here.
@@ -83,44 +103,52 @@ Applies to every registered user, the owner included, except where a line says o
 - The engine stays **disabled** until `SPATIUM_ENGINE_DB_USER` and `SPATIUM_ENGINE_DB_PASSWORD` are set (section 6, step 4).
   Volume-surge alerts do not need it.
 
-## 6. Activation — owner steps
+## 6. Activation and owner risk decision
 
-Nothing below can be done by engineering on the owner's behalf: the terms review and the approval are the owner's decisions,
-and the approval records must carry the document actually read.
+The owner has directed SPATIUM to run public Binance/Bybit spot and linear-perpetual kline collection and display the resulting
+market alerts and SHADOW/SIMULATED signals to every registrant from Nigeria (`NG`), even though the applicable provider terms
+have not yet been fully reviewed or clarified.
 
-1. **Deploy** (engineering): merge, run the `SPATIUM database` workflow with `migrate` (applies migration 016 and the cron jobs),
-   Render deploys after CI passes.
-2. **Read the current terms** for each source you want to use: Binance Terms of Use and API terms (Spot and USDⓈ-M futures market
-   data), Bybit Terms of Service and API terms. Check storage, retention, forward research, internal display and third-party
-   display (showing derived alerts and signals to your users). Bybit additionally needs the written clarification recorded in
-   `docs/provider-inquiries/INQ-BYBIT-API-001.md`. Keep a copy and its SHA-256.
-3. **Record the decisions** with the `SPATIUM market-data rights` GitHub workflow (Actions → "SPATIUM market-data rights
-   (production)" → Run workflow). No shell and no secret is typed anywhere:
-   1. `operating-profile` — territory (country code) and a location label (e.g. "Render Frankfurt + Supabase eu-central-1").
-   2. `sync-register` — same territory. Records B1, B4, Y1 and Y2 for `private_forward_research`, `internal_display` and
-      `third_party_display` as pending. Approves nothing.
-   3. `list` — note the entitlement ids.
-   4. `record-terms-review` per entitlement — reviewer, `terms` as `title@version|retrieved-at|sha256`, the permissions you found.
-   5. `decide` with `status: approved` only where the terms permit that purpose — the database refuses an approval without
-      reviewer, terms document, retrieval time, review date, storage and the purpose permission. Use `restricted`/`rejected`
-      otherwise. Approve `third_party_display` only if the terms permit showing derived data to your users, or you have written
-      permission; otherwise approve `internal_display` and alerts stay owner-only.
-   Within 30 seconds of the first approved forward-research entitlement the scanner starts (admin website → Market scanner).
-4. **Engine secret** (for S05 signals): generate a long random password and store it in two places only:
-   GitHub → Settings → Environments → `spatium-production` → secret `SPATIUM_ENGINE_DB_PASSWORD`; Render → the web service →
-   Environment → `SPATIUM_ENGINE_DB_PASSWORD` (and `SPATIUM_ENGINE_DB_USER` = `spatium_engine`). Then run `SPATIUM database` →
-   `migrate` once more to create the login. Never paste it into chat.
-5. **Start forward-shadow tracking** on the admin website once daily history has been collected for the scanned markets (the
-   Market scanner page shows daily series and the latest daily candle).
-6. **Verify on your own Telegram account** (section 8).
+Migration 017 records that instruction in the append-only `vie.owner_risk_acceptance_events` table and seeds eight kline
+entitlements (B1, B4, Y1, Y2 × `private_forward_research` and `third_party_display`) plus four separate
+`ticker_24h/internal_derivation` entitlements (B11, B12, Y7, Y8). The ticker scope is used only for internal top-30 market
+selection. Ticker quote volume, last price and rank stay internal; neither the public alert payload nor product-role scanner
+view exposes them. Public surge messages use kline-derived window turnover and historical baseline only. The runtime requires
+both the kline-collection and ticker-derivation decisions before it sends a venue ticker request. The latest, non-revoked owner
+event is matched to exact provider/product/dataset/channel/purpose/NG scope. Rollback
+removes the operational override but preserves the immutable decision log and pending entitlement records. It does **not**
+set `rights_status='approved'`, add a terms document/hash/reviewer, or set a provider permission to `permitted`.
+
+1. **Deploy** (engineering): merge the migration 017 branch after CI passes, then run GitHub Actions → **SPATIUM database
+   (Supabase production)** → `migrate`. Migration 017 records the NG operating profile and the eight kline plus four ticker-purpose risk decisions. The existing
+   `spatium-market-scan` cron runs every 30 seconds; no paid service or uptime ping is used.
+2. **Verify ingestion** on the admin website → Market scanner: Binance/Bybit spot and linear-perpetual venues should show
+   collection active under the owner-risk decision, market counts increasing, recent closed candles, and no persistent
+   errors. Historical 5-minute bars must fill the 7-day baseline window before volume-surge decisions become eligible.
+3. **Verify public alert delivery**: a real `vie.volume_surge_events` row must have its matching `vie_app.market_alerts`
+   row with audience `public`, fan-out recipients, outbox send and a corresponding message on the owner's normal Telegram
+   account. No synthetic or manually fabricated event is to be presented as a real market alert.
+4. **S05 engine secret**: the engine is isolated from bot/user credentials and uses a separate login. Confirm
+   `SPATIUM_ENGINE_DB_USER=spatium_engine` and `SPATIUM_ENGINE_DB_PASSWORD` are set in the Render service and the
+   `spatium-production` GitHub environment secret. Then run the database workflow with `migrate` to create/re-key that login.
+   Never paste the password into chat or source control.
+5. **Start forward-shadow tracking** after the daily history has loaded for active markets. The admin Market scanner page starts
+   it once at the next 00:00 UTC; it cannot be backdated or moved. Verify a completed row in `vie.scan_engine_runs` and signals
+   whose issue times are after `forward_start_at`.
+6. **Public access**: market, active/history signal, detail, performance/breakdown, reports, methodology, watchlists and alerts
+   are available on Free. The free signal delay is zero in production. User consent, active-account status, Telegram chat
+   availability and individual alert opt-outs still apply. Payments and billing remain disabled.
+
+The normal rights workflow remains available for the later formal terms review and provider approvals. Those formal decisions
+must be based on the actual current terms or written provider permission; the owner-risk record must never be described as
+provider approval.
 
 ## 7. Free-tier usage (measured or calculated, not guessed)
 
-- 5-minute working set: 120 markets × 9 days × 288 bars ≈ 311,000 rows ≈ **53 MB** including the primary key (measured on PostgreSQL 16
-  with representative values). Pruned hourly to `bar_retention_days` (9).
+- 5-minute working set: 120 markets × 16 days × 288 bars ≈ 552,960 rows; at the prior measured 9-day footprint of 53 MB, the linear estimate is approximately **94 MB** including the primary key. Pruned hourly to `bar_retention_days` (16).
 - Daily candles: about 120 markets × 400 days ≈ 48,000 rows, growing slowly as markets enter the top 30. Kept as research records.
 - Backups: the 5-minute working set and in-flight requests are excluded from the daily backup's data (structure kept), so the
-  30 retained encrypted backups do not carry 53 MB each. Verified locally: backup and restore test passed with every check, 105 tables reconciled.
+  30 retained encrypted backups do not carry the estimated 94 MB working set each. Verified locally: backup and restore test passed with every check, 105 tables reconciled.
 - Requests: at most `max_requests_per_tick` (30) per venue and product per 30-second tick; in steady state about one 5-minute kline
   request per market per 5 minutes plus a ticker list per venue every 6 hours. Responses are read by the database; they are not
   Supabase egress to clients.
@@ -134,22 +162,21 @@ To be completed after activation; nothing below is claimed yet.
 
 - Database: `vie_app.v_scan_venues` shows `collection_rights`, `current_markets` near `active_markets`, `latest_window_end` within
   15 minutes, no persistent errors; `vie.scan_bars` and `vie.market_candles` growing; `vie.scan_log` free of repeated failures.
-- Surges: a real `vie.volume_surge_events` row, its `vie_app.market_alerts` row fanned out with `recipients` > 0, the outbox
-  message sent, and the message received on the owner's normal Telegram account, with values matching the database.
+- Surges: verify all five rule IDs independently (5m, 30m, 1h, 4h, 1d), including sufficient historical samples, a real `vie.volume_surge_events` row when a qualifying condition occurs, its `vie_app.market_alerts` row fanned out with `recipients` > 0, the outbox message sent, and the message received on the owner's normal Telegram account, with values matching the database.
 - Signals: an engine run `completed` in `vie.scan_engine_runs`; signals issued only at or after `forward_start_at`; if published,
   the Mini App and bot show them with SHADOW / SIMULATED labels.
 - Coverage, latency (bar close → alert received) and failures recorded in this document.
 
 ## 9. Tests
 
-- `test/postgres/smoke_016.sql` (run by `validate-migrations.sh`): rights gates, kline quality, detection, cooldown, staleness,
+- `test/postgres/smoke_016.sql`, `smoke_017.sql` and `smoke_018.sql` (run by `validate-migrations.sh`): rights gates, kline quality, 3× volume-surge detection, public alert audience, revocation, cooldown, staleness,
   audience, dispatch and harvest through a pg_net stand-in, timeouts, delistings, settings validation, web-service role isolation,
   forward start (refused without rights, next 00:00 UTC, never moved), engine due logic and engine role isolation.
 - `test/integration/engine.integration.mjs`: the engine child process under a `vie_engine` login on scanner-stored daily candles;
-  forward-only issuance, idempotent reruns, owner-only shadow alerts, publication only after third-party-display approval.
+  forward-only issuance, idempotent reruns, owner/public shadow-alert audience checks, and publication through the separate display gate (provider approval or the scoped owner-risk decision).
 - `test/integration/admin-web.integration.mjs` AW09: scanner page, owner-only controls, audit, database validation, forward start.
 - `test/product/bot-notifications-validation.test.mjs` P-NOT-02b/c: same rule for every user, watchlist opt-in, owner-only
-  audience, renderers. `test/product/runtime-config.test.mjs` P-CFG-06, P-ENG-01. `test/product/free-tier.test.mjs` P-FREE-05, P-FREE-07.
+  versus public audience, renderers, and Free-tier parity for every product feature. `test/product/runtime-config.test.mjs` P-CFG-06, P-ENG-01. `test/product/free-tier.test.mjs` P-FREE-05, P-FREE-07.
 
 ## 10. Defects found and fixed during Stage 13
 

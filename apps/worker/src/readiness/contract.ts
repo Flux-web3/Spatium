@@ -72,7 +72,6 @@ export interface ProductContract {
 }
 
 /** Flags that may default on once the owner authorizes the commercial terms (they stay inert while product.enabled is false). */
-const COMMERCIAL_DEFAULT_ON_FLAGS: ReadonlySet<string> = new Set(["payments.enabled", "commercial.automation.enabled"]);
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const REQUIRED_SCREEN_STATES = ["loading", "empty", "error", "offline"];
 const REQUIRED_EXCLUSIONS = ["private exchange-account connections", "personal position synchronization", "order execution", "withdrawals"];
@@ -131,12 +130,10 @@ export function validateProductContract(c: ProductContract): string[] {
   need(roles.has("anonymous") && roles.has("user") && roles.has("admin"), "roles must include anonymous, user and admin");
   need(c.tiers.some(t => !t.paid), "a free tier is required: the product must function without payments");
 
-  // Fail-closed flags and features.
-  // Only the payments-authorized commercial flags may default on, and only once the owner has authorized the commercial terms.
-  const termsAuthorized = c.subscription?.commercialTerms?.status === "authorized" && c.subscription.commercialTerms.authorization !== null;
+  // Fail-closed: every release flag, including payments and trial automation, defaults off.
+  // Historical authorization of commercial terms does not enable billing or trials for the current Free-only launch.
   for (const f of c.flags) {
-    const commercial = COMMERCIAL_DEFAULT_ON_FLAGS.has(f.id) && f.authorization === "payments" && termsAuthorized;
-    need(f.default === false || commercial, "flag " + f.id + " must default to false" + (COMMERCIAL_DEFAULT_ON_FLAGS.has(f.id) ? " until the commercial terms are authorized" : ""));
+    need(f.default === false, "flag " + f.id + " must default to false");
   }
   need(c.flags.find(f => f.id === "subscriptions.recurring.enabled")?.default !== true, "flag subscriptions.recurring.enabled must default to false (recurring subscriptions are disabled)");
   need(c.flags.find(f => f.id === "product.enabled")?.default === false, "flag product.enabled must default to false: release is authorized separately");
@@ -188,8 +185,8 @@ export function validateProductContract(c: ProductContract): string[] {
   for (const s of c.subscription?.entitledStates ?? []) need(states.has(s) && !(c.subscription.terminal ?? []).includes(s), "entitled subscription state " + s + " is unknown or terminal");
   need(Number.isInteger(c.subscription?.gracePeriodSeconds) && c.subscription.gracePeriodSeconds >= 0, "grace period must be a non-negative integer");
   for (const pp of c.paymentProviders ?? []) {
-    need(pp.status === "disabled" || pp.status === "test_only" || (pp.status === "enabled" && pp.id === "telegram_stars" && termsAuthorized),
-      "payment provider " + pp.id + " must be disabled or test-only until the commercial terms are authorized (only telegram_stars may then be enabled)");
+    need(pp.status === "disabled" || pp.status === "test_only",
+      "payment provider " + pp.id + " must remain disabled or test-only until the owner separately authorizes commercial release");
     if (pp.status === "test_only") need(pp.environments.length > 0 && pp.environments.every(e => e === "test"), "test provider " + pp.id + " must be restricted to the test environment");
     if (pp.id === "telegram_stars") {
       need(pp.currency === "XTR", "Telegram Stars payments use currency XTR");

@@ -530,18 +530,15 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
   // Market scanner
   // ---------------------------------------------------------------------------
   const SCAN_FIELDS = [
-    { key: "alert_multiple", label: "Alert at (× usual hourly volume)", pattern: /^\d{1,3}(\.\d{1,2})?$/u },
-    { key: "high_multiple", label: "High severity at (×)", pattern: /^\d{1,3}(\.\d{1,2})?$/u },
-    { key: "cooldown_minutes", label: "Cooldown per coin (minutes)", pattern: /^\d{1,4}$/u },
-    { key: "min_quote_volume_24h", label: "Minimum 24 h volume to be scanned (USDT)", pattern: /^\d{1,13}$/u },
-    { key: "min_baseline_turnover", label: "Minimum usual hourly volume (USDT)", pattern: /^\d{1,12}$/u },
-    { key: "universe_size", label: "Coins per venue and product (top N by volume)", pattern: /^\d{1,2}$/u },
-    { key: "max_age_minutes", label: "Data older than this is never evaluated (minutes)", pattern: /^\d{1,2}$/u }
+    { key: "min_quote_volume_24h", label: "Minimum 24 h volume for market selection (USDT)", pattern: /^\d{1,13}$/u },
+    { key: "universe_size", label: "Markets per venue and product (top N)", pattern: /^\d{1,2}$/u },
+    { key: "max_age_minutes", label: "Maximum 5m data age (minutes)", pattern: /^\d{1,2}$/u }
   ] as const;
   const VENUE_RE = /^\/admin\/scanner\/venues\/(binance|bybit)\/(spot|linear_perpetual)$/u;
+  const SURGE_RULE_RE = /^\/admin\/scanner\/rules\/([a-z0-9_]{3,40})$/u;
   const str = (v: unknown): string => v === null || v === undefined ? "—" : v instanceof Date ? fmtDate(v.getTime()) : String(v);
   const usdt = (v: unknown): string => v === null || v === undefined ? "—" : Math.round(Number(v)).toLocaleString("en-US") + " USDT";
-  const audienceChip = (a: unknown): Safe => a === "public" ? html`<span class="chip ok">every user</span>` : a === "owner" ? html`<span class="chip warn">owner only</span>` : html`<span class="chip bad">nobody (no display rights)</span>`;
+  const audienceChip = (a: unknown, ownerRiskAccepted: boolean): Safe => a === "public" ? html`<span class="chip ${ownerRiskAccepted ? "warn" : "ok"}">${ownerRiskAccepted ? "every user · owner-risk accepted" : "every user · provider-approved"}</span>` : a === "owner" ? html`<span class="chip warn">owner only</span>` : html`<span class="chip bad">nobody (no display rights)</span>`;
 
   const scannerPage = async (c: Ctx): Promise<void> => {
     service.requireAdmin(actorOf(c), false);
@@ -555,9 +552,11 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
     const csrf = csrfOf(c.token!);
     const s = st.settings;
     const e = st.engine;
-    const anyRights = st.venues.some(v => v["collection_rights"] === true);
+    const anyRights = st.venues.some(v => v["collection_rights"] === true && v["ticker_collection_rights"] === true);
+    const anyOwnerRisk = st.venues.some(v => v["collection_owner_risk_accepted"] === true || v["display_owner_risk_accepted"] === true || v["ticker_owner_risk_accepted"] === true);
     page(c, "Market scanner", "/admin/scanner", html`
-      ${anyRights ? "" : html`<p class="note">No venue has an approved rights record for collection yet, so nothing is collected and no alert is sent. Record the terms review and decision with the <span class="mono">SPATIUM market-data rights</span> GitHub workflow (docs/OPERATIONS.md).</p>`}
+      ${anyOwnerRisk ? html`<p class="note">Owner operational-risk acceptance is active only for the scoped Binance/Bybit public REST Spot and linear-perpetual klines in Nigeria, plus 24-hour ticker metadata used solely for internal top-30 universe derivation. It enables kline collection, internal market selection and derived public alerts/signals for this test release; it is <strong>not provider approval, a licence or written provider consent</strong>. Provider terms remain pending and provider permission fields remain not assessed. Written clarification continues in parallel. Raw kline/ticker payloads are not republished.</p>` : ""}
+      ${anyRights ? "" : html`<p class="note">At least one required data scope (kline collection or 24-hour ticker universe derivation) is unavailable, so market scanning is paused. Check the Market Data Rights register and the separate owner-risk decision status.</p>`}
       ${owner && !actorOf(c).recentSignIn ? html`<p class="note">Your sign-in is older than 30 minutes. <a href="/admin/login?m=reauth">Sign in again</a> to make changes.</p>` : ""}
       <div class="stats"><div class="stat"><b>${s["enabled"] === true ? "on" : "off"}</b><span>Scanner</span></div>
         <div class="stat"><b>${st.alerts.fannedOut24h}</b><span>Alerts sent (24 h)</span></div>
@@ -566,14 +565,17 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       <section class="card"><h2>Venues</h2><table><thead><tr><th>Venue</th><th>Status</th><th>Rights</th><th>Coins</th><th>Last data</th><th>Surges (24 h)</th><th></th></tr></thead><tbody>
         ${st.venues.map(v => html`<tr><td>${str(v["venue"])} · ${str(v["product_type"])}</td>
           <td>${v["enabled"] === true ? html`<span class="chip ok">on</span>` : html`<span class="chip">off</span>`} ${str(v["status"])}${v["last_error"] === null ? "" : html`<div class="fine">${str(v["last_error"])} (${str(v["last_error_at"])})</div>`}</td>
-          <td>${v["collection_rights"] === true ? html`<span class="chip ok">collection</span>` : html`<span class="chip bad">no collection</span>`} ${audienceChip(v["alert_audience"])}</td>
+          <td>
+             ${v["collection_rights"] === true ? (v["collection_owner_risk_accepted"] === true ? html`<span class="chip warn">klines · owner-risk accepted</span>` : html`<span class="chip ok">klines · provider-approved</span>`) : html`<span class="chip bad">no kline collection</span>`}
+             ${v["ticker_collection_rights"] === true ? (v["ticker_owner_risk_accepted"] === true ? html`<span class="chip warn">tickers · internal derivation · owner-risk accepted</span>` : html`<span class="chip ok">tickers · internal derivation · provider-approved</span>`) : html`<span class="chip bad">no ticker universe</span>`}
+             ${audienceChip(v["alert_audience"], v["display_owner_risk_accepted"] === true)}
+           </td>
           <td>${str(v["current_markets"])} current of ${str(v["active_markets"])}</td><td>${str(v["latest_window_end"])}</td><td>${str(v["surges_24h"])}</td>
           <td>${canChange ? html`<form class="inline" method="post" action="/admin/scanner/venues/${str(v["venue"])}/${str(v["product_type"])}">${csrfField(csrf)}<input type="hidden" name="enabled" value="${v["enabled"] === true ? "off" : "on"}"><input name="reason" required minlength="3" maxlength="200" placeholder="Reason" aria-label="Reason" autocomplete="off"><button class="btn sm ${v["enabled"] === true ? "danger" : "primary"}" type="submit">${v["enabled"] === true ? "Switch off" : "Switch on"}</button></form>` : ""}</td></tr>`)}
-      </tbody></table><p class="fine">Alerts reach every registered user only where a third-party display rights record is approved; with internal display rights only the owner receives them.</p></section>
+      </tbody></table><p class="fine">The ticker endpoint is used only for internal market-universe ranking. Public alerts contain derived event and signal information only. Owner-risk acceptance is shown separately from provider approval; public delivery does not mean the provider has approved raw-data redistribution or commercial use.</p></section>
       <div class="grid">
-        <section class="card"><h2>Volume-surge rule</h2>${kv([["Window", str(s["window_minutes"]) + " minutes, against the same UTC hour over the previous " + str(s["baseline_days"]) + " days"],
-          ["Alert / high", str(s["alert_multiple"]) + "× / " + str(s["high_multiple"]) + "×"], ["Cooldown", str(s["cooldown_minutes"]) + " minutes per coin"],
-          ["Scanned", "top " + str(s["universe_size"]) + " USDT markets per venue and product, at least " + usdt(s["min_quote_volume_24h"]) + " in 24 h"],
+        <section class="card"><h2>Scanner and market universe</h2>${kv([["Markets", "top " + str(s["universe_size"]) + " USDT markets per venue/product"],
+          ["Liquidity floor", usdt(s["min_quote_volume_24h"]) + " 24h quote turnover"], ["Maximum data age", str(s["max_age_minutes"]) + " minutes"],
           ["Last changed", str(s["updated_at"]) + " by " + str(s["updated_by"])]])}
           ${canChange ? html`<form class="stack" method="post" action="/admin/scanner/settings">${csrfField(csrf)}
             <label for="sc-enabled">Scanner</label><select id="sc-enabled" name="enabled"><option value="on"${raw(s["enabled"] === true ? " selected" : "")}>on</option><option value="off"${raw(s["enabled"] === true ? "" : " selected")}>off</option></select>
@@ -590,8 +592,50 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
             <label for="fw-confirm">Type START to confirm</label><input id="fw-confirm" name="confirm" required pattern="START" autocomplete="off">
             ${reasonField("fw-reason")}<button class="btn primary" type="submit">Start forward-shadow tracking</button></form>` : ""}</section>
       </div>
-      <section class="card"><h2>Latest surges</h2>${st.surges.length === 0 ? html`<p class="muted">None yet.</p>` : html`<table><thead><tr><th>Detected</th><th>Market</th><th>Hour volume</th><th>Usual</th><th>Multiple</th><th>Price</th></tr></thead><tbody>
-        ${st.surges.map(x => html`<tr><td>${str(x["detected_at"])}</td><td>${str(x["symbol"])} <span class="fine">${str(x["venue"])} ${str(x["product_type"])}</span></td><td>${usdt(x["window_turnover"])}</td><td>${usdt(x["baseline_turnover"])}</td>
+      <section class="card"><h2>Concurrent volume-surge profiles</h2>
+        <p class="fine">Each profile runs independently. The baseline is compared with like-for-like turnover windows; missing or stale data cannot trigger an alert.</p>
+        <div class="grid">
+          ${st.rules.map(r => {
+            const id = String(r["rule_id"]);
+            const mode = String(r["baseline_mode"]);
+            const minutes = Number(r["window_minutes"]);
+            const windowLabel = minutes === 1440 ? "1 day" : minutes === 240 ? "4 hours" : minutes === 60 ? "1 hour" : minutes + " minutes";
+            const baselineLabel = mode === "rolling_5m" ? "Rolling 5m bars over " + (Number(r["baseline_lookback_minutes"]) / 60) + " hours"
+              : mode === "same_slot_daily" ? "Same UTC interval over " + str(r["baseline_lookback_days"]) + " days"
+              : "Average of previous " + str(r["baseline_lookback_days"]) + " completed daily candles";
+            const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
+            const lookbackLabel = mode === "rolling_5m" ? "Baseline lookback (minutes; 120–720)" : mode === "rolling_daily" ? "Baseline lookback (days; 7–90)" : id === "surge_4h_2w" ? "Baseline lookback (days; 4–14)" : id === "surge_30m_3d" || id === "surge_1h_1_3d" ? "Baseline lookback (days; 1–3)" : "Baseline lookback (days; 1–14)";
+            const lookbackValue = mode === "rolling_5m" ? r["baseline_lookback_minutes"] : r["baseline_lookback_days"];
+            return html`<section class="card"><h3>${str(r["label"])}</h3>
+              ${kv([["Comparison", windowLabel + " vs " + baselineLabel], ["Alert / high", str(r["alert_multiple"]) + "× / " + str(r["high_multiple"]) + "×"],
+                ["Cooldown", str(r["cooldown_minutes"]) + " minutes"], ["Minimum baseline", usdt(r["min_baseline_turnover"])], ["Status", r["enabled"] === true ? "on" : "off"]])}
+              ${canChange ? html`<form class="stack" method="post" action="/admin/scanner/rules/${id}">${csrfField(csrf)}
+                <label for="${id}-enabled">Profile</label><select id="${id}-enabled" name="enabled"><option value="on"${raw(r["enabled"] === true ? " selected" : "")}>on</option><option value="off"${raw(r["enabled"] === true ? "" : " selected")}>off</option></select>
+                <label for="${id}-lookback">${lookbackLabel}</label><input id="${id}-lookback" name="${lookbackKey}" value="${str(lookbackValue)}" inputmode="numeric" autocomplete="off">
+                <label for="${id}-alert">Alert multiple</label><input id="${id}-alert" name="alert_multiple" value="${str(r["alert_multiple"])}" inputmode="decimal" autocomplete="off">
+                <label for="${id}-high">High severity multiple</label><input id="${id}-high" name="high_multiple" value="${str(r["high_multiple"])}" inputmode="decimal" autocomplete="off">
+                <label for="${id}-cooldown">Cooldown (minutes)</label><input id="${id}-cooldown" name="cooldown_minutes" value="${str(r["cooldown_minutes"])}" inputmode="numeric" autocomplete="off">
+                <label for="${id}-floor">Minimum baseline turnover (USDT)</label><input id="${id}-floor" name="min_baseline_turnover" value="${str(r["min_baseline_turnover"])}" inputmode="numeric" autocomplete="off">
+                ${reasonField(id + "-reason")}<button class="btn primary" type="submit">Save profile</button></form>` : ""}</section>`;
+          })}
+        </div>
+      </section>
+        ${canChange ? html`<section class="card"><h3>Add a custom volume-surge slot</h3>
+          <p class="fine">Add another 5-minute-aligned interval (for example 15m, 2h or 12h). The new slot compares the same UTC interval against 1–90 previous days.</p>
+          <form class="stack" method="post" action="/admin/scanner/rules/create">${csrfField(csrf)}
+            <label for="new-rule-id">Profile ID</label><input id="new-rule-id" name="rule_id" required minlength="3" maxlength="40" pattern="[a-z0-9_]+" placeholder="surge_15m_3d" autocomplete="off">
+            <label for="new-rule-label">Display label</label><input id="new-rule-label" name="label" required minlength="3" maxlength="80" placeholder="15m vs same UTC slot over 1–3d">
+            <label for="new-rule-window">Current interval (minutes; 10–1435, divisible by 5)</label><input id="new-rule-window" name="window_minutes" required type="number" min="10" max="1435" step="5" value="15">
+            <label for="new-rule-days">Historical baseline (days; 1–14)</label><input id="new-rule-days" name="baseline_days" required type="number" min="1" max="14" value="3">
+            <label for="new-rule-alert">Alert multiple</label><input id="new-rule-alert" name="alert_multiple" required value="3">
+            <label for="new-rule-high">High severity multiple</label><input id="new-rule-high" name="high_multiple" required value="5">
+            <label for="new-rule-cooldown">Cooldown (minutes)</label><input id="new-rule-cooldown" name="cooldown_minutes" required type="number" min="5" max="10080" value="120">
+            <label for="new-rule-floor">Minimum baseline turnover (USDT)</label><input id="new-rule-floor" name="min_baseline_turnover" required type="number" min="1" value="5000">
+            ${reasonField("new-rule-reason")}<button class="btn primary" type="submit">Add profile</button></form></section>` : ""}
+            <section class="card"><h2>Latest surges</h2>${st.surges.length === 0 ? html`<p class="muted">None yet.</p>` : html`<table><thead><tr><th>Detected</th><th>Market</th><th>Rule / interval</th><th>Turnover</th><th>Baseline</th><th>Multiple</th><th>Price</th></tr></thead><tbody>
+        ${st.surges.map(x => html`<tr><td>${str(x["detected_at"])}</td><td>${str(x["symbol"])} <span class="fine">${str(x["venue"])} ${str(x["product_type"])}</span></td>
+          <td>${str(x["rule_id"])} · ${Number(x["window_minutes"]) === 1440 ? "1d" : Number(x["window_minutes"]) === 240 ? "4h" : Number(x["window_minutes"]) === 60 ? "1h" : Number(x["window_minutes"]) + "m"}</td>
+          <td>${usdt(x["window_turnover"])}</td><td>${usdt(x["baseline_turnover"])}</td>
           <td><span class="chip ${x["severity"] === "high" ? "bad" : "warn"}">${Number(x["multiple"]).toFixed(1)}×</span></td><td>${Number(x["price_change_pct"]).toFixed(2)}%</td></tr>`)}</tbody></table>`}</section>
       <section class="card"><h2>Problems and changes</h2>${st.log.length === 0 ? html`<p class="muted">Nothing recorded.</p>` : html`<table><thead><tr><th>When</th><th>Where</th><th>Event</th></tr></thead><tbody>
         ${st.log.map(l => html`<tr><td>${str(l["at"])}</td><td>${l["venue"] === null ? "scanner" : str(l["venue"]) + " " + str(l["product_type"])}</td><td><span class="chip ${l["level"] === "error" ? "bad" : l["level"] === "warn" ? "warn" : ""}">${str(l["level"])}</span> ${str(l["event"])}<div class="fine mono">${JSON.stringify(l["detail"]).slice(0, 200)}</div></td></tr>`)}</tbody></table>`}</section>`);
@@ -707,6 +751,48 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       try { await service.admin.updateScanSettings(changes, reason, c.user!.userId, c.requestId, c.nowMs); }
       catch (e) { if (["23514", "22023", "22P02", "22003"].includes((e as { code?: string }).code ?? "")) throw new Bad("invalid"); throw e; }
       return "/admin/scanner?m=scanner_settings";
+    }
+    if (path === "/admin/scanner/rules/create") {
+      service.requireOwner(actor);
+      const ruleId = field(f, "rule_id", 3, 40, /^[a-z0-9_]{3,40}$/u);
+      const label = field(f, "label", 3, 80);
+      const windowMinutes = Number(field(f, "window_minutes", 2, 4, /^\d{2,4}$/u));
+      const baselineDays = Number(field(f, "baseline_days", 1, 2, /^(?:[1-9]|[1-8]\d|90)$/u));
+      const alertMultiple = Number(field(f, "alert_multiple", 1, 6, /^\d{1,3}(?:\.\d{1,2})?$/u));
+      const highMultiple = Number(field(f, "high_multiple", 1, 6, /^\d{1,3}(?:\.\d{1,2})?$/u));
+      const cooldownMinutes = Number(field(f, "cooldown_minutes", 1, 5, /^\d{1,5}$/u));
+      const minBaselineTurnover = Number(field(f, "min_baseline_turnover", 1, 12, /^\d{1,12}$/u));
+      if (windowMinutes < 10 || windowMinutes > 1435 || windowMinutes % 5 !== 0) throw new Bad("invalid");
+      const reason = reasonOf(f);
+      try { await service.admin.createScanSurgeRule({ ruleId, label, windowMinutes, baselineDays, alertMultiple, highMultiple, cooldownMinutes, minBaselineTurnover }, reason, c.user!.userId, c.requestId, c.nowMs); }
+      catch (e) { if (["23514", "22023", "22P02", "22003", "23505"].includes((e as { code?: string }).code ?? "")) throw new Bad("invalid"); throw e; }
+      return "/admin/scanner?m=surge_rule_created";
+    }
+    if ((m = SURGE_RULE_RE.exec(path)) !== null) {
+      service.requireOwner(actor);
+      const cur = await service.admin.scanner();
+      if (cur === null) throw new ServiceError("not_found", 404);
+      const rule = cur.rules.find(x => x["rule_id"] === m![1]);
+      if (rule === undefined) throw new ServiceError("not_found", 404);
+      const mode = String(rule["baseline_mode"]);
+      const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
+      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u : mode === "rolling_daily" || m[1] === "surge_1d_4w" ? /^(?:[7-9]|[1-8]\d|90)$/u : m[1] === "surge_4h_2w" ? /^(?:[4-9]|1[0-4])$/u : m[1] === "surge_30m_3d" || m[1] === "surge_1h_1_3d" ? /^[1-3]$/u : /^(?:[1-9]|[1-8]\d|90)$/u;
+      const changes: Record<string, number | boolean> = {};
+      const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
+      if (enabled !== (rule["enabled"] === true)) changes["enabled"] = enabled;
+      const lookback = Number(field(f, lookbackKey, 1, 4, lookbackPattern));
+      const oldLookback = Number(mode === "rolling_5m" ? rule["baseline_lookback_minutes"] : rule["baseline_lookback_days"]);
+      if (lookback !== oldLookback) changes[lookbackKey] = lookback;
+      for (const key of ["alert_multiple", "high_multiple", "cooldown_minutes", "min_baseline_turnover"] as const) {
+        const pattern = key.endsWith("_multiple") ? /^\d{1,3}(\.\d{1,2})?$/u : /^\d{1,8}$/u;
+        const value = Number(field(f, key, 1, 16, pattern));
+        if (value !== Number(rule[key])) changes[key] = value;
+      }
+      const reason = reasonOf(f);
+      if (Object.keys(changes).length === 0) return "/admin/scanner?m=scanner_unchanged";
+      try { await service.admin.updateScanSurgeRule(m[1]!, changes, reason, c.user!.userId, c.requestId, c.nowMs); }
+      catch (e) { if (["23514", "22023", "22P02", "22003"].includes((e as { code?: string }).code ?? "")) throw new Bad("invalid"); throw e; }
+      return "/admin/scanner?m=surge_rule_updated";
     }
     if ((m = VENUE_RE.exec(path)) !== null) {
       service.requireOwner(actor);

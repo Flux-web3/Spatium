@@ -169,6 +169,7 @@
       "description": "Active (non-terminal) SPATIUM signals in real time",
       "defaultEnabled": false,
       "tiers": [
+        "free",
         "pro"
       ],
       "requiresFlags": [
@@ -282,6 +283,7 @@
       "description": "Performance breakdowns by strategy, instrument, venue and product",
       "defaultEnabled": false,
       "tiers": [
+        "free",
         "pro"
       ],
       "requiresFlags": [
@@ -416,17 +418,17 @@
     },
     {
       "id": "payments.enabled",
-      "default": true,
+      "default": false,
       "description": "Telegram Stars invoices may be created and pre-checkout queries approved. Off: no invoice is created and every pre-checkout query is declined.",
       "authorization": "payments",
-      "defaultBasis": "commercial terms authorized by the owner on 2026-12-07; inert while product.enabled is false"
+      "defaultBasis": "Owner policy: disabled until a separate explicit owner authorization for billing, invoices, trials or commercial automation."
     },
     {
       "id": "commercial.automation.enabled",
-      "default": true,
+      "default": false,
       "authorization": "payments",
       "description": "Automatic trials, promotional offers and commercial notifications. Shares the payments (commercial activation) authorization; stays off until the owner authorizes commercial activation.",
-      "defaultBasis": "commercial terms authorized by the owner on 2026-12-07; inert while product.enabled is false"
+      "defaultBasis": "Owner policy: disabled until a separate explicit owner authorization for billing, invoices, trials or commercial automation."
     },
     {
       "id": "subscriptions.recurring.enabled",
@@ -723,7 +725,7 @@
     {
       "id": "telegram_stars",
       "currency": "XTR",
-      "status": "enabled",
+      "status": "disabled",
       "inTelegramDigitalGoods": true,
       "subscriptionPeriodSeconds": 2592000,
       "maxSubscriptionPriceStars": 10000,
@@ -1409,7 +1411,7 @@
     },
     {
       "command": "signals",
-      "description": "Latest visible signals for the caller's tier (delayed for free)",
+      "description": "Latest active and historical SHADOW/SIMULATED signals (immediate for all users under the current Free-only launch policy)",
       "feature": "signals.history.view"
     },
     {

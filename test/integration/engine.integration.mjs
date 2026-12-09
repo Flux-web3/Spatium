@@ -43,6 +43,7 @@ test("engine: S05 runs forward-only on the scanner's daily candles under the eng
   await db.query("DROP SCHEMA IF EXISTS vie_app CASCADE; DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(path.join(ROOT, "db/migrations")));
   await approvedEntitlement(db, { purpose: "private_forward_research" });
+  await approvedEntitlement(db, { dataset: "ticker_24h", purpose: "internal_derivation" });
   await approvedEntitlement(db, { purpose: "internal_display" });
   await ensureEngineLoginRole(db, ENGINE_ROLE, ENGINE_PASSWORD);
 

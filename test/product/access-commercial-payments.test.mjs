@@ -39,7 +39,7 @@ test("[P-ACC-01] AC-ACC-01: every feature x tier x status x flag x data-gate com
 test("[P-ACC-02] flags: an unreadable flag store turns everything off; contract defaults leave the product off", () => {
   assert.equal(effectiveFlags(flagDefs(contract), null).size, 0);
   const defaults = effectiveFlags(flagDefs(contract), new Map());
-  assert.deepEqual([...defaults].sort(), ["commercial.automation.enabled", "payments.enabled"]);
+  assert.deepEqual([...defaults].sort(), []);
   assert.equal(defaults.has("product.enabled"), false);
   assert.deepEqual(effectiveFeatures(features, defaults, { publicationRights: true }, user({ grants: [grant()] }), T0 + DAY), [], "no feature is reachable with default flags");
   const override = effectiveFlags(flagDefs(contract), new Map([["payments.enabled", false], ["product.enabled", true]]));

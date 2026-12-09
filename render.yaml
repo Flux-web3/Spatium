@@ -36,6 +36,8 @@ services:
     envVars:
       - key: SPATIUM_PRODUCT_ENABLED
         value: "true"
+      - key: SPATIUM_FREE_ACTIVE_DELAY_SECONDS
+        value: "0"
       - key: SPATIUM_PRODUCT_ENVIRONMENT
         value: production
       - key: SPATIUM_PRODUCT_HOST

@@ -111,7 +111,9 @@ test("[P-BOT-05] AC-BOT-04: one ProductService serves the HTTP API, the bot and 
 // ---------------------------------------------------------------------------
 /** Clearly labelled fixture shaped like vie_app.market_alerts (kind volume_surge). Not real data. */
 const SURGE = Object.freeze({ venue: "binance", productType: "spot", symbol: "BTCUSDT", audience: "public", severity: "high",
-  payload: { windowStart: "2027-01-31T11:00:00Z", windowEnd: "2027-01-31T12:00:00Z", windowMinutes: 60, turnover: 48312004.5, baseline: 9290000, multiple: 5.2,
+  payload: { windowStart: "2027-01-31T11:00:00Z", windowEnd: "2027-01-31T12:00:00Z", windowMinutes: 60, sourceTimeframe: "5m",
+    baselineMode: "same_slot_daily", baselineLookbackDays: 7, baselineSamples: 7,
+    turnover: 48312004.5, baseline: 9290000, multiple: 5.2,
     priceOpen: 100, priceClose: 103.4, priceChangePct: 3.4, baselineDays: 7, detectedAt: "2027-01-31T12:00:10Z" } });
 const recipient = (over = {}) => ({ userId: "usr_a", chatId: "777", consented: true, botBlocked: false, entitledToFeature: true, preferences: DEFAULT_PREFERENCES, watchlistKeys: new Set(), ...over });
 
@@ -173,6 +175,7 @@ test("[P-NOT-02b] market alerts: owner-only stays with the owner; public alerts 
   assert.deepEqual(eligible(publicShadow, recipient()), { ok: true }, "with third-party display rights every user gets signal updates");
   // every alert feature is open to the free tier: registering is enough
   for (const id of ["alerts.volume_surge", "alerts.signal_lifecycle", "alerts.reports"]) assert.ok(contract.features.find(f => f.id === id).tiers.includes("free"), id);
+  assert.ok(contract.features.every(f => f.tiers.includes("free")), "every product feature, including real-time signals and analytics breakdowns, is available to Free registrants; payments still require the disabled payments flag");
   assert.equal(DEFAULT_PREFERENCES.alerts.volumeSurges, true);
   // preferences saved before volume alerts existed parse with the alert on; an explicit choice is kept
   const legacy = { alerts: { signalLifecycle: true, reports: true, watchlistOnly: false, quietHoursUtc: null }, display: DEFAULT_PREFERENCES.display };
@@ -185,9 +188,19 @@ test("[P-NOT-02c] volume-surge and shadow-signal messages show the facts and the
   const def = contract.notifications.find(n => n.event === "market.volume_surge");
   const t = renderNotification(def, { event: "market.volume_surge", alertId: "17", alert: SURGE }, null).text;
   for (const part of ["High volume surge: BTCUSDT · Binance spot", "BTCUSDT volume 5.2× normal in the last hour", "Turnover: 48.31M USDT (11:00–12:00 UTC, 2027-01-31)",
-    "Usual for this hour: 9.29M USDT", "previous 7 days", "Price move: +3.40% (100 → 103.4)", "Detected: 12:00 UTC", "not a trading signal and not financial advice"]) assert.ok(t.includes(part), part + "\n" + t);
+    "Baseline: 9.29M USDT", "same UTC window over the previous 7 days (7 complete samples)", "Price move: +3.40% (100 → 103.4)", "Detected: 12:00 UTC", "not a trading signal and not financial advice"]) assert.ok(t.includes(part), part + "\n" + t);
   const perp = renderNotification(def, { event: "market.volume_surge", alertId: "19", alert: { ...SURGE, venue: "bybit", productType: "linear_perpetual", severity: "alert" } }, null).text;
   assert.ok(perp.startsWith("🟠 Volume surge: BTCUSDT · Bybit perpetual"), perp);
+  const fast = renderNotification(def, { event: "market.volume_surge", alertId: "20", alert: { ...SURGE, payload: { ...SURGE.payload,
+    windowMinutes: 5, baselineMode: "rolling_5m", baselineLookbackMinutes: 360, baselineLookbackDays: null, baselineSamples: 70 } } }, null).text;
+  assert.ok(fast.includes("last 5 minutes"), fast);
+  assert.ok(fast.includes("rolling average of 70 closed 5-minute bars over the previous 6 hours"), fast);
+  const daily = renderNotification(def, { event: "market.volume_surge", alertId: "21", alert: { ...SURGE, payload: { ...SURGE.payload,
+    windowMinutes: 1440, sourceTimeframe: "1d", baselineMode: "rolling_daily", baselineLookbackMinutes: null,
+    baselineLookbackDays: 28, baselineSamples: 28 } } }, null).text;
+  assert.ok(daily.includes("last 1 day"), daily);
+  assert.ok(daily.includes("average of the previous 28 completed daily candles (28 samples)"), daily);
+  assert.ok(daily.includes("closed daily candles"), daily);
   const sdef = contract.notifications.find(n => n.event === "signal.shadow_update");
   const s = renderNotification(sdef, { event: "signal.shadow_update", alertId: "18", alert: { ...SURGE, audience: "owner", severity: "info",
     payload: { strategyId: "s05", eventType: "issued", timeframe: "1d", direction: "long", entryPrice: "100", stopPrice: "95", targets: [], eventTime: "2027-01-31T00:00:00Z" } } }, null).text;
@@ -319,6 +332,8 @@ test("[P-VAL-05] the fixed-window limiter enforces each class and bounds its mem
 test("[P-VIEW-01] views: free-tier delay is exact, cursors round-trip, detail and reports keep labels", () => {
   assert.deepEqual(visibleTo(SIGNAL, false, 3600, T0 + 3_599_999), { visible: false, delayed: true });
   assert.deepEqual(visibleTo(SIGNAL, false, 3600, T0 + 3_600_000), { visible: true, delayed: true });
+  assert.deepEqual(visibleTo(SIGNAL, false, 7200, T0 + 7_199_999), { visible: false, delayed: true }, "future Free policy: hidden one millisecond before two hours");
+  assert.deepEqual(visibleTo(SIGNAL, false, 7200, T0 + 7_200_000), { visible: true, delayed: true }, "future Free policy: visible exactly at two hours");
   assert.deepEqual(visibleTo(SIGNAL, true, 3600, T0), { visible: true, delayed: false });
   assert.deepEqual(visibleTo({ ...SIGNAL, lifecycleState: "exited" }, false, 3600, T0), { visible: true, delayed: false });
   const cur = encodeCursor(SIGNAL.issuedAt, SIGNAL.publicId);
