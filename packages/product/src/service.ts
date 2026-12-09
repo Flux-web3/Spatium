@@ -1076,7 +1076,7 @@ export class ProductService {
             await send(renderWatchlists(items, app), userId);
             return { outcome: "watchlist" };
           }
-          const [action, ...parts] = u.args.split(/\\s+/u);
+          const [action, ...parts] = u.args.split(/\s+/u);
           if (action === "create") {
             const name = parts.join(" ").trim();
             if (name === "") { await send({ text: "Usage: /watchlist create <name>", buttons: [] }, userId); return { outcome: "watchlist_usage" }; }
@@ -1126,7 +1126,7 @@ export class ProductService {
             await send(renderVolumeSettings(prefs.alerts.volumeTargets, app, prefs.alerts.maxVolumeAlertsPerHour), userId);
             return { outcome: "volume_settings" };
           }
-          const limitMatch = /^limit\\s+(\\d{1,3})$/u.exec(u.args);
+          const limitMatch = /^limit\s+(\d{1,3})$/u.exec(u.args);
           if (limitMatch !== null) {
             const maxVolumeAlertsPerHour = Number(limitMatch[1]);
             if (maxVolumeAlertsPerHour < 1 || maxVolumeAlertsPerHour > 100) {
@@ -1138,7 +1138,7 @@ export class ProductService {
             await send(renderVolumeSettings(updated.alerts.volumeTargets, app, maxVolumeAlertsPerHour), userId);
             return { outcome: "volume_limit_saved" };
           }
-          const m = /^(5|30|60|240|1440)\\s+(1(?:\\.\\d+)?|[2-9](?:\\.\\d+)?|1[0-9](?:\\.\\d+)?|20(?:\\.0+)?)\\s+(0|[1-9]\\d{0,3})\\s+(0|[1-9]\\d{0,11}(?:\\.\\d+)?)$/u.exec(u.args);
+          const m = /^(5|30|60|240|1440)\s+(1(?:\.\d+)?|[2-9](?:\.\d+)?|1[0-9](?:\.\d+)?|20(?:\.0+)?)\s+(0|[1-9]\d{0,3})\s+(0|[1-9]\d{0,11}(?:\.\d+)?)$/u.exec(u.args);
           if (m === null) {
             await send({ text: "Usage: /volume <window> <minimum-multiple> <cooldown-minutes> <minimum-turnover-USDT>\\nExample: /volume 60 3 60 25000\\nWindows: 5, 30, 60, 240 or 1440 minutes. Minimum multiple: 1.5–20; cooldown: 0–1440 minutes.", buttons: [] }, userId);
             return { outcome: "volume_usage" };
