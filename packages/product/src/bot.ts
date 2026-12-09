@@ -237,7 +237,7 @@ export function renderSettings(alerts: { readonly signalLifecycle: boolean; read
       [b("watchlistOnly", "Watchlist only", alerts.watchlistOnly)], [{ text: "Configure volume targets", callbackData: "volume:open" }]] };
 }
 
-export function renderVolumeSettings(targets: readonly VolumeTarget[], miniAppUrl: string | null): BotReply {
+export function renderVolumeSettings(targets: readonly VolumeTarget[], miniAppUrl: string | null, maxPerHour = 20): BotReply {
   const names: Readonly<Record<number, string>> = { 5: "5m", 30: "30m", 60: "1h", 240: "4h", 1440: "1d" };
   const lines = ["Your personal volume targets", "", "These rules filter alerts sent to you only. Scanner baselines are shared and are not changed by these settings.", ""];
   const buttons: InlineButton[][] = [];
@@ -245,7 +245,7 @@ export function renderVolumeSettings(targets: readonly VolumeTarget[], miniAppUr
     lines.push(names[t.windowMinutes] + ": " + (t.enabled ? "ON" : "OFF") + " · minimum " + t.minMultiple.toFixed(1) + "× · cooldown " + t.cooldownMinutes + "m · turnover floor " + t.minTurnoverUsdt.toLocaleString("en-US") + " USDT");
     buttons.push([{ text: names[t.windowMinutes] + ": " + (t.enabled ? "turn off" : "turn on"), callbackData: "vwin:" + t.windowMinutes + ":" + (t.enabled ? "off" : "on") }]);
   }
-  lines.push("", "Set thresholds with:", "/volume <window> <multiple> <cooldown-minutes> <min-turnover-USDT>", "Example: /volume 60 3 60 25000", "Supported windows: 5, 30, 60, 240 and 1440 minutes.");
+  lines.push("", "Hourly cap: " + maxPerHour + " alerts", "Change it with /volume limit <1–100>.", "", "Set thresholds with:", "/volume <window> <multiple> <cooldown-minutes> <min-turnover-USDT>", "Example: /volume 60 3 60 25000", "Supported windows: 5, 30, 60, 240 and 1440 minutes.");
   const open = miniAppButton(miniAppUrl, "Edit all settings in SPATIUM", "/settings");
   if (open.length > 0) buttons.push(open);
   return { text: clampText(lines.join("\n")), buttons };
