@@ -733,7 +733,7 @@ SELECT event_id,venue,product_type,symbol,window_start,window_end,window_turnove
   FROM vie.volume_surge_events;
 
 CREATE FUNCTION vie_app.scan_update_surge_rule(p_rule_id TEXT,p_changes JSONB,p_actor TEXT) RETURNS JSONB
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $surge_rule$
 DECLARE
   k TEXT;
   r vie.scan_surge_rules;
@@ -770,7 +770,7 @@ BEGIN
   PERFORM vie.scan_log_event(NULL,NULL,'info','surge_rule_changed',jsonb_build_object('actor',p_actor,'ruleId',p_rule_id,'changes',p_changes));
   RETURN to_jsonb(r);
 END;
-$;
+$surge_rule$;
 REVOKE ALL ON FUNCTION vie_app.scan_update_surge_rule(TEXT,JSONB,TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION vie_app.scan_update_surge_rule(TEXT,JSONB,TEXT) TO vie_product_app;
 
