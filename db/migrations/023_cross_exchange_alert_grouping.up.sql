@@ -7,6 +7,8 @@ UPDATE vie.scan_surge_rules
  WHERE window_minutes < 30 AND enabled=true;
 
 ALTER TABLE vie.scan_surge_rules
+  DROP CONSTRAINT IF EXISTS scan_surge_rules_min_alert_window_ck;
+ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_min_alert_window_ck
   CHECK (window_minutes >= 30 OR enabled=false);
 
