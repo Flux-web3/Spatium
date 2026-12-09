@@ -40,19 +40,21 @@ function expectBlocker(e, gateId, code, { kind, critical = false, nowMs = NOW } 
 // ---------------------------------------------------------------------------
 // Product contract
 // ---------------------------------------------------------------------------
-test("[R01] the tracked product contract is valid, proposed and fail-closed (only the owner-authorized commercial flags default on)", () => {
+test("[R01] the tracked product contract is valid, proposed and fail-closed (all release flags and payment providers default off)", () => {
   const c = contract();
   assert.deepEqual(validateProductContract(c), []);
   assert.equal(c.status, "proposed");
   assert.equal(c.approval, null);
   assert.equal(c.subscription.commercialTerms.status, "authorized");
   const on = c.flags.filter(f => f.default === true).map(f => f.id).sort();
-  assert.deepEqual(on, ["commercial.automation.enabled", "payments.enabled"]);
+  assert.deepEqual(on, []);
+  assert.equal(c.flags.find(f => f.id === "payments.enabled").default, false);
+  assert.equal(c.flags.find(f => f.id === "commercial.automation.enabled").default, false);
   assert.equal(c.flags.find(f => f.id === "product.enabled").default, false, "the product itself stays off until release is authorized");
   assert.equal(c.flags.find(f => f.id === "subscriptions.recurring.enabled").default, false);
   assert.ok(c.features.every(f => f.defaultEnabled === false));
   assert.ok(c.features.every(f => f.requiresFlags.includes("product.enabled")), "every feature is inert while product.enabled is false");
-  assert.deepEqual(c.paymentProviders.map(p => [p.id, p.status]), [["telegram_stars", "enabled"], ["fake_provider", "test_only"]]);
+  assert.deepEqual(c.paymentProviders.map(p => [p.id, p.status]), [["telegram_stars", "disabled"], ["fake_provider", "test_only"]]);
   assert.ok(c.tiers.some(t => !t.paid), "free tier");
   assert.equal(c.telegram.initData.trustInitDataUnsafe, false);
   for (const ex of ["private exchange-account connections", "personal position synchronization", "order execution", "withdrawals"]) assert.ok(c.scope.excluded.includes(ex));
