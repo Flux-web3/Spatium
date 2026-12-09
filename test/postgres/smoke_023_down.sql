@@ -5,6 +5,18 @@ BEGIN
   IF EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE window_minutes < 30 AND enabled) THEN
     RAISE EXCEPTION 'rollback re-enabled a sub-30m alert';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid='vie.scan_surge_rules'::regclass
+       AND conname='scan_surge_rules_min_alert_window_ck'
+  ) THEN
+    RAISE EXCEPTION 'rollback removed the permanent 30m alert minimum constraint';
+  END IF;
+  BEGIN
+    UPDATE vie.scan_surge_rules SET enabled=true WHERE window_minutes < 30;
+    RAISE EXCEPTION 'rollback allowed a sub-30m scanner alert to be re-enabled';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
   IF EXISTS (SELECT 1 FROM vie_app.user_volume_alert_cooldowns WHERE venue='all_exchanges') THEN
     RAISE EXCEPTION 'rollback left grouped cooldown keys for the old per-venue code';
   END IF;
