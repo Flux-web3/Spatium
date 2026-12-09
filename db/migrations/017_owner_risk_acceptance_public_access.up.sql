@@ -466,7 +466,7 @@ $$;
 -- Public alert payloads contain kline-derived surge metrics only. Raw 24-hour ticker
 -- values stay within the internal_derivation scope and out of the product fan-out queue.
 CREATE OR REPLACE FUNCTION vie.scan_detect(p_market_id INTEGER, p_now TIMESTAMPTZ DEFAULT now()) RETURNS UUID
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   s vie.scan_settings;
   m vie.scan_markets;
@@ -546,7 +546,7 @@ BEGIN
                                          'windowMinutes', s.window_minutes, 'turnover', v_turnover, 'baseline', round(v_baseline, 2),
                                          'multiple', v_multiple, 'priceOpen', v_open, 'priceClose', v_close,
                                          'priceChangePct', round((v_close - v_open) / v_open * 100, 2), 'baselineDays', s.baseline_days,
-                                         'rank', m.rank, 'detectedAt', greatest(p_now, v_end)))
+                                         'detectedAt', greatest(p_now, v_end)))
               ON CONFLICT (source_ref) DO NOTHING;
             END IF;
           END IF;
@@ -557,7 +557,7 @@ BEGIN
   UPDATE vie.scan_markets SET evaluated_through = v_end, last_eval_status = v_status WHERE market_id = p_market_id;
   RETURN v_event;
 END;
-$;
+$$;
 
 -- The product admin surface can distinguish provider approval from the owner's operational-risk override.
 CREATE VIEW vie_app.v_scan_venue_risk AS
@@ -584,5 +584,6 @@ SELECT v.venue, v.product_type,
   FROM vie.scan_venues v;
 REVOKE ALL ON vie_app.v_scan_venue_risk FROM PUBLIC;
 GRANT SELECT ON vie_app.v_scan_venue_risk TO vie_product_app;
+REVOKE SELECT ON vie_app.v_scan_markets FROM vie_product_app;
 
 INSERT INTO vie.schema_migrations (version) VALUES ('017_owner_risk_acceptance_public_access');
