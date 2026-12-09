@@ -51,7 +51,7 @@ ALTER TABLE vie.scan_surge_rules
     AND (rule_id <> 'surge_1d_4w' OR baseline_lookback_days BETWEEN 30 AND 180)
   );
 
--- The 5x high-alert boundary and >15x critical boundary are fixed product semantics.
+-- The surge band includes exactly 5x; high starts strictly above 5x and ends at 15x; critical is >15x.
 UPDATE vie.scan_surge_rules SET alert_multiple=LEAST(alert_multiple,5),high_multiple=5,
        updated_at=now(),updated_by='migration_024'
  WHERE alert_multiple>5 OR high_multiple<>5;
@@ -205,7 +205,7 @@ BEGIN
       ) THEN
         v_status:='cooldown';
       ELSE
-        v_severity:=CASE WHEN v_multiple>15 THEN 'critical' WHEN v_multiple>=5 THEN 'high' ELSE 'alert' END;
+        v_severity:=CASE WHEN v_multiple>15 THEN 'critical' WHEN v_multiple>5 THEN 'high' ELSE 'alert' END;
         INSERT INTO vie.volume_surge_events
           (market_id,venue,product_type,symbol,window_start,window_end,window_turnover,baseline_turnover,multiple,severity,
            price_open,price_close,price_change_pct,quote_volume_24h,baseline_days,settings,detected_at,
@@ -272,7 +272,7 @@ BEGIN
     END IF;
   END LOOP;
   IF p_changes ? 'high_multiple' AND (p_changes->>'high_multiple')::numeric IS DISTINCT FROM 5 THEN
-    RAISE EXCEPTION 'high_multiple is fixed at 5x; severity bands are 3x–<5x surge, 5x–15x high, >15x critical'
+    RAISE EXCEPTION 'high_multiple is fixed at 5x; severity bands are 3x–5x surge, >5x–15x high, >15x critical'
       USING ERRCODE='22023';
   END IF;
   SELECT * INTO r FROM vie.scan_surge_rules WHERE rule_id=p_rule_id FOR UPDATE;
@@ -339,7 +339,7 @@ $create_surge$;
 COMMENT ON CONSTRAINT scan_surge_rules_profile_valid ON vie.scan_surge_rules IS
   '30m/1h and 4h use same-slot 5m-derived daily samples up to 30 days; daily profiles use 30-180 completed daily candles.';
 COMMENT ON CONSTRAINT scan_surge_rules_fixed_severity_thresholds_ck ON vie.scan_surge_rules IS
-  'Surge begins at the configured lower threshold (default 3x); high is 5x through 15x; critical is strictly above 15x.';
+  'Surge begins at the configured lower threshold (default 3x) through 5x; high is strictly above 5x through 15x; critical is strictly above 15x.';
 COMMENT ON CONSTRAINT scan_settings_bar_retention_days_ck ON vie.scan_settings IS
   '5m source-bar retention supports a full 30-day 4h baseline plus operational buffer.';
 
