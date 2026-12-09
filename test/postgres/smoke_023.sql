@@ -28,6 +28,14 @@ BEGIN
   END IF;
 
   BEGIN
+    INSERT INTO vie_app.user_volume_alert_cooldowns
+      (user_id,venue,product_type,symbol,window_minutes,last_sent_at,updated_at)
+    VALUES ('usr_000000000000000000000023','binance','spot','ETHUSDT',5,now(),now());
+    RAISE EXCEPTION 'sub-30m user cooldown row was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
     UPDATE vie.scan_surge_rules SET enabled=true WHERE window_minutes < 30;
     RAISE EXCEPTION 'sub-30m scanner alert profile was re-enabled';
   EXCEPTION WHEN check_violation THEN NULL;
