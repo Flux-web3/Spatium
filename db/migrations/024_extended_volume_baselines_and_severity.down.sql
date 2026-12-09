@@ -16,12 +16,7 @@ $rollback_guard$;
 ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_named_profile_bounds;
 ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_profile_valid;
 
--- Bring built-in and custom profile values inside migration-018 bounds before restoring its checks.
-UPDATE vie.scan_surge_rules
-   SET baseline_lookback_days=LEAST(baseline_lookback_days,14),
-       min_baseline_samples=LEAST(min_baseline_samples,14),
-       updated_at=now(),updated_by='migration_024_rollback'
- WHERE baseline_mode='same_slot_daily';
+-- Restore only the four built-in profiles below; custom profile rows are not mutated.
 UPDATE vie.scan_surge_rules
    SET baseline_lookback_days=90,min_baseline_samples=90,
        updated_at=now(),updated_by='migration_024_rollback'
@@ -41,6 +36,8 @@ UPDATE vie.scan_settings SET baseline_days=14,bar_retention_days=16,
        updated_at=now(),updated_by='migration_024_rollback';
 ALTER TABLE vie.scan_settings
   ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 18);
+ALTER TABLE vie.scan_settings
+  ADD CONSTRAINT scan_settings_baseline_days_ck CHECK (baseline_days BETWEEN 3 AND 90);
 
 ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_profile_valid CHECK (
@@ -48,7 +45,7 @@ ALTER TABLE vie.scan_surge_rules
       AND baseline_lookback_minutes BETWEEN 120 AND 720 AND baseline_lookback_minutes % 5 = 0
       AND baseline_lookback_days IS NULL AND min_baseline_samples BETWEEN 12 AND baseline_lookback_minutes/5)
     OR
-    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 5 AND 1440
+    (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 30 AND 1435
       AND window_minutes % 5 = 0 AND baseline_lookback_minutes IS NULL
       AND baseline_lookback_days BETWEEN 1 AND 14 AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
     OR
