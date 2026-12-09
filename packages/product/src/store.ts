@@ -617,8 +617,10 @@ export class PostgresProductStore {
          FROM vie_app.user_volume_alert_budget b
          JOIN vie_app.users u ON u.user_id=b.user_id
          JOIN vie_app.telegram_identities t ON t.user_id=b.user_id
+         LEFT JOIN vie_app.notification_preferences p ON p.user_id=b.user_id
         WHERE b.hour_bucket < $1 AND b.suppressed_count > 0 AND b.digest_sent_at IS NULL
           AND u.status='active' AND u.consent_version IS NOT NULL AND t.chat_id IS NOT NULL AND NOT t.bot_blocked
+          AND COALESCE((p.alerts->>'volumeSurges')::boolean,true)
         ORDER BY b.hour_bucket,b.user_id
         LIMIT 200 FOR UPDATE OF b SKIP LOCKED`,[currentHour])).rows;
     for (const r of rows) await q.query(
