@@ -362,11 +362,24 @@ export class ProductService {
   // -------------------------------------------------------------------------
   public async preferences(u: UserRecord): Promise<Preferences> {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
-    return this.store.preferences(u.userId);
+    const saved = await this.store.preferences(u.userId);
+    const profiles = this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles();
+    const targets = [...saved.alerts.volumeTargets];
+    for (const profile of profiles) {
+      if (targets.some(t => t.windowMinutes === profile.windowMinutes)) continue;
+      // Newly introduced scanner intervals are opt-in for each user; they never silently add alert volume.
+      targets.push({ windowMinutes: profile.windowMinutes, enabled: false, minMultiple: Math.max(3, profile.alertMultiple),
+        minTurnoverUsdt: 0, minBaselineSamples: profile.minBaselineSamples, scope: "all", cooldownMinutes: profile.cooldownMinutes });
+    }
+    return { ...saved, alerts: { ...saved.alerts, volumeTargets: targets.sort((a,b) => a.windowMinutes-b.windowMinutes) },
+      availableVolumeProfiles: profiles };
   }
 
   public async savePreferences(u: UserRecord, p: Preferences): Promise<Preferences> {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
+    const profiles = this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles();
+    const allowed = new Set(profiles.length > 0 ? profiles.map(x => x.windowMinutes) : [5,30,60,240,1440]);
+    if (p.alerts.volumeTargets.some(t => !allowed.has(t.windowMinutes))) throw new ServiceError("invalid_request", 400, "volume_window_not_scanned");
     await this.store.savePreferences(u.userId, p, this.now());
     return p;
   }
