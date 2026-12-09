@@ -111,7 +111,6 @@ $$;
 
 DROP FUNCTION IF EXISTS vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ);
 DROP TABLE IF EXISTS vie.owner_risk_acceptance_events;
-DELETE FROM vie.operating_profiles
- WHERE recorded_by = 'migration_017_owner_risk_acceptance';
+-- The NG operating-territory record is append-only and intentionally remains as owner-provided configuration.
 DELETE FROM vie.schema_migrations
  WHERE version = '017_owner_risk_acceptance_public_access';
