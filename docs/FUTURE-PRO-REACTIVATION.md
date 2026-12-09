@@ -22,10 +22,9 @@ No registrant should be placed into a restricted tier while this policy is in it
 | Active signals | 2-hour publication delay | Real-time |
 | Analytics breakdowns | Not available | Available |
 | Volume-surge alerts | Available | Available |
-| Standard signal details and lifecycle updates | Available after the Free signal release time | Real-time where the signal itself is Pro-entitled |
-| Watchlists and notification preferences | Available | Available |
+| Other standard product features | Available | Available |
 
-The two intended Pro-only capabilities are **real-time active signals** and **analytics breakdowns**. Do not move other standard features behind Pro without a new product decision.
+The two intended Pro-only capabilities are **real-time active signals** and **analytics breakdowns**. Free users receive the same active signals after the two-hour delay. Volume alerts, standard signal details, watchlists and notification preferences remain available to both tiers. Do not move other standard features behind Pro without a new product decision.
 
 ## Reactivation controls and sequence
 
