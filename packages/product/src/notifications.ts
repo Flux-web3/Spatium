@@ -183,7 +183,7 @@ export function renderVolumeSurge(a: MarketAlert, miniAppUrl: string | null): Bo
   const lookbackDays = Number(p["baselineLookbackDays"] ?? p["baselineDays"] ?? 7);
   const samples = Number(p["baselineSamples"] ?? 0);
   const baselineDescription = mode === "rolling_5m"
-    ? "average of " + samples + " closed 5-minute bars over the previous " + (lookbackMinutes / 60) + " hours"
+    ? "rolling average of " + samples + " closed 5-minute bars over the previous " + (lookbackMinutes / 60) + " hours"
     : mode === "same_slot_daily"
       ? "same UTC window over the previous " + lookbackDays + " days (" + samples + " complete samples)"
       : "average of the previous " + lookbackDays + " completed daily candles (" + samples + " samples)";
