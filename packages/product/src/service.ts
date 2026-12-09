@@ -775,24 +775,43 @@ export class ProductService {
     const r = await this.recipientFacts(userId, def.feature, flags);
     if (r === null) return false;
     if (!eligible(e, r.facts).ok) return false;
-    if (e.event === "market.volume_surge") {
-      const windowMinutes = Number(e.alert.payload["windowMinutes"]);
-      const target = r.facts.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
-      if (target === undefined || !target.enabled) return false;
-      const claim = (client: Queryable): Promise<boolean> => this.store.claimUserVolumeCooldown({
-        userId, venue: e.alert.venue, productType: e.alert.productType, symbol: e.alert.symbol,
-        windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs: this.now()
-      }, client);
-      const allowed = q === undefined ? await this.store.tx(claim) : await claim(q);
-      if (!allowed) return false;
-    }
     const reply = renderNotification(def, e, this.config.miniAppUrl);
-    return this.store.enqueue({ dedupeKey: dedupeKey(def, e, userId), userId, chatId: r.facts.chatId!, event: e.event, feature: def.feature, priority: def.priority,
+    const message = {
+      dedupeKey: dedupeKey(def, e, userId), userId, chatId: r.facts.chatId!, event: e.event, feature: def.feature, priority: def.priority,
       body: { reply, event: e.event, signalPublicId: "signal" in e ? e.signal["publicId"] : null,
         instrument: "signal" in e ? { venue: e.signal["venue"], productType: e.signal["productType"], symbol: e.signal["symbol"] }
           : "alert" in e ? { venue: e.alert.venue, productType: e.alert.productType, symbol: e.alert.symbol } : null,
         marketAlert: "alert" in e ? { alertId: e.alertId, audience: e.alert.audience, severity: e.alert.severity } : null },
-      notBeforeMs: notBefore(def, r.facts.preferences, this.now()) }, q);
+      notBeforeMs: notBefore(def, r.facts.preferences, this.now())
+    };
+    if (e.event !== "market.volume_surge") return this.store.enqueue(message, q);
+    const windowMinutes = Number(e.alert.payload["windowMinutes"]);
+    const target = r.facts.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
+    if (target === undefined || !target.enabled) return false;
+    const run = async (client: Queryable): Promise<boolean> => {
+      const nowMs = this.now();
+      const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
+      if (!budget.allowed) {
+        if (budget.noticeNeeded) await this.store.enqueue({
+          dedupeKey: "volume-cap|" + userId + "|" + budget.hourBucketMs, userId, chatId: r.facts.chatId!, event: "bot.reply",
+          feature: null, priority: "reply",
+          body: { reply: { text: "You reached your personal limit of " + r.facts.preferences.alerts.maxVolumeAlertsPerHour
+            + " volume alerts for this UTC hour. Further alerts are being grouped into an hourly summary; the scanner continues running. Change this limit in Profile → Settings or with /volume limit <1–100>.", buttons: [] } },
+          notBeforeMs: nowMs
+        }, client);
+        return false;
+      }
+      const cooled = await this.store.claimUserVolumeCooldown({
+        userId, venue: e.alert.venue, productType: e.alert.productType, symbol: e.alert.symbol,
+        windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs
+      }, client);
+      if (!cooled) {
+        await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
+        return false;
+      }
+      return this.store.enqueue(message, client);
+    };
+    return q === undefined ? this.store.tx(run) : run(q);
   }
 
   /** Re-check an alert at send time (AC-NOT-03): preferences, entitlement, consent and reachability may have changed since enqueue. */
@@ -841,6 +860,22 @@ export class ProductService {
         for (const userId of audience) if (await this.notifyUser(userId, e, q)) n++;
         queued += n;
         await this.store.markMarketAlertFannedOut(c.alertId, n, nowMs, q);
+      }
+      if (enabled) {
+        const digests = await this.store.claimExpiredVolumeDigests(nowMs, q);
+        for (const digest of digests) {
+          const start = new Date(digest.hourBucketMs).toISOString().slice(0,16).replace("T"," ");
+          const end = new Date(digest.hourBucketMs + 3_600_000).toISOString().slice(0,16).replace("T"," ");
+          const queuedDigest = await this.store.enqueue({
+            dedupeKey: "volume-digest|" + digest.userId + "|" + digest.hourBucketMs, userId: digest.userId, chatId: digest.chatId,
+            event: "bot.reply", feature: null, priority: "reply",
+            body: { reply: { text: "SPATIUM volume-alert summary (" + start + "–" + end + " UTC): "
+              + digest.suppressedCount + " additional surge alerts were grouped after you reached your hourly limit. "
+              + "Your scanner continued running; no scanner events were deleted. Review your Profile → Settings to adjust your alert windows or hourly cap.", buttons: [] } },
+            notBeforeMs: nowMs
+          }, q);
+          if (queuedDigest) queued++;
+        }
       }
       return { alerts: claimed.length, queued, expired, suppressed };
     });
@@ -895,7 +930,8 @@ export class ProductService {
     const prunedSessions = await this.store.pruneSessions(nowMs - RETENTION_DAYS.sessions * 86_400_000);
     const prunedMessages = await this.store.pruneMessages(nowMs - RETENTION_DAYS.botMessages * 86_400_000);
     const prunedVolumeCooldowns = await this.store.pruneUserVolumeCooldowns(nowMs - 90 * 86_400_000);
-    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates, prunedSessions, prunedMessages, prunedVolumeCooldowns };
+    const prunedVolumeBudgets = await this.store.pruneUserVolumeBudgets(nowMs - 7 * 86_400_000);
+    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates, prunedSessions, prunedMessages, prunedVolumeCooldowns, prunedVolumeBudgets };
   }
 
   // -------------------------------------------------------------------------
