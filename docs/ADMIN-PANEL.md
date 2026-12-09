@@ -64,24 +64,36 @@ Nothing here goes into chat or into the repository. Each secret goes straight in
 
 ### 1. Telegram sign-in
 
-1. In Telegram, open **@BotFather**, then choose **/mybots** → your bot → **Bot Settings** → **Web Login**
-   (BotFather may call it *Login Widget* or *Domain*).
-2. Add the allowed URL `https://spatium-mbym.onrender.com`, and as the redirect URL
-   `https://spatium-mbym.onrender.com/admin/auth/telegram/callback`.
-3. BotFather shows a **Client Secret**. Copy it.
-4. In Render, open the **spatium** service → **Environment** → **Add Environment Variable**. Set the key to
+The sign-in settings are in BotFather's **mini app**, not in the `/mybots` chat buttons (those show only
+the old *Domain* setting, which SPATIUM does not use).
+
+1. In Telegram, open the **@BotFather** chat and tap **Open** (bottom left, next to the message box).
+2. In the mini app, choose your bot (**SPATIUM @SpatiumAi_bot**), then **Login Widget**.
+3. Under **Allowed URLs**, add both:
+   - `https://spatium-mbym.onrender.com`
+   - `https://spatium-mbym.onrender.com/admin/auth/telegram/callback`
+4. The same screen shows a **Client ID** and a **Client Secret**. Copy the Client Secret.
+5. In Render, open the **spatium** service → **Environment** → **Add Environment Variable**. Set the key to
    `SPATIUM_TELEGRAM_LOGIN_CLIENT_SECRET` and paste the Client Secret as the value. **Save, rebuild and deploy.**
 
-The client id is the bot's numeric id, which the service reads from the bot token.
+The service uses the bot's numeric id (the part of the bot token before `:`) as the client id. If the Client
+ID that BotFather shows is a different number, also add `SPATIUM_TELEGRAM_LOGIN_CLIENT_ID` with that number.
+Leave the signing algorithm under **Login Widget → Advanced** at its default (RS256).
 
 ### 2. GitHub sign-in (optional, recommended as a fallback)
 
-1. On GitHub, go to **Settings** → **Developer settings** → **OAuth Apps** → **New OAuth App**.
+OAuth Apps belong to your personal GitHub account, not to the repository, so they are not under the
+repository's **Settings**.
+
+1. Open **https://github.com/settings/applications/new** while signed in to GitHub. This is your profile
+   picture → **Settings** → **Developer settings** (last item in the menu) → **OAuth Apps** → **New OAuth App**.
+   On a phone, if the page does not open, turn on **Desktop site** in the browser menu.
 2. Fill in:
+   - Application name: `SPATIUM admin`
    - Homepage URL: `https://spatium-mbym.onrender.com/admin`
    - Authorization callback URL: `https://spatium-mbym.onrender.com/admin/auth/github/callback`
 3. Leave **Enable Device Flow** unticked, then click **Register application**.
-4. Click **Generate a new client secret**.
+4. Copy the **Client ID**, then click **Generate a new client secret** and copy the secret (GitHub shows it once).
 5. In Render, open **Environment** and add:
    - `SPATIUM_GITHUB_CLIENT_ID` (the Client ID)
    - `SPATIUM_GITHUB_CLIENT_SECRET` (the secret)

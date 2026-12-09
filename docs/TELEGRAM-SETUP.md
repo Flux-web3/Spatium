@@ -133,7 +133,7 @@ exit code 3, until the matching authorization variable is set.
    writes an audit record under `gh-<your GitHub user>`, with a link to the run. `/start` and anything a
    client sends can never grant a role.
 4. Admin work is done on the admin website, `https://<your-service>/admin`, not in the Mini App. Set up
-   sign-in once as described in [ADMIN-PANEL.md](ADMIN-PANEL.md) (BotFather Web Login, optionally GitHub).
+   sign-in once as described in [ADMIN-PANEL.md](ADMIN-PANEL.md) (BotFather mini app → Login Widget, optionally a GitHub OAuth App).
 5. Run `preflight` and `queue`. The queue must be empty, with no dead messages.
 
 The bot counts as live only after steps 1–3 work from your own Telegram account.
