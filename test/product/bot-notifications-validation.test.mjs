@@ -60,6 +60,8 @@ test("[P-BOT-02] payment, chat-member and callback updates parse strictly", () =
   assert.deepEqual(parseCallbackData("consent:" + CONSENT_VERSION), { action: "consent", version: CONSENT_VERSION });
   assert.deepEqual(parseCallbackData("pref:reports:off"), { action: "pref", key: "reports", on: false });
   assert.deepEqual(parseCallbackData("stop"), { action: "stop" });
+  assert.deepEqual(parseCallbackData("volume:open"), { action: "volume_open" });
+  assert.deepEqual(parseCallbackData("vwin:240:off"), { action: "volume_window", windowMinutes: 240, on: false });
   for (const bad of ["consent:", "pref:x:on", "pref:reports:maybe", "STOP", "x".repeat(65), "consent:2026-12-07.1;drop"]) assert.equal(parseCallbackData(bad).action, "invalid", bad);
 });
 
@@ -184,6 +186,22 @@ test("[P-NOT-02b] market alerts: owner-only stays with the owner; public alerts 
   assert.throws(() => parsePreferences({ ...legacy, alerts: { ...legacy.alerts, volumeSurges: "yes" } }));
 });
 
+test("[P-NOT-02d] personal volume targets independently filter windows, surge multiples and turnover", () => {
+  const surge = { event: "market.volume_surge", alertId: "17", alert: SURGE };
+  assert.deepEqual(eligible(surge, recipient()), { ok: true });
+  const highThreshold = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 6 } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: highThreshold })).reason, "below_user_threshold");
+  const turnoverFloor = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minTurnoverUsdt: 50_000_000 } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: turnoverFloor })).reason, "below_user_turnover_floor");
+  const disabledWindow = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, enabled: false } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: disabledWindow })).reason, "volume_window_disabled");
+  const otherWindow = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload, windowMinutes: 240 } } };
+  assert.deepEqual(eligible(otherWindow, recipient({ preferences: highThreshold })), { ok: true }, "a 1h rule must not affect a 4h alert");
+});
+
 test("[P-NOT-02c] volume-surge and shadow-signal messages show the facts and their labels", () => {
   const def = contract.notifications.find(n => n.event === "market.volume_surge");
   const t = renderNotification(def, { event: "market.volume_surge", alertId: "17", alert: SURGE }, null).text;
@@ -282,6 +300,10 @@ test("[P-VAL-02] request schemas reject unknown fields and invalid values", () =
   rejects(() => parseInvoiceRequest({ planId: "lifetime" }));
   rejects(() => parseInvoiceRequest({ planId: "monthly", offer: "half_off" }));
   assert.deepEqual(parsePreferences(DEFAULT_PREFERENCES), DEFAULT_PREFERENCES);
+  const customized = parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 3.5, cooldownMinutes: 15, minTurnoverUsdt: 25000 } : t) } });
+  assert.deepEqual(customized.alerts.volumeTargets.find(t => t.windowMinutes === 60), { windowMinutes: 60, enabled: true, minMultiple: 3.5, minTurnoverUsdt: 25000, cooldownMinutes: 15 });
+  rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, volumeTargets: [{ windowMinutes: 60, enabled: true, minMultiple: "2", minTurnoverUsdt: 0, cooldownMinutes: 60 }] } }));
   rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, extra: 1 }));
   rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, quietHoursUtc: { start: 5, end: 5 } } }));
   const wl = parseWatchlistUpsert({ name: "Majors", instruments: [{ venue: "binance", productType: "spot", symbol: "BTCUSDT" }] });
