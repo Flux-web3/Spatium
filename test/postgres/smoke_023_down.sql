@@ -8,5 +8,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM vie_app.user_volume_alert_cooldowns WHERE venue='all_exchanges') THEN
     RAISE EXCEPTION 'rollback left grouped cooldown keys for the old per-venue code';
   END IF;
+
+  BEGIN
+    PERFORM vie_app.scan_create_surge_rule('rollback_15m_test','Rejected 15m rollback rule',15,3,3,5,120,25000,'migration_023_down_smoke');
+    RAISE EXCEPTION 'rollback allowed a custom interval below 30 minutes';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 END
 $$;
