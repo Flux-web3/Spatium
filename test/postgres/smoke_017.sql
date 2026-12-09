@@ -6,6 +6,7 @@ DO $$
 DECLARE
   v_count INTEGER;
   v_forward UUID;
+  v_ticker UUID;
   v_display UUID;
   v_binance_series UUID;
   v_bybit_series UUID;
@@ -40,13 +41,20 @@ BEGIN
     SELECT 1 FROM vie.provider_entitlements
      WHERE register_source_id IN (
        'B1-binance-spot-klines-rest','B4-binance-usdm-klines-rest',
-       'Y1-bybit-spot-klines-rest','Y2-bybit-linear-klines-rest'
+       'Y1-bybit-spot-klines-rest','Y2-bybit-linear-klines-rest',
+       'B11-binance-spot-tickers-rest','B12-binance-usdm-tickers-rest',
+       'Y7-bybit-spot-tickers-rest','Y8-bybit-linear-tickers-rest'
      )
        AND (rights_status NOT IN ('pending_terms_review','pending_written_clarification')
          OR terms_document IS NOT NULL OR terms_retrieved_at IS NOT NULL OR document_hash IS NOT NULL
          OR reviewer IS NOT NULL OR storage_permission<>'not_assessed'
-         OR retention_permission<>'not_assessed' OR third_party_display_permission<>'not_assessed')
+         OR retention_permission<>'not_assessed' OR derived_data_permission<>'not_assessed')
   ) THEN RAISE EXCEPTION 'provider approval/evidence must not be fabricated'; END IF;
+
+  SELECT count(*) INTO v_count FROM vie.provider_entitlements
+   WHERE register_source_id IN ('B11-binance-spot-tickers-rest','B12-binance-usdm-tickers-rest','Y7-bybit-spot-tickers-rest','Y8-bybit-linear-tickers-rest')
+     AND territory_code='NG' AND dataset='ticker_24h' AND purpose='internal_derivation' AND access_channel='public_rest';
+  IF v_count<>4 THEN RAISE EXCEPTION 'expected 4 pending ticker_24h entitlement rows, found %',v_count; END IF;
 
   SELECT count(*) INTO v_count
     FROM vie.owner_risk_acceptance_events a
@@ -54,18 +62,22 @@ BEGIN
    WHERE a.territory_code='NG' AND a.action='accepted'
      AND e.register_source_id IN (
        'B1-binance-spot-klines-rest','B4-binance-usdm-klines-rest',
-       'Y1-bybit-spot-klines-rest','Y2-bybit-linear-klines-rest'
+       'Y1-bybit-spot-klines-rest','Y2-bybit-linear-klines-rest',
+       'B11-binance-spot-tickers-rest','B12-binance-usdm-tickers-rest',
+       'Y7-bybit-spot-tickers-rest','Y8-bybit-linear-tickers-rest'
      );
-  IF v_count<>8 THEN RAISE EXCEPTION 'expected 8 owner risk acceptance events, found %',v_count; END IF;
+  IF v_count<>12 THEN RAISE EXCEPTION 'expected 12 owner risk acceptance events, found %',v_count; END IF;
 
   SELECT count(*) INTO v_count
     FROM vie.entitlement_register
    WHERE register_source_id IN (
      'B1-binance-spot-klines-rest','B4-binance-usdm-klines-rest',
-     'Y1-bybit-spot-klines-rest','Y2-bybit-linear-klines-rest'
+     'Y1-bybit-spot-klines-rest','Y2-bybit-linear-klines-rest',
+     'B11-binance-spot-tickers-rest','B12-binance-usdm-tickers-rest',
+     'Y7-bybit-spot-tickers-rest','Y8-bybit-linear-tickers-rest'
    )
      AND permission_state='owner_risk_accepted_pending_provider_review';
-  IF v_count<>8 THEN RAISE EXCEPTION 'rights register must show 8 owner decisions pending provider review, found %',v_count; END IF;
+  IF v_count<>12 THEN RAISE EXCEPTION 'rights register must show 12 owner decisions pending provider review, found %',v_count; END IF;
 
   -- All four venue/product combinations must be collectable and publicly displayable.
   FOR v IN SELECT * FROM (VALUES
@@ -73,7 +85,10 @@ BEGIN
     ('bybit','spot'),('bybit','linear_perpetual')
   ) AS scopes(venue,product_type) LOOP
     IF vie.scan_entitlement(v.venue,v.product_type,'private_forward_research',clock_timestamp()) IS NULL THEN
-      RAISE EXCEPTION 'collection refused for %/%',v.venue,v.product_type;
+      RAISE EXCEPTION 'kline collection refused for %/%',v.venue,v.product_type;
+    END IF;
+    IF vie.scan_ticker_entitlement(v.venue,v.product_type,clock_timestamp()) IS NULL THEN
+      RAISE EXCEPTION 'ticker universe derivation refused for %/%',v.venue,v.product_type;
     END IF;
     IF vie.scan_entitlement(v.venue,v.product_type,'third_party_display',clock_timestamp()) IS NULL THEN
       RAISE EXCEPTION 'third-party display refused for %/%',v.venue,v.product_type;
@@ -134,12 +149,15 @@ BEGIN
     RAISE EXCEPTION 'public S05 lifecycle events must use publication fan-out and must not be queued twice';
   END IF;
 
-  -- Public display can be revoked without revoking collection; collection is then independently revocable.
+  -- Public display, ticker derivation and kline collection are independently revocable.
   SELECT entitlement_id INTO v_display FROM vie.provider_entitlements
    WHERE register_source_id='Y2-bybit-linear-klines-rest' AND purpose='third_party_display'
    ORDER BY created_at DESC LIMIT 1;
   SELECT entitlement_id INTO v_forward FROM vie.provider_entitlements
    WHERE register_source_id='Y2-bybit-linear-klines-rest' AND purpose='private_forward_research'
+   ORDER BY created_at DESC LIMIT 1;
+  SELECT entitlement_id INTO v_ticker FROM vie.provider_entitlements
+   WHERE register_source_id='Y8-bybit-linear-tickers-rest' AND purpose='internal_derivation'
    ORDER BY created_at DESC LIMIT 1;
   INSERT INTO vie.owner_risk_acceptance_events(entitlement_id,territory_code,action,actor,reason)
   VALUES(v_display,'NG','revoked','smoke_017','Smoke test: revoke Bybit public display and verify immediate refusal.');
@@ -150,12 +168,22 @@ BEGIN
     RAISE EXCEPTION 'Bybit signal publication did not stop after display revocation';
   END IF;
   IF vie.scan_entitlement('bybit','linear_perpetual','private_forward_research',clock_timestamp()) IS NULL THEN
-    RAISE EXCEPTION 'Bybit collection should remain enabled after display revocation';
+    RAISE EXCEPTION 'Bybit kline collection should remain enabled after display revocation';
   END IF;
+
   INSERT INTO vie.owner_risk_acceptance_events(entitlement_id,territory_code,action,actor,reason)
-  VALUES(v_forward,'NG','revoked','smoke_017','Smoke test: revoke Bybit collection and verify immediate refusal.');
+  VALUES(v_ticker,'NG','revoked','smoke_017','Smoke test: revoke ticker universe derivation without revoking klines.');
+  IF vie.scan_ticker_entitlement('bybit','linear_perpetual',clock_timestamp()) IS NOT NULL THEN
+    RAISE EXCEPTION 'Bybit ticker derivation did not stop after independent revocation';
+  END IF;
+  IF vie.scan_entitlement('bybit','linear_perpetual','private_forward_research',clock_timestamp()) IS NULL THEN
+    RAISE EXCEPTION 'Bybit kline collection should remain enabled after ticker revocation';
+  END IF;
+
+  INSERT INTO vie.owner_risk_acceptance_events(entitlement_id,territory_code,action,actor,reason)
+  VALUES(v_forward,'NG','revoked','smoke_017','Smoke test: revoke Bybit kline collection and verify immediate refusal.');
   IF vie.scan_entitlement('bybit','linear_perpetual','private_forward_research',clock_timestamp()) IS NOT NULL THEN
-    RAISE EXCEPTION 'Bybit collection did not stop after revocation';
+    RAISE EXCEPTION 'Bybit kline collection did not stop after revocation';
   END IF;
 END;
 $$;
