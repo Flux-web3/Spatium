@@ -300,7 +300,7 @@ export class ProductService {
         lastDataAt: i.lastSuccessAt, lastClose: null, change24h: null, quoteVolume24h: null };
     });
     const latestDataAt = catalogue.map(i => i.lastSuccessAt).filter((v): v is string => v !== null).sort().at(-1) ?? null;
-    return { ...overview, dataClass: status === null && catalogue.length > 0 ? "scanner_metadata_only" : overview["dataClass"], asOf: status?.asOf ?? latestDataAt, instruments, scanner: {
+    return { ...overview, dataClass: status === null && catalogue.length > 0 ? "scanner_metadata_only" : overview["dataClass"], asOf: latestDataAt ?? status?.asOf ?? null, instruments, scanner: {
       eligibleInstruments: catalogue.length, lastSuccessfulCollectionAt: latestDataAt,
       state: catalogue.length === 0 ? "unavailable" : latestDataAt !== null && nowMs - Date.parse(latestDataAt) <= 30 * 60_000 ? "collecting" : "stale"
     }, pricesAvailable: false };
