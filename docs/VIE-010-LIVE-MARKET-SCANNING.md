@@ -51,12 +51,12 @@ Five independent, concurrent rules run against completed candles. Each compares 
 | Rule | Current window | Baseline | Default lookback | Evaluation |
 |---|---:|---|---:|---|
 | Fast surge | 5 minutes | Rolling mean of completed 5-minute bars | 6 hours (configurable 2–12h) | On each new closed 5-minute candle |
-| Intraday | 30 minutes | Same UTC 30-minute slot across prior days | 3 days (fixed) | On each newly closed 30-minute window |
+| Intraday | 30 minutes | Same UTC 30-minute slot across prior days | 3 days (configurable 1–3d) | On each newly closed 30-minute window |
 | Hourly | 1 hour | Same UTC hour across prior days | 3 days (configurable 1–3d) | On each newly closed hourly window |
-| Four-hour | 4 hours | Same UTC 4-hour slot across prior days; 48 complete 5m bars per sample | 14 days (configurable 1–2w) | On each newly closed 4-hour window |
-| Daily | 1 day | Mean of previous completed daily candles | 28 days (configurable 1–4w) | On each newly closed daily candle |
+| Four-hour | 4 hours | Same UTC 4-hour slot across prior days; 48 complete 5m bars per sample | 14 days (configurable 4d–2w) | On each newly closed 4-hour window |
+| Daily | 1 day | Mean of previous completed daily candles | 90 days (configurable 1w–3mo) | On each newly closed daily candle |
 
-The 5m, 1h, 4h and 1d lookbacks are independently configurable within the stated bounds. The 30m profile uses exactly three days. The 1h and 4h comparisons use like-for-like UTC slots, not arbitrary rolling windows. The 4h profile requires 14 days of 5m source history, and the initial market backfill now requests 15 days plus the active window, so the working set retains 16 days of closed 5m bars.
+The 5m, 30m, 1h, 4h and 1d lookbacks are independently configurable within their stated bounds. The 30m and 1h profiles support 1–3 days; 4h supports 4–14 days; daily supports 7–90 completed daily candles. The 1h, 30m and 4h comparisons use like-for-like UTC slots, not arbitrary rolling windows. The admin website also allows an owner to add additional 5-minute-aligned intraday slots (e.g. 15m, 2h or 12h) with their own 1–90 day same-slot baselines. The 4h profile requires 14 days of 5m source history, and the initial market backfill now requests 15 days plus the active window, so the working set retains 16 days of closed 5m bars.
 
 - **3× = alert, 5× = high severity** by default; thresholds are rule-specific (`alert_multiple`, `high_multiple`).
 - Cooldowns are independent per profile: 30 minutes (5m), 120 minutes (30m), 180 minutes (1h), 480 minutes (4h), and 24 hours (1d) at launch.
