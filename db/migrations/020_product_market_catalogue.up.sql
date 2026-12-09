@@ -6,7 +6,7 @@ CREATE OR REPLACE VIEW vie_app.v_market_catalogue AS
 SELECT sm.venue,
        sm.product_type,
        sm.symbol,
-       COALESCE(bars.last_success_at,sm.evaluated_through,cs.last_success_at) AS last_success_at
+       COALESCE(bars.last_success_at,cs.last_success_at) AS last_success_at
   FROM vie.scan_markets sm
   JOIN vie.candle_series cs ON cs.series_id = sm.series_1d_id
   LEFT JOIN LATERAL (
