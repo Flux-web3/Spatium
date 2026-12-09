@@ -64,6 +64,7 @@ export function routes({ empty = false } = {}) {
       { windowMinutes: 240, label: "4h vs 14d", baselineMode: "same_slot_daily", baselineLookbackMinutes: null, baselineLookbackDays: 14, minBaselineSamples: 14, alertMultiple: 3, cooldownMinutes: 480, minBaselineTurnover: 0 },
       { windowMinutes: 1440, label: "1d vs 90d", baselineMode: "rolling_daily", baselineLookbackMinutes: null, baselineLookbackDays: 90, minBaselineSamples: 90, alertMultiple: 3, cooldownMinutes: 1440, minBaselineTurnover: 0 }
     ], display: { timezone: "UTC", compact: false } },
+    "PUT /preferences": { ok: true },
     "GET /access": ACCESS(),
     "GET /access/plans": PLANS,
   };
