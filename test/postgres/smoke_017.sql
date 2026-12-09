@@ -9,6 +9,11 @@ DECLARE
   v_public UUID;
   v_series UUID;
   v_audience TEXT;
+  v_event UUID;
+  v_market_id INTEGER;
+  v_anchor TIMESTAMPTZ;
+  v_scan_now TIMESTAMPTZ;
+  v_signal_alert_function TEXT;
 BEGIN
   IF vie.current_territory() <> 'NG' THEN
     RAISE EXCEPTION 'migration 017 did not record the owner operating territory';
@@ -81,6 +86,35 @@ BEGIN
   IF vie.series_publication_refusal(v_series) IS NOT NULL THEN
     RAISE EXCEPTION 'scanner series should be publishable under the separate owner-risk-accepted display scope: %',
       vie.series_publication_refusal(v_series);
+  END IF;
+
+  -- Prove the production detector can enqueue a real-rule volume surge for the public audience.
+  -- The generated candles are transaction-local fixtures and are rolled back at the end of this smoke.
+  SELECT market_id INTO v_market_id
+    FROM vie.scan_markets
+   WHERE venue = 'binance' AND product_type = 'spot' AND symbol = 'BTCUSDT';
+  v_anchor := date_trunc('hour', clock_timestamp());
+  v_scan_now := v_anchor + interval '1 minute';
+  INSERT INTO vie.scan_bars
+    (market_id, open_time, open_price, high_price, low_price, close_price, base_volume, quote_volume, trade_count, fetched_at)
+  SELECT v_market_id,
+         v_anchor - interval '1 hour' - make_interval(days => d) + make_interval(mins => i * 5),
+         65000, 65200, 64900, 65100,
+         CASE WHEN d = 0 THEN 30000 ELSE 10000 END / 65000.0,
+         CASE WHEN d = 0 THEN 30000 ELSE 10000 END,
+         100, clock_timestamp()
+    FROM generate_series(0, 7) AS d
+    CROSS JOIN generate_series(0, 11) AS i;
+  v_event := vie.scan_detect(v_market_id, v_scan_now);
+  IF v_event IS NULL THEN RAISE EXCEPTION '3x volume-surge fixture did not produce an event'; END IF;
+  SELECT audience INTO v_audience
+    FROM vie_app.market_alerts WHERE source_ref = 'surge:' || v_event;
+  IF v_audience <> 'public' THEN RAISE EXCEPTION 'volume-surge queue should target all registrants, got %', v_audience; END IF;
+
+  -- S05 lifecycle fan-out must include the public audience when the matching display decision is active.
+  SELECT pg_get_functiondef('vie.scan_signal_alerts(timestamptz)'::regprocedure) INTO v_signal_alert_function;
+  IF position('aud.audience IN (''owner'', ''public'')' IN v_signal_alert_function) = 0 THEN
+    RAISE EXCEPTION 'S05 signal lifecycle fan-out is not configured for public display';
   END IF;
 
   -- Revoking the third-party display decision removes public alerting and publication immediately,
