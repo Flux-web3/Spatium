@@ -666,6 +666,34 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     "SELECT count(*)::text AS n FROM vie_app.market_alerts WHERE source_ref LIKE 'cross_exchange_%_grouped_fixture' AND fanned_out_at IS NOT NULL",
     []
   ),3,"every source venue row is marked as fanned out after the single grouped notification");
+
+  // A late-arriving venue row must extend the grace period; do not send an early partial alert.
+  const staggerStart = new Date(clock - 3_600_000).toISOString();
+  const staggerEnd = new Date(clock).toISOString();
+  const staggerPayload = (multiple, turnover, baseline) => ({ windowMinutes: 60, multiple, turnover, baseline, baselineSamples: 3,
+    windowStart: staggerStart, windowEnd: staggerEnd, detectedAt: staggerEnd, baselineMode: "same_slot_daily",
+    baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 102, priceChangePct: 2 });
+  await db.query(
+    `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+     VALUES ('volume_surge','staggered_binance_fixture','binance','spot','ADAUSDT','public','high',$1::jsonb,$2)`,
+    [JSON.stringify(staggerPayload(4.1,12_000_000,2_900_000)),new Date(clock-60_000)]
+  );
+  await db.query(
+    `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+     VALUES ('volume_surge','staggered_bybit_fixture','bybit','spot','ADA-USDT','public','high',$1::jsonb,$2)`,
+    [JSON.stringify(staggerPayload(5.0,9_000_000,1_800_000)),new Date(clock-10_000)]
+  );
+  const waiting = await service.fanOutMarketAlerts();
+  assert.equal(waiting.alerts,0,"the group waits while a matching venue row is inside the aggregation grace period");
+  clock += 30_000;
+  const released = await service.fanOutMarketAlerts();
+  assert.equal(released.alerts,2,"both venue rows are released after the newest row clears grace");
+  const lateGroupRows = (await db.query(
+    "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%ADAUSDT%'",
+    [b.user.userId]
+  )).rows;
+  assert.equal(lateGroupRows.length,1,"late venue arrival still produces one logical alert");
+  assert.equal(lateGroupRows[0].body.marketAlerts.length,2);
 });
 
 test("[PI16] product reads come from the current publication only and agree across API views (AC-DATA-01/02)", async () => {
