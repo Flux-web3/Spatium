@@ -55,6 +55,9 @@ test("[R01] the tracked product contract is valid, proposed and fail-closed (all
   assert.ok(c.features.every(f => f.defaultEnabled === false));
   assert.ok(c.features.every(f => f.requiresFlags.includes("product.enabled")), "every feature is inert while product.enabled is false");
   assert.deepEqual(c.paymentProviders.map(p => [p.id, p.status]), [["telegram_stars", "disabled"], ["fake_provider", "test_only"]]);
+  for (const id of ["signals.active.view", "analytics.breakdown.view"]) {
+    assert.ok(c.features.find(f => f.id === id)?.tiers.includes("free"), id + " is available to Free during the current launch");
+  }
   assert.ok(c.tiers.some(t => !t.paid), "free tier");
   assert.equal(c.telegram.initData.trustInitDataUnsafe, false);
   for (const ex of ["private exchange-account connections", "personal position synchronization", "order execution", "withdrawals"]) assert.ok(c.scope.excluded.includes(ex));
