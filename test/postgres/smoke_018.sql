@@ -84,6 +84,10 @@ BEGIN
     RAISE EXCEPTION 'custom 15m profile creation failed';
   END IF;
 
+  PERFORM vie_app.scan_update_surge_rule('surge_4h_2w',
+    '{"lookback_days":14,"alert_multiple":3,"high_multiple":5,"cooldown_minutes":480,"min_baseline_turnover":25000}'::jsonb,
+    'smoke_018');
+
   -- Exercise the real 4h detector with 14 same-slot historical windows and one elevated current window.
   PERFORM vie.scan_apply_tickers(
     'binance','spot',
