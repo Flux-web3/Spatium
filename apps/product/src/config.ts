@@ -109,7 +109,7 @@ export function loadRuntimeConfig(env: Env): RuntimeConfig {
   if (environment === "staging" && commercialRelease) throw new ProductConfigError("Staging never sells: SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED must stay false.");
   const port = Number(env.SPATIUM_PRODUCT_PORT ?? "8090");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ProductConfigError("SPATIUM_PRODUCT_PORT must be a valid port.");
-  const delay = Number(env.SPATIUM_FREE_ACTIVE_DELAY_SECONDS ?? "3600");
+  const delay = Number(env.SPATIUM_FREE_ACTIVE_DELAY_SECONDS ?? "0");
   if (!Number.isInteger(delay) || delay < 0 || delay > 7 * 86_400) throw new ProductConfigError("SPATIUM_FREE_ACTIVE_DELAY_SECONDS must be 0-604800.");
   const proxyHops = Number(env.SPATIUM_TRUST_PROXY_HOPS ?? "1");
   if (!Number.isInteger(proxyHops) || proxyHops < 1 || proxyHops > 5) throw new ProductConfigError("SPATIUM_TRUST_PROXY_HOPS must be 1-5.");
