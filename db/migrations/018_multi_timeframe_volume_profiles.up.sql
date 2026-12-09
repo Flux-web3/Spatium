@@ -23,6 +23,26 @@ ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_window_minutes_ck
   CHECK (window_minutes IN (5,30,60,240,1440));
 
+-- A 14-day 4h baseline needs 14 complete days plus the active window.
+-- Retain 15 days of 5m bars so the oldest same-slot comparison is not pruned prematurely.
+DO $
+DECLARE c RECORD;
+BEGIN
+  FOR c IN
+    SELECT conname, pg_get_constraintdef(oid) AS definition
+      FROM pg_constraint
+     WHERE conrelid='vie.scan_settings'::regclass AND contype='c'
+  LOOP
+    IF c.definition LIKE '%bar_retention_days BETWEEN%' THEN
+      EXECUTE format('ALTER TABLE vie.scan_settings DROP CONSTRAINT %I', c.conname);
+    END IF;
+  END LOOP;
+END
+$;
+ALTER TABLE vie.scan_settings
+  ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 16);
+UPDATE vie.scan_settings SET bar_retention_days=15,updated_at=now(),updated_by='migration_018';
+
 ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_profile_valid CHECK (
     (baseline_mode='rolling_5m' AND source_timeframe='5m' AND window_minutes=5
