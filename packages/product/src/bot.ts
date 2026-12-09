@@ -51,8 +51,12 @@ export function parseCallbackData(raw: string): CallbackAction {
   m = /^pref:(signalLifecycle|reports|volumeSurges|watchlistOnly):(on|off)$/u.exec(raw);
   if (m !== null) return { action: "pref", key: m[1] as "signalLifecycle" | "reports" | "volumeSurges" | "watchlistOnly", on: m[2] === "on" };
   if (raw === "volume:open") return { action: "volume_open" };
-  m = /^vwin:(5|30|60|240|1440):(on|off)$/u.exec(raw);
-  if (m !== null) return { action: "volume_window", windowMinutes: Number(m[1]), on: m[2] === "on" };
+  m = /^vwin:(\\d{1,4}):(on|off)$/u.exec(raw);
+  if (m !== null) {
+    const windowMinutes = Number(m[1]);
+    if (windowMinutes >= 5 && windowMinutes <= 1440 && windowMinutes % 5 === 0)
+      return { action: "volume_window", windowMinutes, on: m[2] === "on" };
+  }
   if (raw === "stop") return { action: "stop" };
   return { action: "invalid", raw };
 }
@@ -238,14 +242,14 @@ export function renderSettings(alerts: { readonly signalLifecycle: boolean; read
 }
 
 export function renderVolumeSettings(targets: readonly VolumeTarget[], miniAppUrl: string | null, maxPerHour = 20): BotReply {
-  const names: Readonly<Record<number, string>> = { 5: "5m", 30: "30m", 60: "1h", 240: "4h", 1440: "1d" };
+  const label = (n: number): string => n % 1440 === 0 ? (n / 1440) + "d" : n % 60 === 0 ? (n / 60) + "h" : n + "m";
   const lines = ["Your personal volume targets", "", "These rules filter alerts sent to you only. Scanner baselines are shared and are not changed by these settings.", ""];
   const buttons: InlineButton[][] = [];
   for (const t of targets) {
-    lines.push(names[t.windowMinutes] + ": " + (t.enabled ? "ON" : "OFF") + " · minimum " + t.minMultiple.toFixed(1) + "× · cooldown " + t.cooldownMinutes + "m · turnover floor " + t.minTurnoverUsdt.toLocaleString("en-US") + " USDT · baseline samples ≥ " + t.minBaselineSamples + " · scope " + t.scope);
+    lines.push(label(t.windowMinutes) + ": " + (t.enabled ? "ON" : "OFF") + " · minimum " + t.minMultiple.toFixed(1) + "× · cooldown " + t.cooldownMinutes + "m · turnover floor " + t.minTurnoverUsdt.toLocaleString("en-US") + " USDT · baseline samples ≥ " + t.minBaselineSamples + " · scope " + t.scope);
     buttons.push([{ text: names[t.windowMinutes] + ": " + (t.enabled ? "turn off" : "turn on"), callbackData: "vwin:" + t.windowMinutes + ":" + (t.enabled ? "off" : "on") }]);
   }
-  lines.push("", "Hourly cap: " + maxPerHour + " alerts", "Change it with /volume limit <1–100>.", "", "Set thresholds with:", "/volume <window> <multiple> <cooldown-minutes> <min-turnover-USDT> [min-baseline-samples]", "Example: /volume 60 3 60 25000 3", "/volume scope 60 all|watchlists", "Supported windows: 5, 30, 60, 240 and 1440 minutes.");
+  lines.push("", "Hourly cap: " + maxPerHour + " alerts", "Change it with /volume limit <1–100>.", "", "Set thresholds with:", "/volume <window> <multiple> <cooldown-minutes> <min-turnover-USDT> [min-baseline-samples]", "Example: /volume 60 3 60 25000 3", "/volume scope 60 all|watchlists", "Windows must match an enabled scanner profile and be five-minute aligned.");
   const open = miniAppButton(miniAppUrl, "Edit all settings in SPATIUM", "/settings");
   if (open.length > 0) buttons.push(open);
   return { text: clampText(lines.join("\n")), buttons };
