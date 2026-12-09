@@ -555,11 +555,11 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
     const csrf = csrfOf(c.token!);
     const s = st.settings;
     const e = st.engine;
-    const anyRights = st.venues.some(v => v["collection_rights"] === true);
-    const anyOwnerRisk = st.venues.some(v => v["collection_owner_risk_accepted"] === true || v["display_owner_risk_accepted"] === true);
+    const anyRights = st.venues.some(v => v["collection_rights"] === true && v["ticker_collection_rights"] === true);
+    const anyOwnerRisk = st.venues.some(v => v["collection_owner_risk_accepted"] === true || v["display_owner_risk_accepted"] === true || v["ticker_owner_risk_accepted"] === true);
     page(c, "Market scanner", "/admin/scanner", html`
-      ${anyOwnerRisk ? html`<p class="note">Owner operational-risk acceptance is active only for the scoped Binance/Bybit public REST Spot and linear-perpetual klines in Nigeria. It enables collection and derived public alerts/signals for this test release; it is <strong>not provider approval, a licence or written provider consent</strong>. Provider terms remain pending and provider permission fields remain not assessed. Written clarification continues in parallel. Raw market data is not republished.</p>` : ""}
-      ${anyRights ? "" : html`<p class="note">No active collection scope is available, so market-data collection is paused. Check the Market Data Rights register and the separate owner-risk decision status.</p>`}
+      ${anyOwnerRisk ? html`<p class="note">Owner operational-risk acceptance is active only for the scoped Binance/Bybit public REST Spot and linear-perpetual klines in Nigeria, plus 24-hour ticker metadata used solely for internal top-30 universe derivation. It enables kline collection, internal market selection and derived public alerts/signals for this test release; it is <strong>not provider approval, a licence or written provider consent</strong>. Provider terms remain pending and provider permission fields remain not assessed. Written clarification continues in parallel. Raw kline/ticker payloads are not republished.</p>` : ""}
+      ${anyRights ? "" : html`<p class="note">At least one required data scope (kline collection or 24-hour ticker universe derivation) is unavailable, so market scanning is paused. Check the Market Data Rights register and the separate owner-risk decision status.</p>`}
       ${owner && !actorOf(c).recentSignIn ? html`<p class="note">Your sign-in is older than 30 minutes. <a href="/admin/login?m=reauth">Sign in again</a> to make changes.</p>` : ""}
       <div class="stats"><div class="stat"><b>${s["enabled"] === true ? "on" : "off"}</b><span>Scanner</span></div>
         <div class="stat"><b>${st.alerts.fannedOut24h}</b><span>Alerts sent (24 h)</span></div>
@@ -568,10 +568,14 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       <section class="card"><h2>Venues</h2><table><thead><tr><th>Venue</th><th>Status</th><th>Rights</th><th>Coins</th><th>Last data</th><th>Surges (24 h)</th><th></th></tr></thead><tbody>
         ${st.venues.map(v => html`<tr><td>${str(v["venue"])} · ${str(v["product_type"])}</td>
           <td>${v["enabled"] === true ? html`<span class="chip ok">on</span>` : html`<span class="chip">off</span>`} ${str(v["status"])}${v["last_error"] === null ? "" : html`<div class="fine">${str(v["last_error"])} (${str(v["last_error_at"])})</div>`}</td>
-          <td>${v["collection_rights"] === true ? (v["collection_owner_risk_accepted"] === true ? html`<span class="chip warn">collection · owner-risk accepted</span>` : html`<span class="chip ok">collection · provider-approved</span>`) : html`<span class="chip bad">no collection</span>`} ${audienceChip(v["alert_audience"], v["display_owner_risk_accepted"] === true)}</td>
+          <td>
+             ${v["collection_rights"] === true ? (v["collection_owner_risk_accepted"] === true ? html`<span class="chip warn">klines · owner-risk accepted</span>` : html`<span class="chip ok">klines · provider-approved</span>`) : html`<span class="chip bad">no kline collection</span>`}
+             ${v["ticker_collection_rights"] === true ? (v["ticker_owner_risk_accepted"] === true ? html`<span class="chip warn">tickers · internal derivation · owner-risk accepted</span>` : html`<span class="chip ok">tickers · internal derivation · provider-approved</span>`) : html`<span class="chip bad">no ticker universe</span>`}
+             ${audienceChip(v["alert_audience"], v["display_owner_risk_accepted"] === true)}
+           </td>
           <td>${str(v["current_markets"])} current of ${str(v["active_markets"])}</td><td>${str(v["latest_window_end"])}</td><td>${str(v["surges_24h"])}</td>
           <td>${canChange ? html`<form class="inline" method="post" action="/admin/scanner/venues/${str(v["venue"])}/${str(v["product_type"])}">${csrfField(csrf)}<input type="hidden" name="enabled" value="${v["enabled"] === true ? "off" : "on"}"><input name="reason" required minlength="3" maxlength="200" placeholder="Reason" aria-label="Reason" autocomplete="off"><button class="btn sm ${v["enabled"] === true ? "danger" : "primary"}" type="submit">${v["enabled"] === true ? "Switch off" : "Switch on"}</button></form>` : ""}</td></tr>`)}
-      </tbody></table><p class="fine">Public alerts contain derived event and signal information only. Owner-risk acceptance is shown separately from provider approval; public delivery does not mean the provider has approved redistribution or commercial use.</p></section>
+      </tbody></table><p class="fine">The ticker endpoint is used only for internal market-universe ranking. Public alerts contain derived event and signal information only. Owner-risk acceptance is shown separately from provider approval; public delivery does not mean the provider has approved raw-data redistribution or commercial use.</p></section>
       <div class="grid">
         <section class="card"><h2>Volume-surge rule</h2>${kv([["Window", str(s["window_minutes"]) + " minutes, against the same UTC hour over the previous " + str(s["baseline_days"]) + " days"],
           ["Alert / high", str(s["alert_multiple"]) + "× / " + str(s["high_multiple"]) + "×"], ["Cooldown", str(s["cooldown_minutes"]) + " minutes per coin"],
