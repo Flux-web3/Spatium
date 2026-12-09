@@ -7,7 +7,7 @@ ALTER TABLE vie.scan_settings DROP CONSTRAINT IF EXISTS scan_settings_bar_retent
 ALTER TABLE vie.scan_settings
   ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 35);
 UPDATE vie.scan_settings
-   SET baseline_days=30, bar_retention_days=33,
+   SET baseline_days=30, bar_retention_days=34,
        updated_at=now(), updated_by='migration_024';
 
 ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_profile_valid;
@@ -29,14 +29,6 @@ ALTER TABLE vie.scan_surge_rules
       AND baseline_lookback_minutes IS NULL AND baseline_lookback_days BETWEEN 30 AND 180
       AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
   );
-ALTER TABLE vie.scan_surge_rules
-  ADD CONSTRAINT scan_surge_rules_named_profile_bounds CHECK (
-    (rule_id <> 'surge_30m_3d' OR baseline_lookback_days BETWEEN 7 AND 14)
-    AND (rule_id <> 'surge_1h_1_3d' OR baseline_lookback_days BETWEEN 7 AND 14)
-    AND (rule_id <> 'surge_4h_2w' OR baseline_lookback_days BETWEEN 14 AND 30)
-    AND (rule_id <> 'surge_1d_4w' OR baseline_lookback_days BETWEEN 30 AND 180)
-  );
-
 -- Preserve each profile's rule ID and per-market cursor while moving its default baseline.
 UPDATE vie.scan_surge_rules SET baseline_lookback_days=14,min_baseline_samples=14,
        label='30m vs same UTC slot over 7–14d',updated_at=now(),updated_by='migration_024'
@@ -50,6 +42,14 @@ UPDATE vie.scan_surge_rules SET baseline_lookback_days=30,min_baseline_samples=3
 UPDATE vie.scan_surge_rules SET baseline_lookback_days=180,min_baseline_samples=135,
        label='1d vs previous 1–6 months',updated_at=now(),updated_by='migration_024'
  WHERE rule_id='surge_1d_4w';
+
+ALTER TABLE vie.scan_surge_rules
+  ADD CONSTRAINT scan_surge_rules_named_profile_bounds CHECK (
+    (rule_id <> 'surge_30m_3d' OR baseline_lookback_days BETWEEN 7 AND 14)
+    AND (rule_id <> 'surge_1h_1_3d' OR baseline_lookback_days BETWEEN 7 AND 14)
+    AND (rule_id <> 'surge_4h_2w' OR baseline_lookback_days BETWEEN 14 AND 30)
+    AND (rule_id <> 'surge_1d_4w' OR baseline_lookback_days BETWEEN 30 AND 180)
+  );
 
 -- The 5x high-alert boundary and >15x critical boundary are fixed product semantics.
 UPDATE vie.scan_surge_rules SET alert_multiple=LEAST(alert_multiple,5),high_multiple=5,
