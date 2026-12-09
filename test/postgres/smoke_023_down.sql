@@ -1,6 +1,6 @@
 -- Migration 023 rollback smoke: removed 5m alerts remain disabled and grouped cooldown keys are cleaned.
-\set ON_ERROR_STOP on
-DO $
+\\set ON_ERROR_STOP on
+DO $$
 BEGIN
   BEGIN
     PERFORM vie_app.scan_create_surge_rule('surge_bad_high_023_down','2h invalid high threshold',
@@ -44,7 +44,7 @@ BEGIN
   BEGIN
     UPDATE vie_app.notification_preferences
        SET alerts=jsonb_set(alerts,'{volumeTargets}',
-         (alerts->'volumeTargets') || '[{"windowMinutes":5,"enabled":true}]'::jsonb)
+         (alerts->'volumeTargets') || '[{\"windowMinutes\":5,\"enabled\":true}]'::jsonb)
      WHERE user_id='usr_000000000000000000000023';
     RAISE EXCEPTION 'rollback made a sub-30m user preference possible';
   EXCEPTION WHEN check_violation THEN NULL;
