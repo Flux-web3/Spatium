@@ -369,6 +369,16 @@ test("[PI10] AC-API-03 / AC-ACC-02 / AC-ACC-05: no cross-user writes; free users
     assert.equal((await call(base, "DELETE", "/api/app/v1/watchlists/" + id, { token: b.token })).status, 404);
     assert.equal((await call(base, "GET", "/api/app/v1/watchlists", { token: b.token })).json.items.length, 0);
     assert.equal((await call(base, "GET", "/api/app/v1/watchlists", { token: a.token })).json.items[0].name, "A list");
+    const defaultsA = (await call(base, "GET", "/api/app/v1/preferences", { token: a.token })).json;
+    const personalAlerts = { ...defaultsA.alerts, maxVolumeAlertsPerHour: 7,
+      volumeTargets: defaultsA.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 4.5, cooldownMinutes: 15 } : t) };
+    assert.equal((await call(base, "PUT", "/api/app/v1/preferences", { token: a.token, body: { alerts: personalAlerts, display: defaultsA.display } })).status, 200);
+    const savedA = (await call(base, "GET", "/api/app/v1/preferences", { token: a.token })).json;
+    const untouchedB = (await call(base, "GET", "/api/app/v1/preferences", { token: b.token })).json;
+    assert.equal(savedA.alerts.maxVolumeAlertsPerHour, 7);
+    assert.equal(savedA.alerts.volumeTargets.find(t => t.windowMinutes === 60).minMultiple, 4.5);
+    assert.equal(untouchedB.alerts.maxVolumeAlertsPerHour, 20, "another user keeps independent defaults");
+    assert.equal(untouchedB.alerts.volumeTargets.find(t => t.windowMinutes === 60).minMultiple, 3);
     // Free and Pro receive the same product capabilities: analytics breakdowns work and active signals are immediate.
     assert.equal((await call(base, "GET", "/api/app/v1/performance/breakdown?by=venue", { token: a.token })).status, 200);
     const active = await call(base, "GET", "/api/app/v1/signals?view=active", { token: a.token });
