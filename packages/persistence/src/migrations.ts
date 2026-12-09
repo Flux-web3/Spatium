@@ -118,7 +118,7 @@ export async function applyMigrations(db: Database, files: readonly MigrationFil
 }
 
 export type SchemaValidation =
-  | { readonly status: "ok"; readonly versions: readonly string[] }
+  | { readonly status: "ok"; readonly versions: readonly string[]; readonly pending?: readonly string[] }
   | { readonly status: "invalid"; readonly problems: readonly string[] };
 
 /**
