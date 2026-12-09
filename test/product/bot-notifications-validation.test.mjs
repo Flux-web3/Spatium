@@ -242,7 +242,7 @@ test("[P-NOT-02f] surge severity labels distinguish surge, high and critical", (
   ], null);
   assert.match(group.text, /Synchronized CRITICAL volume alert/u);
   assert.match(group.text, /Binance · HIGH · 15.0×/u);
-  assert.match(group.text, /okx · CRITICAL · 15.0×/u);
+  assert.match(group.text, /okx · CRITICAL · 15.01×/u);
 });
 
 test("[P-NOT-02e] one grouped volume alert preserves each exchange's independent measurements", () => {
