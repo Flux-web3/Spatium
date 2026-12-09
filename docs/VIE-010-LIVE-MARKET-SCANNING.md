@@ -46,19 +46,20 @@ No external uptime-ping service is used. The web service sleeps whenever nothing
 
 Separate from the 14-class VIE-006 anomaly engine.
 
-Four independent, concurrent rules run against completed candles. Each compares the current window's USDT quote turnover with a historical baseline for the same market and venue; no cross-exchange volume is blended.
+Five independent, concurrent rules run against completed candles. Each compares the current window's USDT quote turnover with a historical baseline for the same market and venue; no cross-exchange volume is blended.
 
-| Rule | Current window | Baseline | Evaluation |
-|---|---:|---|---|
-| Fast surge | 5 minutes | Average 5-minute turnover over the preceding 6 hours (72 possible samples; at least 58 complete samples) | On each new closed 5-minute candle |
-| Intraday | 30 minutes | Same UTC 30-minute slot across the previous 3 days; requires all 3 samples | On each newly closed 30-minute window |
-| Hourly | 1 hour | Same UTC hour across the previous 7 days; requires all 7 samples | On each newly closed hourly window |
-| Daily | 1 day | Average of the previous 28 completed daily candles; requires at least 21 samples | On each newly closed daily candle |
+| Rule | Current window | Baseline | Default lookback | Evaluation |
+|---|---:|---|---:|---|
+| Fast surge | 5 minutes | Rolling mean of completed 5-minute bars | 6 hours (configurable 2–12h) | On each new closed 5-minute candle |
+| Intraday | 30 minutes | Same UTC 30-minute slot across prior days | 3 days (fixed) | On each newly closed 30-minute window |
+| Hourly | 1 hour | Same UTC hour across prior days | 3 days (configurable 1–3d) | On each newly closed hourly window |
+| Four-hour | 4 hours | Same UTC 4-hour slot across prior days; 48 complete 5m bars per sample | 14 days (configurable 1–2w) | On each newly closed 4-hour window |
+| Daily | 1 day | Mean of previous completed daily candles | 28 days (configurable 1–4w) | On each newly closed daily candle |
 
-These are sensible launch defaults within the requested framework: 5-minute vs 2–12 hours, 30-minute vs 3 days, 1-hour vs 3–7 days, and 1-day vs 1–4 weeks. The lookbacks, sample minimums, thresholds, cooldowns and freshness limits are stored per rule so they can be tuned independently without changing code.
+The 5m, 1h, 4h and 1d lookbacks are independently configurable within the stated bounds. The 30m profile uses exactly three days. The 1h and 4h comparisons use like-for-like UTC slots, not arbitrary rolling windows. The 4h profile requires 14 days of 5m source history, so the working set retains 15 days of closed 5m bars.
 
 - **3× = alert, 5× = high severity** by default; thresholds are rule-specific (`alert_multiple`, `high_multiple`).
-- Cooldowns are rule-specific: 30 minutes (5m), 120 minutes (30m), 180 minutes (1h), and 24 hours (1d) at launch.
+- Cooldowns are independent per profile: 30 minutes (5m), 120 minutes (30m), 180 minutes (1h), 480 minutes (4h), and 24 hours (1d) at launch.
 - A rule emits no alert when its current window is incomplete, its baseline has too few complete samples, its data is stale, or its baseline is below the configured liquidity floor. Missing candles are never treated as zero volume.
 - Events are append-only (`vie.volume_surge_events`) and include rule ID, current window, baseline mode/lookback, sample count, turnover, baseline and surge multiple. A market may independently trigger more than one timeframe rule; deduplication and cooldown are per rule, not global.
 - Message (one per user): market and venue, the exact timeframe, current-window turnover and UTC window, the baseline amount and its comparison method/lookback/sample count, surge multiple, price move with open and close, detection time, and "Market-data alert only: not a trading signal and not financial advice."
@@ -144,8 +145,7 @@ provider approval.
 
 ## 7. Free-tier usage (measured or calculated, not guessed)
 
-- 5-minute working set: 120 markets × 9 days × 288 bars ≈ 311,000 rows ≈ **53 MB** including the primary key (measured on PostgreSQL 16
-  with representative values). Pruned hourly to `bar_retention_days` (9).
+- 5-minute working set: 120 markets × 15 days × 288 bars ≈ 518,400 rows; at the prior measured 9-day footprint of 53 MB, the linear estimate is approximately **88 MB** including the primary key. Pruned hourly to `bar_retention_days` (15).
 - Daily candles: about 120 markets × 400 days ≈ 48,000 rows, growing slowly as markets enter the top 30. Kept as research records.
 - Backups: the 5-minute working set and in-flight requests are excluded from the daily backup's data (structure kept), so the
   30 retained encrypted backups do not carry 53 MB each. Verified locally: backup and restore test passed with every check, 105 tables reconciled.
@@ -162,15 +162,14 @@ To be completed after activation; nothing below is claimed yet.
 
 - Database: `vie_app.v_scan_venues` shows `collection_rights`, `current_markets` near `active_markets`, `latest_window_end` within
   15 minutes, no persistent errors; `vie.scan_bars` and `vie.market_candles` growing; `vie.scan_log` free of repeated failures.
-- Surges: a real `vie.volume_surge_events` row, its `vie_app.market_alerts` row fanned out with `recipients` > 0, the outbox
-  message sent, and the message received on the owner's normal Telegram account, with values matching the database.
+- Surges: verify all five rule IDs independently (5m, 30m, 1h, 4h, 1d), including sufficient historical samples, a real `vie.volume_surge_events` row when a qualifying condition occurs, its `vie_app.market_alerts` row fanned out with `recipients` > 0, the outbox message sent, and the message received on the owner's normal Telegram account, with values matching the database.
 - Signals: an engine run `completed` in `vie.scan_engine_runs`; signals issued only at or after `forward_start_at`; if published,
   the Mini App and bot show them with SHADOW / SIMULATED labels.
 - Coverage, latency (bar close → alert received) and failures recorded in this document.
 
 ## 9. Tests
 
-- `test/postgres/smoke_016.sql` and `smoke_017.sql` (run by `validate-migrations.sh`): rights gates, kline quality, 3× volume-surge detection, public alert audience, revocation, cooldown, staleness,
+- `test/postgres/smoke_016.sql`, `smoke_017.sql` and `smoke_018.sql` (run by `validate-migrations.sh`): rights gates, kline quality, 3× volume-surge detection, public alert audience, revocation, cooldown, staleness,
   audience, dispatch and harvest through a pg_net stand-in, timeouts, delistings, settings validation, web-service role isolation,
   forward start (refused without rights, next 00:00 UTC, never moved), engine due logic and engine role isolation.
 - `test/integration/engine.integration.mjs`: the engine child process under a `vie_engine` login on scanner-stored daily candles;
