@@ -6,9 +6,14 @@ CREATE OR REPLACE VIEW vie_app.v_market_catalogue AS
 SELECT sm.venue,
        sm.product_type,
        sm.symbol,
-       cs.last_success_at
+       COALESCE(bars.last_success_at,sm.evaluated_through,cs.last_success_at) AS last_success_at
   FROM vie.scan_markets sm
   JOIN vie.candle_series cs ON cs.series_id = sm.series_1d_id
+  LEFT JOIN LATERAL (
+    SELECT max(b.fetched_at) AS last_success_at
+      FROM vie.scan_bars b
+     WHERE b.market_id = sm.market_id
+  ) bars ON true
  WHERE sm.active = true
    AND cs.collection_enabled = true
    AND cs.forward_evaluation_enabled = true
