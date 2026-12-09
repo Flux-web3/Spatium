@@ -43,6 +43,12 @@ ALTER TABLE vie.scan_settings
   ADD CONSTRAINT scan_settings_bar_retention_days_ck CHECK (bar_retention_days BETWEEN 4 AND 16);
 UPDATE vie.scan_settings SET bar_retention_days=15,updated_at=now(),updated_by='migration_018';
 
+-- Bring the legacy hourly row into the new valid 1–3 day range before adding the stricter check.
+UPDATE vie.scan_surge_rules
+   SET baseline_lookback_days=3,min_baseline_samples=3,label='1h vs same UTC hour over 1–3d',
+       updated_at=now(),updated_by='migration_018'
+ WHERE rule_id='surge_1h_7d';
+
 ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_profile_valid CHECK (
     (baseline_mode='rolling_5m' AND source_timeframe='5m' AND window_minutes=5
