@@ -152,14 +152,14 @@ To be completed after activation; nothing below is claimed yet.
 
 ## 9. Tests
 
-- `test/postgres/smoke_016.sql` (run by `validate-migrations.sh`): rights gates, kline quality, detection, cooldown, staleness,
+- `test/postgres/smoke_016.sql` and `smoke_017.sql` (run by `validate-migrations.sh`): rights gates, kline quality, 3× volume-surge detection, public alert audience, revocation, cooldown, staleness,
   audience, dispatch and harvest through a pg_net stand-in, timeouts, delistings, settings validation, web-service role isolation,
   forward start (refused without rights, next 00:00 UTC, never moved), engine due logic and engine role isolation.
 - `test/integration/engine.integration.mjs`: the engine child process under a `vie_engine` login on scanner-stored daily candles;
-  forward-only issuance, idempotent reruns, owner-only shadow alerts, publication only after third-party-display approval.
+  forward-only issuance, idempotent reruns, owner/public shadow-alert audience checks, and publication through the separate display gate (provider approval or the scoped owner-risk decision).
 - `test/integration/admin-web.integration.mjs` AW09: scanner page, owner-only controls, audit, database validation, forward start.
 - `test/product/bot-notifications-validation.test.mjs` P-NOT-02b/c: same rule for every user, watchlist opt-in, owner-only
-  audience, renderers. `test/product/runtime-config.test.mjs` P-CFG-06, P-ENG-01. `test/product/free-tier.test.mjs` P-FREE-05, P-FREE-07.
+  versus public audience, renderers, and Free-tier parity for every product feature. `test/product/runtime-config.test.mjs` P-CFG-06, P-ENG-01. `test/product/free-tier.test.mjs` P-FREE-05, P-FREE-07.
 
 ## 10. Defects found and fixed during Stage 13
 
