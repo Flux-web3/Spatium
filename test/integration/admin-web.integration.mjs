@@ -606,10 +606,10 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     const ruleForm = { _csrf: csrf, enabled: "on", lookback_days: "3", alert_multiple: "3", high_multiple: "5", cooldown_minutes: "120",
       min_baseline_turnover: "5000", reason: "Adjust the 30-minute comparison horizon." };
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", ruleForm)).location, "/admin/scanner?m=scanner_unchanged");
-    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "4" })).location, "/admin/scanner?m=surge_rule_updated");
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "1" })).location, "/admin/scanner?m=surge_rule_updated");
     const rule = (await db.query("SELECT baseline_lookback_days, min_baseline_samples FROM vie.scan_surge_rules WHERE rule_id='surge_30m_3d'")).rows[0];
-    assert.deepEqual([rule.baseline_lookback_days, rule.min_baseline_samples], [4, 4]);
-    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "8" })).location, "/admin/scanner?m=invalid", "30m baseline is limited to 3–7 days");
+    assert.deepEqual([rule.baseline_lookback_days, rule.min_baseline_samples], [1, 1]);
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "4" })).location, "/admin/scanner?m=invalid", "30m baseline is limited to 1–3 days");
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, alert_multiple: "6", high_multiple: "5" })).location, "/admin/scanner?m=invalid", "high below alert is refused");
     const audited = (await db.query("SELECT action FROM vie_app.audit_log WHERE action LIKE 'scanner.%' ORDER BY audit_id")).rows.map(r => r.action);
     assert.deepEqual(audited, ["scanner.venue.set", "scanner.settings.update", "scanner.surge_rule.update"]);
