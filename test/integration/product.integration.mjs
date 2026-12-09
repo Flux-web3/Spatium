@@ -698,6 +698,34 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     []
   ),3,"every source venue row is marked as fanned out after the single grouped notification");
 
+  // Critical cross-exchange groups bypass quiet-hour deferral and enter the critical delivery lane.
+  const criticalStart = new Date(clock - 3_600_000).toISOString();
+  const criticalEnd = new Date(clock).toISOString();
+  for (const v of [
+    { venue: "binance", severity: "high", multiple: 5.2 },
+    { venue: "bybit", severity: "critical", multiple: 16.4 }
+  ]) {
+    const payload = { windowMinutes: 60, multiple: v.multiple, turnover: 16_400_000, baseline: 1_000_000,
+      baselineSamples: 14, windowStart: criticalStart, windowEnd: criticalEnd, detectedAt: criticalEnd,
+      baselineMode: "same_slot_daily", baselineLookbackDays: 14, sourceTimeframe: "5m",
+      priceOpen: 100, priceClose: 104, priceChangePct: 4 };
+    await db.query(
+      `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+       VALUES ('volume_surge',$1,$2,'spot','AVAXUSDT','public',$3,$4::jsonb,$5)`,
+      ["critical_group_" + v.venue + "_fixture",v.venue,v.severity,JSON.stringify(payload),new Date(clock-60_000)]
+    );
+  }
+  await service.fanOutMarketAlerts();
+  const criticalRows = (await db.query(
+    "SELECT priority,not_before,body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%AVAXUSDT%'",
+    [b.user.userId]
+  )).rows;
+  assert.equal(criticalRows.length,1,"critical cross-exchange event still produces one grouped notification");
+  assert.equal(criticalRows[0].priority,"critical","critical venue severity raises grouped message to the critical queue");
+  assert.equal(criticalRows[0].body.marketAlert.severity,"critical","group envelope preserves the highest constituent severity");
+  assert.match(criticalRows[0].body.reply.text,/Synchronized CRITICAL volume alert/u);
+  assert.equal(new Date(criticalRows[0].not_before).getTime(),clock,"critical group is not delayed by quiet-hour scheduling");
+
   // A late-arriving venue row must extend the grace period; do not send an early partial alert.
   const staggerStart = new Date(clock - 3_600_000).toISOString();
   const staggerEnd = new Date(clock).toISOString();
