@@ -148,10 +148,10 @@ SELECT EXISTS (
    AND (e.effective_at IS NULL OR e.effective_at<=p_at)
    AND (e.expires_at IS NULL OR e.expires_at>p_at)
 );
-$;
+$$;
 
 CREATE FUNCTION vie.scan_ticker_entitlement(p_venue TEXT, p_product TEXT, p_at TIMESTAMPTZ DEFAULT now()) RETURNS UUID
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT e.entitlement_id FROM vie.provider_entitlements e
    WHERE e.venue=p_venue AND e.product_type=p_product
      AND e.dataset='ticker_24h' AND e.access_channel='public_rest'
@@ -160,7 +160,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $
      AND vie.entitlement_refusal(e.entitlement_id,p_venue,p_product,'ticker_24h','public_rest','internal_derivation',p_at) IS NULL
    ORDER BY e.reviewed_at DESC NULLS LAST, e.updated_at DESC
    LIMIT 1;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION vie.scan_ticker_entitlement(TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC;
 
@@ -312,7 +312,7 @@ SELECT e.*,
 
 
 CREATE OR REPLACE FUNCTION vie.scan_dispatch(p_now TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   s vie.scan_settings;
   v RECORD;
@@ -390,10 +390,10 @@ BEGIN
   END LOOP;
   RETURN jsonb_build_object('sent', v_sent, 'venuesWithoutRights', v_refused);
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION vie.scan_apply_tickers(p_venue TEXT, p_product TEXT, p_payload JSONB, p_at TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   s vie.scan_settings;
   v_entitlement UUID := vie.scan_entitlement(p_venue, p_product, 'private_forward_research', p_at);
@@ -465,7 +465,7 @@ BEGIN
                        'minQuoteVolume24h', s.min_quote_volume_24h));
   RETURN jsonb_build_object('eligible', v_candidates, 'active', v_active, 'deactivated', v_deactivated);
 END;
-$;
+$$;
 
 -- The product admin surface can distinguish provider approval from the owner's operational-risk override.
 CREATE VIEW vie_app.v_scan_venue_risk AS
