@@ -173,6 +173,7 @@ test("[P-NOT-02b] market alerts: owner-only stays with the owner; public alerts 
   assert.deepEqual(eligible(publicShadow, recipient()), { ok: true }, "with third-party display rights every user gets signal updates");
   // every alert feature is open to the free tier: registering is enough
   for (const id of ["alerts.volume_surge", "alerts.signal_lifecycle", "alerts.reports"]) assert.ok(contract.features.find(f => f.id === id).tiers.includes("free"), id);
+  assert.ok(contract.features.every(f => f.tiers.includes("free")), "every product feature, including real-time signals and analytics breakdowns, is available to Free registrants; payments still require the disabled payments flag");
   assert.equal(DEFAULT_PREFERENCES.alerts.volumeSurges, true);
   // preferences saved before volume alerts existed parse with the alert on; an explicit choice is kept
   const legacy = { alerts: { signalLifecycle: true, reports: true, watchlistOnly: false, quietHoursUtc: null }, display: DEFAULT_PREFERENCES.display };
