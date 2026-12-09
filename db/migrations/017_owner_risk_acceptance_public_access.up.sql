@@ -83,7 +83,7 @@ SELECT r.provider, r.venue, r.product_type, 'klines', 'public_rest', r.purpose, 
 -- Record the owner's explicit directive as an operational risk decision, not as provider permission.
 INSERT INTO vie.owner_risk_acceptance_events (entitlement_id, territory_code, action, actor, reason)
 SELECT e.entitlement_id, 'NG', 'accepted', 'product_owner',
-       'Owner instruction dated 2026-12-09: enable live collection and public display of Binance and Bybit public Spot and linear-perpetual klines, volume alerts and SHADOW/SIMULATED signals to every registrant for production testing. This is the owner's accepted operational/legal risk, not provider permission, a licence, or a claim of provider approval. The owner will pursue written provider clarification separately.'
+       'Owner instruction dated 2026-12-09: enable live collection and public display of Binance and Bybit public Spot and linear-perpetual klines, volume alerts and SHADOW/SIMULATED signals to every registrant for production testing. The owner accepts this operational/legal risk; it is not provider permission, a licence, or a claim of provider approval. The owner will pursue written provider clarification separately.'
   FROM vie.provider_entitlements e
  WHERE e.register_source_id IN (
    'B1-binance-spot-klines-rest', 'B4-binance-usdm-klines-rest',
