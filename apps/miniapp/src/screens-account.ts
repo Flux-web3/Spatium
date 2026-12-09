@@ -93,7 +93,7 @@ export const settings: ScreenDef<R> = {
       const val = (n: string): string => (f.namedItem(n) as HTMLInputElement | HTMLSelectElement).value;
       const q = checked("quiet-on") ? { start: Number(val("quiet-start")), end: Number(val("quiet-end")) } : null;
       if (q !== null && q.start === q.end) { ctx.act("", async () => ({ ok: false, failure: { kind: "error", status: 400, code: "quiet_hours_empty", requestId: null } } as Result<unknown>)); return; }
-      const volumeTargets = [5, 30, 60, 240, 1440].map(windowMinutes => ({
+      const volumeTargets = targetWindows.map(windowMinutes => ({
         windowMinutes, enabled: checked("v-on-" + windowMinutes),
         minMultiple: Number(val("v-multiple-" + windowMinutes)),
         minTurnoverUsdt: Number(val("v-turnover-" + windowMinutes)),
