@@ -22,6 +22,12 @@ BEGIN
   END IF;
 
   BEGIN
+    PERFORM vie_app.scan_create_surge_rule('smoke_15m_023_down','Invalid 15m profile',15,3,3,5,30,1000,'smoke_023_down');
+    RAISE EXCEPTION 'rollback made a sub-30m custom profile possible';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
     PERFORM vie_app.scan_create_surge_rule('rollback_15m_test','Rejected 15m rollback rule',15,3,3,5,120,25000,'migration_023_down_smoke');
     RAISE EXCEPTION 'rollback allowed a custom interval below 30 minutes';
   EXCEPTION WHEN check_violation THEN NULL;
