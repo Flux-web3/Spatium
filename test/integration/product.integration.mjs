@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { Database, PublicationRepository, applyMigrations, ensureProductLoginRole, loadMigrationFiles, scramSha256Verifier } from "../../packages/persistence/dist/index.js";
 import {
-  CONSENT_VERSION, FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductService, SendPacer, loadProductContract, signInitDataForTest
+  CONSENT_VERSION, DEFAULT_PREFERENCES, FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductService, SendPacer, loadProductContract, signInitDataForTest
 } from "../../packages/product/dist/index.js";
 import { BotApi, WEBHOOK_ALLOWED_UPDATES, createProductServer, deliver, holdSingleton, processUpdates, runOperator, verifyRuntimeRole, webhookUrl } from "../../apps/product/dist/index.js";
 
@@ -539,6 +539,43 @@ test("[PI15] AC-NOT-04: delivery honours the delivery flag, 429 retry_after, blo
   const status = await service.adminDelivery({ user: { ...u.user, roles: ["support"] }, recentSignIn: true });
   assert.ok(status.deadLetters24h >= 1);
   assert.equal(status.deliveryEnabled, true);
+});
+
+test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain isolated", async () => {
+  const { service, store } = await fresh();
+  const a = await consented(service, 9401);
+  const b = await consented(service, 9402);
+  const capped = await consented(service, 9403);
+  for (const id of ["9401","9402","9403"]) await store.setChat(id,id,clock);
+  const surge = (alertId, symbol = "BTCUSDT", windowMinutes = 60, multiple = 5.2) => ({
+    event: "market.volume_surge", alertId: String(alertId),
+    alert: { venue: "binance", productType: "spot", symbol, audience: "public", severity: "high",
+      payload: { windowMinutes, multiple, turnover: 48_000_000, baseline: 9_000_000, windowStart: new Date(clock-60_000).toISOString(),
+        windowEnd: new Date(clock).toISOString(), detectedAt: new Date(clock).toISOString(), baselineMode: "same_slot_daily",
+        baselineLookbackDays: 3, baselineSamples: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1 } }
+  });
+  const prefsA = await store.preferences(a.user.userId);
+  await store.savePreferences(a.user.userId, { ...prefsA, alerts: { ...prefsA.alerts,
+    volumeTargets: prefsA.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 6 } : t) } }, clock);
+  assert.equal(await service.notifyUser(a.user.userId, surge(1)), false, "user A's 6x threshold suppresses 5.2x");
+  assert.equal(await service.notifyUser(b.user.userId, surge(1)), true, "user B's default threshold remains independent");
+  const lower = await store.preferences(a.user.userId);
+  await store.savePreferences(a.user.userId, { ...lower, alerts: { ...lower.alerts,
+    volumeTargets: lower.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 3 } : t) } }, clock);
+  assert.equal(await service.notifyUser(a.user.userId, surge(2)), true, "user A can change their own threshold");
+  assert.equal(await service.notifyUser(a.user.userId, surge(3)), false, "same instrument/window is suppressed by user cooldown");
+
+  const p = await store.preferences(capped.user.userId);
+  await store.savePreferences(capped.user.userId, { ...p, alerts: { ...p.alerts, maxVolumeAlertsPerHour: 1 } }, clock);
+  assert.equal(await service.notifyUser(capped.user.userId, surge(4, "BTCUSDT", 5)), true);
+  assert.equal(await service.notifyUser(capped.user.userId, surge(5, "ETHUSDT", 5)), false, "hourly cap suppresses excess alerts");
+  assert.equal(await service.notifyUser(capped.user.userId, surge(6, "SOLUSDT", 5)), false, "only one cap notice is created per hour");
+  const budget = (await db.query("SELECT sent_count,suppressed_count FROM vie_app.user_volume_alert_budget WHERE user_id=$1", [capped.user.userId])).rows[0];
+  assert.deepEqual([budget.sent_count,budget.suppressed_count],[1,2]);
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-cap|%'",[capped.user.userId]),1);
+  clock += 3_600_000;
+  await service.fanOutMarketAlerts();
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-digest|%'",[capped.user.userId]),1);
 });
 
 test("[PI16] product reads come from the current publication only and agree across API views (AC-DATA-01/02)", async () => {
