@@ -281,7 +281,9 @@ It keeps provider entitlement status and permission evidence unchanged. The exac
 - Binance and Bybit public REST `ticker_24h`: `internal_derivation` only, to rank/select the top-30 USDT universe. Raw ticker payloads are not republished.
 
 The scanner requires both its kline and ticker scopes before dispatching a venue ticker request. The product role reads
-`vie_app.v_scan_venue_risk`; it cannot read `vie.owner_risk_acceptance_events` or execute the underlying risk helpers.
+`vie_app.v_scan_venue_risk`; Stage14 revokes its read grant on `vie_app.v_scan_markets` so ticker-derived quote volume,
+last price and rank stay internal. Public surge payloads omit ticker-derived quote volume and rank. The product role cannot read
+`vie.owner_risk_acceptance_events` or execute the underlying risk helpers.
 Rollback restores the kline-only scanner functions and removes the active risk helpers/view, but retains the immutable owner-risk
 event history and pending entitlement rows. Provider rights remain pending/not-assessed; owner acceptance is not provider approval.
 See [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md) and the [rights register](MARKET-DATA-RIGHTS-REGISTER.md).
