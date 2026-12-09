@@ -22,5 +22,11 @@ BEGIN
                   WHERE venue='all_exchanges') THEN
     RAISE EXCEPTION '024 rollback damaged the 023 cross-exchange cooldown key';
   END IF;
+  BEGIN
+    PERFORM vie_app.scan_create_surge_rule('surge_custom_15d_rollback','2h 15-day baseline',
+      120,15,3,5,120,5000,'smoke_024_down');
+    RAISE EXCEPTION '024 rollback did not restore the previous 14-day custom baseline ceiling';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 END
 $$;
