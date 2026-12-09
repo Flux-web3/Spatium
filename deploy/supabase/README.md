@@ -37,7 +37,7 @@ yourself as a required reviewer. Then add these secrets:
 | Secret | Value |
 | --- | --- |
 | `SPATIUM_DATABASE_URL` | Supabase → Connect → **Session pooler** URI, with your database password filled in and no `sslmode` parameter: `postgresql://postgres.xvlahjereqrwamjhnqhc:<password>@aws-<n>-eu-central-1.pooler.supabase.com:5432/postgres` |
-| `SPATIUM_PRODUCT_DB_PASSWORD` | A new random password (at least 32 characters) for `spatium_app`. Enter the same value in Render. |
+| `SPATIUM_PRODUCT_DB_PASSWORD` | A new random password (at least 32 characters) for `spatium_app`. Enter the same value in Render. |\n| `SPATIUM_ENGINE_DB_PASSWORD` | A separate random password (at least 32 characters) for the isolated `spatium_engine` login. Enter the same value in Render; never reuse the product password. |
 | `SPATIUM_BACKUP_KEY_PRODUCTION` | 32 random bytes, base64 (`openssl rand -base64 32`). Keep an offline copy: losing it makes every backup unreadable. |
 | `SPATIUM_BOT_TOKEN` | Token from BotFather (admin workflow only; the runtime's copy is in Render) |
 
@@ -48,7 +48,7 @@ Variables (same page, **Environment variables**), used by the admin workflow:
 | `SPATIUM_PRODUCT_DB_HOST` | `aws-<n>-eu-central-1.pooler.supabase.com` |
 | `SPATIUM_BOT_USERNAME` | Bot username without `@` |
 | `SPATIUM_MINIAPP_URL` | `https://<service>.onrender.com/` |
-| `SPATIUM_PRODUCT_DB_ROLE`, `SUPABASE_PROJECT_REF` | Optional; default `spatium_app` and `xvlahjereqrwamjhnqhc` |
+| `SPATIUM_PRODUCT_DB_ROLE`, `SUPABASE_PROJECT_REF` | Optional; default `spatium_app` and `xvlahjereqrwamjhnqhc` |\n| `SPATIUM_ENGINE_DB_USER` | Optional; default `spatium_engine` for the GitHub Actions database connection |
 
 ## Workflow `.github/workflows/spatium-database.yml`
 
