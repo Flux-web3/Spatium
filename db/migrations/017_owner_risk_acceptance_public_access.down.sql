@@ -83,7 +83,7 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION vie.scan_signal_alerts(p_now TIMESTAMPTZ DEFAULT now()) RETURNS INTEGER
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   v_since TIMESTAMPTZ;
   v_count INTEGER;
