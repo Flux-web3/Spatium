@@ -236,9 +236,12 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM vie.provider_entitlements e
      WHERE e.provider = ent.provider AND e.venue = ent.venue AND e.product_type = ent.product_type AND e.dataset = ent.dataset
-       AND e.access_channel = ent.access_channel AND e.purpose IN ('third_party_display', 'commercial_use') AND e.rights_status = 'approved'
-       AND e.third_party_display_permission = 'permitted'
-       AND vie.entitlement_refusal(e.entitlement_id, e.venue, e.product_type, e.dataset, e.access_channel, e.purpose, now()) IS NULL
+       AND e.access_channel = ent.access_channel AND e.purpose IN ('third_party_display', 'commercial_use')
+       AND (
+         (e.rights_status = 'approved' AND e.third_party_display_permission = 'permitted'
+          AND vie.entitlement_refusal(e.entitlement_id, e.venue, e.product_type, e.dataset, e.access_channel, e.purpose, now()) IS NULL)
+         OR vie.owner_risk_acceptance_active(e.entitlement_id, now())
+       )
   ) THEN RETURN NULL; END IF;
   RETURN v_reason;
 END;
