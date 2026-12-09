@@ -44,17 +44,21 @@ and processed, but no market-alert message has been sent because no market alert
 
 Migration 017 is implemented on branch `feat/017-owner-risk-acceptance-public-access` and is undergoing its final CI verification.
 It records the owner's Nigeria (`NG`) operating territory and an explicit, append-only, revocable operational-risk decision for
-Binance and Bybit public REST Spot and linear-perpetual klines. The decision is active for two distinct purposes per venue/product:
-`private_forward_research` collection and `third_party_display` publication. It enables the requested production test scope
+Binance and Bybit public REST Spot and linear-perpetual klines, plus four separate `ticker_24h/internal_derivation` scopes
+for the 24-hour ticker endpoints used only to rank the top-30 market universe. The decision covers `private_forward_research`
+kline collection, `third_party_display` derived-public publication, and ticker `internal_derivation` only. The scanner requires
+both kline collection and ticker derivation before requesting venue data. It enables the requested production test scope
 without changing provider records: Binance remains `pending_terms_review`; Bybit remains `pending_written_clarification`;
 provider permission fields remain `not_assessed`. This is not provider approval or a licence; written clarification continues
 in parallel and does not block the owner's test instruction.
 
-The migration has been executed in a rolled-back transaction against the live schema and its complete smoke passed: all four
-venue/product combinations resolve collection and public display, exchange-backed Binance and Bybit series are publishable,
-the real 3× surge detector queues a public alert, S05 lifecycle fan-out includes public recipients, and collection/display
-revocation are independent. Migration 017 up/down/reapply/down also passed in a rolled-back transaction. This is schema-level
-verification only; it is not a production deployment.
+The migration and expanded smoke have been executed against the live schema inside a rolled-back transaction: all four
+venue/product combinations resolve kline collection, ticker derivation and public display; exchange-backed Binance and Bybit
+series are publishable; the real 3× surge detector queues a public alert; public S05 lifecycle is routed through publication
+fan-out once; and display, ticker derivation and kline collection revocations are independent. Full up/down/reapply/smoke/down
+also passed in a rolled-back transaction. Rollback preserves append-only owner-risk history while removing the active helpers.
+The product role can read only the scoped status view, not the risk helper or audit table. This is schema-level verification
+only; it is not a production deployment.
 
 The Stage 13 scanner retains the top-30 USDT market universe per venue/product, closed 5-minute and daily candles, rolling
 60-minute volume-surge checks (3× alert / 5× high, same-UTC-hour 7-day baseline, 2-hour cooldown), and public alert fan-out.
