@@ -276,6 +276,100 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION vie.scan_detect(p_market_id INTEGER, p_now TIMESTAMPTZ DEFAULT now()) RETURNS UUID
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  s vie.scan_settings;
+  m vie.scan_markets;
+  v_end TIMESTAMPTZ;
+  v_win INTERVAL;
+  v_bars INTEGER;
+  v_turnover NUMERIC;
+  v_open NUMERIC;
+  v_close NUMERIC;
+  v_complete_days INTEGER;
+  v_baseline NUMERIC;
+  v_multiple NUMERIC;
+  v_severity TEXT;
+  v_event UUID;
+  v_audience TEXT;
+  v_status TEXT;
+BEGIN
+  SELECT * INTO s FROM vie.scan_settings;
+  SELECT * INTO m FROM vie.scan_markets WHERE market_id = p_market_id;
+  SELECT max(open_time) + interval '5 minutes' INTO v_end FROM vie.scan_bars WHERE market_id = p_market_id;
+  IF v_end IS NULL OR (m.evaluated_through IS NOT NULL AND v_end <= m.evaluated_through) THEN RETURN NULL; END IF;
+  v_win := make_interval(mins => s.window_minutes);
+  v_bars := s.window_minutes / 5;
+
+  -- Stale data is never evaluated as current (backfill windows are skipped, not alerted).
+  IF v_end < p_now - make_interval(mins => s.max_age_minutes) THEN
+    v_status := 'stale_window';
+  ELSE
+    SELECT count(*), sum(quote_volume),
+           (array_agg(open_price ORDER BY open_time))[1], (array_agg(close_price ORDER BY open_time DESC))[1]
+      INTO v_bars, v_turnover, v_open, v_close
+      FROM vie.scan_bars WHERE market_id = p_market_id AND open_time >= v_end - v_win AND open_time < v_end;
+    IF v_bars <> s.window_minutes / 5 THEN
+      v_status := 'incomplete_window';
+    ELSE
+      SELECT count(*) FILTER (WHERE n = s.window_minutes / 5), avg(qv) FILTER (WHERE n = s.window_minutes / 5)
+        INTO v_complete_days, v_baseline
+        FROM (SELECT d, count(b.open_time) AS n, sum(b.quote_volume) AS qv
+                FROM generate_series(1, s.baseline_days) d
+                LEFT JOIN vie.scan_bars b ON b.market_id = p_market_id
+                 AND b.open_time >= v_end - make_interval(days => d) - v_win AND b.open_time < v_end - make_interval(days => d)
+               GROUP BY d) w;
+      IF v_complete_days < s.baseline_days THEN
+        v_status := 'insufficient_baseline';
+      ELSIF COALESCE(m.quote_volume_24h, 0) < s.min_quote_volume_24h THEN
+        v_status := 'below_liquidity_floor';
+      ELSIF v_baseline < s.min_baseline_turnover THEN
+        v_status := 'baseline_below_floor';
+      ELSE
+        v_multiple := round(v_turnover / v_baseline, 4);
+        IF v_multiple < s.alert_multiple THEN
+          v_status := 'normal';
+        ELSIF EXISTS (SELECT 1 FROM vie.volume_surge_events e WHERE e.market_id = p_market_id
+                       AND e.window_end > v_end - make_interval(mins => s.cooldown_minutes)) THEN
+          v_status := 'cooldown';
+        ELSE
+          v_severity := CASE WHEN v_multiple >= s.high_multiple THEN 'high' ELSE 'alert' END;
+          INSERT INTO vie.volume_surge_events (market_id, venue, product_type, symbol, window_start, window_end, window_turnover, baseline_turnover,
+                                               multiple, severity, price_open, price_close, price_change_pct, quote_volume_24h, baseline_days, settings, detected_at)
+          VALUES (p_market_id, m.venue, m.product_type, m.symbol, v_end - v_win, v_end, v_turnover, round(v_baseline, 2), v_multiple, v_severity,
+                  v_open, v_close, round((v_close - v_open) / v_open * 100, 2), m.quote_volume_24h, s.baseline_days,
+                  jsonb_build_object('alertMultiple', s.alert_multiple, 'highMultiple', s.high_multiple, 'windowMinutes', s.window_minutes,
+                                     'baselineDays', s.baseline_days, 'cooldownMinutes', s.cooldown_minutes,
+                                     'minQuoteVolume24h', s.min_quote_volume_24h, 'minBaselineTurnover', s.min_baseline_turnover),
+                  greatest(p_now, v_end))
+          ON CONFLICT (market_id, window_end) DO NOTHING
+          RETURNING event_id INTO v_event;
+          v_status := 'surge_' || v_severity;
+          IF v_event IS NOT NULL THEN
+            v_audience := vie.market_alert_audience(m.venue, m.product_type, p_now);
+            IF v_audience IS NULL THEN
+              v_status := v_status || '_not_delivered_no_display_rights';
+            ELSE
+              INSERT INTO vie_app.market_alerts (kind, source_ref, venue, product_type, symbol, audience, severity, payload)
+              VALUES ('volume_surge', 'surge:' || v_event, m.venue, m.product_type, m.symbol, v_audience, v_severity,
+                      jsonb_build_object('eventId', v_event, 'baseAsset', m.base_asset, 'windowStart', v_end - v_win, 'windowEnd', v_end,
+                                         'windowMinutes', s.window_minutes, 'turnover', v_turnover, 'baseline', round(v_baseline, 2),
+                                         'multiple', v_multiple, 'priceOpen', v_open, 'priceClose', v_close,
+                                         'priceChangePct', round((v_close - v_open) / v_open * 100, 2), 'baselineDays', s.baseline_days,
+                                         'quoteVolume24h', m.quote_volume_24h, 'rank', m.rank, 'detectedAt', greatest(p_now, v_end)))
+              ON CONFLICT (source_ref) DO NOTHING;
+            END IF;
+          END IF;
+        END IF;
+      END IF;
+    END IF;
+  END IF;
+  UPDATE vie.scan_markets SET evaluated_through = v_end, last_eval_status = v_status WHERE market_id = p_market_id;
+  RETURN v_event;
+END;
+$$;
+
 DROP FUNCTION IF EXISTS vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ);
 -- Keep the append-only owner-risk audit history. With its helper removed, it cannot authorize collection.
 -- The NG operating-territory record is append-only and intentionally remains as owner-provided configuration.
