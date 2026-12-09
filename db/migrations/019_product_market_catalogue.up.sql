@@ -12,7 +12,7 @@ SELECT sm.venue,
  WHERE sm.active = true
    AND cs.collection_enabled = true
    AND cs.forward_evaluation_enabled = true
-   AND cs.source_kind = 'exchange'
+   AND cs.source_kind = 'exchange_rest'
    AND cs.venue IN ('binance','bybit')
    AND cs.product_type IN ('spot','linear_perpetual');
 
