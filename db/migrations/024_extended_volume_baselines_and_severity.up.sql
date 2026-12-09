@@ -55,6 +55,7 @@ ALTER TABLE vie.scan_surge_rules
 UPDATE vie.scan_surge_rules SET alert_multiple=LEAST(alert_multiple,5),high_multiple=5,
        updated_at=now(),updated_by='migration_024'
  WHERE alert_multiple>5 OR high_multiple<>5;
+ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_fixed_severity_thresholds_ck;
 ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_fixed_severity_thresholds_ck
   CHECK (alert_multiple BETWEEN 1.5 AND 5 AND high_multiple=5);
