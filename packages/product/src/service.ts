@@ -365,7 +365,8 @@ export class ProductService {
   public async preferences(u: UserRecord): Promise<Preferences> {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
     const saved = await this.store.preferences(u.userId);
-    const profiles = this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles();
+    const profiles = (this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles())
+      .filter(profile => profile.windowMinutes >= 30);
     const defaultWindows = new Set([30,60,240,1440]);
     const activeWindows = new Set(profiles.map(profile => profile.windowMinutes));
     const targets = saved.alerts.volumeTargets.filter(t => defaultWindows.has(t.windowMinutes) || activeWindows.has(t.windowMinutes));
@@ -382,7 +383,7 @@ export class ProductService {
   public async savePreferences(u: UserRecord, p: Preferences): Promise<Preferences> {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
     const profiles = this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles();
-    const allowed = new Set([30,60,240,1440, ...profiles.map(x => x.windowMinutes)]);
+    const allowed = new Set([30,60,240,1440, ...profiles.filter(x => x.windowMinutes >= 30).map(x => x.windowMinutes)]);
     if (p.alerts.volumeTargets.some(t => !allowed.has(t.windowMinutes))) throw new ServiceError("invalid_request", 400, "volume_window_not_scanned");
     await this.store.savePreferences(u.userId, p, this.now());
     return p;
