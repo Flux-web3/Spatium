@@ -23,7 +23,26 @@ ON CONFLICT (market_id,rule_id) DO UPDATE
 DELETE FROM vie.scan_surge_rule_state WHERE rule_id='surge_1h_1_3d';
 DELETE FROM vie.scan_surge_rules WHERE rule_id='surge_1h_1_3d';
 
-DO $$
+-- Restore the previous 5m working-set retention after removing the 14-day profile.
+DO $
+DECLARE c RECORD;
+BEGIN
+  FOR c IN
+    SELECT conname, pg_get_constraintdef(oid) AS definition
+      FROM pg_constraint
+     WHERE conrelid='vie.scan_settings'::regclass AND contype='c'
+  LOOP
+    IF c.conname='scan_settings_bar_retention_days_ck' THEN
+      EXECUTE format('ALTER TABLE vie.scan_settings DROP CONSTRAINT %I', c.conname);
+    END IF;
+  END LOOP;
+END
+$;
+ALTER TABLE vie.scan_settings
+  ADD CONSTRAINT scan_settings_bar_retention_days_check CHECK (bar_retention_days BETWEEN 4 AND 14);
+UPDATE vie.scan_settings SET bar_retention_days=9,updated_at=now(),updated_by='migration_018_rollback';
+
+DO $
 DECLARE c RECORD;
 BEGIN
   FOR c IN
