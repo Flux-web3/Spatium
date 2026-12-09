@@ -1,11 +1,11 @@
 # VIE-010 — Stage 13: live market scanning, volume-surge alerts and forward-shadow signals
 
 **Status (9 December 2026):** Stage 13 is merged in `main` and migration 016 is applied in production. Migration 017
-adds an explicit, auditable owner-risk-acceptance path; it is implemented on the current branch and awaits CI, merge and
-production migration. Until migration 017 is applied, production ingestion remains blocked. After deployment, the scanner can
-collect the scoped Binance/Bybit kline feeds and show derived alerts/signals to all registrants under the owner's instruction.
-This is an operational risk decision only: provider terms remain unreviewed/unclarified and provider entitlements remain pending,
-not approved.
+implements an explicit, auditable and revocable owner-risk override for Binance and Bybit public REST klines. Once merged and
+applied, the override activates Spot and linear-perpetual collection and the separate public-display scope for every registrant.
+The provider terms remain unreviewed/unclarified and provider entitlement rows remain pending with permission fields
+`not_assessed`; the owner decision is not represented as provider approval or a licence. Written clarification continues
+in parallel and does not block the owner-authorized production test scope.
 
 Scope: crypto only. Binance and Bybit public market data, USDT Spot and USDT linear perpetuals. No order placement, no user
 exchange accounts, no withdrawals, no FX, no prediction markets. Strict $0: Supabase Free and one Render Free web service.
@@ -95,16 +95,17 @@ The owner has directed SPATIUM to run public Binance/Bybit spot and linear-perpe
 market alerts and SHADOW/SIMULATED signals to every registrant from Nigeria (`NG`), even though the applicable provider terms
 have not yet been fully reviewed or clarified.
 
-Migration 017 records that instruction in the append-only `vie.owner_risk_acceptance_events` table. It also seeds separate
-pending entitlements for `private_forward_research` and `third_party_display` for B1, B4, Y1 and Y2. It deliberately does
-**not** set `rights_status='approved'`, add a terms document/hash/reviewer, or set any provider permission to `permitted`.
-The rights register remains truthful and the product's operational decision is separately auditable.
+Migration 017 records that instruction in the append-only `vie.owner_risk_acceptance_events` table and seeds separate
+pending entitlements for `private_forward_research` and `third_party_display` for B1, B4, Y1 and Y2. The runtime gate
+honours the latest, non-revoked owner event only for these exact provider/product/dataset/channel/purpose/NG scopes. It does
+**not** set `rights_status='approved'`, add a terms document/hash/reviewer, or set a provider permission to `permitted`.
+The rights register remains truthful and the distinct operational decision is separately auditable and revocable.
 
 1. **Deploy** (engineering): merge the migration 017 branch after CI passes, then run GitHub Actions → **SPATIUM database
    (Supabase production)** → `migrate`. Migration 017 records the NG operating profile and risk decisions. The existing
    `spatium-market-scan` cron runs every 30 seconds; no paid service or uptime ping is used.
 2. **Verify ingestion** on the admin website → Market scanner: Binance/Bybit spot and linear-perpetual venues should show
-   collection rights active under the owner-risk decision, market counts increasing, recent closed candles, and no persistent
+   collection active under the owner-risk decision, market counts increasing, recent closed candles, and no persistent
    errors. Historical 5-minute bars must fill the 7-day baseline window before volume-surge decisions become eligible.
 3. **Verify public alert delivery**: a real `vie.volume_surge_events` row must have its matching `vie_app.market_alerts`
    row with audience `public`, fan-out recipients, outbox send and a corresponding message on the owner's normal Telegram
