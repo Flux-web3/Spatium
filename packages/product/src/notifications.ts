@@ -195,7 +195,10 @@ const signed = (v: unknown): string => {
 };
 const multiple = (v: unknown): string => {
   const n = Number(v);
-  return Number.isFinite(n) ? n.toFixed(1) + "×" : "n/a";
+  if (!Number.isFinite(n)) return "n/a";
+  const oneDecimal = Math.round(n * 10) / 10;
+  // Do not round a just-over-15x critical multiple down to a displayed 15.0x high boundary.
+  return (n > 15 && oneDecimal <= 15 ? n.toFixed(2) : n.toFixed(1)) + "×";
 };
 
 /** Every surge notification names its own window and the exact historical comparison used. */
