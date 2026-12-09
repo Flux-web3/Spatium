@@ -1435,6 +1435,11 @@
       "feature": "preferences.manage"
     },
     {
+      "command": "volume",
+      "description": "Show and configure your personal volume-alert windows, thresholds, turnover floors and cooldowns",
+      "feature": "preferences.manage"
+    },
+    {
       "command": "plan",
       "description": "Current tier and access dates; plans, prices and the purchase link only once payments are authorized and enabled",
       "feature": "access.view"
