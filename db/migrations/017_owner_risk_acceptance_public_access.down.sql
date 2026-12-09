@@ -12,7 +12,7 @@ SELECT e.*,
 
 CREATE OR REPLACE FUNCTION vie.series_publication_refusal(p_series_id UUID) RETURNS TEXT
 LANGUAGE plpgsql STABLE
-AS $$
+AS $
 DECLARE
   s RECORD;
   ent RECORD;
@@ -39,7 +39,7 @@ BEGIN
   ) THEN RETURN NULL; END IF;
   RETURN v_reason;
 END;
-$$;
+$;
 
 CREATE OR REPLACE FUNCTION vie.scan_entitlement(
   p_venue TEXT, p_product TEXT, p_purpose TEXT, p_at TIMESTAMPTZ DEFAULT now()
