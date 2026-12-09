@@ -622,7 +622,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       </section>
       <section class="card"><h2>Latest surges</h2>${st.surges.length === 0 ? html`<p class="muted">None yet.</p>` : html`<table><thead><tr><th>Detected</th><th>Market</th><th>Rule / interval</th><th>Turnover</th><th>Baseline</th><th>Multiple</th><th>Price</th></tr></thead><tbody>
         ${st.surges.map(x => html`<tr><td>${str(x["detected_at"])}</td><td>${str(x["symbol"])} <span class="fine">${str(x["venue"])} ${str(x["product_type"])}</span></td>
-          <td>${str(x["rule_id"])} · ${Number(x["window_minutes"]) === 1440 ? "1d" : Number(x["window_minutes"]) + "m"}</td>
+          <td>${str(x["rule_id"])} · ${Number(x["window_minutes"]) === 1440 ? "1d" : Number(x["window_minutes"]) === 240 ? "4h" : Number(x["window_minutes"]) === 60 ? "1h" : Number(x["window_minutes"]) + "m"}</td>
           <td>${usdt(x["window_turnover"])}</td><td>${usdt(x["baseline_turnover"])}</td>
           <td><span class="chip ${x["severity"] === "high" ? "bad" : "warn"}">${Number(x["multiple"]).toFixed(1)}×</span></td><td>${Number(x["price_change_pct"]).toFixed(2)}%</td></tr>`)}</tbody></table>`}</section>
       <section class="card"><h2>Problems and changes</h2>${st.log.length === 0 ? html`<p class="muted">Nothing recorded.</p>` : html`<table><thead><tr><th>When</th><th>Where</th><th>Event</th></tr></thead><tbody>
