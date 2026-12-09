@@ -76,7 +76,7 @@ export const settings: ScreenDef<R> = {
     const a = obj(p["alerts"]), d = obj(p["display"]);
     const quiet = a["quietHoursUtc"] === null ? null : obj(a["quietHoursUtc"]);
     const hours = Array.from({ length: 24 }, (_, i) => i);
-    const availableWindows = arr(p["availableVolumeProfiles"]).map(v => num(obj(v)["windowMinutes"])).filter((v): v is number => v !== null);
+    const availableWindows = arr(p["availableVolumeProfiles"]).map(v => num(obj(v)["windowMinutes"])).filter((v): v is number => v !== null && v >= 30);
     const targetWindows = [...new Set([30, 60, 240, 1440, ...availableWindows])].sort((a,b) => a-b);
     const target = (windowMinutes: number): R => {
       const saved = arr(a["volumeTargets"]).map(obj).find(t => num(t["windowMinutes"]) === windowMinutes);
