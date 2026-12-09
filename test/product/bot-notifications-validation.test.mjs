@@ -8,7 +8,7 @@ import {
   CONSENT_VERSION, DEFAULT_PREFERENCES, FixedWindowLimiter, GLOBAL_MAX_PER_SECOND, MAX_DELIVERY_ATTEMPTS, NOT_ADVICE, QUERY_ALLOWLISTS, RequestValidationError,
   SHADOW_DISCLOSURE, SendPacer, decodeCursor, dedupeKey, eligible, encodeCursor, lifecycleTimeline, loadProductContract, matchEndpoint, notBefore,
   parseCallbackData, parseInvoiceRequest, parsePreferences, parseStrictJson, parseUpdate, parseWatchlistUpsert, renderMyId, renderNotification, renderPlan,
-  renderSignals, renderVolumeSettings, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
+  renderSignals, renderVolumeSettings, renderVolumeSurgeGroup, volumeSurgeGroupKey, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
 } from "../../packages/product/dist/index.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -216,6 +216,25 @@ test("[P-NOT-02d] personal volume targets independently filter windows, surge mu
   assert.deepEqual(eligible(surge, recipient({ preferences: scoped, watchlistKeys: new Set(["binance:spot:BTCUSDT"]) })), { ok: true });
   const otherWindow = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload, windowMinutes: 240, baselineSamples: 14 } } };
   assert.deepEqual(eligible(otherWindow, recipient({ preferences: highThreshold })), { ok: true }, "a 1h rule must not affect a 4h alert");
+});
+
+test("[P-NOT-02e] one grouped volume alert preserves each exchange's independent measurements", () => {
+  const bybit = { ...SURGE, venue: "bybit", payload: { ...SURGE.payload, multiple: 4.8, turnover: 31_200_000, baseline: 6_500_000 } };
+  const okx = { ...SURGE, venue: "okx", payload: { ...SURGE.payload, multiple: 6.1, turnover: 18_400_000, baseline: 3_000_000 } };
+  assert.equal(volumeSurgeGroupKey(SURGE), volumeSurgeGroupKey(bybit), "venue is not part of logical grouping identity");
+  const rendered = renderVolumeSurgeGroup([
+    { alertId: "101", alert: SURGE },
+    { alertId: "102", alert: bybit },
+    { alertId: "103", alert: okx }
+  ], null);
+  assert.match(rendered.text, /Detected on 3 exchanges/u);
+  assert.match(rendered.text, /Binance/u);
+  assert.match(rendered.text, /Bybit/u);
+  assert.match(rendered.text, /okx/u);
+  assert.match(rendered.text, /48.31M USDT/u);
+  assert.match(rendered.text, /31.2M USDT/u);
+  assert.match(rendered.text, /18.4M USDT/u);
+  assert.match(rendered.text, /not pooled/u);
 });
 
 test("[P-NOT-02c] volume-surge and shadow-signal messages show the facts and their labels", () => {
