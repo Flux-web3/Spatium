@@ -199,6 +199,10 @@ const multiple = (v: unknown): string => {
 };
 
 /** Every surge notification names its own window and the exact historical comparison used. */
+const surgeSeverityRank = (severity: string): number => severity === "critical" ? 3 : severity === "high" ? 2 : 1;
+const surgeSeverityLabel = (severity: string): string =>
+  severity === "critical" ? "CRITICAL" : severity === "high" ? "HIGH" : "SURGE";
+
 /** Render one alert containing all eligible venue observations for the same closed market window. */
 export function renderVolumeSurgeGroup(entries: readonly GroupedVolumeAlert[], miniAppUrl: string | null): BotReply {
   if (entries.length === 0) return { text: "No eligible venue observations.", buttons: [] };
@@ -209,7 +213,10 @@ export function renderVolumeSurgeGroup(entries: readonly GroupedVolumeAlert[], m
   const minutes = Number(p["windowMinutes"] ?? 30);
   const window = minutes === 1440 ? "1 day" : minutes === 60 ? "1 hour" : minutes % 60 === 0 ? minutes / 60 + " hours" : minutes + " minutes";
   const venues = [...new Set(entries.map(entry => entry.alert.venue))];
-  const title = entries.some(entry => entry.alert.severity === "high") ? "🔴 Synchronized high volume surge" : "🟠 Synchronized volume surge";
+  const groupSeverity = entries.reduce((highest, entry) =>
+    surgeSeverityRank(entry.alert.severity) > surgeSeverityRank(highest) ? entry.alert.severity : highest, "alert");
+  const title = groupSeverity === "critical" ? "🚨 Synchronized CRITICAL volume alert"
+    : groupSeverity === "high" ? "🔴 Synchronized HIGH volume alert" : "🟠 Synchronized volume surge";
   const lines = [
     title + ": " + first.symbol,
     "Detected on " + venues.length + " exchanges · " + (first.productType === "linear_perpetual" ? "linear perpetual" : first.productType)
@@ -221,7 +228,7 @@ export function renderVolumeSurgeGroup(entries: readonly GroupedVolumeAlert[], m
     const a = entry.alert, data = a.payload;
     const venue = VENUE_NAMES[a.venue] ?? a.venue;
     lines.push(
-      venue + " · " + multiple(data["multiple"]) + " of its own baseline",
+      venue + " · " + surgeSeverityLabel(a.severity) + " · " + multiple(data["multiple"]) + " of its own baseline",
       "Turnover: " + compactAmount(data["turnover"]) + " USDT · baseline: " + compactAmount(data["baseline"]) + " USDT"
         + " · samples: " + String(data["baselineSamples"] ?? "n/a")
         + (data["priceChangePct"] === undefined ? "" : " · price move: " + signed(data["priceChangePct"])),
@@ -253,7 +260,7 @@ export function renderVolumeSurge(a: MarketAlert, miniAppUrl: string | null): Bo
       : "average of the previous " + lookbackDays + " completed daily candles (" + samples + " samples)";
   const source = String(p["sourceTimeframe"] ?? "5m") === "1d" ? "closed daily candles" : "closed 5-minute candles";
   const lines = [
-    (a.severity === "high" ? "🔴 High volume surge" : "🟠 Volume surge") + ": " + marketName(a),
+    (a.severity === "critical" ? "🚨 CRITICAL volume alert" : a.severity === "high" ? "🔴 HIGH volume alert" : "🟠 Volume surge") + ": " + marketName(a),
     a.symbol + " volume " + multiple(p["multiple"]) + " normal in " + (minutes === 60 ? "the last hour" : "the last " + window),
     "",
     "Turnover: " + compactAmount(p["turnover"]) + " USDT (" + utc(p["windowStart"]) + "–" + utc(p["windowEnd"]) + " UTC, " + utcDate(p["windowEnd"]) + ")",
