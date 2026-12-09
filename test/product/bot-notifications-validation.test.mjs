@@ -62,7 +62,7 @@ test("[P-BOT-02] payment, chat-member and callback updates parse strictly", () =
   assert.deepEqual(parseCallbackData("stop"), { action: "stop" });
   assert.deepEqual(parseCallbackData("volume:open"), { action: "volume_open" });
   assert.deepEqual(parseCallbackData("vwin:240:off"), { action: "volume_window", windowMinutes: 240, on: false });
-  for (const bad of ["consent:", "pref:x:on", "pref:reports:maybe", "STOP", "x".repeat(65), "consent:2026-12-07.1;drop"]) assert.equal(parseCallbackData(bad).action, "invalid", bad);
+  for (const bad of ["consent:", "pref:x:on", "pref:reports:maybe", "vwin:5:on", "STOP", "x".repeat(65), "consent:2026-12-07.1;drop"]) assert.equal(parseCallbackData(bad).action, "invalid", bad);
 });
 
 test("[P-BOT-03] AC-BOT-02: 5,000 malformed or random updates never throw and are ignored or parsed safely", () => {
