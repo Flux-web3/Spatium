@@ -1150,22 +1150,30 @@ export class ProductService {
             await send(renderVolumeSettings(updated.alerts.volumeTargets, app, maxVolumeAlertsPerHour), userId);
             return { outcome: "volume_limit_saved" };
           }
-          const scopeMatch = /^scope\s+(5|30|60|240|1440)\s+(all|watchlists)$/u.exec(u.args);
+          const scopeMatch = /^scope\s+(\d{1,4})\s+(all|watchlists)$/u.exec(u.args);
           if (scopeMatch !== null) {
             const windowMinutes = Number(scopeMatch[1]);
             const scope = scopeMatch[2] as "all" | "watchlists";
+            if (windowMinutes < 5 || windowMinutes > 1440 || windowMinutes % 5 !== 0 || !prefs.alerts.volumeTargets.some(t => t.windowMinutes === windowMinutes)) {
+              await send({ text: "That interval is not currently enabled by the scanner. Use /volume to see available intervals.", buttons: [] }, userId);
+              return { outcome: "volume_scope_unsupported" };
+            }
             const targets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === windowMinutes ? { ...t, scope } : t);
             await this.store.savePreferences(user.userId, { ...prefs, alerts: { ...prefs.alerts, volumeTargets: targets } }, nowMs);
             await send(renderVolumeSettings(targets, app, prefs.alerts.maxVolumeAlertsPerHour), userId);
             return { outcome: "volume_scope_saved" };
           }
-          const m = /^(5|30|60|240|1440)\s+(1(?:\.\d+)?|[2-9](?:\.\d+)?|1[0-9](?:\.\d+)?|20(?:\.0+)?)\s+(0|[1-9]\d{0,3})\s+(0|[1-9]\d{0,11}(?:\.\d+)?)(?:\s+(\d{1,3}))?$/u.exec(u.args);
+          const m = /^(\d{1,4})\s+(1(?:\.\d+)?|[2-9](?:\.\d+)?|1[0-9](?:\.\d+)?|20(?:\.0+)?)\s+(0|[1-9]\d{0,3})\s+(0|[1-9]\d{0,11}(?:\.\d+)?)(?:\s+(\d{1,3}))?$/u.exec(u.args);
           if (m === null) {
             await send({ text: "Usage: /volume <window> <minimum-multiple> <cooldown-minutes> <minimum-turnover-USDT>\\nExample: /volume 60 3 60 25000\\nWindows: 5, 30, 60, 240 or 1440 minutes. Minimum multiple: 1.5–20; cooldown: 0–1440 minutes.", buttons: [] }, userId);
             return { outcome: "volume_usage" };
           }
           const windowMinutes = Number(m[1]), minMultiple = Number(m[2]), cooldownMinutes = Number(m[3]), minTurnoverUsdt = Number(m[4]);
-          const currentTarget = prefs.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes)!;
+          const currentTarget = prefs.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
+          if (windowMinutes < 5 || windowMinutes > 1440 || windowMinutes % 5 !== 0 || currentTarget === undefined) {
+            await send({ text: "That interval is not currently enabled by the scanner. Use /volume to see available intervals.", buttons: [] }, userId);
+            return { outcome: "volume_window_unsupported" };
+          }
           const minBaselineSamples = m[5] === undefined ? currentTarget.minBaselineSamples : Number(m[5]);
           if (minMultiple < 1.5 || minMultiple > 20 || cooldownMinutes > 1440 || minTurnoverUsdt > 1_000_000_000_000 || minBaselineSamples < 1 || minBaselineSamples > 1000) {
             await send({ text: "One or more values are outside the allowed range. Use /volume for current settings and valid ranges.", buttons: [] }, userId);
