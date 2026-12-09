@@ -8,7 +8,7 @@ import {
   CONSENT_VERSION, DEFAULT_PREFERENCES, FixedWindowLimiter, GLOBAL_MAX_PER_SECOND, MAX_DELIVERY_ATTEMPTS, NOT_ADVICE, QUERY_ALLOWLISTS, RequestValidationError,
   SHADOW_DISCLOSURE, SendPacer, decodeCursor, dedupeKey, eligible, encodeCursor, lifecycleTimeline, loadProductContract, matchEndpoint, notBefore,
   parseCallbackData, parseInvoiceRequest, parsePreferences, parseStrictJson, parseUpdate, parseWatchlistUpsert, renderMyId, renderNotification, renderPlan,
-  renderSignals, renderVolumeSettings, renderVolumeSurgeGroup, volumeSurgeGroupKey, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
+  renderSignals, renderVolumeSettings, renderVolumeSurge, renderVolumeSurgeGroup, volumeSurgeGroupKey, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
 } from "../../packages/product/dist/index.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -269,7 +269,7 @@ test("[P-NOT-02e] one grouped volume alert preserves each exchange's independent
 test("[P-NOT-02c] volume-surge and shadow-signal messages show the facts and their labels", () => {
   const def = contract.notifications.find(n => n.event === "market.volume_surge");
   const t = renderNotification(def, { event: "market.volume_surge", alertId: "17", alert: SURGE }, null).text;
-  for (const part of ["High volume surge: BTCUSDT · Binance spot", "BTCUSDT volume 5.2× normal in the last hour", "Turnover: 48.31M USDT (11:00–12:00 UTC, 2027-01-31)",
+  for (const part of ["🔴 HIGH volume alert: BTCUSDT · Binance spot", "BTCUSDT volume 5.2× normal in the last hour", "Turnover: 48.31M USDT (11:00–12:00 UTC, 2027-01-31)",
     "Baseline: 9.29M USDT", "same UTC window over the previous 7 days (7 complete samples)", "Price move: +3.40% (100 → 103.4)", "Detected: 12:00 UTC", "not a trading signal and not financial advice"]) assert.ok(t.includes(part), part + "\n" + t);
   const perp = renderNotification(def, { event: "market.volume_surge", alertId: "19", alert: { ...SURGE, venue: "bybit", productType: "linear_perpetual", severity: "alert" } }, null).text;
   assert.ok(perp.startsWith("🟠 Volume surge: BTCUSDT · Bybit perpetual"), perp);
