@@ -110,16 +110,11 @@ SELECT e.entitlement_id, 'NG', 'accepted', 'product_owner',
      OR (e.dataset='ticker_24h' AND e.purpose='internal_derivation')
    )
    AND e.rights_status IN ('pending_terms_review', 'pending_written_clarification')
+   -- Any prior decision, including a revocation, prevents automatic reseeding on migration replay.
    AND NOT EXISTS (
      SELECT 1 FROM vie.owner_risk_acceptance_events a
       WHERE a.entitlement_id = e.entitlement_id
         AND a.territory_code = 'NG'
-        AND a.action = 'accepted'
-        AND NOT EXISTS (
-          SELECT 1 FROM vie.owner_risk_acceptance_events r
-           WHERE r.entitlement_id = a.entitlement_id
-             AND r.risk_event_id > a.risk_event_id
-        )
    );
 
 -- Explicit owner-risk acceptance activates the requested Binance/Bybit public-kline testing scope.
