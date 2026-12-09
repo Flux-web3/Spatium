@@ -5,7 +5,7 @@ import type { CommercialHistory, Entitlement, OfferRouteId, TrialState } from ".
 import type { OrderState, PaymentOrder } from "./payments.js";
 import { DEFAULT_PREFERENCES, withPreferenceDefaults, type Preferences, type WatchlistUpsert } from "./validation.js";
 import type { TelegramUser } from "./init-data.js";
-import type { MarketAlert } from "./notifications.js";
+import { volumeSurgeGroupKey, type MarketAlert } from "./notifications.js";
 
 /**
  * PostgreSQL persistence for schema vie_app (migration 013). Every query is
@@ -642,45 +642,53 @@ export class PostgresProductStore {
   // Market alerts queued by the database scanner (migration 016)
   // -------------------------------------------------------------------------
   /**
-   * Claim due scanner alerts, expanding the seed batch to include every not-yet-fanned-out venue row
-   * belonging to the same completed surge window. The grace cutoff lets slower exchanges publish their
-   * row before fan-out; one locked transaction therefore sees and marks the complete group together.
+   * Claim a seed batch, acquire transaction-level locks for its logical surge groups, then read all
+   * un-fanned venue rows for those groups in a fresh statement snapshot. This prevents concurrent
+   * workers from splitting one cross-exchange alert into multiple partial notifications.
    */
   public async claimMarketAlerts(limit: number, q: Queryable, readyBeforeMs: number): Promise<readonly { readonly alertId: string; readonly kind: string; readonly createdAtMs: number; readonly alert: MarketAlert }[]> {
-    return (await q.query<{ alert_id: string; kind: string; venue: string; product_type: string; symbol: string; audience: "owner" | "public"; severity: string; payload: Record<string, unknown>; created_at: Date }>(
-      `WITH seed AS MATERIALIZED (
-         SELECT alert_id,kind,venue,product_type,symbol,payload
-           FROM vie_app.market_alerts
-          WHERE fanned_out_at IS NULL
-            AND (kind <> 'volume_surge' OR created_at <= $2)
-          ORDER BY alert_id
-          LIMIT $1
-       ),
-       seed_groups AS (
-         SELECT DISTINCT regexp_replace(upper(symbol),'[-_/:.]','','g') AS normalized_symbol,
-                product_type,payload->>'windowMinutes' AS window_minutes,
-                payload->>'windowStart' AS window_start,payload->>'windowEnd' AS window_end
-           FROM seed WHERE kind='volume_surge'
-       )
-       SELECT a.alert_id::text, a.kind, a.venue, a.product_type, a.symbol, a.audience, a.severity, a.payload, a.created_at
+    const seeds = (await q.query<{ alert_id: string; kind: string; venue: string; product_type: string; symbol: string;
+      audience: "owner" | "public"; severity: string; payload: Record<string, unknown>; created_at: Date }>(
+      `SELECT alert_id::text,kind,venue,product_type,symbol,audience,severity,payload,created_at
+         FROM vie_app.market_alerts
+        WHERE fanned_out_at IS NULL
+          AND (kind <> 'volume_surge' OR created_at <= $2)
+        ORDER BY alert_id
+        LIMIT $1`, [limit, d(readyBeforeMs)])).rows;
+    if (seeds.length === 0) return [];
+
+    const seedIds = seeds.map(row => row.alert_id);
+    const groupKeys = [...new Set(seeds.filter(row => row.kind === "volume_surge")
+      .map(row => volumeSurgeGroupKey({ venue: row.venue, productType: row.product_type, symbol: row.symbol,
+        audience: row.audience, severity: row.severity, payload: row.payload })))].sort();
+
+    // Lock group identities before locking source rows. A second worker waits, then sees the first worker's
+    // fanned_out_at updates and cannot claim a partial copy of the same group.
+    if (groupKeys.length > 0) {
+      await q.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended(k,0))
+           FROM unnest($1::text[]) AS keys(k)
+          ORDER BY k`, [groupKeys]);
+    }
+
+    return (await q.query<{ alert_id: string; kind: string; venue: string; product_type: string; symbol: string;
+      audience: "owner" | "public"; severity: string; payload: Record<string, unknown>; created_at: Date }>(
+      `SELECT a.alert_id::text,a.kind,a.venue,a.product_type,a.symbol,a.audience,a.severity,a.payload,a.created_at
          FROM vie_app.market_alerts a
         WHERE a.fanned_out_at IS NULL
           AND (a.kind <> 'volume_surge' OR a.created_at <= $2)
           AND (
-            a.alert_id IN (SELECT alert_id FROM seed)
-            OR (a.kind='volume_surge' AND EXISTS (
-              SELECT 1 FROM seed_groups g
-               WHERE g.normalized_symbol=regexp_replace(upper(a.symbol),'[-_/:.]','','g')
-                 AND g.product_type=a.product_type
-                 AND g.window_minutes=a.payload->>'windowMinutes'
-                 AND g.window_start=a.payload->>'windowStart'
-                 AND g.window_end=a.payload->>'windowEnd'
-            ))
+            a.alert_id = ANY($1::bigint[])
+            OR (a.kind='volume_surge' AND concat_ws('|',
+                 regexp_replace(upper(a.symbol),'[-_/:.]','','g'),a.product_type,
+                 a.payload->>'windowMinutes',a.payload->>'windowStart',a.payload->>'windowEnd'
+               ) = ANY($3::text[]))
           )
         ORDER BY a.alert_id
-        FOR UPDATE OF a SKIP LOCKED`, [limit, new Date(readyBeforeMs)])).rows
-      .map(r => ({ alertId: r.alert_id, kind: r.kind, createdAtMs: new Date(r.created_at).getTime(),
-        alert: { venue: r.venue, productType: r.product_type, symbol: r.symbol, audience: r.audience, severity: r.severity, payload: r.payload } }));
+        FOR UPDATE OF a SKIP LOCKED`, [seedIds,d(readyBeforeMs),groupKeys])).rows
+      .map(row => ({ alertId: row.alert_id, kind: row.kind, createdAtMs: new Date(row.created_at).getTime(),
+        alert: { venue: row.venue, productType: row.product_type, symbol: row.symbol, audience: row.audience,
+          severity: row.severity, payload: row.payload } }));
   }
 
   public async markMarketAlertFannedOut(alertId: string, recipients: number, nowMs: number, q: Queryable): Promise<void> {
