@@ -56,11 +56,14 @@ BEGIN
   IF p_actor IS NULL OR char_length(p_actor) NOT BETWEEN 1 AND 128 THEN
     RAISE EXCEPTION 'actor required' USING ERRCODE='22023';
   END IF;
-  IF p_rule_id IS NULL OR char_length(p_rule_id) NOT BETWEEN 3 AND 40 OR p_rule_id ~ '[^a-z0-9_]' OR p_label IS NULL OR char_length(btrim(p_label)) NOT BETWEEN 3 AND 80
+  IF p_rule_id IS NULL OR char_length(p_rule_id) NOT BETWEEN 3 AND 40 OR p_rule_id ~ '[^a-z0-9_]'
+     OR p_label IS NULL OR char_length(btrim(p_label)) NOT BETWEEN 3 AND 80
      OR p_window_minutes IS NULL OR p_window_minutes NOT BETWEEN 30 AND 1435 OR p_window_minutes % 5 <> 0
      OR p_baseline_days IS NULL OR p_baseline_days NOT BETWEEN 1 AND 14
-     OR p_alert_multiple NOT BETWEEN 1.5 AND 100 OR p_high_multiple NOT BETWEEN p_alert_multiple AND 100
-     OR p_cooldown_minutes NOT BETWEEN 5 AND 10080 OR p_min_baseline_turnover <= 0 THEN
+     OR p_alert_multiple IS NULL OR p_alert_multiple NOT BETWEEN 1.5 AND 100
+     OR p_high_multiple IS NULL OR p_high_multiple NOT BETWEEN p_alert_multiple AND 100
+     OR p_cooldown_minutes IS NULL OR p_cooldown_minutes NOT BETWEEN 5 AND 10080
+     OR p_min_baseline_turnover IS NULL OR p_min_baseline_turnover <= 0 THEN
     RAISE EXCEPTION 'invalid custom surge profile: interval must be at least 30 minutes' USING ERRCODE='23514';
   END IF;
   INSERT INTO vie.scan_surge_rules
@@ -95,26 +98,13 @@ RETURNS BOOLEAN
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 SET search_path=pg_catalog,pg_temp AS $volume_targets$
   SELECT CASE
-    WHEN jsonb_typeof(p_alerts->'volumeTargets') <> 'array' THEN TRUE
+    WHEN jsonb_typeof(p_alerts->'volumeTargets') IS DISTINCT FROM 'array' THEN TRUE
     ELSE NOT EXISTS (
       SELECT 1
         FROM jsonb_array_elements(p_alerts->'volumeTargets') AS t(target)
        WHERE CASE
                WHEN jsonb_typeof(t.target)='object'
-                AND COALESCE(t.target->>'windowMinutes','') ~ '^[0-9]{1,4}-- Use a generic venue-key format rather than a hard-coded exchange allow-list.
-ALTER TABLE vie_app.user_volume_alert_cooldowns
-  DROP CONSTRAINT IF EXISTS user_volume_alert_cooldowns_venue_check;
-ALTER TABLE vie_app.user_volume_alert_cooldowns
-  ADD CONSTRAINT user_volume_alert_cooldowns_venue_format_ck
-  CHECK (venue ~ '^[a-z][a-z0-9_-]{1,31}$');
-
-COMMENT ON CONSTRAINT scan_surge_rules_min_alert_window_ck ON vie.scan_surge_rules IS
-  'User-facing surge alerts start at 30 minutes; shorter scanner intervals may remain only as disabled historical rows.';
-COMMENT ON CONSTRAINT user_volume_alert_cooldowns_venue_format_ck ON vie_app.user_volume_alert_cooldowns IS
-  'Accepts exchange venue identifiers and the reserved all_exchanges key for cross-venue notification cooldowns.';
-
-INSERT INTO vie.schema_migrations(version) VALUES ('023_cross_exchange_alert_grouping');
-
+                AND COALESCE(t.target->>'windowMinutes','') ~ '^[0-9]{1,4}$'
                THEN (t.target->>'windowMinutes')::integer
                ELSE 0
              END < 30
@@ -140,6 +130,10 @@ ALTER TABLE vie_app.user_volume_alert_cooldowns
 
 COMMENT ON CONSTRAINT scan_surge_rules_min_alert_window_ck ON vie.scan_surge_rules IS
   'User-facing surge alerts start at 30 minutes; shorter scanner intervals may remain only as disabled historical rows.';
+COMMENT ON CONSTRAINT user_volume_alert_cooldowns_window_min_ck ON vie_app.user_volume_alert_cooldowns IS
+  'User volume cooldowns are permitted only for user-facing alert intervals of at least 30 minutes.';
+COMMENT ON CONSTRAINT notification_preferences_volume_targets_min_30_ck ON vie_app.notification_preferences IS
+  'Persisted user volume alert targets must use intervals of at least 30 minutes.';
 COMMENT ON CONSTRAINT user_volume_alert_cooldowns_venue_format_ck ON vie_app.user_volume_alert_cooldowns IS
   'Accepts exchange venue identifiers and the reserved all_exchanges key for cross-venue notification cooldowns.';
 
