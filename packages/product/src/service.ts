@@ -380,7 +380,7 @@ export class ProductService {
   public async savePreferences(u: UserRecord, p: Preferences): Promise<Preferences> {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
     const profiles = this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles();
-    const allowed = new Set(profiles.length > 0 ? profiles.map(x => x.windowMinutes) : [5,30,60,240,1440]);
+    const allowed = new Set([5,30,60,240,1440, ...profiles.map(x => x.windowMinutes)]);
     if (p.alerts.volumeTargets.some(t => !allowed.has(t.windowMinutes))) throw new ServiceError("invalid_request", 400, "volume_window_not_scanned");
     await this.store.savePreferences(u.userId, p, this.now());
     return p;
