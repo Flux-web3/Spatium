@@ -1,9 +1,12 @@
 # VIE-009 — SPATIUM product: Telegram bot, Mini App and shared backend (Stage 10)
 
-**Snapshot:** 8 December 2026 · **Branch:** `feat/vie-009-spatium-product` · **Contract:** `config/spatium-product-contract.v1.json` version `2026-12-07.4`, status `proposed`
+**Snapshot:** 9 December 2026 · **Production repository:** `Flux-web3/VIE-MAVI` · **Contract:** `config/spatium-product-contract.v1.json`, status `proposed`
 
-> **Status: implemented and tested locally/in CI. Not deployed, not production-ready, not released.**
-> No bot token or webhook is configured, nothing has been sent to Telegram, no Telegram Stars payment has been taken, and every publication flag is off. Release needs separate owner authorization ([release steps](#release-steps-owner-authorized-not-performed)).
+> **Status: product runtime deployed on Render Free; Supabase production database and Telegram webhook are active.** The production
+> health endpoint returns `ok`; real Telegram updates and ordinary bot replies have been observed. Stage 13 migration 016 is applied,
+> but the production audit found no collected market candles, surges, signals or market-alert messages because the rights gate is
+> still closed. Migration 017 on the current branch adds the separate owner-risk operational decision; it is not yet deployed.
+> No Telegram Stars payment, invoice, trial or subscription is enabled.
 
 SPATIUM stays crypto-only: Spot and linear perpetuals. The product has no MAVI, FX or prediction-market content, no private exchange access, no user trading accounts, no order execution and no withdrawals. Signals and performance shown by the product are **SHADOW-SIMULATED**: they come from the fixture-backed research engine and are not validated performance ([VIE-008](VIE-008-HISTORICAL-QUALIFICATION.md): NOT qualified).
 
@@ -41,7 +44,7 @@ One process serves the bot and the Mini App from one `ProductService`, so both s
 
 ## 3. Authorization, tiers and entitlements
 
-Default-deny. Each endpoint in the contract names its required role and feature; a path not in the contract is 404 and an unlisted method is 405. Roles: `user`, `support`, `admin`, `owner` (plus `anonymous` before a session). Tiers: `free`, `pro`. Pro comes only from an active entitlement grant (trial, purchase, admin or promotional), never from client input. Free users see signals after `SPATIUM_FREE_ACTIVE_DELAY_SECONDS` (default 1 h). Signal content requires accepted disclaimer consent. Suspended users are refused everywhere.
+Default-deny. Each endpoint in the contract names its required role and feature; a path not in the contract is 404 and an unlisted method is 405. Roles: `user`, `support`, `admin`, `owner` (plus `anonymous` before a session). Tiers: `free`, `pro`. All market, signal, lifecycle, performance, breakdown, report, methodology, watchlist and alert features are available to Free and Pro registrants; production sets `SPATIUM_FREE_ACTIVE_DELAY_SECONDS=0` so active signals are not delayed. Pro grants may still exist for account history/promotions, but they do not unlock an exclusive product feature. Signal content still requires accepted disclaimer consent. Suspended users are refused everywhere.
 
 ## 4. Telegram bot
 
@@ -53,25 +56,14 @@ Commands: `/start` (deep-link payload, disclaimer, consent, account creation whe
 
 ## 5. Commercial terms and Telegram Stars
 
-Owner instruction (2026-12-07): *"Don't disable commercial. only disable subscription for now."*
-
-| Offer | Price | Delivery | State |
-|---|---|---|---|
-| Monthly | 3,000 XTR / 30 days | Native recurring subscription | **Not sold**: refused in code and `subscriptions.recurring.enabled=false`; shown as "not offered at this time" |
-| Quarterly | 7,500 XTR (2,500/month) | One-time invoice, 3 calendar months, manual renewal | Enabled |
-| Annual | 24,000 XTR (2,000/month) | One-time invoice, 12 calendar months | **Withheld**: not verified in Telegram's test environment |
-| Trial route | 14 days, then first month at 2,250 XTR (25% off) | Trial grant; discounted month is a separate one-time invoice | Enabled |
-| No-trial route | First month at 1,500 XTR (50% off) | Separate one-time invoice | Enabled |
-
-- The two introductory routes are mutually exclusive and once per Telegram user (enforced in the database by guard triggers on `commercial_state`).
-- The discounted first month is a one-time 30-day purchase. It never converts automatically. The disclosure, shown before the invoice, says that continuing requires a second purchase and that the monthly subscription is not currently offered; the alternatives offered are the sellable plans (quarterly).
-- Invoices use `currency: "XTR"`, one `LabeledPrice`, an empty provider token and a server-generated payload bound to a stored order (30-minute order lifetime). `pre_checkout_query` is checked against the order; goods are granted only on a `successful_payment` matching amount, currency, payload and user. `telegram_payment_charge_id` is stored for refunds. Mismatches grant nothing and are flagged.
-- Refunds: the operator CLI calls `refundStarPayment`, then records the refund, revokes the purchase grant and audits it. A `refunded_payment` update is recorded the same way. `payment_events` and `audit_log` are append-only.
-- No crypto checkout exists.
+Owner directive (8–9 December 2026): **keep payments and billing disabled** during the public testing release. Telegram Stars invoices,
+recurring subscriptions, trials, paid tiers and payment processing are not active. `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=false`
+and `payments.enabled=false` remain the production release controls. Coupon/grant infrastructure may remain in the codebase, but
+it does not collect money and does not create a separate feature set while every product feature is available on Free.
 
 ## 6. Mini App
 
-Screens: onboarding, home, market, signals, signal detail (price ladder, evidence, lifecycle timeline), performance, reports (daily, weekly, monthly, quarterly, yearly), watchlists, settings, profile and access, methodology, admin (staff). Every screen has loading, ready, empty, error and offline states; locked features show a Pro notice that links to Account.
+Screens: onboarding, home, market, signals, signal detail (price ladder, evidence, lifecycle timeline), performance, reports (daily, weekly, monthly, quarterly, yearly), watchlists, settings, profile and access, methodology, admin (staff). Every screen has loading, ready, empty, error and offline states. All product features are included on Free; payment/purchase controls remain unavailable while billing is disabled.
 
 **Design system** (`apps/miniapp/static/styles.css`, `src/icons.ts`):
 - Identity: the SPATIUM orbit mark (planet, tilted orbit, satellite), wordmark lock-up, indigo hero gradient.
@@ -98,13 +90,13 @@ Security: CSP `script-src 'self' https://telegram.org; style-src 'self'` (no inl
 | `SPATIUM_MINIAPP_DIR` | — | Built bundle (`apps/miniapp/dist`) |
 | `SPATIUM_PRODUCT_HOST` / `SPATIUM_PRODUCT_PORT` | `127.0.0.1` / `8090` | Bind behind a TLS proxy |
 | `SPATIUM_TRUST_PROXY` | `false` | Use `X-Forwarded-For` for the auth rate-limit key only when behind a trusted proxy |
-| `SPATIUM_FREE_ACTIVE_DELAY_SECONDS` | `3600` | Free-tier delay |
-| `SPATIUM_PUBLICATION_RIGHTS_APPROVED` | `false` | Market-data redistribution gate |
+| `SPATIUM_FREE_ACTIVE_DELAY_SECONDS` | code fallback `3600`; production Blueprint `0` | Active-signal delay (0 in production) |
+| `SPATIUM_PUBLICATION_RIGHTS_APPROVED` | `false` by default; `true` in production | Product publication switch; migration 017 owner-risk acceptance is separate from provider approval |
 | `SPATIUM_TERMS_URL`, `SPATIUM_SUPPORT_CONTACT`, `SPATIUM_PAYSUPPORT_CONTACT`, `SPATIUM_BOT_USERNAME` | — | Shown by `/terms`, `/support`, `/paysupport` |
 | `SPATIUM_LOOP_UPDATES`, `_DELIVERY`, `_FANOUT`, `_SWEEP` | `true` | Disable individual loops |
 | `SPATIUM_OPERATOR` | — | Operator identity for CLI writes (audited) |
 
-Flags (contract defaults; overrides are stored and audited): `product.enabled`, `registration.open`, `market.publication.enabled`, `signals.publication.enabled`, `performance.publication.enabled`, `telegram.delivery.enabled` and `subscriptions.recurring.enabled` are **false**; `payments.enabled` and `commercial.automation.enabled` are **true** (owner instruction), but nothing can be bought while `product.enabled` is false and no bot token is configured.
+Production flags: `product.enabled`, `registration.open`, `market.publication.enabled`, `signals.publication.enabled`, `performance.publication.enabled` and `telegram.delivery.enabled` are on. `payments.enabled`, `subscriptions.recurring.enabled` and `commercial.automation.enabled` remain off. Stored changes are audited. The product exposes all listed research/features to Free users; purchases remain unavailable.
 
 Operator CLI (`node apps/product/dist/admin.js`): `flags`, `flag <id> on|off --reason`, `role <userId> <role> on|off`, `refund <orderId> --reason`, `delivery`, `sweep`, `fanout`.
 
