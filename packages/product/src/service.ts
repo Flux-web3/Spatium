@@ -6,7 +6,7 @@ import {
 } from "./access.js";
 import {
   type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMyId, renderMarket, renderPaySupport, renderPlan, renderRefusal, renderReport,
-  renderCouponGift, renderNoPayments, renderRedeem, renderSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
+  renderCouponGift, renderNoPayments, renderRedeem, renderSettings, renderVolumeSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
 } from "./bot.js";
 import {
   effectiveTrialState, entitlementEndMs, firstMonthOffer, planInvoice, recurringEnabled, sellablePlanIds, startTrial, waiveTrial, type CommercialHistory, type CommercialTerms, type InvoiceQuote
@@ -941,6 +941,19 @@ export class ProductService {
         return { outcome: "consent_accepted" };
       }
       const prefs = await this.store.preferences(user.userId);
+      if (u.data.action === "volume_open") {
+        await this.answers?.answerCallbackQuery(u.callbackId, null);
+        if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderVolumeSettings(prefs.alerts.volumeTargets, this.config.miniAppUrl));
+        return { outcome: "volume_settings_opened" };
+      }
+      if (u.data.action === "volume_window") {
+        const nextTargets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === u.data.windowMinutes ? { ...t, enabled: u.data.on } : t);
+        const nextPrefs: Preferences = { ...prefs, alerts: { ...prefs.alerts, volumeTargets: nextTargets } };
+        await this.store.savePreferences(user.userId, nextPrefs, nowMs);
+        await this.answers?.answerCallbackQuery(u.callbackId, "Volume target saved.");
+        if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderVolumeSettings(nextTargets, this.config.miniAppUrl));
+        return { outcome: "volume_target_updated" };
+      }
       const next: Preferences = u.data.action === "stop"
         ? { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false, volumeSurges: false } }
         : { ...prefs, alerts: { ...prefs.alerts, [u.data.key]: u.data.on } };
@@ -1021,6 +1034,27 @@ export class ProductService {
         }
         case "watchlist": await send(renderWatchlists((await this.watchlists(user))["items"] as { name: string; instruments: unknown[] }[], app), userId); return { outcome: "watchlist" };
         case "settings": await send(renderSettings((await this.preferences(user)).alerts), userId); return { outcome: "settings" };
+        case "volume": {
+          const prefs = await this.preferences(user);
+          if (u.args === "") {
+            await send(renderVolumeSettings(prefs.alerts.volumeTargets, app), userId);
+            return { outcome: "volume_settings" };
+          }
+          const m = /^(5|30|60|240|1440)\\s+(1(?:\\.\\d+)?|[2-9](?:\\.\\d+)?|1[0-9](?:\\.\\d+)?|20(?:\\.0+)?)\\s+(0|[1-9]\\d{0,3})\\s+(0|[1-9]\\d{0,11}(?:\\.\\d+)?)$/u.exec(u.args);
+          if (m === null) {
+            await send({ text: "Usage: /volume <window> <minimum-multiple> <cooldown-minutes> <minimum-turnover-USDT>\\nExample: /volume 60 3 60 25000\\nWindows: 5, 30, 60, 240 or 1440 minutes. Minimum multiple: 1.5–20; cooldown: 0–1440 minutes.", buttons: [] }, userId);
+            return { outcome: "volume_usage" };
+          }
+          const windowMinutes = Number(m[1]), minMultiple = Number(m[2]), cooldownMinutes = Number(m[3]), minTurnoverUsdt = Number(m[4]);
+          if (minMultiple < 1.5 || minMultiple > 20 || cooldownMinutes > 1440 || minTurnoverUsdt > 1_000_000_000_000) {
+            await send({ text: "One or more values are outside the allowed range. Use /volume for current settings and valid ranges.", buttons: [] }, userId);
+            return { outcome: "volume_invalid_values" };
+          }
+          const targets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === windowMinutes ? { ...t, enabled: true, minMultiple, cooldownMinutes, minTurnoverUsdt } : t);
+          await this.store.savePreferences(user.userId, { ...prefs, alerts: { ...prefs.alerts, volumeTargets: targets } }, nowMs);
+          await send(renderVolumeSettings(targets, app), userId);
+          return { outcome: "volume_target_saved" };
+        }
         case "plan": {
           const acc = await this.access(user);
           const plans = (await this.plans(user))["plans"] as { label: string; priceStars: number; available: boolean }[];
