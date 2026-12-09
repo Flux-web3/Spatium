@@ -241,8 +241,8 @@ function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
     seen.add(windowMinutes);
     if (typeof o["minMultiple"] !== "number" || !Number.isFinite(o["minMultiple"]) || o["minMultiple"] < 1.5 || o["minMultiple"] > 20) bad("invalid_field:minMultiple");
     if (typeof o["minTurnoverUsdt"] !== "number" || !Number.isFinite(o["minTurnoverUsdt"]) || o["minTurnoverUsdt"] < 0 || o["minTurnoverUsdt"] > 1_000_000_000_000) bad("invalid_field:minTurnoverUsdt");
-    const minMultiple = o["minMultiple"];
-    const minTurnoverUsdt = o["minTurnoverUsdt"];
+    const minMultiple = o["minMultiple"] as number;
+    const minTurnoverUsdt = o["minTurnoverUsdt"] as number;
     return { windowMinutes, enabled: bool(o, "enabled"), minMultiple, minTurnoverUsdt, cooldownMinutes: int(o, "cooldownMinutes", 0, 1440) };
   });
   return VOLUME_WINDOWS.map(w => targets.find(t => t.windowMinutes === w)!);
