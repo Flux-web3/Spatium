@@ -197,7 +197,7 @@ BEGIN
          100,v_now
     FROM vie.scan_markets m
     CROSS JOIN generate_series(0,47) AS bars(i)
-   WHERE m.market_id IN (v_market,v_market_high,v_market_critical);
+   WHERE m.market_id IN (v_market,v_market_surge_5x,v_market_high,v_market_critical);
 
   IF v_latest_end>v_window_end THEN
     INSERT INTO vie.scan_bars
