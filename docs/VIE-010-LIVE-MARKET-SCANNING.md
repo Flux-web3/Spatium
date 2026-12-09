@@ -60,7 +60,7 @@ The 30m and 1h profiles use the same UTC-aligned slot from each of the prior 7�
 
 The 5m alert rule remains disabled. Five-minute candles are retained as source data for constructing 30m, 1h and 4h windows. The 5m working set retains 34 days: 30 baseline days plus the active 4h window and a backfill margin. The initial market-universe backfill uses 30 days plus one day of margin and the configured active window.
 
-- **3× = alert, 5× = high severity** by default; thresholds are rule-specific (`alert_multiple`, `high_multiple`).
+- Severity tiers are fixed: default trigger 3× to below 5× is SURGE; 5× through exactly 15× is HIGH; strictly above 15× is CRITICAL. The lower `alert_multiple` trigger is owner-configurable from 1.5× to 5×; the 5× and 15× severity boundaries are not configurable.
 - Cooldowns remain independent per profile: 120 minutes (30m), 180 minutes (1h), 480 minutes (4h), and 24 hours (1d) at launch.
 - A rule emits no alert when its current window is incomplete, its baseline has too few complete samples, its data is stale, or its baseline is below the configured liquidity floor.
 - Events remain append-only and venue-specific in `vie.volume_surge_events`. Each event retains its own rule/window, baseline mode/lookback, sample count, turnover, baseline and surge multiple.
@@ -70,7 +70,7 @@ The 5m alert rule remains disabled. Five-minute candles are retained as source d
 - The message states the exact interval, completed UTC window, baseline method/lookback/sample count, detection time and "Market-data alert only: not a trading signal and not financial advice."
 - Alerts older than 20 minutes when the web service wakes are not sent (they would no longer be current).
 
-The owner can edit each global scanner profile's thresholds and lookback from the admin website. Users can independently edit delivery thresholds, turnover floors, baseline sample floors, scopes, cooldowns and hourly caps in the Mini App or Telegram. Personal rules do not mutate the shared scanner profiles. Database constraints enforce both the 30-minute alert minimum and each built-in profile's lookback range.
+The owner can edit each global scanner profile's lookback and its lower surge trigger (1.5×–5×) from the admin website. High (5×–15×) and critical (>15×) severity boundaries are fixed. Users can independently edit delivery thresholds, turnover floors, baseline sample floors, scopes, cooldowns and hourly caps in the Mini App or Telegram. Personal rules do not mutate the shared scanner profiles. Database constraints enforce both the 30-minute alert minimum and each built-in profile's lookback range.
 
 ## 4. Who receives what
 
