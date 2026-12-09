@@ -12,14 +12,15 @@ SPATIUM is an independent crypto-only market-intelligence and informational-sign
 
 ## Current product and release audit — 9 December 2026
 
-- **Open implementation:** PR [#36](https://github.com/Flux-web3/VIE-MAVI/pull/36), branch `feat/spatium-user-experience-release-blockers`. It remains a draft pending CI verification.
-- **Market catalogue:** a read-only production query against the migration-020 eligibility conditions returned 111 scanner instruments. The catalogue view is metadata-only; it must not expose price, turnover or candle values.
-- **Volume alerts:** current production still has five scanner rules enabled, including the legacy 5m rule. No saved user preferences currently contain a sub-30m target. The intended product policy is four user-facing intervals (30m, 1h, 4h and 1d); closed 5m candles remain source data for larger windows.
+- **Open implementation:** PR [#36](https://github.com/Flux-web3/VIE-MAVI/pull/36), branch `feat/spatium-user-experience-release-blockers`. The implementation includes migrations 019–024 and remains pending final CI/release verification.
+- **Market catalogue:** the read-only production eligibility query returned 111 scanner instruments. The product catalogue is metadata-only and must not expose prices, turnover or candle values.
+- **Volume alerts:** production currently has four enabled alert profiles (30m, 1h, 4h, 1d); the legacy 5m rule is already disabled. Current production lookbacks remain 3, 3, 14 and 90 days respectively. No saved user preference contains a sub-30m target. Migration 024 changes the ranges/defaults to 7–14 days (30m/1h), 14–30 days (4h), and 30–180 days (daily), with defaults 14/14/30/180.
 - **Cross-exchange delivery:** PR #36 groups matching events by normalized symbol, product type, interval and completed UTC window. Each venue's metrics remain separate, user filters are applied per venue, and one shared per-user cooldown/budget governs the logical alert.
-- **Production schema:** read-only query of `vie.schema_migrations` confirms migrations 001–018 applied. Migrations 019–023 remain pending; no migration from PR #36 has been applied to production.
+- **Historical data and storage:** current production has 533,940 closed 5m source bars across 121 markets, occupying 72 MB; the current total database is 105 MB. Migration 024 expands 5m retention from 16 to 34 days to support the 30-day 4h average. Linear estimate is approximately 153 MB for `scan_bars` and 186 MB total database, below the 500 MB Free quota; monitor actual size after migration. The 1d series already retains 400 days for the 180-day daily average.
+- **Production schema:** read-only query of `vie.schema_migrations` confirms migrations 001–018 applied. Migrations 019–024 remain pending; no migration from PR #36 has been applied to production.
 - **Production runtime:** the active Render Free service `spatium-mbym` is still on Stage 14 commit `1a88f16276155f098f4907cdcae673f68ae45120`, configured to deploy `main` after checks pass. PR #36 is not deployed.
 - **Security posture:** Supabase's table inventory reports RLS disabled on internal schemas. Direct privilege checks confirm `anon`, `authenticated` and `service_role` have no USAGE on `vie`, `vie_app` or `vie_pub`, and no SELECT on sampled internal tables/views. This is not currently a demonstrated Data API exposure, but internal RLS remains a defense-in-depth improvement that needs designed least-privilege policies, not a blanket toggle.
-- **Release boundary:** production migration/deployment is still pending the latest CI result and ordered release process. No production schema or Render deployment has been changed by this PR work.
+- **Release boundary:** production migration/deployment is still pending final CI and ordered release process. No production schema or Render deployment has been changed by this PR work.
 
 ## Current repository state
 
