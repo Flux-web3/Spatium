@@ -336,14 +336,15 @@ BEGIN
         ELSE
           v_severity := CASE WHEN v_multiple >= s.high_multiple THEN 'high' ELSE 'alert' END;
           INSERT INTO vie.volume_surge_events (market_id, venue, product_type, symbol, window_start, window_end, window_turnover, baseline_turnover,
-                                               multiple, severity, price_open, price_close, price_change_pct, quote_volume_24h, baseline_days, settings, detected_at)
+                                               multiple, severity, price_open, price_close, price_change_pct, quote_volume_24h, baseline_days, settings, detected_at,
+                                               rule_id, window_minutes, baseline_mode, baseline_lookback_minutes, baseline_lookback_days, baseline_samples)
           VALUES (p_market_id, m.venue, m.product_type, m.symbol, v_end - v_win, v_end, v_turnover, round(v_baseline, 2), v_multiple, v_severity,
                   v_open, v_close, round((v_close - v_open) / v_open * 100, 2), m.quote_volume_24h, s.baseline_days,
                   jsonb_build_object('alertMultiple', s.alert_multiple, 'highMultiple', s.high_multiple, 'windowMinutes', s.window_minutes,
                                      'baselineDays', s.baseline_days, 'cooldownMinutes', s.cooldown_minutes,
                                      'minQuoteVolume24h', s.min_quote_volume_24h, 'minBaselineTurnover', s.min_baseline_turnover),
-                  greatest(p_now, v_end))
-          ON CONFLICT (market_id, window_end) DO NOTHING
+                  greatest(p_now, v_end), 'legacy_hourly', s.window_minutes, 'same_slot_daily', NULL, s.baseline_days, s.baseline_days)
+          ON CONFLICT (market_id, rule_id, window_end) DO NOTHING
           RETURNING event_id INTO v_event;
           v_status := 'surge_' || v_severity;
           IF v_event IS NOT NULL THEN
@@ -369,6 +370,19 @@ BEGIN
   RETURN v_event;
 END;
 $$;
+
+DROP VIEW IF EXISTS vie_app.v_scan_surge_rules;
+DROP FUNCTION IF EXISTS vie_app.scan_update_surge_rule(TEXT,JSONB,TEXT);
+DROP TABLE IF EXISTS vie.scan_surge_rule_state;
+DROP TABLE IF EXISTS vie.scan_surge_rules;
+
+-- Retain the added append-only event metadata and composite key so recorded multi-rule events survive rollback.
+DROP VIEW IF EXISTS vie_app.v_volume_surges;
+CREATE VIEW vie_app.v_volume_surges AS
+  SELECT event_id, venue, product_type, symbol, window_start, window_end, window_turnover, baseline_turnover, multiple, severity,
+         price_open, price_close, price_change_pct, detected_at
+    FROM vie.volume_surge_events;
+GRANT SELECT ON vie_app.v_volume_surges TO vie_product_app;
 
 GRANT SELECT ON vie_app.v_scan_markets TO vie_product_app;
 DROP FUNCTION IF EXISTS vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ);
