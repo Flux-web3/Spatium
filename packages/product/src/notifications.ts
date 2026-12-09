@@ -31,6 +31,22 @@ export interface MarketAlert {
   readonly payload: Rec;
 }
 
+/** One venue-specific scanner event included in a single user-facing cross-exchange alert. */
+export interface GroupedVolumeAlert {
+  readonly alertId: string;
+  readonly alert: MarketAlert;
+}
+
+/**
+ * Stable aggregation identity. This groups the same instrument, product class, completed interval and
+ * UTC window across any venues; the venue's own measurements remain separate in the rendered message.
+ */
+export function volumeSurgeGroupKey(alert: MarketAlert): string {
+  const symbol = alert.symbol.toUpperCase().replace(/[-_/.:\\s]/gu, "");
+  return [symbol, alert.productType, String(alert.payload["windowMinutes"] ?? ""),
+    String(alert.payload["windowStart"] ?? ""), String(alert.payload["windowEnd"] ?? "")].join("|");
+}
+
 /** Build the dedupe key from the contract pattern, e.g. "signal_id+event:issued+recipient". */
 export function dedupeKey(def: NotificationDef, e: ProductEvent, recipientUserId: string): string {
   const parts = def.dedupeKey.split("+").map(p => {
@@ -183,6 +199,45 @@ const multiple = (v: unknown): string => {
 };
 
 /** Every surge notification names its own window and the exact historical comparison used. */
+/** Render one alert containing all eligible venue observations for the same closed market window. */
+export function renderVolumeSurgeGroup(entries: readonly GroupedVolumeAlert[], miniAppUrl: string | null): BotReply {
+  if (entries.length === 0) return { text: "No eligible venue observations.", buttons: [] };
+  if (entries.length === 1) return renderVolumeSurge(entries[0]!.alert, miniAppUrl);
+
+  const first = entries[0]!.alert;
+  const p = first.payload;
+  const minutes = Number(p["windowMinutes"] ?? 30);
+  const window = minutes === 1440 ? "1 day" : minutes === 60 ? "1 hour" : minutes % 60 === 0 ? minutes / 60 + " hours" : minutes + " minutes";
+  const venues = [...new Set(entries.map(entry => entry.alert.venue))];
+  const title = entries.some(entry => entry.alert.severity === "high") ? "🔴 Synchronized high volume surge" : "🟠 Synchronized volume surge";
+  const lines = [
+    title + ": " + first.symbol,
+    "Detected on " + venues.length + " exchanges · " + (first.productType === "linear_perpetual" ? "linear perpetual" : first.productType)
+      + " · " + window + " window",
+    "Completed window: " + utc(p["windowStart"]) + "–" + utc(p["windowEnd"]) + " UTC · " + utcDate(p["windowEnd"]),
+    ""
+  ];
+  for (const entry of [...entries].sort((a,b) => a.alert.venue.localeCompare(b.alert.venue))) {
+    const a = entry.alert, data = a.payload;
+    const venue = VENUE_NAMES[a.venue] ?? a.venue;
+    lines.push(
+      venue + " · " + multiple(data["multiple"]) + " of its own baseline",
+      "Turnover: " + compactAmount(data["turnover"]) + " USDT · baseline: " + compactAmount(data["baseline"]) + " USDT"
+        + " · samples: " + String(data["baselineSamples"] ?? "n/a")
+        + (data["priceChangePct"] === undefined ? "" : " · price move: " + signed(data["priceChangePct"])),
+      "Comparison: " + String(data["baselineMode"] ?? "venue-specific baseline")
+        + (data["baselineLookbackDays"] === undefined ? "" : " over " + String(data["baselineLookbackDays"]) + " days"),
+      ""
+    );
+  }
+  lines.push(
+    "Each exchange is measured against its own history. Turnover and baseline values are not pooled or compared across venues.",
+    "Market-data alert only: not a trading signal and not financial advice."
+  );
+  const open = miniAppButton(miniAppUrl, "Open in SPATIUM", "/");
+  return { text: clampText(lines.join("\\n")), buttons: open.length === 0 ? [] : [open] };
+}
+
 export function renderVolumeSurge(a: MarketAlert, miniAppUrl: string | null): BotReply {
   const p = a.payload;
   const minutes = Number(p["windowMinutes"] ?? 60);
