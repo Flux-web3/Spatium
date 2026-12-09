@@ -154,7 +154,7 @@ export const signals: ScreenDef<R> = {
   title: "Signals",
   load: async ctx => must(await ctx.api.get<R>("/signals", { view: ctx.local["view"] ?? "active", venue: ctx.local["venue"], productType: ctx.local["productType"], outcome: ctx.local["view"] === "history" ? ctx.local["outcome"] : undefined, cursor: ctx.local["cursor"], limit: "20" })),
   isEmpty: d => arr(d["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, signalControls(ctx), emptyNote(ctx.local["view"] === "history" ? "No signals match" : "No active signals", ctx.local["view"] === "history" ? "Try clearing the filters." : "Active signals will appear here and in the bot chat." + (d["realTime"] === false ? " With free access they appear after a delay." : ""))),
+  empty: (d, ctx) => h("div", { class: "stack" }, signalControls(ctx), emptyNote(ctx.local["view"] === "history" ? "No signals match" : "No active signals", ctx.local["view"] === "history" ? "Try clearing the filters." : "The scanner is monitoring eligible markets. Signals appear only when a strategy qualifies on completed market data; no placeholder signals are created." + (d["realTime"] === false ? " With free access they appear after a delay." : ""))),
   view: (d, ctx) => h("div", { class: "stack" },
     signalControls(ctx),
     shadowBanner(),
@@ -351,7 +351,7 @@ export const reports: ScreenDef<ReportsData> = {
     return { kind, page: must(await ctx.api.get<R>("/reports", { kind, cursor: ctx.local["cursor"], limit: "12" })), one: null };
   },
   isEmpty: d => d.one === null && arr(d.page?.["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, kindTabs(d.kind, ctx), emptyNote("No " + periodLabel(d.kind).toLowerCase() + " reports yet", "Reports are published after each period closes.")),
+  empty: (d, ctx) => h("div", { class: "stack" }, kindTabs(d.kind, ctx), emptyNote("No " + periodLabel(d.kind).toLowerCase() + " reports yet", "Reports appear after evidence-backed simulated outcomes are available for the period. SPATIUM does not create placeholder reports or performance figures.")),
   view(d, ctx) {
     if (d.one !== null) return reportCard(d.one, true);
     return h("div", { class: "stack" },
