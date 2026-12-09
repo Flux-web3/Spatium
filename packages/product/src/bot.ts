@@ -51,7 +51,7 @@ export function parseCallbackData(raw: string): CallbackAction {
   m = /^pref:(signalLifecycle|reports|volumeSurges|watchlistOnly):(on|off)$/u.exec(raw);
   if (m !== null) return { action: "pref", key: m[1] as "signalLifecycle" | "reports" | "volumeSurges" | "watchlistOnly", on: m[2] === "on" };
   if (raw === "volume:open") return { action: "volume_open" };
-  m = /^vwin:(\\d{1,4}):(on|off)$/u.exec(raw);
+  m = /^vwin:(\d{1,4}):(on|off)$/u.exec(raw);
   if (m !== null) {
     const windowMinutes = Number(m[1]);
     if (windowMinutes >= 5 && windowMinutes <= 1440 && windowMinutes % 5 === 0)
