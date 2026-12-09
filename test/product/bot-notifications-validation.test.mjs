@@ -228,6 +228,23 @@ test("[P-NOT-02d] personal volume targets independently filter windows, surge mu
   assert.deepEqual(eligible(otherWindow, recipient({ preferences: highThreshold })), { ok: true }, "a 1h rule must not affect a 4h alert");
 });
 
+test("[P-NOT-02f] surge severity labels distinguish surge, high and critical", () => {
+  const surge = renderVolumeSurge({ ...SURGE, severity: "alert", payload: { ...SURGE.payload, multiple: 4.9 } }, null);
+  const high = renderVolumeSurge({ ...SURGE, severity: "high", payload: { ...SURGE.payload, multiple: 15 } }, null);
+  const critical = renderVolumeSurge({ ...SURGE, severity: "critical", payload: { ...SURGE.payload, multiple: 15.01 } }, null);
+  assert.match(surge.text, /Volume surge/u);
+  assert.match(high.text, /HIGH volume alert/u);
+  assert.match(critical.text, /CRITICAL volume alert/u);
+
+  const group = renderVolumeSurgeGroup([
+    { alertId: "201", alert: { ...SURGE, severity: "high", payload: { ...SURGE.payload, multiple: 15 } } },
+    { alertId: "202", alert: { ...SURGE, venue: "okx", severity: "critical", payload: { ...SURGE.payload, multiple: 15.01 } } }
+  ], null);
+  assert.match(group.text, /Synchronized CRITICAL volume alert/u);
+  assert.match(group.text, /Binance · HIGH · 15.0×/u);
+  assert.match(group.text, /okx · CRITICAL · 15.0×/u);
+});
+
 test("[P-NOT-02e] one grouped volume alert preserves each exchange's independent measurements", () => {
   const bybit = { ...SURGE, venue: "bybit", payload: { ...SURGE.payload, multiple: 4.8, turnover: 31_200_000, baseline: 6_500_000 } };
   const okx = { ...SURGE, venue: "okx", payload: { ...SURGE.payload, multiple: 6.1, turnover: 18_400_000, baseline: 3_000_000 } };
