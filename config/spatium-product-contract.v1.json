@@ -1349,7 +1349,7 @@
       "limit": "integer"
     },
     "Preferences": {
-      "alerts": "{ signalLifecycle: boolean, reports: boolean, volumeSurges: boolean, watchlistOnly: boolean, quietHoursUtc: { start: integer, end: integer } | null, volumeTargets: { windowMinutes: 5|30|60|240|1440, enabled: boolean, minMultiple: 1.5-20, minTurnoverUsdt: number, minBaselineSamples: 1-1000, scope: all|watchlists, cooldownMinutes: 0-1440 }[5], maxVolumeAlertsPerHour: 1-100 }",
+      "alerts": "{ signalLifecycle: boolean, reports: boolean, volumeSurges: boolean, watchlistOnly: boolean, quietHoursUtc: { start: integer, end: integer } | null, volumeTargets: 5-20 entries with unique scanner-enabled five-minute-aligned windows (5-1440), enabled, minMultiple: 1.5-20, minTurnoverUsdt: number, minBaselineSamples: 1-1000, scope: all|watchlists, cooldownMinutes: 0-1440; all five default windows are required, custom scanner slots are optional }, maxVolumeAlertsPerHour: 1-100 }",
       "display": "{ timezone: IANA string, compact: boolean }"
     },
     "AccessState": {
