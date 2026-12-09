@@ -631,19 +631,19 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   const windowStart = new Date(clock - 3_600_000).toISOString();
   const windowEnd = new Date(clock).toISOString();
   const venueEvents = [
-    { venue: "binance", multiple: 5.2, turnover: 48_000_000, baseline: 9_000_000 },
-    { venue: "bybit", multiple: 4.8, turnover: 31_200_000, baseline: 6_500_000 },
-    { venue: "okx", multiple: 6.1, turnover: 18_400_000, baseline: 3_000_000 }
+    { venue: "binance", multiple: 5.2, turnover: 48_000_000, baseline: 9_000_000, severity: "high" },
+    { venue: "bybit", multiple: 4.8, turnover: 31_200_000, baseline: 6_500_000, severity: "alert" },
+    { venue: "okx", multiple: 16, turnover: 18_400_000, baseline: 1_150_000, severity: "critical" }
   ];
   for (const v of venueEvents) {
-    const payload = { windowMinutes: 60, multiple: v.multiple, turnover: v.turnover, baseline: v.baseline, baselineSamples: 3,
-      windowStart, windowEnd, detectedAt: windowEnd, baselineMode: "same_slot_daily", baselineLookbackDays: 3,
+    const payload = { windowMinutes: 60, multiple: v.multiple, turnover: v.turnover, baseline: v.baseline, baselineSamples: 14,
+      windowStart, windowEnd, detectedAt: windowEnd, baselineMode: "same_slot_daily", baselineLookbackDays: 14,
       sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1,
       quoteVolume24h: 987654321, tickerRank: 7, internalTickerSnapshot: { rawRank: 7 } };
     await db.query(
       `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
-       VALUES ('volume_surge',$1,$2,'spot','DOGEUSDT','public','high',$3::jsonb,$4)`,
-      ["cross_exchange_" + v.venue + "_grouped_fixture",v.venue,JSON.stringify(payload),new Date(clock-60_000)]
+       VALUES ('volume_surge',$1,$2,'spot','DOGEUSDT','public',$4,$3::jsonb,$5)`,
+      ["cross_exchange_" + v.venue + "_grouped_fixture",v.venue,JSON.stringify(payload),v.severity,new Date(clock-60_000)]
     );
   }
   const prefsBeforeGroup = await store.preferences(a.user.userId);
@@ -667,7 +667,8 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   assert.equal(stricterRows[0].body.marketAlerts.length, 1,
     "the 5.5x user threshold filters venue observations independently");
   assert.equal(stricterRows[0].body.marketAlerts[0].venue, "okx",
-    "only the 6.1x venue observation clears the stricter threshold");
+    "only the 16x critical venue observation clears the stricter threshold");
+  assert.equal(stricterRows[0].body.marketAlert.severity, "critical");
   const cappedRows = (await db.query(
     "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%DOGEUSDT%'",
     [capped.user.userId]
@@ -684,6 +685,9 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   assert.match(groupedRows[0].body.reply.text,/Bybit/u);
   assert.match(groupedRows[0].body.reply.text,/okx/u);
   assert.match(groupedRows[0].body.reply.text,/not pooled/u);
+  assert.equal(groupedRows[0].body.marketAlert.severity,"critical","a critical constituent upgrades the grouped notification");
+  assert.match(groupedRows[0].body.reply.text,/Synchronized CRITICAL volume alert/u);
+  assert.match(groupedRows[0].body.reply.text,/okx · CRITICAL · 16.0×/u);
   assert.deepEqual(await service.stillEligible({
     userId: b.user.userId, event: groupedRows[0].event, feature: groupedRows[0].feature, body: groupedRows[0].body
   }),{ok:true,reason:null},"send-time checks every constituent venue independently");
