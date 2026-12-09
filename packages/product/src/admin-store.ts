@@ -376,7 +376,11 @@ export class AdminStore {
     try {
       const settings = (await this.db.query<Record<string, unknown>>("SELECT * FROM vie_app.v_scan_settings")).rows[0];
       if (settings === undefined) return null;
-      const venues = (await this.db.query<Record<string, unknown>>("SELECT * FROM vie_app.v_scan_venues ORDER BY venue, product_type")).rows;
+      const venues = (await this.db.query<Record<string, unknown>>(
+        `SELECT v.*, r.collection_owner_risk_accepted, r.display_owner_risk_accepted
+           FROM vie_app.v_scan_venues v
+           LEFT JOIN vie_app.v_scan_venue_risk r USING (venue, product_type)
+          ORDER BY v.venue, v.product_type`)).rows;
       const engine = (await this.db.query<Record<string, unknown>>("SELECT * FROM vie_app.v_engine_status")).rows[0] ?? null;
       const surges = (await this.db.query<Record<string, unknown>>(
         `SELECT venue, product_type, symbol, window_end, window_turnover, baseline_turnover, multiple, severity, price_change_pct, detected_at
