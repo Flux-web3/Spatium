@@ -15,7 +15,7 @@ CREATE TABLE vie.owner_risk_acceptance_events (
   action TEXT NOT NULL CHECK (action IN ('accepted', 'revoked')),
   actor TEXT NOT NULL CHECK (char_length(btrim(actor)) BETWEEN 2 AND 128),
   reason TEXT NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 20 AND 1200),
-  recorded_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT transaction_timestamp()
 );
 CREATE INDEX owner_risk_acceptance_latest
   ON vie.owner_risk_acceptance_events (entitlement_id, risk_event_id DESC);
