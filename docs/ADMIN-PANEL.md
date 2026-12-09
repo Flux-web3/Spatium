@@ -12,6 +12,7 @@ same Render Free web service, so there is no second service, no extra cost and n
 | Users | all staff (read) · admin, owner (changes) | Search by name, @username or Telegram id; grant or revoke Pro days; suspend and reinstate. The owner can also give or remove support/admin roles and erase a user's personal data |
 | Coupons | all staff (read) · admin, owner (changes) | Create promotion codes, edit their terms, pause and resume them, send a code to a user through the bot, see who redeemed. See [Coupon codes](#coupon-codes) |
 | Features | owner | Switch feature flags on and off. Flags locked by the release configuration (payments, commercial automation) are shown as locked and cannot be turned on here |
+| Market scanner | all staff (read) · owner (changes) | Venue status and data freshness, rights per venue (collection; alerts to every user, owner only or nobody), latest surges, problems. The owner can switch venues off and on, change the surge rule (multiples, cooldown, minimum volume, coins per venue) and start forward-shadow tracking once (fixed at the next 00:00 UTC, never movable). Rights themselves are recorded only with the `SPATIUM market-data rights` GitHub workflow, never here |
 | System | all staff | Runtime: environment, Telegram intake mode, release locks, delivery and queue state |
 | Audit log | all staff | Every change, by whom and when |
 | Account | all staff | Your sessions (sign out of other devices); link or unlink a GitHub account |

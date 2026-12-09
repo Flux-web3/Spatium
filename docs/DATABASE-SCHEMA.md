@@ -261,6 +261,18 @@ Stage 8 adds no migration. Stage 10 is planned to add:
 
 See [VIE-007 product architecture](VIE-007-PRODUCT-ARCHITECTURE.md#4-data-contracts-and-database-plan).
 
+## Migration 016: live market scan (Stage 13)
+
+`vie.scan_settings` (one row, owner-editable), `vie.scan_venues` (per venue and product: switch, rate limits, back-off, health),
+`vie.scan_markets` (universe), `vie.scan_bars` (closed 5-minute bars, pruned; rights re-checked per insert), `vie.scan_requests`
+(in-flight `pg_net` requests), `vie.scan_log`, `vie.volume_surge_events` (append-only), `vie.scan_engine_runs`, and
+`vie_app.market_alerts` (queue read by the web service). Daily candles go to the existing `vie.market_candles` under per-market
+`private_forward_research` series. `vie.series_publication_refusal` also accepts a separately approved third-party-display
+entitlement for exactly the same source. The web service sees only `vie_app.v_scan_*`, `v_volume_surges`, `v_engine_status` and the
+SECURITY DEFINER controls `scan_set_venue_enabled`, `scan_update_settings` and `scan_start_forward` (database clock only, set once).
+NOLOGIN role `vie_engine` for the forward-shadow engine. Backups keep the structure of `vie.scan_bars` and `vie.scan_requests` but
+not their rows. Details: [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md).
+
 ## Still outstanding
 
 - VIE-001 owner decision on baseline parameters (implementation uses provisional, versioned values; issue #1). The legacy `baseline_snapshots` table is unused by the current slot-aligned implementation.

@@ -42,7 +42,7 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
   const engine = new EngineRunner(config, db, log);
   let singleton: Singleton | null = null;
   const adminCfg = config.admin ?? null;
-  const adminWeb = adminCfg === null ? undefined : createAdminWeb({ service, config: adminCfg, fetch: (url, init) => fetch(url, init), clientIp: clientIpOf(config), log, runtime: { webhookIntake: config.webhookIntake } });
+  const adminWeb = adminCfg === null ? undefined : createAdminWeb({ service, config: adminCfg, fetch: (url, init) => fetch(url, init), clientIp: clientIpOf(config), log, runtime: { webhookIntake: config.webhookIntake, engineConfigured: config.engine !== null } });
   const server = createProductServer({ service, limiter: new FixedWindowLimiter(service.contract.rateLimits), webhookSecret: config.webhookSecret, bundle: loadStaticBundle(config.staticDir),
     trustProxy: config.trustProxy, proxyHops: config.proxyHops, onUpdateStored: () => updates?.kick(), log, ...(adminWeb === undefined ? {} : { adminWeb }) });
   server.headersTimeout = 10_000;

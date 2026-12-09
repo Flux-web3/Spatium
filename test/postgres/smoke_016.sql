@@ -40,6 +40,8 @@ $$;
 SELECT pg_temp.check('dispatch without pg_net', vie.scan_dispatch(now()) ->> 'reason' = 'pg_net_unavailable');
 SELECT pg_temp.check('no entitlement', vie.scan_entitlement('binance', 'spot', 'private_forward_research') IS NULL);
 SELECT pg_temp.check('no audience', vie.market_alert_audience('binance', 'spot') IS NULL);
+SELECT pg_temp.check('forward start needs collection rights', (vie_app.scan_start_forward('smoke') ->> 'reason') = 'no_collection_rights'
+  AND (SELECT forward_start_at IS NULL FROM vie.scan_settings));
 SELECT pg_temp.expect_reject('universe needs rights',
   $$SELECT vie.scan_apply_tickers('binance', 'spot', '[{"symbol":"BTCUSDT","quoteVolume":"900000000","lastPrice":"100"}]'::jsonb)$$, 'refused');
 
@@ -236,6 +238,12 @@ BEGIN
     END IF;
     UPDATE vie_app.market_alerts SET fanned_out_at = now(), recipients = 1;
     PERFORM vie_app.scan_update_settings('{"universe_size": 30}'::jsonb, 'smoke-role');
+    -- Forward start: the next 00:00 UTC by the database clock, once; a second call never moves it.
+    IF (vie_app.scan_start_forward('smoke-role') ->> 'started')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'smoke_016: forward start refused with rights'; END IF;
+    IF (SELECT forward_start_at FROM vie_app.v_scan_settings) <> (date_trunc('day', now() AT TIME ZONE 'UTC') + interval '1 day') AT TIME ZONE 'UTC' THEN
+      RAISE EXCEPTION 'smoke_016: forward start is not the next 00:00 UTC';
+    END IF;
+    IF vie_app.scan_start_forward('smoke-role-again') ->> 'reason' IS DISTINCT FROM 'already_set' THEN RAISE EXCEPTION 'smoke_016: forward start moved'; END IF;
     RESET ROLE;
   END IF;
 END;

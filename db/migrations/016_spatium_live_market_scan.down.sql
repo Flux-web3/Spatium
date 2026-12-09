@@ -1,5 +1,6 @@
 -- Reverse migration 016. Daily candles already stored in vie.market_candles and the candle series the
 -- scanner registered stay (they are research records); collection on them is switched off.
+DROP FUNCTION IF EXISTS vie_app.scan_start_forward(TEXT);
 DROP FUNCTION IF EXISTS vie_app.scan_update_settings(JSONB, TEXT);
 DROP FUNCTION IF EXISTS vie_app.scan_set_venue_enabled(TEXT, TEXT, BOOLEAN, TEXT);
 DROP VIEW IF EXISTS vie_app.v_engine_status, vie_app.v_scan_log, vie_app.v_volume_surges, vie_app.v_scan_settings, vie_app.v_scan_markets, vie_app.v_scan_venues;

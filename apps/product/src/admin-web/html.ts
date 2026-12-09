@@ -47,6 +47,7 @@ export const NAV_ITEMS: readonly { readonly path: string; readonly label: string
   { path: "/admin/users", label: "Users" },
   { path: "/admin/coupons", label: "Coupons" },
   { path: "/admin/flags", label: "Features" },
+  { path: "/admin/scanner", label: "Market scanner" },
   { path: "/admin/system", label: "System" },
   { path: "/admin/audit", label: "Audit log" },
   { path: "/admin/account", label: "Account" }

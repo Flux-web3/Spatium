@@ -125,3 +125,38 @@ test("[P-FREE-06] shell-free administration: manual dispatch only, production en
   const op = read("apps/product/src/operator.ts");
   for (const c of ["\"flags\"", "\"flag\"", "\"user\"", "\"erase-user\"", "\"bootstrap-owner\"", "\"role\"", "\"queue\"", "\"webhook-set\"", "\"webhook-remove\"", "\"preflight\"", "\"status\""]) assert.ok(op.includes("case " + c), c);
 });
+
+test("[P-FREE-07] rights workflow: manual dispatch only, production environment, inputs never expanded inside scripts, only rights commands, never an approval by default", () => {
+  const w = read(".github/workflows/spatium-rights.yml");
+  assert.match(w, /\non:\n  workflow_dispatch:\n/u);
+  assert.doesNotMatch(w, /\n  (push|pull_request|pull_request_target|schedule|workflow_run|issue_comment):/u);
+  assert.match(w, /\n    environment: spatium-production\n/u);
+  assert.match(w, /\npermissions:\n  contents: read\n/u);
+  assert.match(w, /VIE_DATABASE_SSL_MODE: verify-full/u);
+  assert.match(w, /VIE_OPERATOR: gh-\$\{\{ github\.actor \}\}/u, "every decision is attributed to the dispatching GitHub user");
+  const scripts = [...w.matchAll(/\n {8}run: \|\n((?: {10}.*\n|\n)+)/gu)].map(m => m[1]);
+  assert.ok(scripts.length >= 2);
+  for (const s of scripts) assert.doesNotMatch(s, /\$\{\{/u, "no ${{ }} expression inside a run script");
+  const invoked = [...w.matchAll(/args=\("?(rights:[a-z-]+|rights:\$COMMAND)"?/gu)].map(m => m[1]);
+  assert.ok(invoked.length >= 6 && invoked.every(c => c.startsWith("rights:")), "only rights:* commands: " + invoked.join(", "));
+  assert.match(w, /\n        default: list\n/u, "the default run only lists");
+  const cli = read("apps/worker/src/qualification-cli.ts");
+  for (const c of ["rights:list", "rights:show", "rights:history", "rights:operating-profile", "rights:sync-register", "rights:record-terms-review", "rights:decide", "rights:revoke"]) assert.ok(cli.includes("case \"" + c + "\""), c);
+  // The scanner's four klines sources request the display purposes; the register still approves nothing.
+  const reg = JSON.parse(read("config/market-data-rights-register.v2.json"));
+  for (const id of ["B1-binance-spot-klines-rest", "B4-binance-usdm-klines-rest", "Y1-bybit-spot-klines-rest", "Y2-bybit-linear-klines-rest"]) {
+    const s = reg.sources.find(x => x.sourceId === id);
+    for (const p of ["private_forward_research", "internal_display", "third_party_display"]) assert.ok(s.intendedPurposes.includes(p), id + " " + p);
+    assert.ok(!s.permissionState.startsWith("approved"), id + " is not approved by the register");
+  }
+});
+
+test("[P-FREE-08] rights workflow accepts only the register's permission names as permission flags", () => {
+  const w = read(".github/workflows/spatium-rights.yml");
+  const allowed = /\n {16}(storage\|[a-z|-]+)\) ;;\n/u.exec(w);
+  assert.ok(allowed !== null, "permission allowlist present");
+  const keys = allowed[1].split("|").sort();
+  const flag = k => k.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
+  const expected = ["storage", "retention", "historicalBacktesting", "forwardResearch", "internalSignal", "derivedData", "internalDisplay", "thirdPartyDisplay", "redistribution", "commercialUse", "serviceMonitoring"].map(flag).sort();
+  assert.deepEqual(keys, expected);
+});

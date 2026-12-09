@@ -1,0 +1,177 @@
+name: SPATIUM market-data rights (production)
+
+# Records the owner's market-data rights decisions in production without a server shell. Nothing here
+# approves anything on its own: `decide --status approved` is the owner's decision, and the database
+# refuses it without a reviewer, the terms document read, its retrieval time and SHA-256, a review date,
+# storage and the purpose-specific permission (migration 006). Every run:
+# - runs only by manual dispatch, in the "spatium-production" environment (add yourself as a required
+#   reviewer there to approve each run);
+# - connects as the database owner (the rights register is not writable by the web service's role);
+# - passes every input through environment variables and validates it before use;
+# - records the change in the rights history under operator "gh-<GitHub user>" with a link to this run.
+# Scanner sources: B1 binance spot, B4 binance linear_perpetual, Y1 bybit spot, Y2 bybit linear_perpetual
+# (klines, public_rest). Purposes: private_forward_research (collection and signals, required),
+# internal_display (owner-only alerts), third_party_display (alerts and signals for every user).
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "Command"
+        type: choice
+        options: [list, show, history, operating-profile, sync-register, record-terms-review, decide, revoke]
+        default: list
+      entitlement_id:
+        description: "show, history, record-terms-review, decide, revoke: entitlement id (from list)"
+        type: string
+        default: ""
+      status:
+        description: "record-terms-review: pending_terms_review|pending_written_clarification|owner_acceptance_required|restricted   decide: approved|restricted|rejected|..."
+        type: string
+        default: ""
+      reviewer:
+        description: "record-terms-review, decide: who read the terms (your name)"
+        type: string
+        default: ""
+      note:
+        description: "record-terms-review, decide, revoke: what you read and decided (3-500 chars); operating-profile: where SPATIUM runs (location label)"
+        type: string
+        default: ""
+      territory:
+        description: "operating-profile, sync-register: ISO 3166-1 alpha-2 country code (e.g. GB)"
+        type: string
+        default: ""
+      terms:
+        description: "record-terms-review, decide: <document title@version>|<retrieved at, ISO 8601>|<SHA-256 of the copy you read>"
+        type: string
+        default: ""
+      permissions:
+        description: "record-terms-review, decide: e.g. storage=permitted,retention=permitted,forward-research=permitted,internal-display=permitted,third-party-display=prohibited"
+        type: string
+        default: ""
+      review_due_days:
+        description: "decide: re-review due in N days (1-366)"
+        type: string
+        default: ""
+      evidence_uri:
+        description: "decide: where you keep the copy you read (no secrets)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spatium-rights
+  cancel-in-progress: false
+
+jobs:
+  rights:
+    name: ${{ inputs.command }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: spatium-production
+    env:
+      COMMAND: ${{ inputs.command }}
+      ENTITLEMENT_ID: ${{ inputs.entitlement_id }}
+      STATUS: ${{ inputs.status }}
+      REVIEWER: ${{ inputs.reviewer }}
+      NOTE: ${{ inputs.note }}
+      TERRITORY: ${{ inputs.territory }}
+      TERMS: ${{ inputs.terms }}
+      PERMS: ${{ inputs.permissions }}
+      REVIEW_DUE_DAYS: ${{ inputs.review_due_days }}
+      EVIDENCE_URI: ${{ inputs.evidence_uri }}
+      DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
+      VIE_DATABASE_SSL_MODE: verify-full
+      VIE_DATABASE_SSL_ROOT_CERT_PATH: ${{ github.workspace }}/deploy/supabase/prod-ca-2021.crt
+      VIE_OPERATOR: gh-${{ github.actor }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate inputs and configuration
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 2; }
+          [ -n "$DATABASE_URL" ] || fail "Set the environment secret SPATIUM_DATABASE_URL (deploy/supabase/README.md)"
+          case "$DATABASE_URL" in *sslmode=*) fail "Remove sslmode from SPATIUM_DATABASE_URL; TLS is set to verify-full by this workflow";; esac
+          id_ok() { [[ "$ENTITLEMENT_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "entitlement_id must be an id from list"; }
+          note_ok() { [ "${#NOTE}" -ge 3 ] && [ "${#NOTE}" -le 500 ] || fail "note is required (3-500 characters)"; }
+          reviewer_ok() { [ "${#REVIEWER}" -ge 2 ] && [ "${#REVIEWER}" -le 100 ] || fail "reviewer is required"; }
+          territory_ok() { [[ "$TERRITORY" =~ ^[A-Za-z]{2}$ ]] || fail "territory must be a two-letter country code"; }
+          terms_ok() {
+            IFS='|' read -r doc at hash <<<"$TERMS"
+            [ "${#doc}" -ge 3 ] && [ "${#doc}" -le 300 ] || fail "terms: document title@version is required"
+            [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.]+Z?)?$ ]] || fail "terms: retrieved-at must be an ISO 8601 date or time"
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || fail "terms: SHA-256 must be 64 lowercase hex characters"
+          }
+          perms_ok() {
+            [ -z "$PERMS" ] && return 0
+            [[ "$PERMS" =~ ^[a-z-]{3,40}=[a-z_]{3,40}(,[a-z-]{3,40}=[a-z_]{3,40}){0,10}$ ]] || fail "permissions must be key=value pairs separated by commas"
+            IFS=',' read -r -a pairs <<<"$PERMS"
+            for p in "${pairs[@]}"; do
+              case "${p%%=*}" in
+                storage|retention|historical-backtesting|forward-research|internal-signal|derived-data|internal-display|third-party-display|redistribution|commercial-use|service-monitoring) ;;
+                *) fail "unknown permission ${p%%=*}" ;;
+              esac
+            done
+          }
+          case "$COMMAND" in
+            list) ;;
+            show|history) id_ok ;;
+            operating-profile) territory_ok; note_ok ;;
+            sync-register) territory_ok ;;
+            record-terms-review) id_ok; [[ "$STATUS" =~ ^(pending_terms_review|pending_written_clarification|owner_acceptance_required|restricted)$ ]] || fail "status: pending_terms_review, pending_written_clarification, owner_acceptance_required or restricted"
+                  reviewer_ok; note_ok; terms_ok; perms_ok ;;
+            decide) id_ok; [[ "$STATUS" =~ ^[a-z_]{3,40}$ ]] || fail "status is required"; reviewer_ok; note_ok; perms_ok
+                  [ -z "$TERMS" ] || terms_ok
+                  [ -z "$REVIEW_DUE_DAYS" ] || [[ "$REVIEW_DUE_DAYS" =~ ^[1-9][0-9]{0,2}$ ]] || fail "review_due_days must be 1-366"
+                  [ -z "$EVIDENCE_URI" ] || { [ "${#EVIDENCE_URI}" -le 300 ] && [[ ! "$EVIDENCE_URI" =~ [[:space:]] ]]; } || fail "evidence_uri must be one token of at most 300 characters" ;;
+            revoke) id_ok; note_ok ;;
+            *) fail "unknown command" ;;
+          esac
+          echo "ok: $COMMAND by $VIE_OPERATOR"
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install and build
+        run: npm ci --include=dev && npm run build
+
+      - name: Run
+        run: |
+          set -euo pipefail
+          run_ref="run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          args=()
+          terms_args=()
+          if [ -n "$TERMS" ]; then
+            IFS='|' read -r doc at hash <<<"$TERMS"
+            terms_args=(--terms-document "$doc" --terms-retrieved-at "$at" --document-hash "$hash")
+          fi
+          perm_args=()
+          if [ -n "$PERMS" ]; then
+            IFS=',' read -r -a pairs <<<"$PERMS"
+            for p in "${pairs[@]}"; do perm_args+=("--${p%%=*}" "${p#*=}"); done
+          fi
+          case "$COMMAND" in
+            list) args=(rights:list) ;;
+            show|history) args=("rights:$COMMAND" --entitlement-id "$ENTITLEMENT_ID") ;;
+            operating-profile) args=(rights:operating-profile --territory "$TERRITORY" --location-label "$NOTE" --location-kind cloud_region) ;;
+            sync-register) args=(rights:sync-register --file config/market-data-rights-register.v2.json --territory "$TERRITORY") ;;
+            record-terms-review) args=(rights:record-terms-review --entitlement-id "$ENTITLEMENT_ID" --status "$STATUS" --reviewer "$REVIEWER" --note "$NOTE [$run_ref]" "${terms_args[@]}" "${perm_args[@]}") ;;
+            decide)
+              args=(rights:decide --entitlement-id "$ENTITLEMENT_ID" --status "$STATUS" --reviewer "$REVIEWER" --note "$NOTE [$run_ref]" "${terms_args[@]}" "${perm_args[@]}")
+              if [ -n "$REVIEW_DUE_DAYS" ]; then args+=(--review-due-days "$REVIEW_DUE_DAYS"); fi
+              if [ -n "$EVIDENCE_URI" ]; then args+=(--evidence-uri "$EVIDENCE_URI"); fi ;;
+            revoke) args=(rights:revoke --entitlement-id "$ENTITLEMENT_ID" --reason "$NOTE [$run_ref]") ;;
+          esac
+          set +e
+          node apps/worker/dist/admin.js "${args[@]}"
+          code=$?
+          set -e
+          echo "exit code $code (0 done, non-zero refused or failed; the database refuses incomplete approvals)"
+          exit "$code"

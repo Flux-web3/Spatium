@@ -1072,7 +1072,31 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION vie_app.scan_set_venue_enabled(TEXT, TEXT, BOOLEAN, TEXT), vie_app.scan_update_settings(JSONB, TEXT) FROM PUBLIC;
+-- Start forward-shadow tracking (S05 signals). Fixed once set: the start is the next 00:00 UTC after the owner's
+-- decision and can never be moved, so no start date is chosen with hindsight and every signal is decided on daily
+-- candles that closed after the commitment. Needs current collection rights for at least one venue and product.
+CREATE FUNCTION vie_app.scan_start_forward(p_actor TEXT) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_existing TIMESTAMPTZ;
+  v_start TIMESTAMPTZ;
+  p_now CONSTANT TIMESTAMPTZ := now();  -- the database clock only: a caller can never backdate the start
+BEGIN
+  IF p_actor IS NULL OR char_length(p_actor) NOT BETWEEN 1 AND 128 THEN RAISE EXCEPTION 'actor required' USING ERRCODE = '22023'; END IF;
+  SELECT forward_start_at INTO v_existing FROM vie.scan_settings FOR UPDATE;
+  IF v_existing IS NOT NULL THEN RETURN jsonb_build_object('started', false, 'reason', 'already_set', 'forward_start_at', v_existing); END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_venues v WHERE vie.scan_entitlement(v.venue, v.product_type, 'private_forward_research', p_now) IS NOT NULL) THEN
+    RETURN jsonb_build_object('started', false, 'reason', 'no_collection_rights', 'forward_start_at', NULL);
+  END IF;
+  v_start := (date_trunc('day', p_now AT TIME ZONE 'UTC') + interval '1 day') AT TIME ZONE 'UTC';
+  UPDATE vie.scan_settings SET forward_start_at = v_start, updated_at = p_now, updated_by = p_actor;
+  PERFORM vie.scan_log_event(NULL, NULL, 'info', 'forward_start_set', jsonb_build_object('actor', p_actor, 'forward_start_at', v_start));
+  RETURN jsonb_build_object('started', true, 'reason', NULL, 'forward_start_at', v_start);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION vie_app.scan_set_venue_enabled(TEXT, TEXT, BOOLEAN, TEXT), vie_app.scan_update_settings(JSONB, TEXT),
+  vie_app.scan_start_forward(TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION vie.scan_tick(), vie.scan_prune(TIMESTAMPTZ), vie.scan_dispatch(TIMESTAMPTZ), vie.scan_harvest(TIMESTAMPTZ),
   vie.scan_http_get(TEXT) FROM PUBLIC;
 DO $$
@@ -1080,7 +1104,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_product_app') THEN
     GRANT SELECT ON vie_app.v_scan_venues, vie_app.v_scan_markets, vie_app.v_scan_settings, vie_app.v_volume_surges, vie_app.v_scan_log, vie_app.v_engine_status TO vie_product_app;
     GRANT SELECT, UPDATE ON vie_app.market_alerts TO vie_product_app;
-    GRANT EXECUTE ON FUNCTION vie_app.scan_set_venue_enabled(TEXT, TEXT, BOOLEAN, TEXT), vie_app.scan_update_settings(JSONB, TEXT) TO vie_product_app;
+    GRANT EXECUTE ON FUNCTION vie_app.scan_set_venue_enabled(TEXT, TEXT, BOOLEAN, TEXT), vie_app.scan_update_settings(JSONB, TEXT), vie_app.scan_start_forward(TEXT) TO vie_product_app;
   END IF;
 END;
 $$;
