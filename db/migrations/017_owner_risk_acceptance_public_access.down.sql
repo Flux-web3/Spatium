@@ -370,6 +370,7 @@ BEGIN
 END;
 $$;
 
+GRANT SELECT ON vie_app.v_scan_markets TO vie_product_app;
 DROP FUNCTION IF EXISTS vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ);
 -- Keep the append-only owner-risk audit history. With its helper removed, it cannot authorize collection.
 -- The NG operating-territory record is append-only and intentionally remains as owner-provided configuration.
