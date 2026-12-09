@@ -551,6 +551,31 @@ test("[PI15] AC-NOT-04: delivery honours the delivery flag, 429 retry_after, blo
   assert.equal(status.deliveryEnabled, true);
 });
 
+test("[PI15c] Telegram commands can configure volume rules and manage personal watchlists", async () => {
+  const { service } = await fresh();
+  const u = await consented(service, 9451);
+  const command = (update_id, text) => service.handleUpdate({ update_id, message: {
+    message_id: update_id, from: { id: 9451, first_name: "Fixture", is_bot: false },
+    chat: { id: 9451, type: "private" }, text
+  } });
+  assert.equal((await command(1, "/volume 60 4.5 15 25000")).outcome, "volume_target_saved");
+  let prefs = await service.store.preferences(u.user.userId);
+  assert.deepEqual(prefs.alerts.volumeTargets.find(t => t.windowMinutes === 60),
+    { windowMinutes: 60, enabled: true, minMultiple: 4.5, minTurnoverUsdt: 25000, cooldownMinutes: 15 });
+  assert.equal((await command(2, "/volume limit 8")).outcome, "volume_limit_saved");
+  prefs = await service.store.preferences(u.user.userId);
+  assert.equal(prefs.alerts.maxVolumeAlertsPerHour, 8);
+  assert.equal((await command(3, "/volume")).outcome, "volume_settings");
+  assert.equal((await command(4, "/watchlist create Telegram Majors")).outcome, "watchlist_updated");
+  let lists = (await service.watchlists(u.user)).items;
+  assert.equal(lists[0].name, "Telegram Majors");
+  assert.equal((await command(5, "/watchlist rename Telegram Majors|Core Majors")).outcome, "watchlist_updated");
+  lists = (await service.watchlists(u.user)).items;
+  assert.equal(lists[0].name, "Core Majors");
+  assert.equal((await command(6, "/watchlist delete Core Majors")).outcome, "watchlist_updated");
+  assert.equal((await service.watchlists(u.user)).items.length, 0);
+});
+
 test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain isolated", async () => {
   const { service, store } = await fresh();
   const a = await consented(service, 9401);
