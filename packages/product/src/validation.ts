@@ -178,25 +178,42 @@ export function parseGrantRequest(v: unknown, nowMs: number): GrantRequest {
   return { tier: "pro", endsAt, reason: str(o, "reason", REASON_MIN, REASON_MAX).trim() };
 }
 
+export interface VolumeTarget {
+  readonly windowMinutes: 5 | 30 | 60 | 240 | 1440;
+  readonly enabled: boolean;
+  readonly minMultiple: number;
+  readonly minTurnoverUsdt: number;
+  readonly cooldownMinutes: number;
+}
+export const VOLUME_WINDOWS = [5, 30, 60, 240, 1440] as const;
+export const DEFAULT_VOLUME_TARGETS: readonly VolumeTarget[] = [
+  { windowMinutes: 5, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 30 },
+  { windowMinutes: 30, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 60 },
+  { windowMinutes: 60, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 60 },
+  { windowMinutes: 240, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 240 },
+  { windowMinutes: 1440, enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: 720 }
+];
 export interface Preferences {
   readonly alerts: {
     readonly signalLifecycle: boolean; readonly reports: boolean;
-    /** Volume-surge market alerts (Stage 13). Absent in preferences saved before it existed: treated as on. */
-    readonly volumeSurges: boolean;
-    readonly watchlistOnly: boolean; readonly quietHoursUtc: { readonly start: number; readonly end: number } | null;
+    readonly volumeSurges: boolean; readonly watchlistOnly: boolean;
+    readonly quietHoursUtc: { readonly start: number; readonly end: number } | null;
+    readonly volumeTargets: readonly VolumeTarget[];
   };
   readonly display: { readonly timezone: string; readonly compact: boolean };
 }
-export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, volumeSurges: true, watchlistOnly: false, quietHoursUtc: null }, display: { timezone: "UTC", compact: false } };
+export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, volumeSurges: true, watchlistOnly: false, quietHoursUtc: null, volumeTargets: DEFAULT_VOLUME_TARGETS }, display: { timezone: "UTC", compact: false } };
 
 /** Stored preferences completed with defaults for keys added after they were saved. */
 export function withPreferenceDefaults(stored: { readonly alerts: Partial<Preferences["alerts"]>; readonly display: Preferences["display"] }): Preferences {
-  return { alerts: { ...DEFAULT_PREFERENCES.alerts, ...stored.alerts }, display: stored.display };
+  const supplied = stored.alerts.volumeTargets;
+  const targets = supplied === undefined ? DEFAULT_VOLUME_TARGETS : VOLUME_WINDOWS.map(w => supplied.find(t => t.windowMinutes === w) ?? DEFAULT_VOLUME_TARGETS.find(t => t.windowMinutes === w)!);
+  return { alerts: { ...DEFAULT_PREFERENCES.alerts, ...stored.alerts, volumeTargets: targets }, display: stored.display };
 }
 
 export function parsePreferences(v: unknown): Preferences {
   const o = exactObject(v, ["alerts", "display"]);
-  const a = exactObject(o["alerts"], ["signalLifecycle", "reports", "watchlistOnly", "quietHoursUtc"], ["volumeSurges"]);
+  const a = exactObject(o["alerts"], ["signalLifecycle", "reports", "watchlistOnly", "quietHoursUtc"], ["volumeSurges", "volumeTargets"]);
   let quiet: Preferences["alerts"]["quietHoursUtc"] = null;
   if (a["quietHoursUtc"] !== null) {
     const q = exactObject(a["quietHoursUtc"], ["start", "end"]);
@@ -206,9 +223,28 @@ export function parsePreferences(v: unknown): Preferences {
   const d = exactObject(o["display"], ["timezone", "compact"]);
   return {
     alerts: { signalLifecycle: bool(a, "signalLifecycle"), reports: bool(a, "reports"), volumeSurges: a["volumeSurges"] === undefined ? true : bool(a, "volumeSurges"),
-      watchlistOnly: bool(a, "watchlistOnly"), quietHoursUtc: quiet },
+      watchlistOnly: bool(a, "watchlistOnly"), quietHoursUtc: quiet,
+      volumeTargets: parseVolumeTargets(a["volumeTargets"]) },
     display: { timezone: str(d, "timezone", 3, 64, IANA_TZ), compact: bool(d, "compact") }
   };
+}
+
+function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
+  if (v === undefined) return DEFAULT_VOLUME_TARGETS;
+  if (!Array.isArray(v) || v.length !== VOLUME_WINDOWS.length) bad("invalid_field:volumeTargets");
+  const seen = new Set<number>();
+  const targets = v.map(raw => {
+    const o = exactObject(raw, ["windowMinutes", "enabled", "minMultiple", "minTurnoverUsdt", "cooldownMinutes"]);
+    const windowMinutes = int(o, "windowMinutes", 5, 1440) as VolumeTarget["windowMinutes"];
+    if (!(VOLUME_WINDOWS as readonly number[]).includes(windowMinutes) || seen.has(windowMinutes)) bad("invalid_volume_window");
+    seen.add(windowMinutes);
+    const minMultiple = Number(o["minMultiple"]);
+    const minTurnoverUsdt = Number(o["minTurnoverUsdt"]);
+    if (!Number.isFinite(minMultiple) || minMultiple < 1.5 || minMultiple > 20) bad("invalid_field:minMultiple");
+    if (!Number.isFinite(minTurnoverUsdt) || minTurnoverUsdt < 0 || minTurnoverUsdt > 1_000_000_000_000) bad("invalid_field:minTurnoverUsdt");
+    return { windowMinutes, enabled: bool(o, "enabled"), minMultiple, minTurnoverUsdt, cooldownMinutes: int(o, "cooldownMinutes", 0, 1440) };
+  });
+  return VOLUME_WINDOWS.map(w => targets.find(t => t.windowMinutes === w)!);
 }
 
 export interface InstrumentRef { readonly venue: "binance" | "bybit"; readonly productType: "spot" | "linear_perpetual"; readonly symbol: string }
