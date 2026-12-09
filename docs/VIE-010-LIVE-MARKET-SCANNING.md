@@ -35,6 +35,7 @@ No external uptime-ping service is used. The web service sleeps whenever nothing
 - **Rights at use time:** every venue requires both a current `klines/private_forward_research` scope and a separate
   `ticker_24h/internal_derivation` scope before a ticker request or universe update. Every 5-minute bar insert re-checks the
   forward-research kline entitlement. Expiry or revocation stops the matching activity immediately. Ticker payloads are not republished.
+- **Ticker-data boundary:** 24-hour quote volume and last price are retained only in the internal scanner table for universe selection and the liquidity floor. The product role cannot read `vie_app.v_scan_markets`; the public surge queue does not include ticker quote volume or ticker-derived rank. The public market overview is built from published signals and leaves price/change/24-hour-volume fields null.
 - **Rate limits and health:** per venue and product: request cap per tick, HTTP 429 back-off honouring `Retry-After` (418 IP ban: 30 minutes),
   `X-MBX-USED-WEIGHT-1M` recorded, consecutive-failure back-off, a request with no response after three minutes counts as failed,
   a delisted symbol (HTTP 400) stops that market only. Status per venue is on the admin website (section 5).
@@ -101,8 +102,10 @@ have not yet been fully reviewed or clarified.
 Migration 017 records that instruction in the append-only `vie.owner_risk_acceptance_events` table and seeds eight kline
 entitlements (B1, B4, Y1, Y2 × `private_forward_research` and `third_party_display`) plus four separate
 `ticker_24h/internal_derivation` entitlements (B11, B12, Y7, Y8). The ticker scope is used only for internal top-30 market
-selection. The runtime requires both the kline-collection and ticker-derivation decisions before it sends a venue ticker
-request. The latest, non-revoked owner event is matched to exact provider/product/dataset/channel/purpose/NG scope. Rollback
+selection. Ticker quote volume, last price and rank stay internal; neither the public alert payload nor product-role scanner
+view exposes them. Public surge messages use kline-derived window turnover and historical baseline only. The runtime requires
+both the kline-collection and ticker-derivation decisions before it sends a venue ticker request. The latest, non-revoked owner
+event is matched to exact provider/product/dataset/channel/purpose/NG scope. Rollback
 removes the operational override but preserves the immutable decision log and pending entitlement records. It does **not**
 set `rights_status='approved'`, add a terms document/hash/reviewer, or set a provider permission to `permitted`.
 
