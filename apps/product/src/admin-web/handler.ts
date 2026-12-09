@@ -740,6 +740,32 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       catch (e) { if (["23514", "22023", "22P02", "22003"].includes((e as { code?: string }).code ?? "")) throw new Bad("invalid"); throw e; }
       return "/admin/scanner?m=scanner_settings";
     }
+    if ((m = SURGE_RULE_RE.exec(path)) !== null) {
+      service.requireOwner(actor);
+      const cur = await service.admin.scanner();
+      if (cur === null) throw new ServiceError("not_found", 404);
+      const rule = cur.rules.find(x => x["rule_id"] === m![1]);
+      if (rule === undefined) throw new ServiceError("not_found", 404);
+      const mode = String(rule["baseline_mode"]);
+      const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
+      const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u : mode === "rolling_daily" ? /^\d{1,2}$/u : /^\d$/u;
+      const changes: Record<string, number | boolean> = {};
+      const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
+      if (enabled !== (rule["enabled"] === true)) changes["enabled"] = enabled;
+      const lookback = Number(field(f, lookbackKey, 1, 4, lookbackPattern));
+      const oldLookback = Number(mode === "rolling_5m" ? rule["baseline_lookback_minutes"] : rule["baseline_lookback_days"]);
+      if (lookback !== oldLookback) changes[lookbackKey] = lookback;
+      for (const key of ["alert_multiple", "high_multiple", "cooldown_minutes", "min_baseline_turnover"] as const) {
+        const pattern = key.endsWith("_multiple") ? /^\d{1,3}(\.\d{1,2})?$/u : /^\d{1,8}$/u;
+        const value = Number(field(f, key, 1, 16, pattern));
+        if (value !== Number(rule[key])) changes[key] = value;
+      }
+      const reason = reasonOf(f);
+      if (Object.keys(changes).length === 0) return "/admin/scanner?m=scanner_unchanged";
+      try { await service.admin.updateScanSurgeRule(m[1]!, changes, reason, c.user!.userId, c.requestId, c.nowMs); }
+      catch (e) { if (["23514", "22023", "22P02", "22003"].includes((e as { code?: string }).code ?? "")) throw new Bad("invalid"); throw e; }
+      return "/admin/scanner?m=surge_rule_updated";
+    }
     if ((m = VENUE_RE.exec(path)) !== null) {
       service.requireOwner(actor);
       const on = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
