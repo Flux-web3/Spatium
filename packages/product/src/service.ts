@@ -276,7 +276,34 @@ export class ProductService {
     const realTime = this.can(u, "signals.active.view", flags);
     const nowMs = this.now();
     const visible = rows.filter(r => visibleTo(r, realTime, this.config.freeActiveDelaySeconds, nowMs).visible);
-    return marketOverview(visible, status?.asOf ?? null, status === null ? "none" : status.mode === "production" ? "exchange" : "non_production");
+    const overview = marketOverview(visible, status?.asOf ?? null, status === null ? "none" : status.mode === "production" ? "exchange" : "non_production");
+    // The selectable catalogue comes from the scanner's eligible universe, not from signals.
+    // That avoids a circular dependency where users need a published signal before creating a watchlist.
+    const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
+    const byInstrument = new Map<string, { active: number; lastIssuedAt: string; dataQuality: string }>();
+    for (const signal of visible) {
+      const key = [signal["venue"], signal["productType"], signal["symbol"]].join(":");
+      const item = byInstrument.get(key) ?? { active: 0, lastIssuedAt: "", dataQuality: "complete" };
+      if (isActive(signal)) item.active++;
+      const issued = typeof signal["issuedAt"] === "string" ? signal["issuedAt"] : "";
+      if (issued > item.lastIssuedAt) item.lastIssuedAt = issued;
+      const flags = Array.isArray(signal["flags"]) ? signal["flags"] : [];
+      if (flags.some(f => typeof f === "string" && /gap|unavailable|incomplete/u.test(f))) item.dataQuality = "degraded";
+      byInstrument.set(key, item);
+    }
+    const instruments = catalogue.map(i => {
+      const key = [i.venue, i.productType, i.symbol].join(":");
+      const activity = byInstrument.get(key);
+      const fresh = i.lastSuccessAt !== null && nowMs - Date.parse(i.lastSuccessAt) <= 30 * 60_000;
+      return { venue: i.venue, productType: i.productType, symbol: i.symbol, active: activity?.active ?? 0,
+        lastIssuedAt: activity?.lastIssuedAt ?? "", dataQuality: activity?.dataQuality ?? (fresh ? "scanner_ready" : "stale"),
+        lastDataAt: i.lastSuccessAt, lastClose: null, change24h: null, quoteVolume24h: null };
+    });
+    const latestDataAt = catalogue.map(i => i.lastSuccessAt).filter((v): v is string => v !== null).sort().at(-1) ?? null;
+    return { ...overview, asOf: status?.asOf ?? latestDataAt, instruments, scanner: {
+      eligibleInstruments: catalogue.length, lastSuccessfulCollectionAt: latestDataAt,
+      state: catalogue.length === 0 ? "unavailable" : latestDataAt !== null && nowMs - Date.parse(latestDataAt) <= 30 * 60_000 ? "collecting" : "stale"
+    }, pricesAvailable: false };
   }
 
   public async instruments(u: UserRecord): Promise<Record<string, unknown>> {
