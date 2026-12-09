@@ -76,6 +76,9 @@ export const settings: ScreenDef<R> = {
     const a = obj(p["alerts"]), d = obj(p["display"]);
     const quiet = a["quietHoursUtc"] === null ? null : obj(a["quietHoursUtc"]);
     const hours = Array.from({ length: 24 }, (_, i) => i);
+    const targetWindows = [5, 30, 60, 240, 1440];
+    const target = (windowMinutes: number): R => arr(a["volumeTargets"]).map(obj).find(t => num(t["windowMinutes"]) === windowMinutes)
+      ?? ({ enabled: true, minMultiple: 2, minTurnoverUsdt: 0, cooldownMinutes: windowMinutes === 5 ? 30 : windowMinutes === 30 || windowMinutes === 60 ? 60 : windowMinutes === 240 ? 240 : 720 } as R);
     const submit = (e: Event): void => {
       e.preventDefault();
       const f = (e.target as HTMLFormElement).elements;
@@ -83,8 +86,14 @@ export const settings: ScreenDef<R> = {
       const val = (n: string): string => (f.namedItem(n) as HTMLInputElement | HTMLSelectElement).value;
       const q = checked("quiet-on") ? { start: Number(val("quiet-start")), end: Number(val("quiet-end")) } : null;
       if (q !== null && q.start === q.end) { ctx.act("", async () => ({ ok: false, failure: { kind: "error", status: 400, code: "quiet_hours_empty", requestId: null } } as Result<unknown>)); return; }
+      const volumeTargets = [5, 30, 60, 240, 1440].map(windowMinutes => ({
+        windowMinutes, enabled: checked("v-on-" + windowMinutes),
+        minMultiple: Number(val("v-multiple-" + windowMinutes)),
+        minTurnoverUsdt: Number(val("v-turnover-" + windowMinutes)),
+        cooldownMinutes: Number(val("v-cooldown-" + windowMinutes))
+      }));
       ctx.act("Settings saved.", () => ctx.api.send("PUT", "/preferences", {
-        alerts: { signalLifecycle: checked("a-signals"), reports: checked("a-reports"), volumeSurges: checked("a-volume"), watchlistOnly: checked("a-watch"), quietHoursUtc: q },
+        alerts: { signalLifecycle: checked("a-signals"), reports: checked("a-reports"), volumeSurges: checked("a-volume"), watchlistOnly: checked("a-watch"), quietHoursUtc: q, volumeTargets },
         display: { timezone: val("d-tz"), compact: checked("d-compact") }
       }), () => { ctx.setLocal({ tz: val("d-tz") }, true); });
     };
@@ -92,6 +101,21 @@ export const settings: ScreenDef<R> = {
       h("span", { class: "check-text" }, h("span", { class: "check-label" }, label), hint === undefined ? null : h("span", { class: "muted block" }, hint)),
       h("input", { type: "checkbox", role: "switch", id, name: id, checked: on }));
     return h("form", { class: "stack form", onsubmit: submit },
+      h("fieldset", { class: "card" }, h("legend", null, icon("activity", "icon sm"), "Personal volume targets"),
+        h("p", { class: "muted" }, "These rules only filter alerts sent to you. They do not change the shared scanner. Baseline periods are set by the scanner and shown on each alert."),
+        targetWindows.map(windowMinutes => {
+          const t = target(windowMinutes);
+          const label = windowMinutes < 60 ? windowMinutes + " minutes" : windowMinutes === 60 ? "1 hour" : windowMinutes === 240 ? "4 hours" : "1 day";
+          return h("div", { class: "card stack volume-target" },
+            toggle("v-on-" + windowMinutes, label + " window", t["enabled"] !== false, "Alert only when this scanner window meets your threshold."),
+            h("div", { class: "filters" },
+              h("label", { class: "field", for: "v-multiple-" + windowMinutes }, h("span", null, "Minimum surge (×)"),
+                h("input", { id: "v-multiple-" + windowMinutes, name: "v-multiple-" + windowMinutes, type: "number", min: "1.5", max: "20", step: "0.1", required: true, value: String(num(t["minMultiple"]) ?? 2) })),
+              h("label", { class: "field", for: "v-cooldown-" + windowMinutes }, h("span", null, "Cooldown (minutes)"),
+                h("input", { id: "v-cooldown-" + windowMinutes, name: "v-cooldown-" + windowMinutes, type: "number", min: "0", max: "1440", step: "5", required: true, value: String(num(t["cooldownMinutes"]) ?? 60) })),
+              h("label", { class: "field", for: "v-turnover-" + windowMinutes }, h("span", null, "Minimum turnover (USDT)"),
+                h("input", { id: "v-turnover-" + windowMinutes, name: "v-turnover-" + windowMinutes, type: "number", min: "0", step: "100", required: true, value: String(num(t["minTurnoverUsdt"]) ?? 0) }))));
+        })),
       h("fieldset", { class: "card" }, h("legend", null, icon("bell", "icon sm"), "Alerts in the bot chat"),
         toggle("a-signals", "Signal lifecycle alerts", a["signalLifecycle"] === true, "New, entered, stopped and exited signals."),
         toggle("a-volume", "Volume-surge alerts", a["volumeSurges"] !== false, "When a coin trades 3× or more its usual hourly volume. Every scanned coin, or only your watchlists if you choose below."),
