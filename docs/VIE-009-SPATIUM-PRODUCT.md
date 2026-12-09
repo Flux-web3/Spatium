@@ -48,7 +48,7 @@ Default-deny. Each endpoint in the contract names its required role and feature;
 
 ## 4. Telegram bot
 
-Commands: `/start` (deep-link payload, disclaimer, consent, account creation when registration is open, Mini App button), `/help`, `/signals`, `/market`, `/report`, `/watchlist`, `/settings`, `/plan`, `/stop`, `/terms`, `/support`, `/paysupport`.
+Commands: `/start` (deep-link payload, disclaimer, consent, account creation when registration is open, Mini App button), `/help`, `/signals`, `/market`, `/report`, `/watchlist`, `/settings`, `/plan`, `/stop`, `/terms`, `/support`, `/paysupport`. `/signals` returns immediate active signals under the current equal-Free policy.
 
 - Webhook: `/telegram/webhook` checks `X-Telegram-Bot-Api-Secret-Token` in constant time, caps bodies at 64 KB, stores the update idempotently by `update_id` and acknowledges; processing is asynchronous with retries.
 - Alerts and lifecycle updates go through the transactional outbox with per-user dedupe (`signal_alert_state`, `report_alert_state`), quiet preferences, retry/backoff and `retry_after` handling; a user who blocks the bot is marked and no longer messaged.
@@ -124,13 +124,8 @@ Telegram updates enter through a Supabase Edge Function and a database queue; th
 idle and is woken by the database ([FREE-TIER-DEPLOYMENT.md](FREE-TIER-DEPLOYMENT.md)). Staging returns
 only with a paid plan the owner authorizes.
 
-1. **Payments locked in production.** Production sells nothing until `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=true`
-   (P-LOCK-01, PI26). Before authorizing, observe one owner purchase and a `refundStarPayment`; this needs
-   explicit approval of that charge. The annual 24,000 XTR invoice stays withheld, and the recurring
-   subscription is not sold.
-2. **Publication locked.** Market-data redistribution is unapproved (#3) and VIE-008 is not qualified. Production
-   shows only production-mode (exchange) publications (P-LOCK-02), so the signal, market and performance screens
-   show "Nothing published yet". There is no fixture or mock data anywhere a user can see.
+1. **Payments remain disabled.** Production keeps `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=false`, `payments.enabled=false` and `commercial.automation.enabled=false`; the Telegram Stars provider is disabled in the product contract. No invoices, trials, offers, coupon redemption, subscriptions or payments are enabled. Reactivation needs a separate owner decision and the steps in [PRODUCT-TIERS-AND-PRO-REACTIVATION.md](PRODUCT-TIERS-AND-PRO-REACTIVATION.md).
+2. **Market-data and publication gates.** Migration 017 records a narrow owner operational-risk decision for Binance/Bybit public REST spot and linear-perpetual klines from NG. Provider rights remain pending/unassessed; this is not provider approval or a licence. Only the specified collection and third-party-display scopes are covered. No fixture or mock data may be shown to users.
 3. **Deployment.** Owner steps remain, in [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md):
    - create the bot;
    - create the GitHub environment secrets and run the `migrate` workflow;
@@ -150,9 +145,7 @@ only with a paid plan the owner authorizes.
 5. **Free-plan limits.** Supabase Free has no managed backups (the workflow's encrypted backups replace them),
    a 500 MB limit, and pauses after a week of inactivity. Render Free sleeps after 15 idle minutes (about one
    minute cold start), has 750 instance hours, 5 GB bandwidth and 500 build minutes a month, and no Shell.
-   Order and trial expiry and publication fan-out run only while the service is awake; this is harmless
-   while commercial and publication are locked, but must be scheduled in the database before either is
-   released.
+   Publication fan-out and delivery work run only while the service is awake and are woken by due database work. Payments and trials remain disabled; their expiry jobs are not part of the current Free-only launch.
 6. **Single instance.** Enforced by the singleton lock; scaling out needs a shared rate limiter.
 7. **Sign-off.** The [security review](VIE-009-SECURITY-REVIEW.md) needs owner sign-off; there has been no
    external penetration test. The contract remains `proposed`.
