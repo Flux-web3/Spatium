@@ -17,8 +17,8 @@ BEGIN
     RAISE EXCEPTION '5m vs 2–12h profile missing or outside bounds';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_30m_3d'
-      AND window_minutes=30 AND baseline_mode='same_slot_daily' AND baseline_lookback_days=3) THEN
-    RAISE EXCEPTION '30m vs 3d profile missing';
+      AND window_minutes=30 AND baseline_mode='same_slot_daily' AND baseline_lookback_days BETWEEN 1 AND 3) THEN
+    RAISE EXCEPTION '30m vs 1–3d profile missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1h_1_3d'
       AND window_minutes=60 AND baseline_mode='same_slot_daily'
@@ -28,14 +28,14 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_4h_2w'
       AND window_minutes=240 AND source_timeframe='5m' AND baseline_mode='same_slot_daily'
-      AND baseline_lookback_days BETWEEN 7 AND 14
-      AND min_baseline_samples BETWEEN 7 AND baseline_lookback_days) THEN
-    RAISE EXCEPTION '4h vs 1–2w profile missing or outside bounds';
+      AND baseline_lookback_days BETWEEN 4 AND 14
+      AND min_baseline_samples BETWEEN 4 AND baseline_lookback_days) THEN
+    RAISE EXCEPTION '4h vs 4d–2w profile missing or outside bounds';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w'
       AND window_minutes=1440 AND baseline_mode='rolling_daily'
-      AND baseline_lookback_days BETWEEN 7 AND 28) THEN
-    RAISE EXCEPTION '1d vs 1–4w profile missing or outside bounds';
+      AND baseline_lookback_days BETWEEN 7 AND 90) THEN
+    RAISE EXCEPTION '1d vs 1w–3mo profile missing or outside bounds';
   END IF;
 
   -- The four-hour rule is a 48-closed-bar aggregation and must accept a valid configuration.
@@ -57,15 +57,32 @@ BEGIN
 
   -- Invalid profile combinations must be rejected by database constraints.
   BEGIN
-    UPDATE vie.scan_surge_rules SET baseline_lookback_days=6 WHERE rule_id='surge_4h_2w';
-    RAISE EXCEPTION '4h profile accepted a lookback below seven days';
+    UPDATE vie.scan_surge_rules SET baseline_lookback_days=3 WHERE rule_id='surge_4h_2w';
+    RAISE EXCEPTION '4h profile accepted a lookback below four days';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   BEGIN
-    UPDATE vie.scan_surge_rules SET window_minutes=120 WHERE rule_id='surge_4h_2w';
-    RAISE EXCEPTION '4h profile accepted an unsupported 120-minute window';
+    UPDATE vie.scan_surge_rules SET baseline_lookback_days=15 WHERE rule_id='surge_4h_2w';
+    RAISE EXCEPTION '4h profile accepted a lookback above fourteen days';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+
+  -- The daily rule supports up to three months of completed daily history.
+  PERFORM vie_app.scan_update_surge_rule('surge_1d_4w',
+    '{"lookback_days":90,"alert_multiple":3,"high_multiple":5,"cooldown_minutes":1440,"min_baseline_turnover":100000}'::jsonb,
+    'smoke_018');
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w'
+      AND baseline_lookback_days=90 AND min_baseline_samples>=7) THEN
+    RAISE EXCEPTION 'daily profile must support a 90-day baseline';
+  END IF;
+
+  -- Admins can add another five-minute-aligned slot without a code or migration change.
+  PERFORM vie_app.scan_create_surge_rule('surge_15m_3d','15m vs same UTC slot over 3d',
+    15,3,3,5,120,5000,'smoke_018');
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_15m_3d'
+      AND window_minutes=15 AND baseline_mode='same_slot_daily' AND baseline_lookback_days=3) THEN
+    RAISE EXCEPTION 'custom 15m profile creation failed';
+  END IF;
 
   -- Exercise the real 4h detector with 14 same-slot historical windows and one elevated current window.
   PERFORM vie.scan_apply_tickers(
