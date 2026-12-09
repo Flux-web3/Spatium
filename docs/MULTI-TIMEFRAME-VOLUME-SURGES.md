@@ -26,6 +26,6 @@ The daily profile's supported range is 7–28 completed daily candles (one to fo
 
 ## Implementation notes
 
-Migration 018 adds the 4h profile, changes the 1h profile to a 1–3 day baseline, preserves the 1h evaluation cursor, expands the database's allowed window/baseline combinations, and increases 5m working-set retention from 9 to 15 days. The admin page exposes the new 4h profile and correct lookback ranges. Migration 018 smoke tests assert all five profiles and reject invalid bounds.
+Migration 018 adds the 4h profile, changes the 1h profile to a 1–3 day baseline, preserves the 1h evaluation cursor, expands the database's allowed window/baseline combinations, and increases 5m working-set retention from 9 to 16 days. The admin page exposes the new 4h profile and correct lookback ranges. Migration 018 smoke tests assert all five profiles and reject invalid bounds.
 
 A profile is not considered production-verified merely because its row exists. Verify live closed-candle coverage, at least one real detection per profile (or an explicitly documented wait for a qualifying market condition), alert queue creation, fan-out, Telegram delivery, and observed latency before marking it operational.
