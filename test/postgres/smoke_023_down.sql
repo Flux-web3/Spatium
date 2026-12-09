@@ -28,6 +28,14 @@ BEGIN
   END;
 
   BEGIN
+    INSERT INTO vie_app.user_volume_alert_cooldowns
+      (user_id,venue,product_type,symbol,window_minutes,last_sent_at,updated_at)
+    VALUES ('usr_000000000000000000000023','binance','spot','ETHUSDT',5,now(),now());
+    RAISE EXCEPTION 'rollback made a sub-30m user cooldown possible';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
     PERFORM vie_app.scan_create_surge_rule('rollback_15m_test','Rejected 15m rollback rule',15,3,3,5,120,25000,'migration_023_down_smoke');
     RAISE EXCEPTION 'rollback allowed a custom interval below 30 minutes';
   EXCEPTION WHEN check_violation THEN NULL;
