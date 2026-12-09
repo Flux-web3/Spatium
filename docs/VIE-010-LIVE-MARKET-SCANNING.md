@@ -46,16 +46,26 @@ No external uptime-ping service is used. The web service sleeps whenever nothing
 
 Separate from the 14-class VIE-006 anomaly engine.
 
-- Window: rolling 60 minutes of closed 5-minute bars (`window_minutes`).
-- Baseline: the same UTC hour on each of the previous 7 days (`baseline_days`), averaged; at least `min_baseline_turnover` (default 50,000 USDT).
-- **3× = alert, 5× = high severity** (`alert_multiple`, `high_multiple`).
-- Cooldown: one alert per market per 120 minutes (`cooldown_minutes`).
-- Events are append-only (`vie.volume_surge_events`).
+Four independent, concurrent rules run against completed candles. Each compares the current window's USDT quote turnover with a historical baseline for the same market and venue; no cross-exchange volume is blended.
+
+| Rule | Current window | Baseline | Evaluation |
+|---|---:|---|---|
+| Fast surge | 5 minutes | Average 5-minute turnover over the preceding 6 hours (72 possible samples; at least 58 complete samples) | On each new closed 5-minute candle |
+| Intraday | 30 minutes | Same UTC 30-minute slot across the previous 3 days; requires all 3 samples | On each newly closed 30-minute window |
+| Hourly | 1 hour | Same UTC hour across the previous 7 days; requires all 7 samples | On each newly closed hourly window |
+| Daily | 1 day | Average of the previous 28 completed daily candles; requires at least 21 samples | On each newly closed daily candle |
+
+These are sensible launch defaults within the requested framework: 5-minute vs 2–12 hours, 30-minute vs 3 days, 1-hour vs 3–7 days, and 1-day vs 1–4 weeks. The lookbacks, sample minimums, thresholds, cooldowns and freshness limits are stored per rule so they can be tuned independently without changing code.
+
+- **3× = alert, 5× = high severity** by default; thresholds are rule-specific (`alert_multiple`, `high_multiple`).
+- Cooldowns are rule-specific: 30 minutes (5m), 120 minutes (30m), 180 minutes (1h), and 24 hours (1d) at launch.
+- A rule emits no alert when its current window is incomplete, its baseline has too few complete samples, its data is stale, or its baseline is below the configured liquidity floor. Missing candles are never treated as zero volume.
+- Events are append-only (`vie.volume_surge_events`) and include rule ID, current window, baseline mode/lookback, sample count, turnover, baseline and surge multiple. A market may independently trigger more than one timeframe rule; deduplication and cooldown are per rule, not global.
 - Message (one per user): market and venue, turnover and its UTC window, usual turnover for that hour, multiple, price move with
   open and close, detection time, and "Market-data alert only: not a trading signal and not financial advice."
 - Alerts older than 20 minutes when the web service wakes are not sent (they would no longer be current).
 
-All thresholds are owner-editable on the admin website; the database's CHECK constraints refuse invalid combinations.
+All thresholds and rule settings are owner-editable on the admin website; database constraints reject invalid timeframe/baseline combinations.
 
 ## 4. Who receives what
 
