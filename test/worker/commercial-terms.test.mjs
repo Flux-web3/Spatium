@@ -61,7 +61,7 @@ test("[C01] the tracked commercial terms are owner-authorized, exact, within Tel
   assert.equal(t.trial.durationSeconds, 14 * 86_400);
   assert.equal(t.trial.automaticActivation, true);
   const flag = c.flags.find(f => f.id === COMMERCIAL_FLAG);
-  assert.deepEqual([flag.default, flag.authorization], [true, "payments"]);
+  assert.deepEqual([flag.default, flag.authorization], [false, "payments"], "commercial terms may be authorized while commercial release remains disabled");
   assert.equal(c.flags.find(f => f.id === "subscriptions.recurring.enabled").default, false);
   for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.ok(c.acceptance.some(a => a.id === "AC-COM-0" + n && a.area === "commercial"));
 });
