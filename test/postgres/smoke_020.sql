@@ -39,7 +39,7 @@ BEGIN
      OR has_table_privilege('vie_product_app','vie.candle_series','SELECT') THEN
     RAISE EXCEPTION 'product role can bypass the restricted catalogue view';
   END IF;
-  UPDATE vie.candle_series SET collection_enabled=false WHERE series_id=v_series;
+  UPDATE vie.candle_series SET collection_enabled=false,forward_evaluation_enabled=false WHERE series_id=v_series;
   IF EXISTS (SELECT 1 FROM vie_app.v_market_catalogue WHERE venue='binance' AND product_type='spot' AND symbol='CATALOGUEUSDT') THEN
     RAISE EXCEPTION 'catalogue includes a market whose collection is disabled';
   END IF;
