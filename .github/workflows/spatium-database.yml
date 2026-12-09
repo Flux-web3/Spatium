@@ -93,8 +93,16 @@ jobs:
         if: env.OPERATION == 'migrate'
         run: /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -A -v ON_ERROR_STOP=1 -f deploy/supabase/platform.sql
 
-      - name: Schema status
-        run: node apps/worker/dist/admin.js schema-status
+      - name: Schema integrity status
+        run: |
+          if [ "$OPERATION" = backup ]; then
+            # A pre-migration backup is required before migrations are applied. Pending known
+            # migrations are therefore expected here; checksum drift/unknown applied versions
+            # and an uninitialised schema still fail closed.
+            node apps/worker/dist/admin.js schema-status --allow-pending true
+          else
+            node apps/worker/dist/admin.js schema-status
+          fi
 
       - name: Exposure and isolation checks
         env:
