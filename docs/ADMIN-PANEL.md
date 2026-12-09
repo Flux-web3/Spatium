@@ -69,16 +69,16 @@ the old *Domain* setting, which SPATIUM does not use).
 
 1. In Telegram, open the **@BotFather** chat and tap **Open** (bottom left, next to the message box).
 2. In the mini app, choose your bot (**SPATIUM @SpatiumAi_bot**), then **Login Widget**.
-3. Under **Allowed URLs**, add both:
-   - `https://spatium-mbym.onrender.com`
-   - `https://spatium-mbym.onrender.com/admin/auth/telegram/callback`
-4. The same screen shows a **Client ID** and a **Client Secret**. Copy the Client Secret.
-5. In Render, open the **spatium** service → **Environment** → **Add Environment Variable**. Set the key to
+3. Under **Redirect URIs**, tap **Add a Redirect URI** and enter exactly (no trailing slash):
+   `https://spatium-mbym.onrender.com/admin/auth/telegram/callback`
+4. Leave **Trusted Origins** and **Native Login** empty: the token exchange happens server to server, and
+   there is no native app. Leave **Advanced → Signing Algorithm** at **RS256 (Default)**.
+5. At the top of the same screen are the **Client ID** and the **Client Secret**. Copy the Client Secret.
+6. In Render, open the **spatium** service → **Environment** → **Add Environment Variable**. Set the key to
    `SPATIUM_TELEGRAM_LOGIN_CLIENT_SECRET` and paste the Client Secret as the value. **Save, rebuild and deploy.**
 
 The service uses the bot's numeric id (the part of the bot token before `:`) as the client id. If the Client
 ID that BotFather shows is a different number, also add `SPATIUM_TELEGRAM_LOGIN_CLIENT_ID` with that number.
-Leave the signing algorithm under **Login Widget → Advanced** at its default (RS256).
 
 ### 2. GitHub sign-in (optional, recommended as a fallback)
 
