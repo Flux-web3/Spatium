@@ -40,7 +40,7 @@ ALTER TABLE vie.scan_surge_rules
     OR
     (baseline_mode='same_slot_daily' AND source_timeframe='5m' AND window_minutes BETWEEN 5 AND 1440
       AND window_minutes % 5 = 0 AND baseline_lookback_minutes IS NULL
-      AND baseline_lookback_days BETWEEN 1 AND 90
+      AND baseline_lookback_days BETWEEN 1 AND 14
       AND min_baseline_samples BETWEEN 1 AND baseline_lookback_days)
     OR
     (baseline_mode='rolling_daily' AND source_timeframe='1d' AND window_minutes=1440
@@ -108,7 +108,7 @@ REVOKE ALL ON vie_app.v_scan_surge_rules FROM PUBLIC;
 GRANT SELECT ON vie_app.v_scan_surge_rules TO vie_product_app;
 
 -- Owner-only admin entry point for adding additional five-minute-aligned surge slots.
--- Intraday custom slots compare the same UTC interval against 1–90 previous days.
+-- Intraday custom slots compare the same UTC interval against 1–14 previous days.
 CREATE FUNCTION vie_app.scan_create_surge_rule(
   p_rule_id TEXT,p_label TEXT,p_window_minutes INTEGER,p_baseline_days INTEGER,
   p_alert_multiple NUMERIC,p_high_multiple NUMERIC,p_cooldown_minutes INTEGER,
@@ -124,7 +124,7 @@ BEGIN
 
      OR p_label IS NULL OR char_length(btrim(p_label)) NOT BETWEEN 3 AND 80
      OR p_window_minutes IS NULL OR p_window_minutes NOT BETWEEN 10 AND 1435 OR p_window_minutes % 5 <> 0
-     OR p_baseline_days IS NULL OR p_baseline_days NOT BETWEEN 1 AND 90
+     OR p_baseline_days IS NULL OR p_baseline_days NOT BETWEEN 1 AND 14
      OR p_alert_multiple NOT BETWEEN 1.5 AND 100 OR p_high_multiple NOT BETWEEN p_alert_multiple AND 100
      OR p_cooldown_minutes NOT BETWEEN 5 AND 10080 OR p_min_baseline_turnover <= 0 THEN
     RAISE EXCEPTION 'invalid custom surge profile' USING ERRCODE='23514';
