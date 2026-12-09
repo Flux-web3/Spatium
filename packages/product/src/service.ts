@@ -839,13 +839,13 @@ export class ProductService {
    * so entitlements, exact watchlist matches, thresholds, turnover floors and sample floors remain venue-scoped.
    * Budget and cooldown are then reserved once for the whole logical alert.
    */
-  public async notifyVolumeAlertGroup(userId: string, entries: readonly GroupedVolumeAlert[], q?: Queryable): Promise<boolean> {
-    if (entries.length === 0) return false;
+  public async notifyVolumeAlertGroup(userId: string, entries: readonly GroupedVolumeAlert[], q?: Queryable): Promise<readonly string[]> {
+    if (entries.length === 0) return [];
     const def = this.notificationDefs.get("market.volume_surge");
-    if (def === undefined) return false;
+    if (def === undefined) return [];
     const flags = await this.flags();
     const r = await this.recipientFacts(userId, def.feature, flags);
-    if (r === null) return false;
+    if (r === null) return [];
 
     const eligibleByVenue = new Map<string, GroupedVolumeAlert>();
     for (const entry of entries) {
@@ -857,12 +857,12 @@ export class ProductService {
       if (previous === undefined || score > previousScore) eligibleByVenue.set(entry.alert.venue, entry);
     }
     const eligibleEntries = [...eligibleByVenue.values()].sort((a,b) => a.alert.venue.localeCompare(b.alert.venue));
-    if (eligibleEntries.length === 0) return false;
+    if (eligibleEntries.length === 0) return [];
 
     const first = eligibleEntries[0]!.alert;
     const windowMinutes = Number(first.payload["windowMinutes"]);
     const target = r.facts.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
-    if (target === undefined || !target.enabled) return false;
+    if (target === undefined || !target.enabled) return [];
 
     const normalizedSymbol = first.symbol.toUpperCase().replace(/[-_/.: ]/gu, "");
     const groupKey = volumeSurgeGroupKey(first);
@@ -901,7 +901,7 @@ export class ProductService {
             + " volume alerts for this UTC hour. Further alerts are being grouped into an hourly summary; the scanner continues running. Change this limit in Profile → Settings or with /volume limit <1–100>.", buttons: [] } },
           notBeforeMs: nowMs
         }, client);
-        return false;
+        return [];
       }
       const cooled = await this.store.claimUserVolumeCooldown({
         userId, venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol,
@@ -909,11 +909,14 @@ export class ProductService {
       }, client);
       if (!cooled) {
         await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
-        return false;
+        return [];
       }
       const queued = await this.store.enqueue(message, client);
-      if (!queued) await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
-      return queued;
+      if (!queued) {
+        await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
+        return [];
+      }
+      return eligibleEntries.map(entry => entry.alertId);
     };
     return q === undefined ? this.store.tx(run) : run(q);
   }
@@ -1015,9 +1018,19 @@ export class ProductService {
         }
         const audience = [...new Set([...owners, ...candidates])];
         let recipients = 0;
-        for (const userId of audience) if (await this.notifyVolumeAlertGroup(userId, fresh, q)) recipients++;
+        const sourceRecipients = new Map(fresh.map(entry => [entry.alertId, 0]));
+        for (const userId of audience) {
+          const deliveredAlertIds = await this.notifyVolumeAlertGroup(userId, fresh, q);
+          if (deliveredAlertIds.length === 0) continue;
+          recipients++;
+          for (const alertId of deliveredAlertIds) {
+            sourceRecipients.set(alertId, (sourceRecipients.get(alertId) ?? 0) + 1);
+          }
+        }
         queued += recipients;
-        for (const entry of fresh) await this.store.markMarketAlertFannedOut(entry.alertId, recipients, nowMs, q);
+        for (const entry of fresh) {
+          await this.store.markMarketAlertFannedOut(entry.alertId, sourceRecipients.get(entry.alertId) ?? 0, nowMs, q);
+        }
       }
 
       if (enabled) {
