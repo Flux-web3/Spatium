@@ -70,7 +70,7 @@ BEGIN
     RAISE EXCEPTION 'third-party display did not resolve the owner-risk-accepted Binance entitlement';
   END IF;
   v_audience := vie.market_alert_audience('binance', 'spot', clock_timestamp());
-  IF v_audience <> 'public' THEN RAISE EXCEPTION 'market alerts should be public under the explicit owner risk decision, got %', v_audience; END IF;
+  IF v_audience IS DISTINCT FROM 'public' THEN RAISE EXCEPTION 'market alerts should be public under the explicit owner risk decision, got %', v_audience; END IF;
 
   -- Exercise the normal series creation and DB collection gate, then verify the independent
   -- third-party-display scope permits publishing the scanner's SHADOW/SIMULATED series.
@@ -100,11 +100,11 @@ BEGIN
   SELECT v_market_id,
          v_anchor - interval '1 hour' - make_interval(days => d) + make_interval(mins => i * 5),
          65000, 65200, 64900, 65100,
-         CASE WHEN d = 0 THEN 30000 ELSE 10000 END / 65000.0,
-         CASE WHEN d = 0 THEN 30000 ELSE 10000 END,
+         CASE WHEN d = 0 THEN 300000 ELSE 100000 END / 65000.0,
+         CASE WHEN d = 0 THEN 300000 ELSE 100000 END,
          100, clock_timestamp()
-    FROM generate_series(0, 7) AS d
-    CROSS JOIN generate_series(0, 11) AS i;
+    FROM generate_series(0, 7) AS day_series(d)
+    CROSS JOIN generate_series(0, 11) AS bar_series(i);
   v_event := vie.scan_detect(v_market_id, v_scan_now);
   IF v_event IS NULL THEN RAISE EXCEPTION '3x volume-surge fixture did not produce an event'; END IF;
   SELECT audience INTO v_audience
