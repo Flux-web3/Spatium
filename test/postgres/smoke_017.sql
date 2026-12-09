@@ -58,6 +58,15 @@ BEGIN
      );
   IF v_count<>8 THEN RAISE EXCEPTION 'expected 8 owner risk acceptance events, found %',v_count; END IF;
 
+  SELECT count(*) INTO v_count
+    FROM vie.entitlement_register
+   WHERE register_source_id IN (
+     'B1-binance-spot-klines-rest','B4-binance-usdm-klines-rest',
+     'Y1-bybit-spot-klines-rest','Y2-bybit-linear-klines-rest'
+   )
+     AND permission_state='owner_risk_accepted_pending_provider_review';
+  IF v_count<>8 THEN RAISE EXCEPTION 'rights register must show 8 owner decisions pending provider review, found %',v_count; END IF;
+
   -- All four venue/product combinations must be collectable and publicly displayable.
   FOR v IN SELECT * FROM (VALUES
     ('binance','spot'),('binance','linear_perpetual'),
