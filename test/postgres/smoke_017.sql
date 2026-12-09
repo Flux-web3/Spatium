@@ -101,8 +101,9 @@ BEGIN
   -- Exercise the real 3x volume-surge detector and make sure its alert audience is public.
   SELECT market_id INTO v_market_id FROM vie.scan_markets
    WHERE venue='binance' AND product_type='spot' AND symbol='BTCUSDT';
-  v_anchor:=date_trunc('hour',clock_timestamp());
-  v_scan_now:=v_anchor+interval '1 minute';
+  v_scan_now:=clock_timestamp();
+  v_anchor:=date_trunc('hour',v_scan_now)
+    + make_interval(mins => (extract(minute FROM v_scan_now)::integer / 5) * 5);
   INSERT INTO vie.scan_bars
     (market_id,open_time,open_price,high_price,low_price,close_price,base_volume,quote_volume,trade_count,fetched_at)
   SELECT v_market_id,
