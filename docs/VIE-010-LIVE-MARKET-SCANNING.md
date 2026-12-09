@@ -60,7 +60,7 @@ The 30m and 1h profiles use the same UTC-aligned slot from each of the prior 7�
 
 The 5m alert rule remains disabled. Five-minute candles are retained as source data for constructing 30m, 1h and 4h windows. The 5m working set retains 34 days: 30 baseline days plus the active 4h window and a backfill margin. The initial market-universe backfill uses 30 days plus one day of margin and the configured active window.
 
-- Severity tiers are fixed: default trigger 3× to below 5× is SURGE; 5× through exactly 15× is HIGH; strictly above 15× is CRITICAL. The lower `alert_multiple` trigger is owner-configurable from 1.5× to 5×; the 5× and 15× severity boundaries are not configurable.
+- Severity tiers are fixed: default trigger 3× through exactly 5× is SURGE; strictly above 5× through exactly 15× is HIGH; strictly above 15× is CRITICAL. The lower `alert_multiple` trigger is owner-configurable from 1.5× to 5×; the 5× and 15× severity boundaries are not configurable.
 - Cooldowns remain independent per profile: 120 minutes (30m), 180 minutes (1h), 480 minutes (4h), and 24 hours (1d) at launch.
 - A rule emits no alert when its current window is incomplete, its baseline has too few complete samples, its data is stale, or its baseline is below the configured liquidity floor.
 - Events remain append-only and venue-specific in `vie.volume_surge_events`. Each event retains its own rule/window, baseline mode/lookback, sample count, turnover, baseline and surge multiple.
