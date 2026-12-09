@@ -510,15 +510,33 @@ ON CONFLICT (rule_id) DO NOTHING;
 -- Preserve legacy event rows and their append-only history while allowing multiple rule events
 -- for the same market and period close.
 ALTER TABLE vie.volume_surge_events
-  ADD COLUMN rule_id TEXT NOT NULL DEFAULT 'legacy_hourly',
-  ADD COLUMN window_minutes INTEGER NOT NULL DEFAULT 60,
-  ADD COLUMN baseline_mode TEXT NOT NULL DEFAULT 'same_slot_daily',
-  ADD COLUMN baseline_lookback_minutes INTEGER,
-  ADD COLUMN baseline_lookback_days INTEGER,
-  ADD COLUMN baseline_samples INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE vie.volume_surge_events DROP CONSTRAINT volume_surge_events_market_id_window_end_key;
-ALTER TABLE vie.volume_surge_events
-  ADD CONSTRAINT volume_surge_events_market_rule_window_key UNIQUE (market_id,rule_id,window_end);
+  ADD COLUMN IF NOT EXISTS rule_id TEXT NOT NULL DEFAULT 'legacy_hourly',
+  ADD COLUMN IF NOT EXISTS window_minutes INTEGER NOT NULL DEFAULT 60,
+  ADD COLUMN IF NOT EXISTS baseline_mode TEXT NOT NULL DEFAULT 'same_slot_daily',
+  ADD COLUMN IF NOT EXISTS baseline_lookback_minutes INTEGER,
+  ADD COLUMN IF NOT EXISTS baseline_lookback_days INTEGER,
+  ADD COLUMN IF NOT EXISTS baseline_samples INTEGER NOT NULL DEFAULT 0;
+
+-- A rollback retains event metadata and the composite key to preserve append-only history.
+-- Reapplication therefore reuses those objects rather than attempting duplicate DDL.
+DO $
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid='vie.volume_surge_events'::regclass
+       AND conname='volume_surge_events_market_id_window_end_key'
+  ) THEN
+    ALTER TABLE vie.volume_surge_events DROP CONSTRAINT volume_surge_events_market_id_window_end_key;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid='vie.volume_surge_events'::regclass
+       AND conname='volume_surge_events_market_rule_window_key'
+  ) THEN
+    ALTER TABLE vie.volume_surge_events
+      ADD CONSTRAINT volume_surge_events_market_rule_window_key UNIQUE (market_id,rule_id,window_end);
+  END IF;
+END $;
 
 CREATE TABLE vie.scan_surge_rule_state (
   market_id INTEGER NOT NULL REFERENCES vie.scan_markets(market_id),
