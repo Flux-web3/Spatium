@@ -28,6 +28,17 @@ BEGIN
   END;
 
   BEGIN
+    PERFORM vie_app.scan_create_surge_rule('smoke_15m_023','Invalid 15m profile',15,3,3,5,30,1000,'smoke_023');
+    RAISE EXCEPTION 'custom 15m profile was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  PERFORM vie_app.scan_create_surge_rule('smoke_30m_023','Valid 30m profile',30,3,3,5,30,1000,'smoke_023');
+  IF NOT EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='smoke_30m_023' AND window_minutes=30 AND enabled) THEN
+    RAISE EXCEPTION 'valid 30m custom profile was not created';
+  END IF;
+
+  BEGIN
     PERFORM vie_app.scan_create_surge_rule('custom_15m_test','Rejected 15m rule',15,3,3,5,120,25000,'migration_023_smoke');
     RAISE EXCEPTION 'custom profile below 30m was accepted';
   EXCEPTION WHEN check_violation THEN NULL;
