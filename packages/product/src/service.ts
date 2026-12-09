@@ -851,9 +851,10 @@ export class ProductService {
     for (const entry of entries) {
       if (!eligible({ event: "market.volume_surge", alertId: entry.alertId, alert: entry.alert }, r.facts).ok) continue;
       const previous = eligibleByVenue.get(entry.alert.venue);
-      const score = (entry.alert.severity === "high" ? 1_000 : 0) + (Number(entry.alert.payload["multiple"]) || 0);
+      const severityRank = (severity: string): number => severity === "critical" ? 3 : severity === "high" ? 2 : 1;
+      const score = severityRank(entry.alert.severity) * 1_000 + (Number(entry.alert.payload["multiple"]) || 0);
       const previousScore = previous === undefined ? -Infinity
-        : (previous.alert.severity === "high" ? 1_000 : 0) + (Number(previous.alert.payload["multiple"]) || 0);
+        : severityRank(previous.alert.severity) * 1_000 + (Number(previous.alert.payload["multiple"]) || 0);
       if (previous === undefined || score > previousScore) eligibleByVenue.set(entry.alert.venue, entry);
     }
     const eligibleEntries = [...eligibleByVenue.values()].sort((a,b) => a.alert.venue.localeCompare(b.alert.venue));
@@ -874,7 +875,9 @@ export class ProductService {
       body: {
         reply, event: "market.volume_surge",
         instrument: { venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol },
-        marketAlert: { alertId: "group:" + groupKey, audience: "public", severity: eligibleEntries.some(x => x.alert.severity === "high") ? "high" : "medium",
+        marketAlert: { alertId: "group:" + groupKey, audience: "public",
+          severity: eligibleEntries.some(x => x.alert.severity === "critical") ? "critical"
+            : eligibleEntries.some(x => x.alert.severity === "high") ? "high" : "alert",
           payload: { grouped: true, windowMinutes, windowStart: first.payload["windowStart"], windowEnd: first.payload["windowEnd"], venueCount: new Set(eligibleEntries.map(x => x.alert.venue)).size } },
         marketAlerts: eligibleEntries.map(entry => {
           const allowedPayloadKeys = ["windowMinutes","windowStart","windowEnd","multiple","turnover","baseline","baselineSamples",
