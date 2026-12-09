@@ -572,11 +572,20 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     await signInVia(b, "telegram", 7001);
     const p = await b.get("/admin/scanner");
     assert.equal(p.status, 200);
-    assert.match(p.text, /No venue has an approved rights record/u);
-    assert.match(p.text, /nobody \(no display rights\)/u);
+    assert.match(p.text, /owner operational-risk acceptance is active/u);
+    assert.match(p.text, /not provider approval/u);
+    assert.match(p.text, /every user · owner-risk accepted/u);
     const csrf = await b.csrf("/admin/scanner");
 
-    // Forward start without collection rights: refused, nothing stored.
+    // Revoke the four scoped collection decisions: forward start must fail closed even while display remains active.
+    await db.query(
+      `INSERT INTO vie.owner_risk_acceptance_events (entitlement_id, territory_code, action, actor, reason)
+       SELECT entitlement_id, 'NG', 'revoked', 'test_owner', 'CI verifies that collection can be independently revoked.'
+         FROM vie.provider_entitlements
+        WHERE territory_code = 'NG' AND purpose = 'private_forward_research'
+          AND venue IN ('binance', 'bybit') AND product_type IN ('spot', 'linear_perpetual')`
+    );
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie_app.v_scan_venues WHERE collection_rights")).rows[0].n, 0);
     assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "start tracking" })).location, "/admin/scanner?m=forward_no_rights");
     assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "start", reason: "start tracking" })).location, "/admin/scanner?m=invalid");
     assert.equal((await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at, null);
@@ -606,16 +615,23 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.match((await s.post("/admin/scanner/venues/bybit/spot", { _csrf: sc, enabled: "on", reason: "nope" })).location, /m=forbidden$/u);
     assert.match((await s.post("/admin/scanner/forward/start", { _csrf: sc, confirm: "START", reason: "nope" })).location, /m=forbidden$/u);
 
-    // With approved collection rights the start is fixed at the next 00:00 UTC, once; display rights decide the audience.
-    await approvedEntitlement(db, { purpose: "private_forward_research" });
-    await approvedEntitlement(db, { purpose: "third_party_display" });
+    // Reaccept only the owner's existing scoped collection decision (provider records remain pending).
+    await db.query(
+      `INSERT INTO vie.owner_risk_acceptance_events (entitlement_id, territory_code, action, actor, reason)
+       SELECT entitlement_id, 'NG', 'accepted', 'test_owner', 'CI re-enables the exact owner-authorized collection scope.'
+         FROM vie.provider_entitlements
+        WHERE territory_code = 'NG' AND purpose = 'private_forward_research'
+          AND venue IN ('binance', 'bybit') AND product_type IN ('spot', 'linear_perpetual')`
+    );
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie_app.v_scan_venues WHERE collection_rights")).rows[0].n, 4);
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.provider_entitlements WHERE territory_code = 'NG' AND purpose IN ('private_forward_research','third_party_display') AND rights_status <> 'approved'")).rows[0].n, 8);
     assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "owner starts tracking" })).location, "/admin/scanner?m=forward_started");
     const fs = (await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at.getTime();
     assert.equal(fs, (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000);
     assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "again" })).location, "/admin/scanner?m=forward_already_set");
     assert.equal((await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at.getTime(), fs);
     const after = await b.get("/admin/scanner");
-    assert.match(after.text, /every user/u);
+    assert.match(after.text, /every user · owner-risk accepted/u);
     assert.doesNotMatch(after.text, /Start forward-shadow tracking<\/button>/u);
   });
 });
