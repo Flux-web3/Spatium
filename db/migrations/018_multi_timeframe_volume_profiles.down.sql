@@ -1,5 +1,7 @@
 -- Roll back migration 018. Historical surge events remain append-only; live profile configuration is reverted.
 -- Drop the stricter profile constraint before restoring the former 1h/7d rule.
+DROP FUNCTION IF EXISTS vie_app.scan_create_surge_rule(TEXT,TEXT,INTEGER,INTEGER,NUMERIC,NUMERIC,INTEGER,NUMERIC,TEXT);
+ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_named_profile_bounds;
 ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_profile_valid;
 ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_window_minutes_ck;
 
@@ -30,7 +32,7 @@ DELETE FROM vie.scan_surge_rules WHERE rule_id='surge_1h_1_3d';
 ALTER TABLE vie.scan_surge_rules
   ADD CONSTRAINT scan_surge_rules_window_minutes_check CHECK (window_minutes IN (5,30,60,1440));
 ALTER TABLE vie.scan_surge_rules
-  ADD CONSTRAINT scan_surge_rules_check CHECK (
+  ADD CONSTRAINT scan_surge_rules_check1 CHECK (
     (baseline_mode='rolling_5m' AND source_timeframe='5m' AND window_minutes=5
       AND baseline_lookback_minutes BETWEEN 120 AND 720 AND baseline_lookback_minutes % 5 = 0
       AND baseline_lookback_days IS NULL AND min_baseline_samples BETWEEN 12 AND baseline_lookback_minutes/5)
@@ -56,9 +58,11 @@ ALTER TABLE vie.scan_settings
 
 UPDATE vie.scan_surge_rules SET label='5m vs rolling 6h',updated_at=now(),updated_by='migration_018_rollback'
  WHERE rule_id='surge_5m_6h';
-UPDATE vie.scan_surge_rules SET label='30m vs same UTC slot over 3d',updated_at=now(),updated_by='migration_018_rollback'
+UPDATE vie.scan_surge_rules SET baseline_lookback_days=3,min_baseline_samples=3,
+       label='30m vs same UTC slot over 3d',updated_at=now(),updated_by='migration_018_rollback'
  WHERE rule_id='surge_30m_3d';
-UPDATE vie.scan_surge_rules SET label='1d vs previous 4w',updated_at=now(),updated_by='migration_018_rollback'
+UPDATE vie.scan_surge_rules SET baseline_lookback_days=28,min_baseline_samples=21,
+       label='1d vs previous 4w',updated_at=now(),updated_by='migration_018_rollback'
  WHERE rule_id='surge_1d_4w';
 
 DELETE FROM vie.schema_migrations WHERE version='018_multi_timeframe_volume_profiles';
