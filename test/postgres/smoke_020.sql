@@ -6,7 +6,8 @@ DECLARE v_market INTEGER; v_series UUID; v_count INTEGER;
 BEGIN
   PERFORM vie.scan_apply_tickers(
     'binance','spot',
-    '[{"symbol":"CATALOGUEUSDT","quoteVolume":"100000000","lastPrice":"1"}]'::jsonb,
+    '[{"symbol":"CATALOGUEUSDT","quoteVolume":"100000000","lastPrice":"1"},
+      {"symbol":"BTCUSDT","quoteVolume":"90000000","lastPrice":"90000"}]'::jsonb,
     clock_timestamp()
   );
   SELECT market_id,series_1d_id INTO v_market,v_series
