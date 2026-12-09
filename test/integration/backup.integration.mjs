@@ -106,6 +106,19 @@ test("[37][38][39][40][41][43] encrypted backup: reproducible manifest, authenti
   assert.equal((await new BackupRepository(db).status()).lastRestoreTestResult, null, "a backup is not 'proven' until a restore test runs");
 });
 
+test("pre-migration backup accepts pending known migrations but retains schema integrity checks", async () => {
+  await buildFixture(db, { full: true });
+  const latest = (await db.query("SELECT version FROM vie.schema_migrations ORDER BY version DESC LIMIT 1")).rows[0];
+  assert.ok(latest?.version, "fixture has at least one applied migration");
+  await db.query("DELETE FROM vie.schema_migrations WHERE version = $1", [latest.version]);
+
+  const destination = newDestination();
+  const result = await runBackup(db, backupOptions(destination, { jobKey: "it:pending-migration-backup" }));
+  assert.equal(result.status, "completed", result.error ?? "");
+  assert.ok(result.manifest.migrations.every(migration => migration.version !== latest.version),
+    "manifest records the applied schema state without pretending the pending migration was applied");
+});
+
 test("[42] concurrent backup jobs are prevented (single running job; expired leases recovered)", async () => {
   await buildFixture(db, { full: false });
   const destination = newDestination();
