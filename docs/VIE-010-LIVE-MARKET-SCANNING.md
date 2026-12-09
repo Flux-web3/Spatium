@@ -54,9 +54,9 @@ Four user-facing alert profiles run concurrently against completed candles. The 
 | Intraday | 30 minutes | Same UTC 30-minute slot on prior days | 7–14 days (1–2 weeks) | 14 days |
 | Hourly | 1 hour | Same UTC hour on prior days | 7–14 days (1–2 weeks) | 14 days |
 | Four-hour | 4 hours | Same UTC 4-hour slot on prior days; 48 complete 5m bars per sample | 14–30 days (2 weeks–1 month) | 30 days |
-| Daily | 1 day | Mean of previous completed daily candles | 30–180 days (1–6 months) | 180 days |
+| Daily | 1 day | Mean of previous completed daily candles | 30–180 days (1–6 months) | 90 days |
 
-The 30m and 1h profiles use the same UTC-aligned slot from each of the prior 7–14 days. The 4h profile uses the same UTC four-hour slot from the prior 14–30 days. The daily profile compares the latest completed daily candle with 30–180 previous completed daily candles. The 180-day default requires at least 135 real daily samples (75%); missing candles are never zero-filled. Daily history is retained for 400 days.
+The 30m profile defaults to 7 days and supports a 7–14 day same-slot baseline; the 1h profile defaults to 14 days and supports 7–14 days. The 4h profile defaults to 30 days and supports 14–30 days. The daily profile compares the latest completed daily candle with 30–180 previous completed daily candles and defaults to 90 days. It requires at least 75% of the requested sample count (rounded up), so the 90-day default requires at least 68 real daily samples; missing candles are never zero-filled. Daily history is retained for 400 days.
 
 The 5m alert rule remains disabled. Five-minute candles are retained as source data for constructing 30m, 1h and 4h windows. The 5m working set retains 34 days: 30 baseline days plus the active 4h window and a backfill margin. The initial market-universe backfill uses 30 days plus one day of margin and the configured active window.
 
