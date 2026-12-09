@@ -190,7 +190,7 @@ export function renderVolumeSurge(a: MarketAlert, miniAppUrl: string | null): Bo
   const source = String(p["sourceTimeframe"] ?? "5m") === "1d" ? "closed daily candles" : "closed 5-minute candles";
   const lines = [
     (a.severity === "high" ? "🔴 High volume surge" : "🟠 Volume surge") + ": " + marketName(a),
-    a.symbol + " volume " + multiple(p["multiple"]) + " normal in the last " + window,
+    a.symbol + " volume " + multiple(p["multiple"]) + " normal in " + (minutes === 60 ? "the last hour" : "the last " + window),
     "",
     "Turnover: " + compactAmount(p["turnover"]) + " USDT (" + utc(p["windowStart"]) + "–" + utc(p["windowEnd"]) + " UTC, " + utcDate(p["windowEnd"]) + ")",
     "Baseline: " + compactAmount(p["baseline"]) + " USDT · " + baselineDescription,
