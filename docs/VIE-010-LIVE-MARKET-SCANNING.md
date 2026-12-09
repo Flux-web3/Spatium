@@ -28,6 +28,7 @@ No external uptime-ping service is used. The web service sleeps whenever nothing
 
 - **Universe:** every `universe_refresh_minutes` (default 360) the scanner reads each venue's 24 h ticker list and keeps the top
   `universe_size` (default 30) USDT markets per venue and product by quote volume, above `min_quote_volume_24h` (default 5,000,000 USDT).
+- **Crypto-only classification:** a maintained exclusion registry removes tokenized equities, stocks, ETFs, commodity contracts and stablecoins before ranking. Excluded bases are deactivated, pending collection requests are cancelled and their alerts are hidden from public feeds. Historical bars and surge events remain retained for audit.
   Stablecoins, leveraged tokens and dated futures are excluded.
 - **Closed candles only.** A kline is stored only once its close time has passed by the response time; unclosed, malformed or
   inconsistent rows (high below low, non-positive prices, misaligned open times) are refused and logged, never stored.
