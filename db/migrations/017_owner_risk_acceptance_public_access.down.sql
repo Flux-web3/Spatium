@@ -125,7 +125,7 @@ $$;
 
 DROP VIEW IF EXISTS vie_app.v_scan_venue_risk;
 CREATE OR REPLACE FUNCTION vie.scan_dispatch(p_now TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   s vie.scan_settings;
   v RECORD;
@@ -203,10 +203,10 @@ BEGIN
   END LOOP;
   RETURN jsonb_build_object('sent', v_sent, 'venuesWithoutRights', v_refused);
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION vie.scan_apply_tickers(p_venue TEXT, p_product TEXT, p_payload JSONB, p_at TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   s vie.scan_settings;
   v_entitlement UUID := vie.scan_entitlement(p_venue, p_product, 'private_forward_research', p_at);
@@ -273,11 +273,11 @@ BEGIN
                        'minQuoteVolume24h', s.min_quote_volume_24h));
   RETURN jsonb_build_object('eligible', v_candidates, 'active', v_active, 'deactivated', v_deactivated);
 END;
-$;
+$$;
 
 DROP FUNCTION IF EXISTS vie.scan_ticker_entitlement(TEXT, TEXT, TIMESTAMPTZ);
 CREATE OR REPLACE FUNCTION vie.scan_dispatch(p_now TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   s vie.scan_settings;
   v RECORD;
@@ -355,10 +355,10 @@ BEGIN
   END LOOP;
   RETURN jsonb_build_object('sent', v_sent, 'venuesWithoutRights', v_refused);
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION vie.scan_apply_tickers(p_venue TEXT, p_product TEXT, p_payload JSONB, p_at TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   s vie.scan_settings;
   v_entitlement UUID := vie.scan_entitlement(p_venue, p_product, 'private_forward_research', p_at);
@@ -425,7 +425,7 @@ BEGIN
                        'minQuoteVolume24h', s.min_quote_volume_24h));
   RETURN jsonb_build_object('eligible', v_candidates, 'active', v_active, 'deactivated', v_deactivated);
 END;
-$;
+$$;
 
 DROP FUNCTION IF EXISTS vie.scan_ticker_entitlement(TEXT, TEXT, TIMESTAMPTZ);
 DROP FUNCTION IF EXISTS vie.owner_risk_acceptance_active(UUID, TIMESTAMPTZ);
