@@ -1,7 +1,13 @@
 -- Migration 023 rollback smoke: removed 5m alerts remain disabled and grouped cooldown keys are cleaned.
 \set ON_ERROR_STOP on
-DO $$
+DO $
 BEGIN
+  BEGIN
+    PERFORM vie_app.scan_create_surge_rule('surge_bad_high_023_down','2h invalid high threshold',
+      120,7,3,4,120,5000,'smoke_023_down');
+    RAISE EXCEPTION 'rollback custom profile function weakened the fixed 5x high boundary';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
   IF EXISTS (SELECT 1 FROM vie.scan_surge_rules WHERE window_minutes < 30 AND enabled) THEN
     RAISE EXCEPTION 'rollback re-enabled a sub-30m alert';
   END IF;
