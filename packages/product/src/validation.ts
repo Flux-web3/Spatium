@@ -179,7 +179,7 @@ export function parseGrantRequest(v: unknown, nowMs: number): GrantRequest {
 }
 
 export interface VolumeTarget {
-  readonly windowMinutes: 5 | 30 | 60 | 240 | 1440;
+  readonly windowMinutes: number;
   readonly enabled: boolean;
   readonly minMultiple: number;
   readonly minTurnoverUsdt: number;
@@ -205,17 +205,19 @@ export interface Preferences {
     readonly maxVolumeAlertsPerHour: number;
   };
   readonly display: { readonly timezone: string; readonly compact: boolean };
+  readonly availableVolumeProfiles?: readonly { readonly windowMinutes: number; readonly label: string; readonly baselineMode: string;
+    readonly baselineLookbackMinutes: number | null; readonly baselineLookbackDays: number | null; readonly minBaselineSamples: number;
+    readonly alertMultiple: number; readonly cooldownMinutes: number; readonly minBaselineTurnover: number }[];
 }
 export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, volumeSurges: true, watchlistOnly: false, quietHoursUtc: null, volumeTargets: DEFAULT_VOLUME_TARGETS, maxVolumeAlertsPerHour: 20 }, display: { timezone: "UTC", compact: false } };
 
 /** Stored preferences completed with defaults for keys added after they were saved. */
 export function withPreferenceDefaults(stored: { readonly alerts: Partial<Preferences["alerts"]>; readonly display: Preferences["display"] }): Preferences {
   const supplied = stored.alerts.volumeTargets;
-  const targets = supplied === undefined ? DEFAULT_VOLUME_TARGETS : VOLUME_WINDOWS.map(w => {
-    const defaults = DEFAULT_VOLUME_TARGETS.find(t => t.windowMinutes === w)!;
-    const saved = supplied.find(t => t.windowMinutes === w);
-    return saved === undefined ? defaults : { ...defaults, ...saved };
-  });
+  const targets = supplied === undefined ? DEFAULT_VOLUME_TARGETS : [
+    ...DEFAULT_VOLUME_TARGETS.map(defaults => ({ ...defaults, ...(supplied.find(t => t.windowMinutes === defaults.windowMinutes) ?? {}) })),
+    ...supplied.filter(t => !(VOLUME_WINDOWS as readonly number[]).includes(t.windowMinutes))
+  ].sort((a,b) => a.windowMinutes-b.windowMinutes);
   return { alerts: { ...DEFAULT_PREFERENCES.alerts, ...stored.alerts, volumeTargets: targets }, display: stored.display };
 }
 
@@ -239,13 +241,13 @@ export function parsePreferences(v: unknown): Preferences {
 
 function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
   if (v === undefined) return DEFAULT_VOLUME_TARGETS;
-  if (!Array.isArray(v) || v.length !== VOLUME_WINDOWS.length) bad("invalid_field:volumeTargets");
+  if (!Array.isArray(v) || v.length < VOLUME_WINDOWS.length || v.length > 20) bad("invalid_field:volumeTargets");
   const list = v as unknown[];
   const seen = new Set<number>();
   const targets: VolumeTarget[] = list.map((raw: unknown) => {
     const o = exactObject(raw, ["windowMinutes", "enabled", "minMultiple", "minTurnoverUsdt", "minBaselineSamples", "scope", "cooldownMinutes"]);
-    const windowMinutes = int(o, "windowMinutes", 5, 1440) as VolumeTarget["windowMinutes"];
-    if (!(VOLUME_WINDOWS as readonly number[]).includes(windowMinutes) || seen.has(windowMinutes)) bad("invalid_volume_window");
+    const windowMinutes = int(o, "windowMinutes", 5, 1440);
+    if (windowMinutes % 5 !== 0 || seen.has(windowMinutes)) bad("invalid_volume_window");
     seen.add(windowMinutes);
     if (typeof o["minMultiple"] !== "number" || !Number.isFinite(o["minMultiple"]) || o["minMultiple"] < 1.5 || o["minMultiple"] > 20) bad("invalid_field:minMultiple");
     if (typeof o["minTurnoverUsdt"] !== "number" || !Number.isFinite(o["minTurnoverUsdt"]) || o["minTurnoverUsdt"] < 0 || o["minTurnoverUsdt"] > 1_000_000_000_000) bad("invalid_field:minTurnoverUsdt");
@@ -255,7 +257,8 @@ function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
     return { windowMinutes, enabled: bool(o, "enabled"), minMultiple, minTurnoverUsdt,
       minBaselineSamples: int(o, "minBaselineSamples", 1, 1000), scope: o["scope"], cooldownMinutes: int(o, "cooldownMinutes", 0, 1440) };
   });
-  return VOLUME_WINDOWS.map(w => targets.find(t => t.windowMinutes === w)!);
+  for (const w of VOLUME_WINDOWS) if (!seen.has(w)) bad("missing_default_volume_window:" + w);
+  return targets.sort((a,b) => a.windowMinutes-b.windowMinutes);
 }
 
 export interface InstrumentRef { readonly venue: "binance" | "bybit"; readonly productType: "spot" | "linear_perpetual"; readonly symbol: string }
