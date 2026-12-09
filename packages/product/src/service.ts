@@ -796,7 +796,9 @@ export class ProductService {
       body: { reply, event: e.event, signalPublicId: "signal" in e ? e.signal["publicId"] : null,
         instrument: "signal" in e ? { venue: e.signal["venue"], productType: e.signal["productType"], symbol: e.signal["symbol"] }
           : "alert" in e ? { venue: e.alert.venue, productType: e.alert.productType, symbol: e.alert.symbol } : null,
-        marketAlert: "alert" in e ? { alertId: e.alertId, audience: e.alert.audience, severity: e.alert.severity } : null },
+        marketAlert: "alert" in e ? { alertId: e.alertId, audience: e.alert.audience, severity: e.alert.severity,
+          payload: e.event === "market.volume_surge" ? { windowMinutes: e.alert.payload["windowMinutes"], multiple: e.alert.payload["multiple"],
+            turnover: e.alert.payload["turnover"], baselineSamples: e.alert.payload["baselineSamples"] } : {} } : null },
       notBeforeMs: notBefore(def, r.facts.preferences, this.now())
     };
     if (e.event !== "market.volume_surge") return this.store.enqueue(message, q);
@@ -841,7 +843,8 @@ export class ProductService {
     const market = (m.body["marketAlert"] ?? null) as Rec | null;
     const pseudo = (market !== null && instrument !== null
       ? { event: m.event, alertId: String(market["alertId"]), alert: { venue: String(instrument["venue"]), productType: String(instrument["productType"]), symbol: String(instrument["symbol"]),
-          audience: market["audience"] === "public" ? "public" : "owner", severity: String(market["severity"]), payload: {} } }
+          audience: market["audience"] === "public" ? "public" : "owner", severity: String(market["severity"]),
+          payload: (market["payload"] ?? {}) as Rec } }
       : instrument === null
       ? { event: m.event, grantId: "", state: "", endsAt: null, tier: "pro" }
       : { event: m.event, signal: instrument, signalEventId: "" }) as unknown as ProductEvent;
