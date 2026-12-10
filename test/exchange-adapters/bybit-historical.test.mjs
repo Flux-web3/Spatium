@@ -76,7 +76,7 @@ test("Bybit linear trades with different prices at an identical nanosecond times
     "timestamp,symbol,side,size,price,tickDirection,trdMatchID,grossValue,homeNotional,foreignNotional,RPI",
     "1767225600.100000000,BTCUSDT,Buy,1,100,PlusTick,id-a,100,1,100,0",
     "1767225600.100000000,BTCUSDT,Sell,1,101,MinusTick,id-b,101,1,101,0"
-  ].join("\\n");
+  ].join("\n");
   const report = parseBybitTradeArchiveCsv(csv, linear, "2026-01-01", T0 + DAY, "source:fixture");
   assert.equal(report.boundaryTimestampAmbiguities, 1);
   assert.equal(report.candles.length, 0);
