@@ -172,6 +172,21 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   assert.notEqual(refusedVisionBackfill.status, 0);
   assert.match(refusedVisionBackfill.stderr, /refused before provider contact: no_entitlement/);
 
+  // Bybit trade archive requests must also refuse before provider contact without a trades/archive entitlement.
+  const bybitArchiveSeries = cli("candles:series", "--venue", "bybit", "--product", "spot", "--symbol", "BTCUSDT", "--timeframe", "1d",
+    "--source", "local_import", "--provider", "bybit-public-trades");
+  const refusedBybitArchive = raw("candles:bybit-trades:backfill", "--series-id", bybitArchiveSeries.seriesId,
+    "--from", "2026-01-01", "--until", "2026-01-01");
+  assert.notEqual(refusedBybitArchive.status, 0);
+  assert.match(refusedBybitArchive.stderr, /refused before provider contact: no_entitlement/);
+
+  // Funding history uses a separate funding_history/public_rest entitlement, not klines or trades.
+  const bybitFundingSeries = cli("funding:series", "--venue", "bybit", "--symbol", "BTCUSDT");
+  const refusedBybitFunding = raw("funding:bybit:backfill", "--series-id", bybitFundingSeries.seriesId,
+    "--from", "2026-01-01", "--until", "2026-01-02");
+  assert.notEqual(refusedBybitFunding.status, 0);
+  assert.match(refusedBybitFunding.stderr, /refused before provider contact: no_entitlement/);
+
   // Authenticated CDD API backfill must validate the exact archive entitlement
   // before reading a secret or opening a provider connection.
   const cddApiSeries = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "ETHUSDT", "--timeframe", "1d",
