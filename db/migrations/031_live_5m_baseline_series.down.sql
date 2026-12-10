@@ -1,4 +1,6 @@
 -- Migration 031 rollback. Stop mirroring and detach scanner references.
+DROP TRIGGER IF EXISTS scan_markets_ensure_baseline_series ON vie.scan_markets;
+DROP FUNCTION IF EXISTS vie.scan_ensure_baseline_series();
 DROP TRIGGER IF EXISTS scan_bars_mirror_baseline ON vie.scan_bars;
 DROP FUNCTION IF EXISTS vie.scan_mirror_baseline_candle();
 ALTER TABLE vie.scan_markets DROP COLUMN IF EXISTS series_5m_id;
