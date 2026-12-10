@@ -161,7 +161,7 @@ export const market: ScreenDef<R> = {
       const price = raw !== "" && Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 8 }) : "—";
       return h("span", { class: "market-price" },
         h("strong", null, price),
-        h("span", { class: "muted meta " + (Number(i["change24h"]) < 0 ? "neg" : "pos") }, i["change24h"] === null || i["change24h"] === undefined ? "Price unavailable" : pctText(i["change24h"]) + " · 24h"));
+        h("span", { class: "muted meta " + (Number(i["change24h"]) < 0 ? "neg" : "pos") }, i["change24h"] === null || i["change24h"] === undefined ? (i["priceType"] === "mark" ? "Mark · 24h n/a" : "Price unavailable") : pctText(i["change24h"]) + " · 24h"));
     };
     return h("div", { class: "stack" },
       shadowBanner(),
