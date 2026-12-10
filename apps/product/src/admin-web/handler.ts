@@ -739,7 +739,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       service.requireOwner(actor);
       const cur = await service.admin.scanner();
       if (cur === null) throw new ServiceError("not_found", 404);
-      if ("high_multiple" in f || "critical_multiple" in f) throw new Bad("invalid");
+      if (f.has("high_multiple") || f.has("critical_multiple")) throw new Bad("invalid");
       const changes: Record<string, number | boolean> = {};
       const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
       if (enabled !== (cur.settings["enabled"] === true)) changes["enabled"] = enabled;
@@ -760,7 +760,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       const windowMinutes = Number(field(f, "window_minutes", 2, 4, /^\d{2,4}$/u));
       const baselineDays = Number(field(f, "baseline_days", 1, 2, /^(?:[7-9]|1\d|2\d|30)$/u));
       const alertMultiple = Number(field(f, "alert_multiple", 1, 6, /^\d{1,3}(?:\.\d{1,2})?$/u));
-      if ("high_multiple" in f || "critical_multiple" in f || alertMultiple < 1.5 || alertMultiple > 5) throw new Bad("invalid");
+      if (f.has("high_multiple") || f.has("critical_multiple") || alertMultiple < 1.5 || alertMultiple > 5) throw new Bad("invalid");
       const highMultiple = 5;
       const cooldownMinutes = Number(field(f, "cooldown_minutes", 1, 5, /^\d{1,5}$/u));
       const minBaselineTurnover = Number(field(f, "min_baseline_turnover", 1, 12, /^\d{1,12}$/u));
@@ -776,7 +776,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       if (cur === null) throw new ServiceError("not_found", 404);
       const rule = cur.rules.find(x => x["rule_id"] === m![1]);
       if (rule === undefined) throw new ServiceError("not_found", 404);
-      if ("high_multiple" in f || "critical_multiple" in f) throw new Bad("invalid");
+      if (f.has("high_multiple") || f.has("critical_multiple")) throw new Bad("invalid");
       const mode = String(rule["baseline_mode"]);
       const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
       const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u

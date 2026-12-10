@@ -604,6 +604,8 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.deepEqual([st.min_quote_volume_24h, st.universe_size, st.max_age_minutes], ["6000000", 30, 15]);
     assert.equal((await b.post("/admin/scanner/settings", { ...form, universe_size: "99" })).location, "/admin/scanner?m=invalid");
     assert.equal((await b.post("/admin/scanner/settings", { ...form, min_quote_volume_24h: "3;DROP" })).location, "/admin/scanner?m=invalid");
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, high_multiple: "6" })).location, "/admin/scanner?m=invalid", "scanner settings reject edits to the fixed high threshold");
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, critical_multiple: "16" })).location, "/admin/scanner?m=invalid", "scanner settings reject edits to the fixed critical threshold");
     assert.equal((await db.query("SELECT min_quote_volume_24h::text FROM vie.scan_settings")).rows[0].min_quote_volume_24h, "6000000");
 
     const ruleForm = { _csrf: csrf, enabled: "on", lookback_days: "7", alert_multiple: "3", cooldown_minutes: "120",
