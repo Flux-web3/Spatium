@@ -36,7 +36,7 @@ CREATE TRIGGER funding_series_rights_gate BEFORE INSERT OR UPDATE OF entitlement
   ON vie.funding_series FOR EACH ROW EXECUTE FUNCTION vie.enforce_funding_series_rights();
 
 CREATE FUNCTION vie.guard_funding_series_identity() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'Funding series are never deleted' USING ERRCODE = '55000'; END IF;
   IF (NEW.venue, NEW.product_type, NEW.symbol, NEW.provider, NEW.source_endpoint, NEW.purpose)
@@ -50,7 +50,7 @@ BEGIN
   NEW.updated_at := now();
   RETURN NEW;
 END;
-$;
+$$;
 CREATE TRIGGER funding_series_identity_guard BEFORE UPDATE OR DELETE ON vie.funding_series
   FOR EACH ROW EXECUTE FUNCTION vie.guard_funding_series_identity();
 
