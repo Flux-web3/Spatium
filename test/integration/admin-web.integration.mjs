@@ -618,6 +618,10 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     const currentRuleForm = { ...ruleForm, lookback_days: "14" };
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...currentRuleForm, high_multiple: "15" })).location, "/admin/scanner?m=invalid", "high threshold is fixed at 5x and cannot be edited");
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...currentRuleForm, critical_multiple: "16" })).location, "/admin/scanner?m=invalid", "critical threshold is fixed at 15x and cannot be edited");
+    const createRuleForm = { _csrf: csrf, rule_id: "surge_test_30m", label: "Test 30-minute rule", window_minutes: "30",
+      baseline_days: "7", alert_multiple: "3", cooldown_minutes: "120", min_baseline_turnover: "5000", reason: "test fixed severity boundaries" };
+    assert.equal((await b.post("/admin/scanner/rules/create", { ...createRuleForm, high_multiple: "6" })).location, "/admin/scanner?m=invalid");
+    assert.equal((await b.post("/admin/scanner/rules/create", { ...createRuleForm, critical_multiple: "16" })).location, "/admin/scanner?m=invalid");
 
     // Each built-in scanner interval enforces its own historical-average range at the admin boundary.
     for (const [ruleId, below, above] of [
