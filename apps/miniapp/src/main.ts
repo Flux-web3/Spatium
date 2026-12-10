@@ -20,6 +20,7 @@ export class MiniApp {
   private readonly locals = new Map<ScreenId, Record<string, string>>();
   private toast: string | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private marketRefreshTimer: ReturnType<typeof setInterval> | null = null;
   private busy = false;
   private seq = 0;
   private fatalView: VNode | null = null;
@@ -114,6 +115,7 @@ export class MiniApp {
   }
 
   private async onRoute(): Promise<void> {
+    if (this.marketRefreshTimer !== null) { clearInterval(this.marketRefreshTimer); this.marketRefreshTimer = null; }
     const next = parseRoute(this.win.location.hash);
     if (this.me !== null && !this.me.consented && !NO_CONSENT.has(next.screen)) { this.navigate("/welcome"); return; }
     this.route = next;
@@ -126,6 +128,20 @@ export class MiniApp {
     this.state = st;
     this.render();
     if (st.status !== "loading") this.win.document.getElementById("screen-title")?.focus({ preventScroll: true });
+    if (next.screen === "market") {
+      this.marketRefreshTimer = setInterval(() => void this.refreshMarket(), 15_000);
+    }
+  }
+
+  /** Refresh market tickers in place without showing a full-screen loading state or stealing focus. */
+  private async refreshMarket(): Promise<void> {
+    if (this.route.screen !== "market" || this.win.document.visibilityState !== "visible" || this.win.navigator.onLine === false) return;
+    const seq = this.seq;
+    const route = this.route;
+    const state = await runScreen(SCREENS.market, this.ctx(), route, () => this.win.navigator.onLine !== false);
+    if (seq !== this.seq || this.route.screen !== "market") return;
+    this.state = state;
+    this.render();
   }
 
   private render(): void {
