@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { deflateRawSync } from "node:zlib";
 import test from "node:test";
 
-import { PublicRestError, CryptoDataDownloadApiClient, parseBinanceCandlePage, parseBinanceKlineCsv, parseCryptoDataDownloadApiResponse, parseCryptoDataDownloadCsv, parseBybitCandlePage } from "../../packages/exchange-adapters/dist/index.js";
+import { PublicRestError, CryptoDataDownloadApiClient, parseBinanceCandlePage, parseBinanceKlineCsv, parseCryptoDataDownloadApiResponse, parseCryptoDataDownloadCsv, parseBybitCandlePage, BinanceVisionArchiveClient } from "../../packages/exchange-adapters/dist/index.js";
 import { CandleCollector, assessCandleFreshness, lastClosedOpenTime } from "../../packages/ingestion/dist/index.js";
 import { FakeClock } from "../helpers/fakes.mjs";
 
@@ -13,6 +15,49 @@ const key = { venue: "binance", productType: "spot", symbol: "BTCUSDT", timefram
 function binanceRow(openTime, close = "100", extra = {}) {
   return [openTime, "99", extra.high ?? "101", "98", close, "10", openTime + H - 1, "1000", 5, "1", "1", "0"];
 }
+
+
+function zipCrc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) { crc ^= byte; for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function makeZip(filename, content) {
+  const name = Buffer.from(filename), raw = Buffer.from(content), compressed = deflateRawSync(raw), crc = zipCrc32(raw);
+  const local = Buffer.alloc(30 + name.length + compressed.length);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8);
+  local.writeUInt32LE(crc, 14); local.writeUInt32LE(compressed.length, 18); local.writeUInt32LE(raw.length, 22);
+  local.writeUInt16LE(name.length, 26); name.copy(local, 30); compressed.copy(local, 30 + name.length);
+  const central = Buffer.alloc(46 + name.length);
+  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  central.writeUInt16LE(8, 10); central.writeUInt32LE(crc, 16); central.writeUInt32LE(compressed.length, 20);
+  central.writeUInt32LE(raw.length, 24); central.writeUInt16LE(name.length, 28); name.copy(central, 46);
+  const eocd = Buffer.alloc(22); eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10); eocd.writeUInt32LE(central.length, 12); eocd.writeUInt32LE(local.length, 16);
+  return Buffer.concat([local, central, eocd]);
+}
+test("Binance Vision archive client verifies SHA-256 and extracts the single CSV", async () => {
+  const filename = "BTCUSDT-1d-2026-01.zip";
+  const csv = "1767225600000,100,101,99,100,5,1767311999999,500,10,2,200,0\\n";
+  const zip = makeZip("BTCUSDT-1d-2026-01.csv", csv);
+  const digest = createHash("sha256").update(zip).digest("hex"), calls = [];
+  const client = new BinanceVisionArchiveClient({ fetchImpl: async url => {
+    calls.push(String(url));
+    return String(url).endsWith(".CHECKSUM") ? new Response(digest + "  " + filename, { status: 200 }) : new Response(zip, { status: 200 });
+  }});
+  const archive = await client.fetchMonthlyKlines({ venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "1d" }, 2026, 1);
+  assert.equal(archive.csv, csv); assert.equal(archive.archiveSha256, digest);
+  assert.equal(calls[0], "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/" + filename);
+  assert.equal(calls[1], calls[0] + ".CHECKSUM");
+});
+test("Binance Vision archive client rejects checksum mismatch and non-Binance series", async () => {
+  const zip = makeZip("BTCUSDT-1d-2026-01.csv", "x\\n");
+  const client = new BinanceVisionArchiveClient({ fetchImpl: async url =>
+    String(url).endsWith(".CHECKSUM") ? new Response("0".repeat(64) + "  BTCUSDT-1d-2026-01.zip", { status: 200 }) : new Response(zip, { status: 200 })
+  });
+  await assert.rejects(() => client.fetchMonthlyKlines({ venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "1d" }, 2026, 1), /checksum mismatch/);
+  await assert.rejects(() => client.fetchMonthlyKlines({ venue: "bybit", productType: "spot", symbol: "BTCUSDT", timeframe: "1d" }, 2026, 1), /requires a Binance series/);
+});
 
 test("Binance kline page: closed candles only, malformed rows rejected, sorted and de-duplicated", () => {
   const rows = [binanceRow(T0 + H), binanceRow(T0), binanceRow(T0), binanceRow(T0 + 2 * H, "100", { high: "50" }),
