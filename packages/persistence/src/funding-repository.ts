@@ -1,0 +1,163 @@
+import type { Venue, ProductType } from "@vie-mavi/domain";
+import type { Database } from "./database.js";
+
+export interface FundingSeriesRecord {
+  readonly seriesId: string;
+  readonly venue: Venue;
+  readonly productType: "linear_perpetual";
+  readonly symbol: string;
+  readonly provider: string;
+  readonly sourceEndpoint: string;
+  readonly entitlementId: string | null;
+  readonly purpose: "private_historical_research";
+}
+export interface FundingRateInput {
+  readonly fundingTimeMs: number;
+  readonly rate: string;
+}
+export interface FundingInsertResult {
+  readonly inserted: number;
+  readonly identicalDuplicates: number;
+  readonly conflicts: number;
+}
+export interface FundingSeriesStatus {
+  readonly rows: number;
+  readonly firstFundingTimeMs: number | null;
+  readonly lastFundingTimeMs: number | null;
+  readonly missingIntervals: number;
+  readonly intervalMilliseconds: readonly number[];
+  readonly conflicts: number;
+}
+
+interface SeriesRow {
+  series_id: string;
+  venue: Venue;
+  product_type: "linear_perpetual";
+  symbol: string;
+  provider: string;
+  source_endpoint: string;
+  entitlement_id: string | null;
+  purpose: "private_historical_research";
+}
+function toSeries(row: SeriesRow): FundingSeriesRecord {
+  return { seriesId: row.series_id, venue: row.venue, productType: row.product_type, symbol: row.symbol,
+    provider: row.provider, sourceEndpoint: row.source_endpoint, entitlementId: row.entitlement_id, purpose: row.purpose };
+}
+function decimal(value: string): string {
+  if (!/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$/u.test(value)) throw new TypeError("Funding rate must be a plain signed decimal.");
+  if (value.length > 80) throw new RangeError("Funding rate exceeds the supported precision limit.");
+  return value;
+}
+
+export class FundingRepository {
+  public constructor(private readonly db: Database) {}
+
+  public async ensureSeries(input: {
+    venue: Venue; symbol: string; provider: "binance" | "bybit"; sourceEndpoint: string;
+  }): Promise<FundingSeriesRecord> {
+    if (input.provider !== input.venue) throw new Error("Funding provider must match the series venue.");
+    if (!/^[A-Z0-9]{2,30}$/u.test(input.symbol)) throw new Error("Invalid funding symbol.");
+    const row = (await this.db.query<SeriesRow>(
+      `INSERT INTO vie.funding_series (venue, product_type, symbol, provider, source_endpoint)
+       VALUES ($1, 'linear_perpetual', $2, $3, $4)
+       ON CONFLICT (venue, product_type, symbol, provider) DO UPDATE SET source_endpoint = EXCLUDED.source_endpoint
+       RETURNING *`,
+      [input.venue, input.symbol, input.provider, input.sourceEndpoint]
+    )).rows[0];
+    if (row === undefined) throw new Error("Funding series upsert did not return a row.");
+    return toSeries(row);
+  }
+
+  public async getSeries(seriesId: string): Promise<FundingSeriesRecord> {
+    const row = (await this.db.query<SeriesRow>("SELECT * FROM vie.funding_series WHERE series_id = $1", [seriesId])).rows[0];
+    if (row === undefined) throw new Error("Unknown funding series " + seriesId);
+    return toSeries(row);
+  }
+
+  public async attachEntitlement(seriesId: string, entitlementId: string): Promise<FundingSeriesRecord> {
+    const series = await this.getSeries(seriesId);
+    const row = (await this.db.query<{ provider: string }>("SELECT provider FROM vie.provider_entitlements WHERE entitlement_id = $1", [entitlementId])).rows[0];
+    if (row === undefined) throw new Error("Unknown funding entitlement " + entitlementId);
+    if (row.provider !== series.provider) throw new Error("Funding entitlement provider mismatch.");
+    await this.db.query("UPDATE vie.funding_series SET entitlement_id = $2 WHERE series_id = $1", [seriesId, entitlementId]);
+    return this.getSeries(seriesId);
+  }
+
+  public async insertRates(series: FundingSeriesRecord, rates: readonly FundingRateInput[], sourceRef: string, pageSha256: string): Promise<FundingInsertResult> {
+    if (!/^[0-9a-f]{64}$/u.test(pageSha256)) throw new TypeError("pageSha256 must be SHA-256 hex.");
+    if (sourceRef.trim() === "") throw new TypeError("sourceRef is required.");
+    let inserted = 0, identicalDuplicates = 0, conflicts = 0;
+    const seen = new Map<number, string>();
+    for (const item of rates) {
+      if (!Number.isSafeInteger(item.fundingTimeMs) || item.fundingTimeMs < 0) throw new RangeError("Invalid funding timestamp.");
+      const rate = decimal(item.rate);
+      const samePage = seen.get(item.fundingTimeMs);
+      if (samePage !== undefined) {
+        if (samePage === rate) { identicalDuplicates += 1; continue; }
+        throw new Error("Funding page contains conflicting rates at " + item.fundingTimeMs + ".");
+      }
+      seen.set(item.fundingTimeMs, rate);
+      const result = await this.db.query(
+        `INSERT INTO vie.funding_rates (series_id, funding_time, rate, source_ref, page_sha256)
+         VALUES ($1, $2, $3::numeric, $4, $5)
+         ON CONFLICT (series_id, funding_time) DO NOTHING`,
+        [series.seriesId, new Date(item.fundingTimeMs), rate, sourceRef, pageSha256]
+      );
+      if ((result.rowCount ?? 0) === 1) { inserted += 1; continue; }
+      const existing = (await this.db.query<{ rate: string }>(
+        "SELECT rate::text FROM vie.funding_rates WHERE series_id = $1 AND funding_time = $2",
+        [series.seriesId, new Date(item.fundingTimeMs)]
+      )).rows[0];
+      if (existing === undefined) throw new Error("Funding insert conflicted but the existing row could not be read.");
+      if (decimal(existing.rate) === rate) identicalDuplicates += 1;
+      else {
+        await this.db.query(
+          `INSERT INTO vie.funding_rate_conflicts (series_id, funding_time, existing_rate, observed_rate, source_ref, page_sha256)
+           VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6)`,
+          [series.seriesId, new Date(item.fundingTimeMs), existing.rate, rate, sourceRef, pageSha256]
+        );
+        conflicts += 1;
+      }
+    }
+    return { inserted, identicalDuplicates, conflicts };
+  }
+
+  public async listRates(seriesId: string, fromMs?: number, untilMs?: number): Promise<readonly FundingRateInput[]> {
+    const clauses = ["series_id = $1"];
+    const params: unknown[] = [seriesId];
+    if (fromMs !== undefined) { params.push(new Date(fromMs)); clauses.push("funding_time >= $" + params.length); }
+    if (untilMs !== undefined) { params.push(new Date(untilMs)); clauses.push("funding_time <= $" + params.length); }
+    const rows = await this.db.query<{ funding_time: Date; rate: string }>(
+      "SELECT funding_time, rate::text FROM vie.funding_rates WHERE " + clauses.join(" AND ") + " ORDER BY funding_time ASC", params
+    );
+    return rows.rows.map(row => ({ fundingTimeMs: row.funding_time.getTime(), rate: decimal(row.rate) }));
+  }
+
+  public async status(seriesId: string): Promise<FundingSeriesStatus> {
+    const row = (await this.db.query<{ rows: string; first_time: Date | null; last_time: Date | null; conflicts: string }>(
+      `SELECT COUNT(*)::text AS rows, MIN(funding_time) AS first_time, MAX(funding_time) AS last_time,
+        (SELECT COUNT(*)::text FROM vie.funding_rate_conflicts WHERE series_id = $1) AS conflicts
+       FROM vie.funding_rates WHERE series_id = $1`, [seriesId]
+    )).rows[0]!;
+    const times = await this.db.query<{ ms: string }>(
+      `SELECT DISTINCT EXTRACT(EPOCH FROM funding_time) * 1000 AS ms
+       FROM vie.funding_rates WHERE series_id = $1 ORDER BY ms ASC`, [seriesId]
+    );
+    const deltas = new Set<number>();
+    let previous: number | null = null;
+    for (const item of times.rows) {
+      const current = Number(item.ms);
+      if (previous !== null && current > previous) deltas.add(current - previous);
+      previous = current;
+    }
+    const orderedDeltas = [...deltas].sort((a, b) => a - b);
+    return {
+      rows: Number(row.rows),
+      firstFundingTimeMs: row.first_time?.getTime() ?? null,
+      lastFundingTimeMs: row.last_time?.getTime() ?? null,
+      missingIntervals: orderedDeltas.length > 1 ? -1 : 0,
+      intervalMilliseconds: orderedDeltas,
+      conflicts: Number(row.conflicts)
+    };
+  }
+}
