@@ -116,7 +116,8 @@ const SURGE = Object.freeze({ venue: "binance", productType: "spot", symbol: "BT
   payload: { windowStart: "2027-01-31T11:00:00Z", windowEnd: "2027-01-31T12:00:00Z", windowMinutes: 60, sourceTimeframe: "5m",
     baselineMode: "same_slot_daily", baselineLookbackDays: 7, baselineSamples: 7,
     turnover: 48312004.5, baseline: 9290000, multiple: 5.2,
-    priceOpen: 100, priceClose: 103.4, priceChangePct: 3.4, baselineDays: 7, detectedAt: "2027-01-31T12:00:10Z" } });
+    priceOpen: 100, priceClose: 103.4, priceChangePct: 3.4, baselineDays: 7, detectedAt: "2027-01-31T12:00:10Z",
+    eventId: "event-17", liquidity: { status: "assessed", tier: "B", tradeabilityStatus: "qualified", revision: 1 } } });
 const recipient = (over = {}) => ({ userId: "usr_a", chatId: "777", consented: true, botBlocked: false, entitledToFeature: true, preferences: DEFAULT_PREFERENCES, watchlistKeys: new Set(), ...over });
 
 test("[P-NOT-01] every contract notification has a per-recipient dedupe key that differs by recipient and is stable", () => {
@@ -228,6 +229,27 @@ test("[P-NOT-02d] personal volume targets independently filter windows, surge mu
   assert.deepEqual(eligible(otherWindow, recipient({ preferences: highThreshold })), { ok: true }, "a 1h rule must not affect a 4h alert");
 });
 
+test("[P-NOT-02e] volume alerts require a qualified order book and only deliver restricted states as later corrections", () => {
+  const surge = { event: "market.volume_surge", alertId: "17", alert: SURGE };
+  const missing = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload, liquidity: undefined } } };
+  assert.equal(eligible(missing, recipient()).reason, "liquidity_unavailable");
+
+  const unverified = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload,
+    liquidity: { status: "unverified", tier: null, tradeabilityStatus: null, revision: 1 } } } };
+  assert.equal(eligible(unverified, recipient()).reason, "liquidity_unverified");
+
+  const restricted = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload,
+    liquidity: { status: "assessed", tier: "C", tradeabilityStatus: "restricted", revision: 1 } } } };
+  assert.equal(eligible(restricted, recipient()).reason, "market_not_tradeable");
+  assert.equal(eligible(restricted, recipient({ owner: true })).reason, "market_not_tradeable",
+    "owner status does not bypass the liquidity gate");
+
+  const corrected = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload,
+    liquidity: { status: "assessed", tier: "C", tradeabilityStatus: "restricted", revision: 2 } } } };
+  assert.deepEqual(eligible(corrected, recipient()), { ok: true },
+    "a later restricted snapshot is allowed through as a correction to an earlier assessment");
+});
+
 test("[P-NOT-02h] liquidity qualification and baseline anomalies are visible without implying guaranteed fills", () => {
   const assessment = {
     status: "assessed",
@@ -257,7 +279,7 @@ test("[P-NOT-02h] liquidity qualification and baseline anomalies are visible wit
     }
   }, null).text;
   assert.match(rendered, /SPARSE_HISTORY, LOW_BASELINE_ANOMALY/u);
-  assert.match(rendered, /Liquidity: Tier B · Tradeable · restricted by baseline quality/u);
+  assert.match(rendered, /Liquidity: Tier B · Restricted by baseline quality/u);
   assert.ok(rendered.includes("Bid 42.00K USDT · Ask 38.50K USDT · Spread 0.080%"));
   assert.ok(rendered.includes("Estimated slippage vs mid (buy / sell)"));
   assert.ok(rendered.includes("$10,000: insufficient depth / insufficient depth"));
@@ -267,7 +289,7 @@ test("[P-NOT-02h] liquidity qualification and baseline anomalies are visible wit
     ...SURGE,
     payload: { ...SURGE.payload, liquidity: { ...assessment, revision: 2 } }
   }, null).text;
-  assert.match(reassessed, /Liquidity reassessment: a fresh order-book snapshot updated the previous assessment/u);
+  assert.match(reassessed, /Liquidity update: a fresh order-book snapshot changed the assessment/u);
 
   const unverified = renderVolumeSurge({
     ...SURGE,
