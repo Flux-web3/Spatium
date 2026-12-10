@@ -228,6 +228,49 @@ test("[P-NOT-02d] personal volume targets independently filter windows, surge mu
   assert.deepEqual(eligible(otherWindow, recipient({ preferences: highThreshold })), { ok: true }, "a 1h rule must not affect a 4h alert");
 });
 
+test("[P-NOT-02h] liquidity qualification and baseline anomalies are visible without implying guaranteed fills", () => {
+  const assessment = {
+    status: "assessed",
+    tier: "B",
+    tradeabilityStatus: "restricted",
+    spreadPct: 0.08,
+    bidDepth1PctUsdt: 42000,
+    askDepth1PctUsdt: 38500,
+    flags: [],
+    slippage: {
+      buy_500: { status: "filled", slippagePctVsMid: 0.04 },
+      sell_500: { status: "filled", slippagePctVsMid: 0.04 },
+      buy_1000: { status: "filled", slippagePctVsMid: 0.05 },
+      sell_1000: { status: "filled", slippagePctVsMid: 0.05 },
+      buy_5000: { status: "filled", slippagePctVsMid: 0.12 },
+      sell_5000: { status: "filled", slippagePctVsMid: 0.13 },
+      buy_10000: { status: "insufficient_depth" },
+      sell_10000: { status: "insufficient_depth" }
+    }
+  };
+  const rendered = renderVolumeSurge({
+    ...SURGE,
+    payload: {
+      ...SURGE.payload,
+      anomalyFlags: ["SPARSE_HISTORY", "LOW_BASELINE_ANOMALY"],
+      liquidity: assessment
+    }
+  }, null).text;
+  assert.match(rendered, /SPARSE_HISTORY, LOW_BASELINE_ANOMALY/u);
+  assert.match(rendered, /Liquidity: Tier B · Tradeable · restricted/u);
+  assert.match(rendered, /Bid 42\\.00K USDT · Ask 38\\.50K USDT · Spread 0\\.080%/u);
+  assert.match(rendered, /Estimated slippage vs mid \\(buy \\/ sell\\)/u);
+  assert.match(rendered, /\\$10,000: insufficient depth \\/ insufficient depth/u);
+  assert.match(rendered, /Market-data alert only/u);
+
+  const unverified = renderVolumeSurge({
+    ...SURGE,
+    payload: { ...SURGE.payload, liquidity: { status: "unverified", tier: null, flags: ["STALE_BOOK"] } }
+  }, null).text;
+  assert.match(unverified, /Liquidity: UNVERIFIED — STALE_BOOK/u);
+  assert.match(unverified, /No tradeability tier assigned/u);
+});
+
 test("[P-NOT-02f] surge severity labels distinguish surge, high and critical", () => {
   const surge = renderVolumeSurge({ ...SURGE, severity: "alert", payload: { ...SURGE.payload, multiple: 4.9 } }, null);
   const atFive = renderVolumeSurge({ ...SURGE, severity: "alert", payload: { ...SURGE.payload, multiple: 5 } }, null);
