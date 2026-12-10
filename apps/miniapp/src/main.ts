@@ -21,6 +21,7 @@ export class MiniApp {
   private toast: string | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private marketRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private marketRefreshInFlight = false;
   private busy = false;
   private seq = 0;
   private fatalView: VNode | null = null;
@@ -135,13 +136,18 @@ export class MiniApp {
 
   /** Refresh market tickers in place without showing a full-screen loading state or stealing focus. */
   private async refreshMarket(): Promise<void> {
-    if (this.route.screen !== "market" || this.win.document.visibilityState !== "visible" || this.win.navigator.onLine === false) return;
-    const seq = this.seq;
-    const route = this.route;
-    const state = await runScreen(SCREENS.market, this.ctx(), route, () => this.win.navigator.onLine !== false);
-    if (seq !== this.seq || this.route.screen !== "market") return;
-    this.state = state;
-    this.render();
+    if (this.route.screen !== "market" || this.marketRefreshInFlight || this.win.document.visibilityState !== "visible" || this.win.navigator.onLine === false) return;
+    this.marketRefreshInFlight = true;
+    try {
+      const seq = this.seq;
+      const route = this.route;
+      const state = await runScreen(SCREENS.market, this.ctx(), route, () => this.win.navigator.onLine !== false);
+      if (seq !== this.seq || this.route.screen !== "market") return;
+      this.state = state;
+      this.render();
+    } finally {
+      this.marketRefreshInFlight = false;
+    }
   }
 
   private render(): void {

@@ -95,13 +95,13 @@ export const MARKET_ALERT_AGGREGATION_GRACE_MS = 30_000;
 interface LiveMarketPrice { readonly lastPrice: string; readonly priceType: "last" | "mark"; readonly change24hPct: string | null; readonly quoteVolume24h: string | null; readonly asOf: string }
 interface ExchangeTicker { symbol?: unknown; lastPrice?: unknown; priceChangePercent?: unknown; quoteVolume?: unknown; turnover24h?: unknown; price24hPcnt?: unknown }
 const MARKET_PRICE_CACHE_TTL_MS = 5_000;
-let marketPriceCache: { expiresAt: number; prices: Map<string, LiveMarketPrice>; sources: number } | null = null;
+let marketPriceCache: { expiresAt: number; prices: Map<string, LiveMarketPrice>; sources: number; binancePerpetualState: "live" | "restricted_location" | "unavailable" } | null = null;
 
 /** Public ticker snapshots are fetched server-side, normalized and cached briefly to avoid browser fan-out. */
-export async function liveMarketPrices(now = Date.now()): Promise<{ prices: Map<string, LiveMarketPrice>; sources: number; asOf: string | null }> {
+export async function liveMarketPrices(now = Date.now()): Promise<{ prices: Map<string, LiveMarketPrice>; sources: number; asOf: string | null; binancePerpetualState: "live" | "restricted_location" | "unavailable" }> {
   if (marketPriceCache !== null && marketPriceCache.expiresAt > now) {
     const asOf = [...marketPriceCache.prices.values()].map(x => x.asOf).sort().at(-1) ?? null;
-    return { prices: marketPriceCache.prices, sources: marketPriceCache.sources, asOf };
+    return { prices: marketPriceCache.prices, sources: marketPriceCache.sources, asOf, binancePerpetualState: marketPriceCache.binancePerpetualState };
   }
   const prices = new Map<string, LiveMarketPrice>();
   let sources = 0;
@@ -153,19 +153,23 @@ export async function liveMarketPrices(now = Date.now()): Promise<{ prices: Map<
   // Keep the price type explicit and never fabricate 24h change/turnover from a mark-price response.
   if (Array.isArray(endpoints[4])) {
     const asOf = new Date(now).toISOString();
-    let added = 0;
     for (const item of endpoints[4] as readonly { symbol?: unknown; markPrice?: unknown }[]) {
       const symbol = typeof item.symbol === "string" ? item.symbol.toUpperCase() : "";
       const mark = typeof item.markPrice === "string" || typeof item.markPrice === "number" ? String(item.markPrice) : "";
       const key = ["binance", "linear_perpetual", symbol].join(":");
       if (symbol === "" || mark === "" || !Number.isFinite(Number(mark)) || Number(mark) <= 0 || prices.has(key)) continue;
       prices.set(key, { lastPrice: mark, priceType: "mark", change24hPct: null, quoteVolume24h: null, asOf });
-      added++;
     }
-    if (endpoints[4].length > 0 && added >= 0) sources++;
+    if (endpoints[4].length > 0) sources++;
   }
-  marketPriceCache = { expiresAt: now + MARKET_PRICE_CACHE_TTL_MS, prices, sources };
-  return { prices, sources, asOf: prices.size > 0 ? new Date(now).toISOString() : null };
+  const hasBinancePerpetualPrices = [...prices.keys()].some(key => key.startsWith("binance:linear_perpetual:"));
+  const isLocationRestriction = (value: unknown): boolean => value !== null && typeof value === "object" &&
+    "msg" in value && typeof (value as { msg?: unknown }).msg === "string" &&
+    /restricted location|eligibility/iu.test((value as { msg: string }).msg);
+  const binancePerpetualState = hasBinancePerpetualPrices ? "live" :
+    isLocationRestriction(endpoints[1]) || isLocationRestriction(endpoints[4]) ? "restricted_location" : "unavailable";
+  marketPriceCache = { expiresAt: now + MARKET_PRICE_CACHE_TTL_MS, prices, sources, binancePerpetualState };
+  return { prices, sources, asOf: prices.size > 0 ? new Date(now).toISOString() : null, binancePerpetualState };
 }
 
 export class ProductService {
@@ -388,7 +392,7 @@ export class ProductService {
     return { ...overview, dataClass: status === null && catalogue.length > 0 ? "scanner_metadata_only" : overview["dataClass"], asOf: live.asOf ?? latestDataAt ?? status?.asOf ?? null, instruments, scanner: {
       eligibleInstruments: catalogue.length, lastSuccessfulCollectionAt: latestDataAt,
       state: catalogue.length === 0 ? "unavailable" : latestDataAt !== null && nowMs - Date.parse(latestDataAt) <= 30 * 60_000 ? "collecting" : "stale"
-    }, pricesAvailable: live.prices.size > 0, priceFeed: { state: live.prices.size > 0 ? "live" : "unavailable", sourcesResponding: live.sources, refreshIntervalMs: MARKET_PRICE_CACHE_TTL_MS, asOf: live.asOf } };
+    }, pricesAvailable: live.prices.size > 0, priceFeed: { state: live.prices.size > 0 ? "live" : "unavailable", sourcesResponding: live.sources, refreshIntervalMs: MARKET_PRICE_CACHE_TTL_MS, asOf: live.asOf, binancePerpetualState: live.binancePerpetualState } };
   }
 
   public async instruments(u: UserRecord): Promise<Record<string, unknown>> {
