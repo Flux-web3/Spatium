@@ -3,7 +3,7 @@
 ALTER TABLE vie.liquidity_assessments DROP CONSTRAINT liquidity_assessments_retry_count_check;
 ALTER TABLE vie.liquidity_assessments ADD CONSTRAINT liquidity_assessments_retry_count_check CHECK (retry_count BETWEEN 0 AND 4);
 COMMENT ON COLUMN vie.liquidity_assessments.retry_count IS
- 'Number of dispatched order-book snapshots after initial assessment; capped at four total attempts including the initial request.';
+ 'Number of dispatched order-book snapshots after initial assessment; capped at four retries after the initial request (five total snapshots).';
 CREATE OR REPLACE FUNCTION vie.scan_orderbook_tick(p_now timestamp with time zone DEFAULT now())
  RETURNS jsonb
  LANGUAGE plpgsql
