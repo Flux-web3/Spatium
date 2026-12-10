@@ -44,7 +44,7 @@ function toSeries(row: SeriesRow): FundingSeriesRecord {
     provider: row.provider, sourceEndpoint: row.source_endpoint, entitlementId: row.entitlement_id, purpose: row.purpose };
 }
 function decimal(value: string): string {
-  if (!/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$/u.test(value)) throw new TypeError("Funding rate must be a plain signed decimal.");
+  if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(value)) throw new TypeError("Funding rate must be a plain signed decimal.");
   if (value.length > 80) throw new RangeError("Funding rate exceeds the supported precision limit.");
   return value;
 }
