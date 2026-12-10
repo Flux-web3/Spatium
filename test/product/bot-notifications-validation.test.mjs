@@ -229,7 +229,7 @@ test("[P-NOT-02d] personal volume targets independently filter windows, surge mu
   assert.deepEqual(eligible(otherWindow, recipient({ preferences: highThreshold })), { ok: true }, "a 1h rule must not affect a 4h alert");
 });
 
-test("[P-NOT-02e] volume alerts require a qualified order book and only deliver restricted states as later corrections", () => {
+test("[P-NOT-02e] pure eligibility permits restricted revisions for service-level correction checks", () => {
   const surge = { event: "market.volume_surge", alertId: "17", alert: SURGE };
   const missing = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload, liquidity: undefined } } };
   assert.equal(eligible(missing, recipient()).reason, "liquidity_unavailable");
