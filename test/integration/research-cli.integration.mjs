@@ -143,7 +143,7 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
     new Date(c.openTimeMs).toISOString().slice(0, 19).replace("T", " "),
     "BTCUSDT", c.open, c.high, c.low, c.close, c.baseVolume, c.quoteVolume, c.tradeCount ?? 0
   ].join(","));
-  writeFileSync(cddCsv, ["Unix Timestamp,Date,Symbol,Open,High,Low,Close,Volume (Crypto),Volume Base Ccy,Trade Count", ...cddRows].join("\\n"));
+  writeFileSync(cddCsv, ["Unix Timestamp,Date,Symbol,Open,High,Low,Close,Volume (Crypto),Volume Base Ccy,Trade Count", ...cddRows].join("\n"));
   const wrongMarket = raw("candles:import", "--series-id", cddSeries.seriesId, "--file", cddCsv,
     "--format", "cryptodatadownload", "--market", "um");
   assert.notEqual(wrongMarket.status, 0);
