@@ -1,6 +1,6 @@
 {
   "schema": "spatium-s05-historical-source-candidates-v1",
-  "assessedAt": "2026-12-10",
+  "assessedAt": "2026-12-11",
   "purpose": "S05 daily OHLCV historical coverage for research inside SPATIUM",
   "protocolId": "s05-real-data-v1",
   "requiredCoverage": {
@@ -107,9 +107,56 @@
         "https://www.coingecko.com/learn/coingecko-api-troubleshooting-guide-and-solutions",
         "https://support.coingecko.com/articles/1043089972-what-are-the-differences-between-commercial-and-custom-licenses"
       ]
+    },
+    {
+      "id": "bybit-v5-public-klines",
+      "provider": "Bybit",
+      "access": "Free unauthenticated public V5 market-data REST endpoint; no subscription API key required for public Kline reads.",
+      "coverage": "Spot and linear perpetual Klines are available from each instrument's trading/listing history; 1,000 rows maximum per request. Existing SPATIUM Bybit collector supports 1d and 4h and saves exchange-native volume/turnover fields. Verify exact first candle and every date per instrument.",
+      "commercialRights": "Not established in this assessment. The source is registered as pending_written_clarification; native endpoint access and HTTP success are not provider permission for storage, backtesting, derived signals, public display or commercial use.",
+      "exchangeSpecific": true,
+      "s05Fit": "Primary native Bybit candle source. BTCUSDT Spot first tradable on 2021-07-15, later than frozen S05's approximately 2021-01-06 earliest date. 535 daily dates from launch through 2022-12-31 versus 725 pre-validation warm-up+training candles: a 190-candle shortfall even under complete daily coverage. ETH/SOL listing starts must be verified separately. Bybit linear has technically deeper history, but BTC/ETH/SOL per-symbol coverage must be verified.",
+      "status": "technical_path_ready_rights_pending",
+      "evidence": [
+        "https://bybit-exchange.github.io/docs/v5/market/kline",
+        "https://www.bybit.com/en/help-center/article/Introduction-to-Spot-Trading",
+        "https://bybit-exchange.github.io/docs/v5/market/instrument"
+      ],
+      "technicalImplementation": "Existing PublicCandleClient + CandleCollector supports Bybit V5 Kline historical paging up to 1,000 rows/page, separate Spot/linear series and checkpointed backfill. No requests or imports made in this build."
+    },
+    {
+      "id": "bybit-public-trade-archives",
+      "provider": "Bybit Public Data",
+      "access": "Free public daily gzip CSV archives at public.bybit.com.",
+      "coverage": "BTCUSDT Spot archive files appear from 2022-11-10; BTCUSDT linear trade archive begins 2020-03-25. Per-symbol archive dates/listing histories need verification. Files are daily, CSV.gz.",
+      "commercialRights": "Not established. New source-specific rights register entries Y9/Y10 remain pending_written_clarification. The public archive URL is not evidence of permission to persist or derive candles.",
+      "exchangeSpecific": true,
+      "s05Fit": "Secondary reconciliation route only. Spot archive starts too late for S05; linear archive is deep enough for BTCUSDT technically. Trade-derived candles are not treated as exchange-native klines and require reconciliation; timestamp ambiguity causes candle omission.",
+      "status": "adapter_implemented_rights_pending",
+      "evidence": [
+        "https://public.bybit.com/spot/BTCUSDT/",
+        "https://public.bybit.com/trading/BTCUSDT/",
+        "https://bybit-exchange.github.io/docs/v5/market/recent-trade"
+      ],
+      "technicalImplementation": "Streaming gzip downloader; Spot/linear CSV parsers; exact decimal aggregation; SHA-256 compressed-file provenance; invalid-row/duplicate/RPI/timestamp-ambiguity reporting; `candles:bybit-trades:backfill`; dataset=trades/archive_download rights gates. No files downloaded or imported."
+    },
+    {
+      "id": "bybit-funding-history",
+      "provider": "Bybit",
+      "access": "Free unauthenticated V5 public market-data endpoint; endTime-only historical paging, max 200 rates/page.",
+      "coverage": "Linear perpetual / inverse public funding-history endpoint returns symbol, fundingRate and fundingRateTimestamp. Each symbol can have a different funding interval; interval is surfaced by instrument metadata and must not be assumed constant.",
+      "commercialRights": "Not established. Existing Bybit source rights are pending_written_clarification; funding persistence remains blocked without an approved funding_history/public_rest/private_historical_research entitlement.",
+      "exchangeSpecific": true,
+      "s05Fit": "Required cost input for perpetual backtests, not a candle substitute. No backtest consumes these rates until per-symbol funding cadence and full coverage are qualified.",
+      "status": "adapter_and_storage_implemented_rights_pending",
+      "evidence": [
+        "https://bybit-exchange.github.io/docs/v5/market/history-fund-rate",
+        "https://bybit-exchange.github.io/docs/v5/market/instrument"
+      ],
+      "technicalImplementation": "BybitFundingHistoryClient with 200-row endTime-only paging; funding_series/funding_rates/funding_rate_conflicts store; signed decimal parsing; SHA-256 payload provenance; append-only and per-write funding-history rights gates; `funding:bybit:backfill`. No provider requests or data imports made."
     }
   ],
-  "decision": "Use Binance Vision public monthly kline archives as the primary free technical acquisition path for Binance Spot and USDⓈ-M; a checksum-verified downloader and provider-specific rights-gated backfill command are implemented. Build a separate Bybit historical-trade archive reconstruction path for Spot and linear perpetual OHLCV. Keep CryptoDataDownload as an optional fallback only. No data has been downloaded or imported. Rights review remains pending and the existing entitlement gate is not bypassed. The frozen S05 protocol remains unchanged.",
+  "decision": "Binance Vision is the free technical primary for Binance historical OHLCV. Bybit native V5 Klines are the free technical primary for Bybit native candles, with existing checkpointed collector; Bybit trade archives are a separately stored reconciliation dataset, never blended with native candles. Bybit Spot inception predates the frozen S05 2021-01-06 history requirement and is insufficient even if full inception history is acquired; Bybit linear may be eligible by depth but each BTC/ETH/SOL series needs actual gap/coverage qualification. Bybit funding history is a required separate input before any perpetual performance result. CDD remains optional fallback. All Bybit rights statuses remain pending_written_clarification. No Bybit data has been requested or imported. S05 protocol is unchanged.",
   "guardrails": [
     "A public URL or successful HTTP response is not a data licence.",
     "No synthetic, interpolated, cross-venue, or global-aggregate candles may be relabelled as exchange data.",
@@ -131,6 +178,10 @@
     "CDD catalogue lists Bybit perpetual funding history but no Bybit OHLCV endpoint; funding data cannot substitute for daily Spot/perpetual candles in frozen S05.",
     "Binance Vision monthly ZIP downloads must verify the official SHA-256 CHECKSUM, ZIP central directory, entry CRC, extracted size and CSV encoding before parsing.",
     "The Binance Vision backfill command checks a provider-specific approved archive_download entitlement before the first network request; PostgreSQL rechecks the entitlement on each write.",
-    "The technical availability of free public archives is not treated as a rights approval; keep the entitlement gate closed until the separate permission review is complete."
+    "The technical availability of free public archives is not treated as a rights approval; keep the entitlement gate closed until the separate permission review is complete.",
+    "Bybit native Kline data and Bybit trade-archive-derived candles must be stored as different source kinds/providers and never merged.",
+    "Bybit Spot launched after S05's frozen earliest required candle; do not fabricate pre-listing candles or change protocol v1 to force Spot eligibility.",
+    "Funding cadence varies by symbol. Never hardcode an 8-hour interval or mark funding complete from a sparse page; inspect the full timestamp sequence and symbol metadata.",
+    "Funding history is a separate rights scope: dataset funding_history + public_rest + private_historical_research; never reuse klines or trades entitlements."
   ]
 }
