@@ -233,7 +233,7 @@ export function runS05Replay(input: ReplayInput): ReplayResult {
       continue;
     }
     if (active !== null) continue; // qualified, awaiting entry at next open
-    if (!inWindow || !hasNext) {
+    if (!inWindow) {
       records.push({ evaluation, decision: { action: "outside_window" }, activeSignalId: null });
       continue;
     }
