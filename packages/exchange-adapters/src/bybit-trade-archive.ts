@@ -36,7 +36,7 @@ export interface BybitTradeArchiveReport {
   readonly duplicateRows: number;
   readonly rpiTrades: number;
   readonly rpiUnreportedTrades: number;
-  readonly boundaryTimestampAmbiguities: number;
+  readonly boundaryTimestampAmbiguities: number;\n  readonly openCandlesSkipped: number;
   readonly firstTradeTimeMs: number | null;
   readonly lastTradeTimeMs: number | null;
   readonly candles: readonly Candle[];
@@ -148,53 +148,67 @@ function parseTrade(cells: Record<string, string>, series: CandleSeriesKey, rang
   return { tradeId, timeMs: time.ms, timeOrder: time.order, price, baseVolume, quoteVolume, rpi: optionalRpi(cells.rpi ?? cells.RPI) };
 }
 
-function aggregateTradeFile(csv: string, series: CandleSeriesKey, archiveDate: string, importedAtMs: number, source: string): Omit<BybitTradeArchiveReport, "url" | "archiveDate" | "archiveSha256" | "compressedBytes" | "decompressedBytes"> {
-  if (series.venue !== "bybit") throw new RangeError("Bybit trade archives require a Bybit series.");
-  if (!Number.isSafeInteger(importedAtMs) || importedAtMs < 0) throw new RangeError("importedAtMs must be a non-negative safe integer.");
-  const range = dateRange(archiveDate);
-  const lines = csv.split(/\\r?\\n/u);
-  let header: string[] | null = null;
-  let spot = series.productType === "spot";
-  let totalRows = 0, validTrades = 0, invalidRows = 0, duplicateRows = 0, rpiTrades = 0, rpiUnreportedTrades = 0;
-  let firstTradeTimeMs: number | null = null, lastTradeTimeMs: number | null = null;
-  const invalidSamples: { row: number; reason: string }[] = [];
-  const buckets = new Map<number, Bucket>();
-  let previousRowFingerprint = "";
+class BybitTradeCsvAggregator {
+  private readonly series: CandleSeriesKey;
+  private readonly importedAtMs: number;
+  private readonly range: { startMs: number; endMs: number };
+  private readonly spot: boolean;
+  private header: string[] | null = null;
+  private totalRows = 0;
+  private validTrades = 0;
+  private invalidRows = 0;
+  private duplicateRows = 0;
+  private rpiTrades = 0;
+  private rpiUnreportedTrades = 0;
+  private firstTradeTimeMs: number | null = null;
+  private lastTradeTimeMs: number | null = null;
+  private readonly invalidSamples: { row: number; reason: string }[] = [];
+  private readonly buckets = new Map<number, Bucket>();
+  private previousRowFingerprint = "";
 
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const line = lines[lineIndex]!.trim();
-    if (line === "") continue;
+  public constructor(series: CandleSeriesKey, archiveDate: string, importedAtMs: number) {
+    if (series.venue !== "bybit") throw new RangeError("Bybit trade archives require a Bybit series.");
+    if (!Number.isSafeInteger(importedAtMs) || importedAtMs < 0) throw new RangeError("importedAtMs must be a non-negative safe integer.");
+    this.series = series;
+    this.importedAtMs = importedAtMs;
+    this.range = dateRange(archiveDate);
+    this.spot = series.productType === "spot";
+  }
+
+  public addLine(rawLine: string, lineNumber: number): void {
+    const line = rawLine.trim();
+    if (line === "") return;
     const cells = parseCsvLine(line);
-    if (header === null) {
-      header = cells.map(cell => cell.trim());
-      const required = spot ? ["id", "timestamp", "price", "volume", "side"] :
+    if (this.header === null) {
+      this.header = cells.map(cell => cell.trim());
+      const required = this.spot ? ["id", "timestamp", "price", "volume", "side"] :
         ["timestamp", "symbol", "side", "size", "price", "trdMatchID", "homeNotional", "foreignNotional"];
-      for (const name of required) if (!header.includes(name)) throw new Error("Bybit " + (spot ? "Spot" : "linear") + " archive header missing " + name + ".");
-      continue;
+      for (const name of required) if (!this.header.includes(name)) throw new Error("Bybit " + (this.spot ? "Spot" : "linear") + " archive header missing " + name + ".");
+      return;
     }
-    totalRows += 1;
-    if (totalRows > MAX_TRADES_PER_ARCHIVE) throw new Error("Bybit archive exceeded the 10-million-trade safety limit.");
-    if (cells.length !== header.length) {
-      invalidRows += 1;
-      if (invalidSamples.length < 50) invalidSamples.push({ row: lineIndex + 1, reason: "column_count_mismatch" });
-      continue;
+    this.totalRows += 1;
+    if (this.totalRows > MAX_TRADES_PER_ARCHIVE) throw new Error("Bybit archive exceeded the 10-million-trade safety limit.");
+    if (cells.length !== this.header.length) {
+      this.invalidRows += 1;
+      if (this.invalidSamples.length < 50) this.invalidSamples.push({ row: lineNumber, reason: "column_count_mismatch" });
+      return;
     }
-    const record = Object.fromEntries(header.map((name, index) => [name, cells[index] ?? ""])) as Record<string, string>;
+    const record = Object.fromEntries(this.header.map((name, index) => [name, cells[index] ?? ""])) as Record<string, string>;
     try {
-      const trade = parseTrade(record, series, range);
+      const trade = parseTrade(record, this.series, this.range);
       const fingerprint = trade.tradeId + "|" + trade.timeOrder.toString() + "|" + trade.price + "|" + trade.baseVolume;
-      if (fingerprint === previousRowFingerprint) { duplicateRows += 1; continue; }
-      previousRowFingerprint = fingerprint;
-      validTrades += 1;
-      if (firstTradeTimeMs === null || trade.timeMs < firstTradeTimeMs) firstTradeTimeMs = trade.timeMs;
-      if (lastTradeTimeMs === null || trade.timeMs > lastTradeTimeMs) lastTradeTimeMs = trade.timeMs;
-      if (trade.rpi === true) rpiTrades += 1;
-      if (trade.rpi === null) rpiUnreportedTrades += 1;
-      const timeframeMs = TIMEFRAME_MS[series.timeframe];
+      if (fingerprint === this.previousRowFingerprint) { this.duplicateRows += 1; return; }
+      this.previousRowFingerprint = fingerprint;
+      this.validTrades += 1;
+      if (this.firstTradeTimeMs === null || trade.timeMs < this.firstTradeTimeMs) this.firstTradeTimeMs = trade.timeMs;
+      if (this.lastTradeTimeMs === null || trade.timeMs > this.lastTradeTimeMs) this.lastTradeTimeMs = trade.timeMs;
+      if (trade.rpi === true) this.rpiTrades += 1;
+      if (trade.rpi === null) this.rpiUnreportedTrades += 1;
+      const timeframeMs = TIMEFRAME_MS[this.series.timeframe];
       const openTimeMs = Math.floor(trade.timeMs / timeframeMs) * timeframeMs;
-      const bucket = buckets.get(openTimeMs);
+      const bucket = this.buckets.get(openTimeMs);
       if (bucket === undefined) {
-        buckets.set(openTimeMs, {
+        this.buckets.set(openTimeMs, {
           openTimeMs, firstOrder: trade.timeOrder, lastOrder: trade.timeOrder,
           openTradeId: trade.tradeId, closeTradeId: trade.tradeId,
           open: trade.price, close: trade.price, high: trade.price, low: trade.price,
@@ -221,36 +235,44 @@ function aggregateTradeFile(csv: string, series: CandleSeriesKey, archiveDate: s
         }
       }
     } catch (error) {
-      invalidRows += 1;
-      if (invalidSamples.length < 50) invalidSamples.push({ row: lineIndex + 1, reason: error instanceof Error ? error.message : "invalid_trade" });
+      this.invalidRows += 1;
+      if (this.invalidSamples.length < 50) this.invalidSamples.push({ row: lineNumber, reason: error instanceof Error ? error.message : "invalid_trade" });
     }
   }
-  if (header === null || totalRows === 0) throw new Error("Bybit archive has no header or no trade rows.");
-  const invalid: Candle[] = [];
-  const candles: Candle[] = [];
-  let boundaryTimestampAmbiguities = 0;
-  for (const bucket of [...buckets.values()].sort((a, b) => a.openTimeMs - b.openTimeMs)) {
-    if (bucket.ambiguousBoundary) { boundaryTimestampAmbiguities += 1; continue; }
-    try {
-      candles.push(validateCandle({
-        series, openTimeMs: bucket.openTimeMs, closeTimeMs: bucket.openTimeMs + TIMEFRAME_MS[series.timeframe],
-        open: bucket.open, high: bucket.high, low: bucket.low, close: bucket.close,
-        baseVolume: bucket.baseVolume, quoteVolume: bucket.quoteVolume, tradeCount: bucket.tradeCount,
-        isFinal: true, source
-      }));
-    } catch (error) {
-      invalidRows += 1;
-      if (invalidSamples.length < 50) invalidSamples.push({ row: 0, reason: "invalid_aggregated_candle:" + (error instanceof Error ? error.message : "invalid") });
+
+  public finish(source: string): Omit<BybitTradeArchiveReport, "url" | "archiveDate" | "archiveSha256" | "compressedBytes" | "decompressedBytes"> {
+    if (this.header === null || this.totalRows === 0) throw new Error("Bybit archive has no header or no trade rows.");
+    const candles: Candle[] = [];
+    let boundaryTimestampAmbiguities = 0, openCandlesSkipped = 0;
+    for (const bucket of [...this.buckets.values()].sort((a, b) => a.openTimeMs - b.openTimeMs)) {
+      if (bucket.openTimeMs + TIMEFRAME_MS[this.series.timeframe] > this.importedAtMs) { openCandlesSkipped += 1; continue; }
+      if (bucket.ambiguousBoundary) { boundaryTimestampAmbiguities += 1; continue; }
+      try {
+        candles.push(validateCandle({
+          series: this.series, openTimeMs: bucket.openTimeMs, closeTimeMs: bucket.openTimeMs + TIMEFRAME_MS[this.series.timeframe],
+          open: bucket.open, high: bucket.high, low: bucket.low, close: bucket.close,
+          baseVolume: bucket.baseVolume, quoteVolume: bucket.quoteVolume, tradeCount: bucket.tradeCount,
+          isFinal: true, source
+        }));
+      } catch (error) {
+        this.invalidRows += 1;
+        if (this.invalidSamples.length < 50) this.invalidSamples.push({ row: 0, reason: "invalid_aggregated_candle:" + (error instanceof Error ? error.message : "invalid") });
+      }
     }
+    return {
+      totalRows: this.totalRows, validTrades: this.validTrades, invalidRows: this.invalidRows, invalidSamples: this.invalidSamples,
+      duplicateRows: this.duplicateRows, rpiTrades: this.rpiTrades, rpiUnreportedTrades: this.rpiUnreportedTrades,
+      boundaryTimestampAmbiguities, openCandlesSkipped, firstTradeTimeMs: this.firstTradeTimeMs,
+      lastTradeTimeMs: this.lastTradeTimeMs, candles
+    };
   }
-  return {
-    totalRows, validTrades, invalidRows, invalidSamples, duplicateRows, rpiTrades, rpiUnreportedTrades,
-    boundaryTimestampAmbiguities, firstTradeTimeMs, lastTradeTimeMs, candles
-  };
 }
 
 export function parseBybitTradeArchiveCsv(csv: string, series: CandleSeriesKey, archiveDate: string, importedAtMs: number, source: string) {
-  return aggregateTradeFile(csv, series, archiveDate, importedAtMs, source);
+  const parser = new BybitTradeCsvAggregator(series, archiveDate, importedAtMs);
+  const lines = csv.split(/\\r?\\n/u);
+  for (let index = 0; index < lines.length; index += 1) parser.addLine(lines[index]!, index + 1);
+  return parser.finish(source);
 }
 
 export class BybitTradeArchiveClient {
@@ -334,8 +356,8 @@ export class BybitTradeArchiveClient {
       const gunzip = createGunzip();
       const pump = pipeline(source, tap, gunzip);
       const decoder = new TextDecoder("utf-8", { fatal: true });
-      let pending = "";
-      let csv = "";
+      const parser = new BybitTradeCsvAggregator(series, archiveDate, importedAtMs);
+      let pending = "", lineNumber = 0;
       try {
         for await (const chunk of gunzip) {
           decompressedBytes += (chunk as Buffer).byteLength;
@@ -343,10 +365,10 @@ export class BybitTradeArchiveClient {
           pending += decoder.decode(chunk as Buffer, { stream: true });
           const lines = pending.split(/\\r?\\n/u);
           pending = lines.pop() ?? "";
-          csv += lines.join("\n") + (lines.length > 0 ? "\n" : "");
+          for (const line of lines) parser.addLine(line, ++lineNumber);
         }
         pending += decoder.decode();
-        csv += pending;
+        if (pending.trim() !== "") parser.addLine(pending, ++lineNumber);
         await pump;
       } catch (error) {
         source.destroy();
@@ -358,7 +380,7 @@ export class BybitTradeArchiveClient {
       if (compressedBytes === 0 || decompressedBytes === 0) throw new Error("Bybit archive is empty.");
       const archiveSha256 = hash.digest("hex");
       const sourceRef = "bybit-public-trades:" + series.productType + ":" + series.symbol + ":" + archiveDate + ":sha256=" + archiveSha256;
-      const parsed = aggregateTradeFile(csv, series, archiveDate, importedAtMs, sourceRef);
+      const parsed = parser.finish(sourceRef);
       return { url, archiveDate, archiveSha256, compressedBytes, decompressedBytes, ...parsed };
     } finally {
       clearTimeout(timer);
