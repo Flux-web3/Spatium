@@ -754,7 +754,7 @@ export class PostgresProductStore {
       audience: row.audience, severity: row.severity, payload: row.payload };
   }
 
-  /** Whether this user has already received (or is currently sending) this source alert. */
+  /** Whether this user has already received this source alert. */
   public async hasSentVolumeAlert(userId: string, alertId: string, q: Queryable = this.db): Promise<boolean> {
     const row = (await q.query<{ delivered: boolean }>(
       `SELECT EXISTS (
@@ -765,7 +765,7 @@ export class PostgresProductStore {
            ) AS item(value)
           WHERE m.user_id=$1
             AND m.event='market.volume_surge'
-            AND m.state IN ('sending','sent')
+            AND m.state='sent'
             AND item.value->>'alertId'=$2
        ) AS delivered`, [userId, alertId])).rows[0];
     return row?.delivered === true;
