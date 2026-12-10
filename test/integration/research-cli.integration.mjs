@@ -127,6 +127,44 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   assert.equal(eth.inserted, candles.length);
   assert.equal(cli("rights:check", "--series-id", archive.seriesId).publicationRefusal, "archive_import_never_publishable");
 
+  // CryptoDataDownload stays separate from Vision and requires a provider-matched entitlement.
+  const cddSameKey = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "ETHUSDT", "--timeframe", "1d",
+    "--source", "local_import", "--provider", "cryptodatadownload");
+  assert.notEqual(cddSameKey.seriesId, archive.seriesId, "archive providers keep separate series identities");
+  const wrongProvider = raw("candles:entitle-import", "--series-id", cddSameKey.seriesId, "--entitlement-id", vision);
+  assert.notEqual(wrongProvider.status, 0);
+  assert.match(wrongProvider.stderr, /provider mismatch/);
+
+  const cddSeries = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "BTCUSDT", "--timeframe", "1d",
+    "--source", "local_import", "--provider", "cryptodatadownload");
+  const cddCsv = path.join(dir, "CDD-BTCUSDT-1d.csv");
+  const cddRows = candles.map(c => [
+    Math.floor(c.openTimeMs / 1000),
+    new Date(c.openTimeMs).toISOString().slice(0, 19).replace("T", " "),
+    "BTCUSDT", c.open, c.high, c.low, c.close, c.baseVolume, c.quoteVolume, c.tradeCount ?? 0
+  ].join(","));
+  writeFileSync(cddCsv, ["Unix Timestamp,Date,Symbol,Open,High,Low,Close,Volume (Crypto),Volume Base Ccy,Trade Count", ...cddRows].join("\\n"));
+  const wrongMarket = raw("candles:import", "--series-id", cddSeries.seriesId, "--file", cddCsv,
+    "--format", "cryptodatadownload", "--market", "um");
+  assert.notEqual(wrongMarket.status, 0);
+  assert.match(wrongMarket.stderr, /does not match series product/);
+  const cddNoRights = raw("candles:import", "--series-id", cddSeries.seriesId, "--file", cddCsv,
+    "--format", "cryptodatadownload", "--market", "spot");
+  assert.notEqual(cddNoRights.status, 0);
+  assert.match(cddNoRights.stderr, /no_entitlement/);
+  const cddEntitlement = await approvedEntitlement(db, {
+    provider: "cryptodatadownload", dataset: "klines", channel: "archive_download",
+    purpose: "private_historical_research", terms: "cdd-test-fixture"
+  });
+  cli("candles:entitle-import", "--series-id", cddSeries.seriesId, "--entitlement-id", cddEntitlement);
+  const cddImport = cli("candles:import", "--series-id", cddSeries.seriesId, "--file", cddCsv,
+    "--format", "cryptodatadownload", "--market", "spot");
+  assert.equal(cddImport.provider, "cryptodatadownload");
+  assert.equal(cddImport.market, "spot");
+  assert.match(cddImport.sourceChecksum, /^[a-f0-9]{64}$/u);
+  assert.equal(cddImport.inserted, candles.length);
+  assert.equal(cli("rights:check", "--series-id", cddSeries.seriesId).publicationRefusal, "archive_import_never_publishable");
+
   // Coverage report: deterministic, stored once per content.
   const cov1 = cli("qualify:coverage", "--series-id", archive.seriesId);
   const cov2 = cli("snapshot:create", "--series-id", archive.seriesId);
