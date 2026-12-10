@@ -86,7 +86,13 @@ export async function runTool(cfg: PgToolsConfig, tool: "pg_dump" | "pg_restore"
     const stdinTask: Promise<void> = io.stdinFile !== undefined
       ? pipeline(createReadStream(io.stdinFile), child.stdin).catch(error => {
           stdinError = asError(error);
-          if (!child.killed) child.kill();
+          const streamCode = (stdinError as Error & { code?: string }).code;
+          // pg_restore may finish reading the archive TOC and close stdin before
+          // the producer finishes writing the remaining archive bytes. Do not
+          // kill it on EPIPE; its exit status below determines whether the
+          // requested restore/list operation itself succeeded.
+          const expectedPgRestoreClose = tool === "pg_restore" && streamCode === "EPIPE";
+          if (!child.killed && !expectedPgRestoreClose) child.kill();
         })
       : Promise.resolve();
     if (io.stdinFile === undefined) child.stdin.end();
@@ -111,8 +117,12 @@ export async function runTool(cfg: PgToolsConfig, tool: "pg_dump" | "pg_restore"
         return;
       }
       if (stdinError !== null) {
-        reject(new PgToolError(tool + " stdin stream failed: " + redact(stdinError.message)));
-        return;
+        const streamCode = (stdinError as Error & { code?: string }).code;
+        const expectedPgRestoreClose = tool === "pg_restore" && streamCode === "EPIPE";
+        if (!expectedPgRestoreClose) {
+          reject(new PgToolError(tool + " stdin stream failed: " + redact(stdinError.message)));
+          return;
+        }
       }
       resolve(stdout);
     }).catch(error => {

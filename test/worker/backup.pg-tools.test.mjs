@@ -53,6 +53,23 @@ process.stderr.write("fixture: archive rejected\\n", () => process.exit(2));
   }
 });
 
+test("pg_restore may close stdin early when the archive listing succeeds", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "spatium-pg-tools-early-success-"));
+  try {
+    executable(dir, "pg_restore", `#!/usr/bin/env node
+const fs = require("node:fs");
+fs.readSync(0, Buffer.alloc(1));
+process.exit(0);
+`);
+    const input = path.join(dir, "archive.pgcustom");
+    writeFileSync(input, Buffer.alloc(8 * 1024 * 1024, 0x63));
+    const output = await runTool(tools(dir), "pg_restore", ["--list"], connection, { stdinFile: input });
+    assert.equal(output, "");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("pg_restore can consume a complete input stream without truncation", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "spatium-pg-tools-success-"));
   try {
