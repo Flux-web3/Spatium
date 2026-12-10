@@ -16,7 +16,7 @@ import { candleSnapshot, hashObject, type DataSnapshot } from "./hash.js";
 import { buildSimulatedTrade, reconcileTrade, type SimulatedTrade } from "./ledger.js";
 import { decideS05, evaluateS05, s05ConfigHash, validateS05Config, type S05Config, type S05Decision, type S05Evaluation } from "./s05.js";
 
-export const REPLAY_ENGINE_VERSION = "vie-replay-v1";
+export const REPLAY_ENGINE_VERSION = "vie-replay-v2";
 
 export interface ReplayWindow {
   /** Source candles opening in [startMs, endMs) may produce signals. */
@@ -35,6 +35,8 @@ export interface ReplayInput {
   readonly funding: FundingSource;
   readonly window: ReplayWindow;
   readonly quantity?: string;
+  /** Forward-only mode may issue at the latest completed candle while its next-open fill remains pending. */
+  readonly allowPendingFinalSignal?: boolean;
 }
 
 export interface ReplayManifest {
@@ -49,6 +51,7 @@ export interface ReplayManifest {
   readonly costModel: CostModel | null;
   readonly fillModel: FillModel;
   readonly fundingStatus: FundingSource["status"];
+  readonly allowPendingFinalSignal: boolean;
   readonly window: ReplayWindow;
   readonly manifestHash: string;
 }
@@ -123,6 +126,7 @@ export function runS05Replay(input: ReplayInput): ReplayResult {
     costModel: costs,
     fillModel: input.fill,
     fundingStatus: funding.status,
+    allowPendingFinalSignal: input.allowPendingFinalSignal === true,
     window: input.window
   };
   const manifest: ReplayManifest = { ...manifestCore, manifestHash: hashObject(manifestCore) };
