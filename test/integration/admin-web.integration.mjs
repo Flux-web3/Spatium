@@ -615,7 +615,9 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "6" })).location, "/admin/scanner?m=invalid", "30m baseline cannot be shorter than seven days");
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "15" })).location, "/admin/scanner?m=invalid", "30m baseline cannot exceed fourteen days");
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, alert_multiple: "6" })).location, "/admin/scanner?m=invalid", "surge trigger cannot exceed fixed 5x high boundary");
-    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, high_multiple: "15" })).location, "/admin/scanner?m=invalid", "high/critical thresholds are fixed and cannot be edited");
+    const currentRuleForm = { ...ruleForm, lookback_days: "14" };
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...currentRuleForm, high_multiple: "15" })).location, "/admin/scanner?m=invalid", "high threshold is fixed at 5x and cannot be edited");
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...currentRuleForm, critical_multiple: "16" })).location, "/admin/scanner?m=invalid", "critical threshold is fixed at 15x and cannot be edited");
 
     // Each built-in scanner interval enforces its own historical-average range at the admin boundary.
     for (const [ruleId, below, above] of [

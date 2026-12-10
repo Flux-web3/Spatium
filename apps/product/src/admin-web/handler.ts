@@ -739,7 +739,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       service.requireOwner(actor);
       const cur = await service.admin.scanner();
       if (cur === null) throw new ServiceError("not_found", 404);
-      if ("high_multiple" in f) throw new Bad("invalid");
+      if ("high_multiple" in f || "critical_multiple" in f) throw new Bad("invalid");
       const changes: Record<string, number | boolean> = {};
       const enabled = field(f, "enabled", 2, 3, /^(on|off)$/u) === "on";
       if (enabled !== (cur.settings["enabled"] === true)) changes["enabled"] = enabled;
@@ -776,6 +776,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       if (cur === null) throw new ServiceError("not_found", 404);
       const rule = cur.rules.find(x => x["rule_id"] === m![1]);
       if (rule === undefined) throw new ServiceError("not_found", 404);
+      if ("high_multiple" in f || "critical_multiple" in f) throw new Bad("invalid");
       const mode = String(rule["baseline_mode"]);
       const lookbackKey = mode === "rolling_5m" ? "lookback_minutes" : "lookback_days";
       const lookbackPattern = mode === "rolling_5m" ? /^\d{3}$/u
