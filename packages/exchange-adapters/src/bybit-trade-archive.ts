@@ -33,7 +33,7 @@ export interface BybitTradeArchiveReport {
   readonly validTrades: number;
   readonly invalidRows: number;
   readonly invalidSamples: readonly { readonly row: number; readonly reason: string }[];
-  readonly duplicateRows: number;
+  readonly adjacentDuplicateRows: number;
   readonly rpiTrades: number;
   readonly rpiUnreportedTrades: number;
   readonly boundaryTimestampAmbiguities: number;
@@ -146,7 +146,7 @@ function parseTrade(cells: Record<string, string>, series: CandleSeriesKey, rang
     baseVolume = home;
     quoteVolume = foreign;
   }
-  return { tradeId, timeMs: time.ms, timeOrder: time.order, price, baseVolume, quoteVolume, rpi: optionalRpi(cells.rpi ?? cells.RPI) };
+  return { tradeId, timeMs: time.ms, timeOrder, price, baseVolume, quoteVolume, rpi: optionalRpi(cells.rpi ?? cells.RPI) };
 }
 
 class BybitTradeCsvAggregator {
@@ -198,7 +198,7 @@ class BybitTradeCsvAggregator {
     try {
       const trade = parseTrade(record, this.series, this.range);
       const fingerprint = trade.tradeId + "|" + trade.timeOrder.toString() + "|" + trade.price + "|" + trade.baseVolume;
-      if (fingerprint === this.previousRowFingerprint) { this.duplicateRows += 1; return; }
+      if (fingerprint === this.previousRowFingerprint) { this.adjacentDuplicateRows += 1; return; }
       this.previousRowFingerprint = fingerprint;
       this.validTrades += 1;
       if (this.firstTradeTimeMs === null || trade.timeMs < this.firstTradeTimeMs) this.firstTradeTimeMs = trade.timeMs;
@@ -262,7 +262,7 @@ class BybitTradeCsvAggregator {
     }
     return {
       totalRows: this.totalRows, validTrades: this.validTrades, invalidRows: this.invalidRows, invalidSamples: this.invalidSamples,
-      duplicateRows: this.duplicateRows, rpiTrades: this.rpiTrades, rpiUnreportedTrades: this.rpiUnreportedTrades,
+      adjacentDuplicateRows: this.adjacentDuplicateRows, rpiTrades: this.rpiTrades, rpiUnreportedTrades: this.rpiUnreportedTrades,
       boundaryTimestampAmbiguities, openCandlesSkipped, firstTradeTimeMs: this.firstTradeTimeMs,
       lastTradeTimeMs: this.lastTradeTimeMs, candles
     };
