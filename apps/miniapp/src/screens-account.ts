@@ -1,6 +1,6 @@
 /** Watchlists, settings and the profile/access screens (plans, trial and Stars purchases appear only once payments are released). */
 import { must, type Result } from "./api.js";
-import { emptyNote, type Ctx, type Me, type ScreenDef } from "./app.js";
+import { emptyNote, shadowBanner, type Ctx, type Me, type ScreenDef } from "./app.js";
 import { arr, dateOnly, dateTime, num, obj, productLabel, stars, str, venueLabel } from "./format.js";
 import { icon } from "./icons.js";
 import { href } from "./router.js";
@@ -22,11 +22,12 @@ export const watchlists: ScreenDef<WatchData> = {
     return { lists: must(lists), instruments: inst.ok ? arr(inst.data["instruments"]) : [] };
   },
   isEmpty: d => arr(d.lists["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, emptyNote("No watchlists yet", "Create a watchlist to follow instruments. You can limit volume alerts to your selected watchlists in your profile settings."), editor(d, ctx, null)),
+  empty: (d, ctx) => h("div", { class: "stack" }, shadowBanner(), emptyNote("No watchlists yet", "Create a watchlist to follow instruments. You can limit volume alerts to your selected watchlists in your profile settings."), editor(d, ctx, null)),
   view: (d, ctx) => {
     const items = arr(d.lists["items"]);
     const editing = ctx.local["edit"] ?? null;
     return h("div", { class: "stack" },
+      shadowBanner(),
       h("ul", { class: "list cards" }, items.map(w => h("li", { class: "row" },
         h("span", { class: "more-icon", "aria-hidden": "true" }, icon("watchlists", "icon sm")),
         h("div", { class: "row-main" }, h("strong", null, str(w["name"])), h("div", { class: "muted" }, arr(w["instruments"]).length === 0 ? "No instruments" : arr(w["instruments"]).map(instLabel).join(", "))),
@@ -131,6 +132,7 @@ export const settings: ScreenDef<R> = {
       h("span", { class: "check-text" }, h("span", { class: "check-label" }, label), hint === undefined ? null : h("span", { class: "muted block" }, hint)),
       h("input", { type: "checkbox", role: "switch", id, name: id, checked: on }));
     return h("form", { class: "stack form", onsubmit: submit },
+      shadowBanner(),
       h("fieldset", { class: "card" }, h("legend", null, icon("alert", "icon sm"), "Personal volume targets"),
         h("p", { class: "muted" }, "These rules only filter alerts sent to you. They do not change the shared scanner. You can add a personal target for any enabled scanner interval; the scanner's baseline method and lookback remain shared."),
         h("label", { class: "field", for: "v-max-hour" }, h("span", null, "Maximum volume alerts per hour (1–100)"),
@@ -195,6 +197,7 @@ export const profileAccess: ScreenDef<AccountData> = {
     const kv = (k: string, v: string): VNode => h("div", { class: "kv" }, h("dt", null, k), h("dd", null, v));
     const pro = str(a["tier"]) === "pro";
     return h("div", { class: "stack" },
+      shadowBanner(),
       h("div", { class: "card profile" },
         h("div", { class: "profile-head" },
           h("span", { class: "profile-avatar", "aria-hidden": "true" }, (d.me?.displayName ?? "S").trim().charAt(0).toUpperCase() || "S"),
