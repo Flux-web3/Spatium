@@ -252,21 +252,26 @@ export function qualifyLiquidity(input: LiquidityQualificationInput): LiquidityA
   const onePlus = decAdd("1", decDiv(band, "100", 12, "half_even"));
   const bidBoundary = asNonNegativeDecimalString(decMul(mid, oneMinus));
   const askBoundary = asNonNegativeDecimalString(decMul(mid, onePlus));
+  if (decCmp(book.bids[book.bids.length - 1]!.price, bidBoundary) > 0 ||
+      decCmp(book.asks[book.asks.length - 1]!.price, askBoundary) < 0) {
+    flags.push("BOOK_DEPTH_COVERAGE_INCOMPLETE");
+    return unverified();
+  }
   const spreadPct = decMul(decDiv(decSub(bestAsk, bestBid), mid, 12, "half_even"), "100");
   const bidDepth = sumDepth(book.bids, bidBoundary, "bid");
   const askDepth = sumDepth(book.asks, askBoundary, "ask");
 
   if (decCmp(turnover24h, policy.minTurnover24hUsdt) < 0) flags.push("LOW_24H_TURNOVER");
-  const apply30mFloor = input.alertWindowMinutes === 30;
-  if (apply30mFloor && decCmp(turnover30m, policy.minTurnover30mUsdt) < 0) flags.push("LOW_30M_TURNOVER");
+  // Current 30m activity is an independent Stage 2 gate for every alert interval.
+  if (decCmp(turnover30m, policy.minTurnover30mUsdt) < 0) flags.push("LOW_30M_TURNOVER");
   if (decCmp(bidDepth, policy.minDepthPerSide1PctUsdt) < 0) flags.push("THIN_BID_DEPTH");
   if (decCmp(askDepth, policy.minDepthPerSide1PctUsdt) < 0) flags.push("THIN_ASK_DEPTH");
   if (decCmp(spreadPct, policy.maxSpreadPct) > 0) flags.push("WIDE_SPREAD");
 
   const isB = flags.length === 0;
-  const isA = isB &&
+  const isA = isB && baselineFlags.length === 0 &&
     decCmp(turnover24h, policy.preferredTurnover24hUsdt) >= 0 &&
-    (!apply30mFloor || decCmp(turnover30m, policy.preferredTurnover30mUsdt) >= 0) &&
+    decCmp(turnover30m, policy.preferredTurnover30mUsdt) >= 0 &&
     decCmp(bidDepth, policy.preferredDepthPerSide1PctUsdt) >= 0 &&
     decCmp(askDepth, policy.preferredDepthPerSide1PctUsdt) >= 0 &&
     decCmp(spreadPct, policy.preferredSpreadPct) <= 0;
