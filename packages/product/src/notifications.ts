@@ -225,8 +225,9 @@ function liquidityAndBaselineLines(payload: Rec): string[] {
   }
 
   const tier = String(liq["tier"] ?? "C");
-  const tierLabel = tier === "A" ? "A · Highly tradeable" : tier === "B" ? "B · Tradeable" : "C · Low liquidity / restricted";
-  lines.push("Liquidity: Tier " + tierLabel + " · " + String(liq["tradeabilityStatus"] ?? "restricted"));
+  const tierLabel = tier === "A" ? "A · Highly tradeable" : tier === "B" ? "B · Tradeable" : "C · Low liquidity";
+  const baselineRestricted = liq["tradeabilityStatus"] === "restricted" && tier !== "C";
+  lines.push("Liquidity: Tier " + tierLabel + (baselineRestricted ? " · restricted by baseline quality" : tier === "C" ? " · restricted" : ""));
   if (liq["spreadPct"] !== null && liq["spreadPct"] !== undefined) {
     lines.push("Book (±1% mid): Bid " + compactAmount(liq["bidDepth1PctUsdt"]) + " USDT · Ask " +
       compactAmount(liq["askDepth1PctUsdt"]) + " USDT · Spread " + Number(liq["spreadPct"]).toFixed(3) + "%");
