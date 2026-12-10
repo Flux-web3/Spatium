@@ -23,7 +23,7 @@ async function main(): Promise<number> {
   try {
     const series = (await repo.listSeries()).filter(s =>
       s.key.timeframe === "5m" && s.sourceKind === "exchange_rest" &&
-      s.purpose === "private_forward_research" && s.entitlementId !== null
+      s.purpose === "private_forward_research" && s.collectionEnabled && s.entitlementId !== null
     );
     for (const s of series) {
       try {
