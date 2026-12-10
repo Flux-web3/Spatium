@@ -24,7 +24,7 @@ export interface FundingSeriesStatus {
   readonly rows: number;
   readonly firstFundingTimeMs: number | null;
   readonly lastFundingTimeMs: number | null;
-  readonly missingIntervals: number;
+  readonly cadenceUniform: boolean;
   readonly intervalMilliseconds: readonly number[];
   readonly conflicts: number;
 }
@@ -45,7 +45,8 @@ function toSeries(row: SeriesRow): FundingSeriesRecord {
 }
 function decimal(value: string): string {
   if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(value)) throw new TypeError("Funding rate must be a plain signed decimal.");
-  if (value.length > 80) throw new RangeError("Funding rate exceeds the supported precision limit.");
+  const [whole = "0", fraction = ""] = value.replace(/^-/, "").split(".");
+  if (whole.length > 20 || fraction.length > 30) throw new RangeError("Funding rate exceeds NUMERIC(50,30) precision.");
   return value;
 }
 
@@ -155,7 +156,7 @@ export class FundingRepository {
       rows: Number(row.rows),
       firstFundingTimeMs: row.first_time?.getTime() ?? null,
       lastFundingTimeMs: row.last_time?.getTime() ?? null,
-      missingIntervals: orderedDeltas.length > 1 ? -1 : 0,
+      cadenceUniform: orderedDeltas.length <= 1,
       intervalMilliseconds: orderedDeltas,
       conflicts: Number(row.conflicts)
     };
