@@ -436,6 +436,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
       };
       if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      if (untilDate >= new Date(now).toISOString().slice(0, 10)) throw new Error("--until must be a completed UTC date; the current UTC day is still in progress.");
       const maxDays = Number(flags.get("max-days") ?? "366");
       if (!Number.isSafeInteger(maxDays) || maxDays < 1 || maxDays > 366) throw new Error("--max-days must be 1..366.");
       const start = Date.parse(fromDate + "T00:00:00.000Z");
@@ -511,6 +512,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
       };
       if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      if (untilDate >= new Date(now).toISOString().slice(0, 10)) throw new Error("--until must be a completed UTC date; the current UTC day is still in progress.");
       const pageLimit = Number(flags.get("page-limit") ?? "200");
       const maxPages = Number(flags.get("max-pages") ?? "200");
       if (!Number.isSafeInteger(pageLimit) || pageLimit < 1 || pageLimit > 200) throw new Error("--page-limit must be 1..200.");
@@ -523,9 +525,10 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       }, now);
       if (refusal !== null) throw new Error("Bybit funding backfill refused before provider contact: " + refusal + ".");
       const client = new BybitFundingHistoryClient();
-      let cursorEnd = Math.min(untilMs, now);
+      let cursorEnd = untilMs;
       let inserted = 0, duplicates = 0, conflicts = 0, pageCount = 0;
-      const pages: { endTimeMs: number; pageSha256: string; records: number; earliestMs: number | null; inserted: number; duplicates: number; conflicts: number }[] = [];
+      let rangeEarliestMs: number | null = null, rangeLatestMs: number | null = null;
+      const pages: { endTimeMs: number; pageSha256: string; records: number; earliestMs: number | null; latestMs: number | null; inserted: number; duplicates: number; conflicts: number }[] = [];
       let reachedFrom = false;
       for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
         const page = await client.fetchPage(series.symbol, cursorEnd, pageLimit);
@@ -534,8 +537,13 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         const sourceRef = "bybit-funding-history:" + series.symbol + ":endTime=" + cursorEnd + ":sha256=" + page.pageHash;
         const result = await fundingRepo.insertRates(series, selected, sourceRef, page.pageHash);
         inserted += result.inserted; duplicates += result.identicalDuplicates; conflicts += result.conflicts;
+        for (const rate of selected) {
+          if (rangeEarliestMs === null || rate.fundingTimeMs < rangeEarliestMs) rangeEarliestMs = rate.fundingTimeMs;
+          if (rangeLatestMs === null || rate.fundingTimeMs > rangeLatestMs) rangeLatestMs = rate.fundingTimeMs;
+        }
         const earliest = page.rates[0]?.fundingTimeMs ?? null;
-        pages.push({ endTimeMs: cursorEnd, pageSha256: page.pageHash, records: page.rates.length, earliestMs: earliest,
+        const latest = page.rates.at(-1)?.fundingTimeMs ?? null;
+        pages.push({ endTimeMs: cursorEnd, pageSha256: page.pageHash, records: page.rates.length, earliestMs: earliest, latestMs: latest,
           inserted: result.inserted, duplicates: result.identicalDuplicates, conflicts: result.conflicts });
         if (result.conflicts > 0) throw new Error("Funding history contains conflicting re-delivered rates; conflicting rows were preserved and the backfill is incomplete.");
         if (earliest === null) throw new Error("Bybit returned an empty funding page before the requested --from timestamp.");
@@ -547,8 +555,10 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       if (!reachedFrom) throw new Error("Bybit funding backfill hit --max-pages before reaching --from; persisted pages are retained, but coverage is incomplete.");
       const status = await fundingRepo.status(series.seriesId);
       print({ provider: series.provider, venue: series.venue, symbol: series.symbol, requestedFrom: fromDate, requestedUntil: untilDate,
-        pages: pageCount, inserted, duplicates, conflicts, coverage: status,
-        caveat: "The API documents symbol-specific funding intervals. This importer does not assume a fixed 8-hour cadence; inspect intervalMilliseconds and the coverage range before using rates in a backtest.",
+        pages: pageCount, inserted, duplicates, conflicts,
+        requestedRangeCoverage: { startBoundaryReached: reachedFrom, earliestObservedFundingTimeMs: rangeEarliestMs, latestObservedFundingTimeMs: rangeLatestMs },
+        storedSeriesCoverage: status,
+        caveat: "Reaching the requested start boundary does not alone prove every settlement is present. Compare observed intervals, instrument fundingInterval metadata, latest observed timestamp and any historical interval changes before using rates in a backtest.",
         pageReports: pages });
       return;
     }
