@@ -170,6 +170,24 @@ CREATE INDEX IF NOT EXISTS liquidity_orderbook_requests_time_idx ON vie.liquidit
 REVOKE ALL ON vie.liquidity_assessments FROM PUBLIC;
 REVOKE ALL ON vie.liquidity_orderbook_requests FROM PUBLIC;
 
+
+-- Bybit had returned retCode 10006 on the existing scanner. Reduce its per-product
+-- request batch from 30 to 10 per 30-second tick; the candidate-only book worker adds
+-- at most one additional request per venue per tick. This leaves headroom for retries.
+DO $rate_budget$
+DECLARE r RECORD;
+BEGIN
+ FOR r IN SELECT venue,product_type,max_requests_per_tick AS old_budget
+            FROM vie.scan_venues WHERE venue='bybit' AND max_requests_per_tick>10
+ LOOP
+   UPDATE vie.scan_venues SET max_requests_per_tick=10,updated_at=now(),updated_by='migration_026_liquidity_qualification'
+    WHERE venue=r.venue AND product_type=r.product_type;
+   PERFORM vie.scan_log_event(r.venue,r.product_type,'warn','bybit_request_budget_reduced',
+     jsonb_build_object('previousPerTick',r.old_budget,'newPerTick',10,'reason','prior retCode 10006 rate-limit responses'));
+ END LOOP;
+END
+$rate_budget$;
+
 CREATE OR REPLACE FUNCTION vie.liquidity_walk_book(
  p_levels JSONB,p_side TEXT,p_target NUMERIC,p_mid NUMERIC,p_band_pct NUMERIC
 ) RETURNS JSONB LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -374,7 +392,7 @@ BEGIN
   END;
   BEGIN EXECUTE 'DELETE FROM net._http_response WHERE id=$1' USING q.request_id; EXCEPTION WHEN OTHERS THEN NULL; END;
  END LOOP;
- -- Candidate-only requests: maximum two new snapshots per venue per 30-second tick.
+ -- Candidate-only requests: maximum one new snapshot per venue per 30-second tick.
  FOR v IN
   SELECT * FROM (
    SELECT e.event_id,e.market_id,e.venue,e.product_type,e.symbol,
@@ -385,7 +403,7 @@ BEGIN
       AND NOT EXISTS(SELECT 1 FROM vie.liquidity_orderbook_requests r WHERE r.event_id=e.event_id)
       AND e.detected_at>=p_now-interval '10 minutes'
       AND m.active=true
-  ) candidates WHERE venue_rank<=2
+  ) candidates WHERE venue_rank<=1
  LOOP
   IF vie.scan_orderbook_entitlement(v.venue,v.product_type,'private_forward_research',p_now) IS NULL THEN
     PERFORM vie.liquidity_assess_and_publish(v.event_id,NULL,p_now,'ORDERBOOK_ENTITLEMENT_NOT_ACCEPTED');
