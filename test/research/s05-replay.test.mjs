@@ -74,7 +74,8 @@ test("forward replay issues an eligible signal on the latest completed candle be
   const pending = runS05Replay({
     runId: "run-test", candles: prefix, config: defaultS05Config("1d"), costs: COSTS, fill: FILL,
     funding: { status: "not_applicable" },
-    window: { startMs: window.startMs, endMs: source.closeTimeMs + 1, label: "forward_shadow" }
+    window: { startMs: window.startMs, endMs: source.closeTimeMs + 1, label: "forward_shadow" },
+    allowPendingFinalSignal: true
   });
   const signal = pending.signals.find(s => s.view.issuance.sourceCandleOpenTimeMs === source.openTimeMs);
   assert.ok(signal, "latest completed candle decision is issued without waiting for the next candle to close");
@@ -85,7 +86,8 @@ test("forward replay issues an eligible signal on the latest completed candle be
   const completed = runS05Replay({
     runId: "run-test", candles: candles.slice(0, sourceIndex + 2), config: defaultS05Config("1d"), costs: COSTS, fill: FILL,
     funding: { status: "not_applicable" },
-    window: { startMs: window.startMs, endMs: candles[sourceIndex + 1].closeTimeMs + 1, label: "forward_shadow" }
+    window: { startMs: window.startMs, endMs: candles[sourceIndex + 1].closeTimeMs + 1, label: "forward_shadow" },
+    allowPendingFinalSignal: true
   });
   const filled = completed.signals.find(s => s.view.issuance.sourceCandleOpenTimeMs === source.openTimeMs);
   assert.deepEqual(filled.view.issuance, signal.view.issuance);
