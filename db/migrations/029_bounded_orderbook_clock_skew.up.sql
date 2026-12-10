@@ -165,3 +165,4 @@ BEGIN
 END;
 $function$;
 REVOKE ALL ON FUNCTION vie.liquidity_assess_and_publish(UUID,JSONB,TIMESTAMPTZ,TEXT) FROM PUBLIC;
+INSERT INTO vie.schema_migrations (version) VALUES ('029_bounded_orderbook_clock_skew');
