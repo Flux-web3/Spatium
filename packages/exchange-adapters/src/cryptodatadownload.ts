@@ -72,7 +72,18 @@ export function parseCryptoDataDownloadCsv(textContent: string, series: CandleSe
   }
   const lines = textContent.replace(/^\uFEFF/u, "").split(/\r?\n/u).filter(line => line.trim() !== "");
   if (lines.length < 2) throw new TypeError("CSV must contain a header and at least one data row.");
-  const header = csvCells(lines[0]!);
+  // Legacy CDD downloads prepend the file URL on line 1. Locate the first
+  // actual schema header within the first three non-empty lines.
+  const headerIndex = lines.slice(0, 3).findIndex(line => {
+    const cells = csvCells(line);
+    if (cells === null) return false;
+    const keys = new Set(cells.map(headerKey));
+    return keys.has("symbol") && keys.has("date") &&
+      (keys.has("unixtimestamp") || keys.has("unix") || keys.has("unixopen") || keys.has("timestamp")) &&
+      ["open", "high", "low", "close"].every(key => keys.has(key));
+  });
+  if (headerIndex < 0) throw new TypeError("CryptoDataDownload CSV schema header not found in the first three non-empty lines.");
+  const header = csvCells(lines[headerIndex]!);
   if (header === null) throw new TypeError("Malformed CryptoDataDownload CSV header.");
   const columns = new Map<string, number>();
   header.forEach((name, index) => {
@@ -85,7 +96,7 @@ export function parseCryptoDataDownloadCsv(textContent: string, series: CandleSe
     if (required) throw new TypeError("CryptoDataDownload CSV is missing " + label + ".");
     return null;
   };
-  const timestampIndex = column("Unix Timestamp", ["unixtimestamp", "unixopen", "timestamp"])!;
+  const timestampIndex = column("Unix Timestamp", ["unixtimestamp", "unix", "unixopen", "timestamp"])!;
   const dateIndex = column("UTC Date", ["date", "dateutc", "dateopen"])!;
   const symbolIndex = column("Symbol", ["symbol"])!;
   const openIndex = column("Open", ["open"])!;
@@ -98,7 +109,7 @@ export function parseCryptoDataDownloadCsv(textContent: string, series: CandleSe
   const targetSymbol = normalizedSymbol(series.symbol);
   const rows: { openTimeMs: number | null; candle: Candle | null; reason: string | null }[] = [];
 
-  for (const line of lines.slice(1)) {
+  for (const line of lines.slice(headerIndex + 1)) {
     const cells = csvCells(line);
     if (cells === null) { rows.push({ openTimeMs: null, candle: null, reason: "malformed_csv_row" }); continue; }
     const openTimeMs = timestampMs(cells[timestampIndex] ?? "");

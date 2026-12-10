@@ -177,6 +177,15 @@
       "url": "https://www.cryptodatadownload.com/data/binance/",
       "retrievedAt": "2026-12-10",
       "status": "retrieved"
+    },
+    {
+      "documentId": "cryptodatadownload-api-data-catalog",
+      "title": "CryptoDataDownload API Data Catalog",
+      "version": "generated-2026-06-12",
+      "lastUpdated": "2026-06-12",
+      "url": "https://api.cryptodatadownload.com/static/catalog/CDD_Data_Catalog.html",
+      "retrievedAt": "2026-12-10",
+      "status": "retrieved"
     }
   ],
   "sources": [
@@ -1174,7 +1183,7 @@
       "legalEntity": "CryptoDataDownload.com (publisher; upstream exchange data rights remain separately unverified)",
       "geographicRestrictions": "CryptoDataDownload terms select North Carolina law; applicability to SPATIUM operating and user territories requires review.",
       "attributionObligations": "The Binance data catalogue labels free CSVs CC BY-NC-SA 4.0. Confirm attribution/share-alike requirements and upstream exchange rights in writing before any permitted use.",
-      "clarificationRequired": "INQ-CDD-001: obtain written confirmation for commercial internal product research/backtesting, storage/retention and derived research; confirm the publisher has authority for the underlying Binance datasets and identify any additional exchange restrictions.",
+      "clarificationRequired": "INQ-CDD-001: obtain written commercial-use/backtesting, retention and derived-data permission; confirm publisher authority for underlying Binance data; clarify whether UM bulk CSV files are accessible via a free account or require the $79.99/month API plan; confirm the API plan's use rights.",
       "evidence": {
         "location": "config/market-data-rights-register.v2.json#documents/cryptodatadownload-terms-of-use",
         "documentHash": null
@@ -1196,7 +1205,8 @@
       ],
       "termsDocuments": [
         "cryptodatadownload-terms-of-use",
-        "cryptodatadownload-binance-data-page"
+        "cryptodatadownload-binance-data-page",
+        "cryptodatadownload-api-data-catalog"
       ],
       "intendedPurposes": [
         "private_historical_research"
@@ -1218,13 +1228,15 @@
       "inquiry": "INQ-CDD-001",
       "sourceId": "CDD1-cryptodatadownload-binance-spot-klines",
       "productType": "spot",
-      "dataType": "Historical Binance Spot OHLCV CSV bars"
+      "dataType": "Historical Binance Spot OHLCV CSV bars",
+      "accessReview": "The structured catalog labels Binance Spot OHLCV public/free but Binance UM OHLCV API plan ($79.99/month); legacy Binance page says free-account registration for futures downloads. Resolve access path. Paid subscription is not proof of commercial permission.",
+      "coverageReview": "Catalog lists 1,102 Spot symbols at 1d/1h/1m from 2017-01-01 and 776 UM symbols (daily from 2019-09-08; hourly/minute from 2019-01-01). Catalogue-level dates are not per-symbol verified continuity."
     },
     {
       "legalEntity": "CryptoDataDownload.com (publisher; upstream exchange data rights remain separately unverified)",
       "geographicRestrictions": "CryptoDataDownload terms select North Carolina law; applicability to SPATIUM operating and user territories requires review.",
       "attributionObligations": "The Binance data catalogue labels free CSVs CC BY-NC-SA 4.0. Confirm attribution/share-alike requirements and upstream exchange rights in writing before any permitted use.",
-      "clarificationRequired": "INQ-CDD-001: obtain written confirmation for commercial internal product research/backtesting, storage/retention and derived research; confirm the publisher has authority for the underlying Binance datasets and identify any additional exchange restrictions.",
+      "clarificationRequired": "INQ-CDD-001: obtain written commercial-use/backtesting, retention and derived-data permission; confirm publisher authority for underlying Binance data; clarify whether UM bulk CSV files are accessible via a free account or require the $79.99/month API plan; confirm the API plan's use rights.",
       "evidence": {
         "location": "config/market-data-rights-register.v2.json#documents/cryptodatadownload-terms-of-use",
         "documentHash": null
@@ -1246,7 +1258,8 @@
       ],
       "termsDocuments": [
         "cryptodatadownload-terms-of-use",
-        "cryptodatadownload-binance-data-page"
+        "cryptodatadownload-binance-data-page",
+        "cryptodatadownload-api-data-catalog"
       ],
       "intendedPurposes": [
         "private_historical_research"
@@ -1268,7 +1281,9 @@
       "inquiry": "INQ-CDD-001",
       "sourceId": "CDD2-cryptodatadownload-binance-usdm-klines",
       "productType": "linear_perpetual",
-      "dataType": "Historical Binance USDⓈ-M (UM) USDT perpetual OHLCV CSV bars; COIN-M excluded"
+      "dataType": "Historical Binance USDⓈ-M (UM) USDT perpetual OHLCV CSV bars; COIN-M excluded",
+      "accessReview": "The structured catalog labels Binance Spot OHLCV public/free but Binance UM OHLCV API plan ($79.99/month); legacy Binance page says free-account registration for futures downloads. Resolve access path. Paid subscription is not proof of commercial permission.",
+      "coverageReview": "Catalog lists 1,102 Spot symbols at 1d/1h/1m from 2017-01-01 and 776 UM symbols (daily from 2019-09-08; hourly/minute from 2019-01-01). Catalogue-level dates are not per-symbol verified continuity."
     }
   ]
 }

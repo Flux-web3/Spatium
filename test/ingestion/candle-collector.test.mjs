@@ -70,6 +70,23 @@ test("CryptoDataDownload CSV validates symbol, UTC time and base/quote volume fi
   assert.throws(() => parseCryptoDataDownloadCsv(csv, { ...key, productType: "linear_perpetual", symbol: "BTCUSD" }, T0 + 3 * H, "x"), RangeError);
 });
 
+test("CryptoDataDownload legacy URL preamble and unix/asset-volume headers are supported", () => {
+  const legacy = [
+    "https://www.cryptodatadownload.com/cdd/Binance_BTCUSDT_d.csv",
+    "unix,date,symbol,open,high,low,close,Volume BTC,Volume USDT,tradecount",
+    `${T0 / 1000},2026-01-01 00:00:00,BTC/USDT,99,101,98,100,10,1000,5`,
+    `${(T0 + H) / 1000},2026-01-01 01:00:00,BTCUSDT,100,102,99,101,3,301.5,7`
+  ].join("\n");
+  const page = parseCryptoDataDownloadCsv(legacy, key, T0 + 3 * H, "cryptodatadownload:legacy");
+  assert.deepEqual(page.closed.map(c => c.openTimeMs), [T0, T0 + H]);
+  assert.equal(page.closed[0].baseVolume, "10");
+  assert.equal(page.closed[0].quoteVolume, "1000");
+  assert.equal(page.closed[1].tradeCount, 7);
+  assert.throws(() => parseCryptoDataDownloadCsv(
+    "https://example.invalid/file.csv\nnot,a,valid,schema\n1,2,3", key, T0 + 2 * H, "x"
+  ), /schema header not found/);
+});
+
 test("Binance archive CSV import handles millisecond and microsecond timestamps", () => {
   const ms = parseBinanceKlineCsv(`${T0},99,101,98,100,10,${T0 + H - 1},1000,5,1,1,0\n`, key, T0 + 2 * H, "file");
   assert.equal(ms.closed.length, 1);
