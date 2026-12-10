@@ -580,6 +580,43 @@ export class PostgresProductStore {
     return (r.rowCount ?? 0) > 0;
   }
 
+  /**
+   * Read recent same-pair volume alerts already queued for this user. The payload is kept user-scoped
+   * and filtered again by event time in ProductService so delayed fan-out cannot resurrect stale context.
+   */
+  public async recentVolumeSurgeMessages(input: {
+    readonly userId: string;
+    readonly symbol: string;
+    readonly productType: string;
+    readonly sinceMs: number;
+    readonly excludeDedupeKey: string;
+    readonly limit: number;
+  }, q: Queryable = this.db): Promise<readonly {
+    readonly body: Record<string, unknown>;
+    readonly createdAtMs: number;
+    readonly occurredAtMs: number;
+  }[]> {
+    const rows = (await q.query<{ body: Record<string, unknown>; created_at: Date; sent_at: Date | null }>(
+      `SELECT body,created_at,sent_at
+         FROM vie_app.bot_messages
+        WHERE user_id=$1
+          AND event='market.volume_surge'
+          AND state IN ('pending','sending','sent')
+          AND created_at >= $2
+          AND body #>> '{instrument,symbol}' = $3
+          AND body #>> '{instrument,productType}' = $4
+          AND dedupe_key <> $5
+        ORDER BY created_at DESC,message_id DESC
+        LIMIT $6`,
+      [input.userId,d(input.sinceMs),input.symbol,input.productType,input.excludeDedupeKey,input.limit]
+    )).rows;
+    return rows.map(row => ({
+      body: row.body,
+      createdAtMs: row.created_at.getTime(),
+      occurredAtMs: (row.sent_at ?? row.created_at).getTime()
+    }));
+  }
+
   /** Claim one slot in the user's UTC-hour volume-alert budget. Caller holds the surrounding transaction. */
   public async claimUserVolumeBudget(userId: string, limit: number, nowMs: number, q: Queryable): Promise<{ readonly allowed: boolean; readonly noticeNeeded: boolean; readonly hourBucketMs: number }> {
     const hourBucketMs = Math.floor(nowMs / 3_600_000) * 3_600_000;

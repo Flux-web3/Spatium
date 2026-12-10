@@ -759,6 +759,61 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   assert.equal(lateGroupRows[0].body.marketAlerts.length,2);
 });
 
+test("[PI15d] same-pair volume surges form a user-scoped four-hour thread across intervals and exchanges", async () => {
+  const { service, store } = await fresh();
+  const u = await consented(service, 9411);
+  await store.setChat("9411", "9411", clock);
+
+  const addAndFanOut = async (windowMinutes, venues, baseMultiple) => {
+    const windowEnd = new Date(clock).toISOString();
+    const windowStart = new Date(clock - windowMinutes * 60_000).toISOString();
+    for (let i = 0; i < venues.length; i++) {
+      const venue = venues[i];
+      const multiple = baseMultiple - i * 0.5;
+      const payload = {
+        windowMinutes, multiple, turnover: 30_000_000 + i * 1_000_000, baseline: 3_000_000,
+        baselineSamples: windowMinutes === 30 ? 7 : windowMinutes === 60 ? 14 : windowMinutes === 240 ? 30 : 90,
+        windowStart, windowEnd, detectedAt: new Date(clock - 60_000).toISOString(),
+        baselineMode: "same_slot_daily", baselineLookbackDays: windowMinutes === 30 ? 7 : windowMinutes === 60 ? 14 : 30,
+        sourceTimeframe: windowMinutes === 1440 ? "1d" : "5m", priceOpen: 100, priceClose: 103, priceChangePct: 3
+      };
+      await db.query(
+        `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+         VALUES ('volume_surge',$1,$2,'spot','LINKUSDT','public',$3,$4::jsonb,$5)`,
+        [`thread_${windowMinutes}_${venue}_${clock}_fixture`,venue,multiple > 15 ? "critical" : multiple > 5 ? "high" : "alert",
+          JSON.stringify(payload),new Date(clock - 60_000)]
+      );
+    }
+    const result = await service.fanOutMarketAlerts();
+    assert.equal(result.queued, 1, "the user receives one logical message for the current same-window exchange group");
+    const rows = (await db.query(
+      "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND event='market.volume_surge' AND body #>> '{instrument,symbol}'='LINKUSDT' ORDER BY message_id",
+      [u.user.userId]
+    )).rows;
+    return rows.at(-1).body;
+  };
+
+  const first = await addAndFanOut(30, ["binance", "bybit"], 10);
+  assert.equal(first.marketAlerts.length, 2, "the first interval is grouped across exchanges");
+  assert.doesNotMatch(first.reply.text, /Earlier activity/u, "no history is added to the first alert");
+
+  clock += 2 * 60 * 60_000;
+  const second = await addAndFanOut(60, ["binance", "bybit"], 6.5);
+  assert.match(second.reply.text, /Earlier activity for LINKUSDT \(last 4 hours\):/u);
+  assert.match(second.reply.text, /30m: Binance 10\.0×, Bybit 9\.5× \(2 hours ago\)/u);
+  assert.equal(second.marketAlerts.length, 2, "the new interval still preserves each current venue observation");
+
+  clock += 60 * 60_000;
+  const third = await addAndFanOut(240, ["binance", "bybit"], 5.8);
+  assert.match(third.reply.text, /1h: Binance 6\.5×, Bybit 6\.0× \(1 hour ago\)/u);
+  assert.match(third.reply.text, /30m: Binance 10\.0×, Bybit 9\.5× \(3 hours ago\)/u);
+  assert.equal(third.marketAlerts.length, 2, "the current 4h alert is still grouped across exchanges");
+
+  clock += 5 * 60 * 60_000;
+  const isolated = await addAndFanOut(30, ["binance"], 8);
+  assert.doesNotMatch(isolated.reply.text, /Earlier activity/u, "same-pair alerts outside the intraday context window stay standalone");
+});
+
 test("[PI16] product reads come from the current publication only and agree across API views (AC-DATA-01/02)", async () => {
   const { service } = await fresh();
   const u = await consented(service, 9301);

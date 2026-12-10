@@ -37,6 +37,13 @@ export interface GroupedVolumeAlert {
   readonly alert: MarketAlert;
 }
 
+/** User-scoped, already-delivered or queued surge context shown above a newer same-pair alert. */
+export interface PreviousVolumeSurgeSummary {
+  readonly windowMinutes: number;
+  readonly ageMinutes: number;
+  readonly venues: readonly { readonly venue: string; readonly multiple: number }[];
+}
+
 /**
  * Stable aggregation identity. This groups the same instrument, product class, completed interval and
  * UTC window across any venues; the venue's own measurements remain separate in the rendered message.
@@ -206,10 +213,47 @@ const surgeSeverityRank = (severity: string): number => severity === "critical" 
 const surgeSeverityLabel = (severity: string): string =>
   severity === "critical" ? "CRITICAL" : severity === "high" ? "HIGH" : "SURGE";
 
+const shortWindowLabel = (minutes: number): string =>
+  minutes === 1440 ? "1d" : minutes === 60 ? "1h" : minutes === 240 ? "4h" : minutes % 60 === 0 ? (minutes / 60) + "h" : minutes + "m";
+
+const agoLabel = (ageMinutes: number): string => {
+  const minutes = Math.max(0, Math.floor(ageMinutes));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return minutes + (minutes === 1 ? " minute ago" : " minutes ago");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + (hours === 1 ? " hour ago" : " hours ago");
+  const days = Math.floor(hours / 24);
+  return days + (days === 1 ? " day ago" : " days ago");
+};
+
+function priorVolumeSurgeLines(
+  symbol: string,
+  previous: readonly PreviousVolumeSurgeSummary[],
+  contextWindowMinutes: number
+): string[] {
+  if (previous.length === 0) return [];
+  const duration = contextWindowMinutes >= 1440 ? "24 hours"
+    : contextWindowMinutes >= 60 && contextWindowMinutes % 60 === 0 ? (contextWindowMinutes / 60) + " hours"
+      : contextWindowMinutes + " minutes";
+  return [
+    "Earlier activity for " + symbol + " (last " + duration + "):",
+    ...previous.map(item => "• " + shortWindowLabel(item.windowMinutes) + ": " +
+      item.venues.map(venue => (VENUE_NAMES[venue.venue] ?? venue.venue) + " " + multiple(venue.multiple)).join(", ") +
+      " (" + agoLabel(item.ageMinutes) + ")"),
+    "",
+    "New alert:"
+  ];
+}
+
 /** Render one alert containing all eligible venue observations for the same closed market window. */
-export function renderVolumeSurgeGroup(entries: readonly GroupedVolumeAlert[], miniAppUrl: string | null): BotReply {
+export function renderVolumeSurgeGroup(
+  entries: readonly GroupedVolumeAlert[],
+  miniAppUrl: string | null,
+  previous: readonly PreviousVolumeSurgeSummary[] = [],
+  contextWindowMinutes = 240
+): BotReply {
   if (entries.length === 0) return { text: "No eligible venue observations.", buttons: [] };
-  if (entries.length === 1) return renderVolumeSurge(entries[0]!.alert, miniAppUrl);
+  if (entries.length === 1) return renderVolumeSurge(entries[0]!.alert, miniAppUrl, previous, contextWindowMinutes);
 
   const first = entries[0]!.alert;
   const p = first.payload;
@@ -221,6 +265,7 @@ export function renderVolumeSurgeGroup(entries: readonly GroupedVolumeAlert[], m
   const title = groupSeverity === "critical" ? "🚨 Synchronized CRITICAL volume alert"
     : groupSeverity === "high" ? "🔴 Synchronized HIGH volume alert" : "🟠 Synchronized volume surge";
   const lines = [
+    ...priorVolumeSurgeLines(first.symbol, previous, contextWindowMinutes),
     title + ": " + first.symbol,
     "Detected on " + venues.length + " exchanges · " + (first.productType === "linear_perpetual" ? "linear perpetual" : first.productType)
       + " · " + window + " window",
@@ -248,7 +293,12 @@ export function renderVolumeSurgeGroup(entries: readonly GroupedVolumeAlert[], m
   return { text: clampText(lines.join("\n")), buttons: open.length === 0 ? [] : [open] };
 }
 
-export function renderVolumeSurge(a: MarketAlert, miniAppUrl: string | null): BotReply {
+export function renderVolumeSurge(
+  a: MarketAlert,
+  miniAppUrl: string | null,
+  previous: readonly PreviousVolumeSurgeSummary[] = [],
+  contextWindowMinutes = 240
+): BotReply {
   const p = a.payload;
   const minutes = Number(p["windowMinutes"] ?? 60);
   const window = minutes === 1440 ? "1 day" : minutes === 60 ? "1 hour" : minutes < 60 ? minutes + " minutes" : minutes / 60 + " hours";
@@ -263,6 +313,7 @@ export function renderVolumeSurge(a: MarketAlert, miniAppUrl: string | null): Bo
       : "average of the previous " + lookbackDays + " completed daily candles (" + samples + " samples)";
   const source = String(p["sourceTimeframe"] ?? "5m") === "1d" ? "closed daily candles" : "closed 5-minute candles";
   const lines = [
+    ...priorVolumeSurgeLines(a.symbol, previous, contextWindowMinutes),
     (a.severity === "critical" ? "🚨 CRITICAL volume alert" : a.severity === "high" ? "🔴 HIGH volume alert" : "🟠 Volume surge") + ": " + marketName(a),
     a.symbol + " volume " + multiple(p["multiple"]) + " normal in " + (minutes === 60 ? "the last hour" : "the last " + window),
     "",

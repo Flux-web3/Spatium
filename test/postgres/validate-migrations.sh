@@ -211,6 +211,12 @@ run_psql "migration 024 down (with data)" "/tmp/024_extended_volume_baselines_an
 run_psql "migration 024 rollback smoke" "/tmp/smoke_024_down.sql"
 run_psql "migration 024 re-apply" "/tmp/024_extended_volume_baselines_and_severity.up.sql"
 run_psql "migration 024 re-apply smoke" "/tmp/smoke_024.sql"
+run_psql "migration 025 volume-surge thread-history index" "/tmp/025_volume_surge_thread_history.up.sql"
+run_psql "migration 025 thread-history index smoke" "/tmp/smoke_025.sql"
+run_psql "migration 025 down (with data)" "/tmp/025_volume_surge_thread_history.down.sql"
+run_psql "migration 025 re-apply" "/tmp/025_volume_surge_thread_history.up.sql"
+run_psql "migration 025 re-apply smoke" "/tmp/smoke_025.sql"
+run_psql "migration 025 down (final)" "/tmp/025_volume_surge_thread_history.down.sql"
 run_psql "migration 024 down (final)" "/tmp/024_extended_volume_baselines_and_severity.down.sql"
 run_psql "migration 024 final rollback smoke" "/tmp/smoke_024_down.sql"
 run_psql "migration 023 down (with data)" "/tmp/023_cross_exchange_alert_grouping.down.sql"
@@ -257,4 +263,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: migration sequence 001–024, up/down/reapply, and rollback safety fixtures completed successfully."
+echo "PostgreSQL migration smoke test passed: migration sequence 001–025, up/down/reapply, and rollback safety fixtures completed successfully."

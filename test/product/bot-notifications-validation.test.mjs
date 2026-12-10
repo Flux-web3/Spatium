@@ -266,6 +266,24 @@ test("[P-NOT-02e] one grouped volume alert preserves each exchange's independent
   assert.match(rendered.text, /not pooled/u);
 });
 
+test("[P-NOT-02g] same-pair prior surges render above the new alert without pooling exchanges", () => {
+  const withHistory = renderVolumeSurgeGroup(
+    [{ alertId: "new-301", alert: { ...SURGE, payload: { ...SURGE.payload, windowMinutes: 60, multiple: 6.2 } } }],
+    null,
+    [{ windowMinutes: 30, ageMinutes: 120, venues: [
+      { venue: "binance", multiple: 10 },
+      { venue: "bybit", multiple: 7.4 }
+    ] }],
+    240
+  );
+  assert.ok(withHistory.text.indexOf("Earlier activity for BTCUSDT") < withHistory.text.indexOf("New alert:"));
+  assert.ok(withHistory.text.indexOf("New alert:") < withHistory.text.indexOf("HIGH volume alert"));
+  assert.match(withHistory.text, /30m: Binance 10\.0×, Bybit 7\.4× \(2 hours ago\)/u);
+
+  const withoutHistory = renderVolumeSurgeGroup([{ alertId: "new-302", alert: SURGE }], null);
+  assert.doesNotMatch(withoutHistory.text, /Earlier activity/u, "standalone alerts stay unchanged when no recent same-pair event exists");
+});
+
 test("[P-NOT-02c] volume-surge and shadow-signal messages show the facts and their labels", () => {
   const def = contract.notifications.find(n => n.event === "market.volume_surge");
   const t = renderNotification(def, { event: "market.volume_surge", alertId: "17", alert: SURGE }, null).text;

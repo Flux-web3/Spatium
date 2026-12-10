@@ -14,7 +14,7 @@ import {
 import { featureMap, PUBLIC_FLAGS, type NotificationDef, type ProductContract } from "./contract.js";
 import type { ProductData } from "./data.js";
 import { verifyInitData } from "./init-data.js";
-import { dedupeKey, eligible, notBefore, renderNotification, renderVolumeSurgeGroup, signalTransitionEvent, volumeSurgeGroupKey, type GroupedVolumeAlert, type ProductEvent, type RecipientFacts } from "./notifications.js";
+import { dedupeKey, eligible, notBefore, renderNotification, renderVolumeSurgeGroup, signalTransitionEvent, volumeSurgeGroupKey, type GroupedVolumeAlert, type PreviousVolumeSurgeSummary, type ProductEvent, type RecipientFacts } from "./notifications.js";
 import { decidePreCheckout, matchPayment, orderFromQuote, starsInvoiceLinkParams, type PaymentProvider, type PreCheckoutQuery, type SuccessfulPayment } from "./payments.js";
 import { AdminStore, normalizeCouponCode } from "./admin-store.js";
 import type { PostgresProductStore, UserRecord } from "./store.js";
@@ -867,33 +867,10 @@ export class ProductService {
 
     const normalizedSymbol = first.symbol.toUpperCase().replace(/[-_/.: ]/gu, "");
     const groupKey = volumeSurgeGroupKey(first);
-    const reply = renderVolumeSurgeGroup(eligibleEntries, this.config.miniAppUrl);
+    const dedupe = "volume-group|u:" + userId + "|" + groupKey;
     const critical = eligibleEntries.some(x => x.alert.severity === "critical");
     const priority = critical ? "critical" as const : def.priority;
     const notBeforeMs = critical ? this.now() : notBefore(def, r.facts.preferences, this.now());
-    const message = {
-      dedupeKey: "volume-group|u:" + userId + "|" + groupKey,
-      userId, chatId: r.facts.chatId!, event: "market.volume_surge", feature: def.feature, priority,
-      body: {
-        reply, event: "market.volume_surge",
-        instrument: { venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol },
-        marketAlert: { alertId: "group:" + groupKey, audience: "public",
-          severity: eligibleEntries.some(x => x.alert.severity === "critical") ? "critical"
-            : eligibleEntries.some(x => x.alert.severity === "high") ? "high" : "alert",
-          payload: { grouped: true, windowMinutes, windowStart: first.payload["windowStart"], windowEnd: first.payload["windowEnd"], venueCount: new Set(eligibleEntries.map(x => x.alert.venue)).size } },
-        marketAlerts: eligibleEntries.map(entry => {
-          const allowedPayloadKeys = ["windowMinutes","windowStart","windowEnd","multiple","turnover","baseline","baselineSamples",
-            "baselineMode","baselineLookbackMinutes","baselineLookbackDays","priceOpen","priceClose","priceChangePct","detectedAt"] as const;
-          const payload = Object.fromEntries(allowedPayloadKeys
-            .filter(key => entry.alert.payload[key] !== undefined)
-            .map(key => [key, entry.alert.payload[key]]));
-          return { alertId: entry.alertId, venue: entry.alert.venue,
-            productType: entry.alert.productType, symbol: entry.alert.symbol, audience: entry.alert.audience,
-            severity: entry.alert.severity, payload };
-        })
-      },
-      notBeforeMs
-    };
 
     const run = async (client: Queryable): Promise<readonly string[]> => {
       const nowMs = this.now();
@@ -916,6 +893,82 @@ export class ProductService {
         await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
         return [];
       }
+
+      // Intraday threads span four hours; a new daily alert can refer to the previous 24 hours.
+      // The interval only controls context lookup, never alert timing or suppression.
+      const contextWindowMinutes = Math.min(1440, Math.max(240, windowMinutes));
+      const contextWindowMs = contextWindowMinutes * 60_000;
+      const recent = await this.store.recentVolumeSurgeMessages({
+        userId, symbol: normalizedSymbol, productType: first.productType,
+        sinceMs: nowMs - contextWindowMs, excludeDedupeKey: dedupe, limit: 5
+      }, client);
+      const previousSurges: PreviousVolumeSurgeSummary[] = [];
+      for (const row of recent) {
+        const rawAlerts = row.body["marketAlerts"];
+        if (!Array.isArray(rawAlerts)) continue;
+        const marketEnvelope = row.body["marketAlert"];
+        const envelopePayload = marketEnvelope !== null && typeof marketEnvelope === "object" && !Array.isArray(marketEnvelope)
+          ? (marketEnvelope as Record<string, unknown>)["payload"] : null;
+        const envelope = envelopePayload !== null && typeof envelopePayload === "object" && !Array.isArray(envelopePayload)
+          ? envelopePayload as Record<string, unknown> : {};
+        const firstRaw = rawAlerts[0];
+        const firstItem = firstRaw !== null && typeof firstRaw === "object" && !Array.isArray(firstRaw)
+          ? firstRaw as Record<string, unknown> : {};
+        const firstPayload = firstItem["payload"] !== null && typeof firstItem["payload"] === "object" && !Array.isArray(firstItem["payload"])
+          ? firstItem["payload"] as Record<string, unknown> : {};
+        const previousWindowMinutes = Number(envelope["windowMinutes"] ?? firstPayload["windowMinutes"]);
+        if (!Number.isInteger(previousWindowMinutes) || previousWindowMinutes <= 0) continue;
+
+        const venues: { venue: string; multiple: number }[] = [];
+        const detectedTimes: number[] = [];
+        for (const raw of rawAlerts) {
+          if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+          const item = raw as Record<string, unknown>;
+          const rawPayload = item["payload"];
+          if (rawPayload === null || typeof rawPayload !== "object" || Array.isArray(rawPayload)) continue;
+          const payload = rawPayload as Record<string, unknown>;
+          const venue = String(item["venue"] ?? "");
+          const multiple = Number(payload["multiple"]);
+          if (venue === "" || !Number.isFinite(multiple) || multiple <= 0) continue;
+          venues.push({ venue, multiple });
+          const detectedAt = Date.parse(String(payload["detectedAt"] ?? ""));
+          if (Number.isFinite(detectedAt)) detectedTimes.push(detectedAt);
+        }
+        if (venues.length === 0) continue;
+        const detectedAtMs = detectedTimes.length > 0 ? Math.max(...detectedTimes) : row.occurredAtMs;
+        const ageMs = nowMs - detectedAtMs;
+        if (ageMs < 0 || ageMs > contextWindowMs) continue;
+        previousSurges.push({
+          windowMinutes: previousWindowMinutes,
+          ageMinutes: Math.floor(ageMs / 60_000),
+          venues
+        });
+      }
+
+      const reply = renderVolumeSurgeGroup(eligibleEntries, this.config.miniAppUrl, previousSurges, contextWindowMinutes);
+      const message = {
+        dedupeKey: dedupe,
+        userId, chatId: r.facts.chatId!, event: "market.volume_surge", feature: def.feature, priority,
+        body: {
+          reply, event: "market.volume_surge",
+          instrument: { venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol },
+          marketAlert: { alertId: "group:" + groupKey, audience: "public",
+            severity: eligibleEntries.some(x => x.alert.severity === "critical") ? "critical"
+              : eligibleEntries.some(x => x.alert.severity === "high") ? "high" : "alert",
+            payload: { grouped: true, windowMinutes, windowStart: first.payload["windowStart"], windowEnd: first.payload["windowEnd"], venueCount: new Set(eligibleEntries.map(x => x.alert.venue)).size } },
+          marketAlerts: eligibleEntries.map(entry => {
+            const allowedPayloadKeys = ["windowMinutes","windowStart","windowEnd","multiple","turnover","baseline","baselineSamples",
+              "baselineMode","baselineLookbackMinutes","baselineLookbackDays","priceOpen","priceClose","priceChangePct","detectedAt"] as const;
+            const payload = Object.fromEntries(allowedPayloadKeys
+              .filter(key => entry.alert.payload[key] !== undefined)
+              .map(key => [key, entry.alert.payload[key]]));
+            return { alertId: entry.alertId, venue: entry.alert.venue,
+              productType: entry.alert.productType, symbol: entry.alert.symbol, audience: entry.alert.audience,
+              severity: entry.alert.severity, payload };
+          })
+        },
+        notBeforeMs
+      };
       const queued = await this.store.enqueue(message, client);
       if (!queued) {
         await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);

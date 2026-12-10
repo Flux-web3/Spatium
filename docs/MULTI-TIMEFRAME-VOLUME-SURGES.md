@@ -24,6 +24,28 @@ There is no 5-minute alert. Closed 5-minute bars remain the source for the 30-mi
 - A shared per-user all-exchanges cooldown and hourly budget govern the logical grouped alert. Each venue event is still persisted and marked as fanned out independently.
 - Messages state the exact interval, completed UTC window, baseline method/lookback/sample count, turnover, baseline, multiple and contributing venues. They must not describe a volume anomaly as a trading signal.
 
+## Same-pair alert context
+
+Cross-exchange aggregation remains exact to the same normalized pair, product type, alert interval and completed UTC window. After that event-level grouping, SPATIUM can add a short user-specific history block above a new alert when that user received or has queued a prior surge for the same pair and product type.
+
+- Intraday alerts use a rolling four-hour context window; a daily alert can refer to the previous 24 hours.
+- The context may cross the 30m, 1h and 4h intervals. Spot and linear-perpetual pairs remain separate.
+- A prior synchronized event is shown as one historical item, with each contributing exchange and its own multiple listed separately. Venue turnover and baselines are never pooled.
+- Context is assembled only from that recipient's prior eligible alert messages. It does not disclose alerts another user received, change scanner eligibility, consume a separate alert budget, delay delivery or suppress the new alert.
+- No recent matching event means the notification remains the normal standalone alert. Aged-out history is omitted.
+
+Example:
+
+```text
+Earlier activity for LINKUSDT (last 4 hours):
+• 30m: Binance 10.0×, Bybit 9.5× (2 hours ago)
+
+New alert:
+HIGH volume alert: LINKUSDT · Binance ...
+```
+
+Migration 025 adds a partial index for this user-scoped recent-alert lookup. It is reversible and does not alter existing alert or outbox rows.
+
 ## Data retention and implementation
 
 Migration 024 sets the 5-minute scanner backfill horizon to 30 days plus one day of margin and the active window, and retains 34 days of closed 5-minute bars. This supports the 30-day 4h baseline without dropping the current window. Daily candle history is already configured for 400 days, which covers the 90-day default and the full 180-day supported maximum. The 5-minute alert rule remains disabled under migration 023.
