@@ -29,7 +29,7 @@ See [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md). Summary:
 | B6, B7 (Vision Spot/Futures kline archives) | `owner_acceptance_required` | Vision Dataset Terms v1.0 read; personal non-production backtesting permitted (cl. 4.1); owner must accept |
 | B8 (Vision aggTrades archives) | `owner_acceptance_required`, no purpose requested | later research only; no importer |
 | B9 (Binance `leverageBracket`) | `restricted` | signed USER_DATA; excluded |
-| Y1–Y6 (Bybit klines, trades, risk-limit, funding) | `pending_written_clarification` | API Terms §6.6/6.7/6.9 (owner excerpt); INQ-BYBIT-API-001 |
+| Y1–Y6 (Bybit klines, forward trades, risk-limit, funding) and Y9–Y10 (historical trade archives) | `pending_written_clarification` | API Terms §6.6/6.7/6.9 (owner excerpt); INQ-BYBIT-API-001. Implementation never opens a provider connection without exact rights preflight. |
 
 ## 3. Connectivity qualification
 
@@ -49,7 +49,7 @@ Intended series (each kept separate by venue, product, instrument, timeframe, so
 |---|---|---|---|---|---|
 | Binance | Spot | BTC/ETH/SOLUSDT | 1d (primary), 4h (research) | B1 REST or B6 Vision archive | **refused** (pending rights) |
 | Binance | USDⓈ-M perpetual | BTC/ETH/SOLUSDT | 1d, 4h | B4 REST or B7 Vision archive | **refused** |
-| Bybit | Spot | BTC/ETH/SOLUSDT | 1d, 4h | Y1 | **refused** (written clarification) |
+| Bybit | Spot | BTC/ETH/SOLUSDT | 1d, 4h | Y1 native Klines | **refused** (written clarification); BTC Spot inception is 2021-07-15, after frozen S05 start. |
 | Bybit | linear | BTC/ETH/SOLUSDT | 1d, 4h | Y2 | **refused** |
 
 Instruments are used only after metadata verification through the existing instrument registry (PR #7); the coverage report never infers a canonical instrument from a ticker. **Historical coverage by series: none collected** — first timestamps, available warm-up and train/validation/OOS ranges are unknown until permitted data exists. Instrument inception dates differ (e.g. SOLUSDT listed later than BTCUSDT); `s05:readiness` labels a series insufficient rather than assuming equal history.
@@ -117,3 +117,12 @@ New collection now also requires an established retention basis: an entitlement 
 | 23 | Coverage reports reproducible | unit (byte-identical) + integration (same hash, stored once) |
 | 24 | No API key, signature, secret or private endpoint | static scan unit + guard |
 | 25 | No MAVI or non-crypto scope | static scan unit |
+
+
+## 8. Bybit historical acquisition build (11 December 2026)
+
+- **Native candles are primary.** The existing shared Bybit Kline client/collector uses public V5 `/v5/market/kline` and pages up to 1,000 records. It retains exchange-native Spot/linear OHLCV, with native series kept independent.
+- **Trade archives are secondary.** Y9/Y10 add a streaming gzip archive downloader and deterministic trade-to-candle reconstruction. Spot timestamp precision is milliseconds; multiple different prices at the same timestamp make that candle ambiguous and it is skipped. Linear timestamps preserve fractional-second ordering, and size/homeNotional are reconciled. Archive SHA-256 is retained. These rows live in provider-scoped `local_import` series and are never merged with native Klines.
+- **Funding history is separate.** Y6 adds public endpoint paging (200 records max, `endTime` only), signed rate parsing, immutable storage and conflict evidence. No rate is assumed to repeat every eight hours: Bybit says intervals differ by symbol. The rate series must be coverage- and cadence-qualified before backtests can use it.
+- **S05 Spot limitation.** Bybit launched Spot trading on 15 July 2021, later than S05's approximately 6 January 2021 earliest required candle. For BTCUSDT, 15 July 2021 through 31 December 2022 provides 535 daily dates versus 725 required pre-validation warm-up and training dates: a minimum 190-day shortfall, before checking gaps. The frozen protocol is not modified to hide the missing history.
+- **No data acquisition occurred.** These are implementation and source-history assessments only. Y1/Y2/Y6/Y9/Y10 remain pending written clarification; no Bybit request, archive download, database insert or real-data backtest was performed.
