@@ -39,6 +39,7 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
   let marketAlerts: ReturnType<typeof loop> | null = null;
   let sweep: ReturnType<typeof loop> | null = null;
   let engineLoop: ReturnType<typeof loop> | null = null;
+  let baselineLoop: ReturnType<typeof loop> | null = null;
   const engine = new EngineRunner(config, db, log);
   let singleton: Singleton | null = null;
   const adminCfg = config.admin ?? null;
@@ -73,6 +74,12 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
       const r = await engine.tick();
       if (r.started || (r.reason !== "not_due" && r.reason !== "running_here")) log("engine_check", r);
     }, log, abort.signal) : null;
+    // VIE-001 V2 baseline observations are refreshed on the scanner's closed 5m candle cadence.
+    // The child uses the dedicated engine DB login; the product role remains unable to access schema vie.
+    baselineLoop = config.engine !== null ? loop("baseline", 5 * 60_000, async () => {
+      const r = await engine.baselineTick();
+      if (r.started) log("baseline_engine_check", r);
+    }, log, abort.signal) : null;
     if (config.engine === null) log("engine_disabled", { reason: "SPATIUM_ENGINE_DB_USER/PASSWORD not set" });
     updates?.kick();
   })();
@@ -81,7 +88,7 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
       abort.abort();
       await new Promise<void>(r => server.close(() => r()));
       await ready;
-      await Promise.all([updates?.done, delivery?.done, fanOut?.done, marketAlerts?.done, sweep?.done, engineLoop?.done]);
+      await Promise.all([updates?.done, delivery?.done, fanOut?.done, marketAlerts?.done, sweep?.done, engineLoop?.done, baselineLoop?.done]);
       await engine.stop();
       await (singleton as Singleton | null)?.release();
       await db.close();
