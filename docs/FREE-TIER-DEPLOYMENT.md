@@ -57,7 +57,7 @@ search results on 2026-12-08 and must be checked on the Render billing page.
 | Database size | 500 MB | Product schema only; retention bounds growth | Read-only mode or restriction, not a charge |
 | Egress | Free quota (organization) | Small JSON rows | Restriction, not a charge |
 | pg_net / pg_cron | Included | 1,440 backstop runs a day, each a single query; a wake request only while work is due. Market scanner (Stage 13): one tick every 30 s and an hourly prune; at most 30 exchange requests per venue and product per tick, about one per market per 5 minutes in steady state | n/a |
-| Scanner storage | within 500 MB | 5-minute working set ≈ 53 MB for 120 markets × 9 days (measured); daily candles ≈ 48,000 rows; pruned hourly. The 5-minute set is not in backups (re-collectable) | Prune window is `bar_retention_days` |
+| Scanner storage | within 500 MB | Live baseline before the 34-day change: database 105 MB, `vie.scan_bars` 72 MB / 533,940 rows across 121 markets, and daily candles 9.6 MB / 40,421 rows. Linear estimate for a 34-day 5m working set is about 153 MB for `scan_bars` and about 186 MB total database size, leaving roughly 314 MB of the 500 MB quota. The 5m set is re-collectable and is not in backups; monitor actual table/database size after rollout. | Prune window is `bar_retention_days` |
 | Backups / PITR | None | GitHub Actions daily encrypted `pg_dump` with a restore test | n/a |
 | Pausing | Free projects pause after a week of inactivity | The bot's own traffic and the daily backup touch the database daily. This is a side effect of required functions, not a keep-alive ping. If both stop for a week the project pauses and the bot stops until it is restored in the dashboard. | Supabase docs |
 

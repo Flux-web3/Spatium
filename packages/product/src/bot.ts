@@ -1,4 +1,5 @@
 import type { PreCheckoutQuery, SuccessfulPayment } from "./payments.js";
+import type { VolumeTarget } from "./validation.js";
 import { NOT_ADVICE, SHADOW_DISCLOSURE, type SignalSummary } from "./views.js";
 
 /**
@@ -25,6 +26,8 @@ export type BotUpdate =
 export type CallbackAction =
   | { readonly action: "consent"; readonly version: string }
   | { readonly action: "pref"; readonly key: "signalLifecycle" | "reports" | "volumeSurges" | "watchlistOnly"; readonly on: boolean }
+  | { readonly action: "volume_open" }
+  | { readonly action: "volume_window"; readonly windowMinutes: number; readonly on: boolean }
   | { readonly action: "stop" }
   | { readonly action: "invalid"; readonly raw: string };
 
@@ -47,6 +50,13 @@ export function parseCallbackData(raw: string): CallbackAction {
   if (m !== null) return { action: "consent", version: m[1]! };
   m = /^pref:(signalLifecycle|reports|volumeSurges|watchlistOnly):(on|off)$/u.exec(raw);
   if (m !== null) return { action: "pref", key: m[1] as "signalLifecycle" | "reports" | "volumeSurges" | "watchlistOnly", on: m[2] === "on" };
+  if (raw === "volume:open") return { action: "volume_open" };
+  m = /^vwin:(\d{1,4}):(on|off)$/u.exec(raw);
+  if (m !== null) {
+    const windowMinutes = Number(m[1]);
+    if (windowMinutes >= 30 && windowMinutes <= 1440 && windowMinutes % 5 === 0)
+      return { action: "volume_window", windowMinutes, on: m[2] === "on" };
+  }
   if (raw === "stop") return { action: "stop" };
   return { action: "invalid", raw };
 }
@@ -226,15 +236,36 @@ export function renderSettings(alerts: { readonly signalLifecycle: boolean; read
   return { text: "Alert settings\n\nSignal lifecycle alerts: " + (alerts.signalLifecycle ? "on" : "off") + "\nVolume-surge alerts: " + (alerts.volumeSurges ? "on" : "off")
       + "\nReport alerts: " + (alerts.reports ? "on" : "off")
       + "\nCoverage: " + (alerts.watchlistOnly ? "only coins on your watchlists" : "every scanned coin")
-      + "\n\nSignal and volume alerts cover every scanned coin unless you choose watchlist only. Use /stop to turn every alert off.",
+      + "\n\nSignal and volume alerts cover every scanned coin unless you choose watchlist only. Use /volume to tune your available volume windows, or /stop to turn alerts off.",
     buttons: [[b("signalLifecycle", "Signal alerts", alerts.signalLifecycle)], [b("volumeSurges", "Volume alerts", alerts.volumeSurges)], [b("reports", "Report alerts", alerts.reports)],
-      [b("watchlistOnly", "Watchlist only", alerts.watchlistOnly)]] };
+      [b("watchlistOnly", "Watchlist only", alerts.watchlistOnly)], [{ text: "Configure volume targets", callbackData: "volume:open" }]] };
+}
+
+export function renderVolumeSettings(targets: readonly VolumeTarget[], miniAppUrl: string | null, maxPerHour = 20): BotReply {
+  const label = (n: number): string => n % 1440 === 0 ? (n / 1440) + "d" : n % 60 === 0 ? (n / 60) + "h" : n + "m";
+  const lines = ["Your personal volume targets", "", "These rules filter alerts sent to you only. Scanner baselines are shared and are not changed by these settings.", ""];
+  const buttons: InlineButton[][] = [];
+  for (const t of targets) {
+    lines.push(label(t.windowMinutes) + ": " + (t.enabled ? "ON" : "OFF") + " · minimum " + t.minMultiple.toFixed(1) + "× · cooldown " + t.cooldownMinutes + "m · turnover floor " + t.minTurnoverUsdt.toLocaleString("en-US") + " USDT · baseline samples ≥ " + t.minBaselineSamples + " · scope " + t.scope);
+    buttons.push([{ text: label(t.windowMinutes) + ": " + (t.enabled ? "turn off" : "turn on"), callbackData: "vwin:" + t.windowMinutes + ":" + (t.enabled ? "off" : "on") }]);
+  }
+  lines.push("", "Hourly cap: " + maxPerHour + " alerts", "Change it with /volume limit <1–100>.", "", "Set thresholds with:", "/volume <window> <multiple> <cooldown-minutes> <min-turnover-USDT> [min-baseline-samples]", "Example: /volume 60 3 60 25000 3", "/volume scope 60 all|watchlists", "Windows must start at 30 minutes, match an enabled scanner profile and be five-minute aligned.");
+  const open = miniAppButton(miniAppUrl, "Edit all settings in SPATIUM", "/settings");
+  if (open.length > 0) buttons.push(open);
+  return { text: clampText(lines.join("\n")), buttons };
 }
 
 export function renderWatchlists(lists: readonly { readonly name: string; readonly instruments: readonly unknown[] }[], miniAppUrl: string | null): BotReply {
   const open = miniAppButton(miniAppUrl, "Edit watchlists", "/watchlists");
-  const text = lists.length === 0 ? "You have no watchlists yet. Create one in the app." : "Your watchlists\n\n" + lists.map(l => "• " + l.name + " (" + l.instruments.length + " instruments)").join("\n");
-  return { text, buttons: open.length === 0 ? [] : [open] };
+  const text = (lists.length === 0 ? "You have no watchlists yet." : "Your watchlists\n\n" + lists.map(l => "• " + l.name + " (" + l.instruments.length + " instruments)").join("\n"))
+    + "\n\nManage here in Telegram:"
+    + "\n/watchlist create <name>"
+    + "\n/watchlist add <name>|<venue>|<productType>|<symbol>"
+    + "\n/watchlist remove <name>|<venue>|<productType>|<symbol>"
+    + "\n/watchlist rename <old name>|<new name>"
+    + "\n/watchlist delete <name>"
+    + "\nVenues: binance/bybit · products: spot/linear_perpetual";
+  return { text: clampText(text), buttons: open.length === 0 ? [] : [open] };
 }
 
 /**

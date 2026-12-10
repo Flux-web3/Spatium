@@ -41,32 +41,36 @@ No external uptime-ping service is used. The web service sleeps whenever nothing
   `X-MBX-USED-WEIGHT-1M` recorded, consecutive-failure back-off, a request with no response after three minutes counts as failed,
   a delisted symbol (HTTP 400) stops that market only. Status per venue is on the admin website (section 5).
 - **Freshness:** data older than `max_age_minutes` (default 15) is never evaluated as current; a market whose baseline is incomplete
-  produces no decision.
+  produces no decision. The 5m source backfill and retention are 31+ days and 34 days respectively so the 4h rule can evaluate a 30-day same-slot baseline; the 1d series already retains 400 days for the 180-day daily average.
 
 ## 3. Volume-surge alerts
 
 Separate from the 14-class VIE-006 anomaly engine.
 
-Five independent, concurrent rules run against completed candles. Each compares the current window's USDT quote turnover with a historical baseline for the same market and venue; no cross-exchange volume is blended.
+Four user-facing alert profiles run concurrently against completed candles. The minimum alert interval is **30 minutes**. Closed 5-minute candles remain scanner source data for constructing larger windows; there is no 5-minute surge alert.
 
-| Rule | Current window | Baseline | Default lookback | Evaluation |
-|---|---:|---|---:|---|
-| Fast surge | 5 minutes | Rolling mean of completed 5-minute bars | 6 hours (configurable 2–12h) | On each new closed 5-minute candle |
-| Intraday | 30 minutes | Same UTC 30-minute slot across prior days | 3 days (configurable 1–3d) | On each newly closed 30-minute window |
-| Hourly | 1 hour | Same UTC hour across prior days | 3 days (configurable 1–3d) | On each newly closed hourly window |
-| Four-hour | 4 hours | Same UTC 4-hour slot across prior days; 48 complete 5m bars per sample | 14 days (configurable 4d–2w) | On each newly closed 4-hour window |
-| Daily | 1 day | Mean of previous completed daily candles | 90 days (configurable 1w–3mo) | On each newly closed daily candle |
+| Rule | Current window | Historical average | Supported lookback | Default |
+|---|---:|---|---:|---:|
+| Intraday | 30 minutes | Same UTC 30-minute slot on prior days | 7–14 days (1–2 weeks) | 14 days |
+| Hourly | 1 hour | Same UTC hour on prior days | 7–14 days (1–2 weeks) | 14 days |
+| Four-hour | 4 hours | Same UTC 4-hour slot on prior days; 48 complete 5m bars per sample | 14–30 days (2 weeks–1 month) | 30 days |
+| Daily | 1 day | Mean of previous completed daily candles | 30–180 days (1–6 months) | 90 days |
 
-The 5m, 30m, 1h, 4h and 1d lookbacks are independently configurable within their stated bounds. The 30m and 1h profiles support 1–3 days; 4h supports 4–14 days; daily supports 7–90 completed daily candles. The 1h, 30m and 4h comparisons use like-for-like UTC slots, not arbitrary rolling windows. The admin website also allows an owner to add additional 5-minute-aligned intraday slots (e.g. 15m, 2h or 12h) with their own 1–14 day same-slot baselines (the 5m working set retains 16 days). The 4h profile requires 14 days of 5m source history, and the initial market backfill now requests 15 days plus the active window, so the working set retains 16 days of closed 5m bars.
+The 30m profile defaults to 7 days and supports a 7–14 day same-slot baseline; the 1h profile defaults to 14 days and supports 7–14 days. The 4h profile defaults to 30 days and supports 14–30 days. The daily profile compares the latest completed daily candle with 30–180 previous completed daily candles and defaults to 90 days. It requires at least 75% of the requested sample count (rounded up), so the 90-day default requires at least 68 real daily samples; missing candles are never zero-filled. Daily history is retained for 400 days.
 
-- **3× = alert, 5× = high severity** by default; thresholds are rule-specific (`alert_multiple`, `high_multiple`).
-- Cooldowns are independent per profile: 30 minutes (5m), 120 minutes (30m), 180 minutes (1h), 480 minutes (4h), and 24 hours (1d) at launch.
-- A rule emits no alert when its current window is incomplete, its baseline has too few complete samples, its data is stale, or its baseline is below the configured liquidity floor. Missing candles are never treated as zero volume.
-- Events are append-only (`vie.volume_surge_events`) and include rule ID, current window, baseline mode/lookback, sample count, turnover, baseline and surge multiple. A market may independently trigger more than one timeframe rule; deduplication and cooldown are per rule, not global.
-- Message (one per user): market and venue, the exact timeframe, current-window turnover and UTC window, the baseline amount and its comparison method/lookback/sample count, surge multiple, price move with open and close, detection time, and "Market-data alert only: not a trading signal and not financial advice."
+The 5m alert rule remains disabled. Five-minute candles are retained as source data for constructing 30m, 1h and 4h windows. The 5m working set retains 34 days: 30 baseline days plus the active 4h window and a backfill margin. The initial market-universe backfill uses 30 days plus one day of margin and the configured active window.
+
+- Severity tiers are fixed: default trigger 3× through exactly 5× is SURGE; strictly above 5× through exactly 15× is HIGH; strictly above 15× is CRITICAL. The lower `alert_multiple` trigger is owner-configurable from 1.5× to 5×; the 5× and 15× severity boundaries are not configurable.
+- Cooldowns remain independent per profile: 120 minutes (30m), 180 minutes (1h), 480 minutes (4h), and 24 hours (1d) at launch.
+- A rule emits no alert when its current window is incomplete, its baseline has too few complete samples, its data is stale, or its baseline is below the configured liquidity floor.
+- Events remain append-only and venue-specific in `vie.volume_surge_events`. Each event retains its own rule/window, baseline mode/lookback, sample count, turnover, baseline and surge multiple.
+- Delivery groups matching completed-window events across exchanges by normalized symbol, product type, timeframe and identical UTC window. A 30-second grace period allows later venue rows to arrive before fan-out. Each user receives one logical alert for the group, containing only exchanges that pass that user's entitlement, watchlist and volume thresholds.
+- **Venue data is never pooled.** The grouped message displays each exchange's multiple, turnover, baseline, sample count and price move separately. Future venue identifiers participate without changing the logical grouping key.
+- One per-user all-exchanges cooldown and hourly budget apply to the logical group. Every constituent venue event is still persisted and marked fanned out independently.
+- The message states the exact interval, completed UTC window, baseline method/lookback/sample count, detection time and "Market-data alert only: not a trading signal and not financial advice."
 - Alerts older than 20 minutes when the web service wakes are not sent (they would no longer be current).
 
-All thresholds and rule settings are owner-editable on the admin website; database constraints reject invalid timeframe/baseline combinations.
+The owner can edit each global scanner profile's lookback and its lower surge trigger (1.5×–5×) from the admin website. High (5×–15×) and critical (>15×) severity boundaries are fixed. Users can independently edit delivery thresholds, turnover floors, baseline sample floors, scopes, cooldowns and hourly caps in the Mini App or Telegram. Personal rules do not mutate the shared scanner profiles. Database constraints enforce both the 30-minute alert minimum and each built-in profile's lookback range.
 
 ## 4. Who receives what
 

@@ -1349,7 +1349,7 @@
       "limit": "integer"
     },
     "Preferences": {
-      "alerts": "{ signalLifecycle: boolean, reports: boolean, watchlistOnly: boolean, quietHoursUtc: { start: integer, end: integer } | null }",
+      "alerts": "{ signalLifecycle: boolean, reports: boolean, volumeSurges: boolean, watchlistOnly: boolean, quietHoursUtc: { start: integer, end: integer } | null, volumeTargets: 4-20 entries with unique scanner-enabled five-minute-aligned windows (30-1440), enabled, minMultiple: 1.5-20, minTurnoverUsdt: number, minBaselineSamples: 1-1000, scope: all|watchlists, cooldownMinutes: 0-1440; the four default windows are 30m, 1h, 4h and 1d; no 5m user-facing alert target is permitted; custom scanner slots start at 30m }, maxVolumeAlertsPerHour: 1-100 }",
       "display": "{ timezone: IANA string, compact: boolean }"
     },
     "AccessState": {
@@ -1426,12 +1426,17 @@
     },
     {
       "command": "watchlist",
-      "description": "Show watchlists; editing happens in the Mini App",
+      "description": "List and manage personal watchlists in Telegram or the Mini App",
       "feature": "watchlists.manage"
     },
     {
       "command": "settings",
-      "description": "Alert preferences (on/off per alert type) with inline buttons",
+      "description": "Alert preferences and inline controls for personal volume windows",
+      "feature": "preferences.manage"
+    },
+    {
+      "command": "volume",
+      "description": "Show and configure personal volume windows, thresholds, baseline sample floors, market/watchlist scope, turnover floors, cooldowns and hourly caps",
       "feature": "preferences.manage"
     },
     {

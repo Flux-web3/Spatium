@@ -22,7 +22,7 @@ export const watchlists: ScreenDef<WatchData> = {
     return { lists: must(lists), instruments: inst.ok ? arr(inst.data["instruments"]) : [] };
   },
   isEmpty: d => arr(d.lists["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, emptyNote("No watchlists yet", "Create a watchlist to follow instruments. In Settings you can limit alerts to your watchlists."), editor(d, ctx, null)),
+  empty: (d, ctx) => h("div", { class: "stack" }, emptyNote("No watchlists yet", "Create a watchlist to follow instruments. You can limit volume alerts to your selected watchlists in your profile settings."), editor(d, ctx, null)),
   view: (d, ctx) => {
     const items = arr(d.lists["items"]);
     const editing = ctx.local["edit"] ?? null;
@@ -54,7 +54,7 @@ function editor(d: WatchData, ctx: Ctx, current: R | null): VNode {
   return h("form", { class: "card form", onsubmit: submit, "aria-label": current === null ? "New watchlist" : "Edit watchlist" },
     h("h2", null, current === null ? "New watchlist" : "Edit " + str(current["name"])),
     h("label", { class: "field", for: "wl-name" }, h("span", null, "Name"), h("input", { id: "wl-name", name: "wl-name", required: true, maxlength: "40", pattern: "[\\p{L}\\p{N} _.\\-]+", value: str(current?.["name"]) })),
-    d.instruments.length === 0 ? h("p", { class: "muted" }, "No instruments are published yet.")
+    d.instruments.length === 0 ? h("p", { class: "muted" }, "The scanner catalogue is currently unavailable. Try again when market coverage is restored.")
       : h("fieldset", { class: "checks" }, h("legend", null, "Instruments"), d.instruments.map(i => h("label", { class: "check" },
         h("input", { type: "checkbox", name: "i:" + instKey(i), checked: selected.has(instKey(i)) }), " " + instLabel(i)))),
     h("div", { class: "pager" },
@@ -76,6 +76,16 @@ export const settings: ScreenDef<R> = {
     const a = obj(p["alerts"]), d = obj(p["display"]);
     const quiet = a["quietHoursUtc"] === null ? null : obj(a["quietHoursUtc"]);
     const hours = Array.from({ length: 24 }, (_, i) => i);
+    const availableWindows = arr(p["availableVolumeProfiles"]).map(v => num(obj(v)["windowMinutes"])).filter((v): v is number => v !== null && v >= 30);
+    const targetWindows = [...new Set([30, 60, 240, 1440, ...availableWindows])].sort((a,b) => a-b);
+    const target = (windowMinutes: number): R => {
+      const saved = arr(a["volumeTargets"]).map(obj).find(t => num(t["windowMinutes"]) === windowMinutes);
+      if (saved !== undefined) return saved;
+      const profile = arr(p["availableVolumeProfiles"]).map(obj).find(t => num(t["windowMinutes"]) === windowMinutes);
+      return { enabled: false, minMultiple: num(profile?.["alertMultiple"]) ?? 3, minTurnoverUsdt: 0,
+        minBaselineSamples: num(profile?.["minBaselineSamples"]) ?? 3, scope: "all",
+        cooldownMinutes: num(profile?.["cooldownMinutes"]) ?? 60 };
+    };
     const submit = (e: Event): void => {
       e.preventDefault();
       const f = (e.target as HTMLFormElement).elements;
@@ -83,8 +93,16 @@ export const settings: ScreenDef<R> = {
       const val = (n: string): string => (f.namedItem(n) as HTMLInputElement | HTMLSelectElement).value;
       const q = checked("quiet-on") ? { start: Number(val("quiet-start")), end: Number(val("quiet-end")) } : null;
       if (q !== null && q.start === q.end) { ctx.act("", async () => ({ ok: false, failure: { kind: "error", status: 400, code: "quiet_hours_empty", requestId: null } } as Result<unknown>)); return; }
+      const volumeTargets = targetWindows.map(windowMinutes => ({
+        windowMinutes, enabled: checked("v-on-" + windowMinutes),
+        minMultiple: Number(val("v-multiple-" + windowMinutes)),
+        minTurnoverUsdt: Number(val("v-turnover-" + windowMinutes)),
+        minBaselineSamples: Number(val("v-samples-" + windowMinutes)),
+        scope: val("v-scope-" + windowMinutes),
+        cooldownMinutes: Number(val("v-cooldown-" + windowMinutes))
+      }));
       ctx.act("Settings saved.", () => ctx.api.send("PUT", "/preferences", {
-        alerts: { signalLifecycle: checked("a-signals"), reports: checked("a-reports"), volumeSurges: checked("a-volume"), watchlistOnly: checked("a-watch"), quietHoursUtc: q },
+        alerts: { signalLifecycle: checked("a-signals"), reports: checked("a-reports"), volumeSurges: checked("a-volume"), watchlistOnly: checked("a-watch"), quietHoursUtc: q, volumeTargets, maxVolumeAlertsPerHour: Number(val("v-max-hour")) },
         display: { timezone: val("d-tz"), compact: checked("d-compact") }
       }), () => { ctx.setLocal({ tz: val("d-tz") }, true); });
     };
@@ -92,9 +110,34 @@ export const settings: ScreenDef<R> = {
       h("span", { class: "check-text" }, h("span", { class: "check-label" }, label), hint === undefined ? null : h("span", { class: "muted block" }, hint)),
       h("input", { type: "checkbox", role: "switch", id, name: id, checked: on }));
     return h("form", { class: "stack form", onsubmit: submit },
+      h("fieldset", { class: "card" }, h("legend", null, icon("alert", "icon sm"), "Personal volume targets"),
+        h("p", { class: "muted" }, "These rules only filter alerts sent to you. They do not change the shared scanner. You can add a personal target for any enabled scanner interval; the scanner's baseline method and lookback remain shared."),
+        h("label", { class: "field", for: "v-max-hour" }, h("span", null, "Maximum volume alerts per hour (1–100)"),
+          h("input", { id: "v-max-hour", name: "v-max-hour", type: "number", min: "1", max: "100", step: "1", required: true, value: String(num(a["maxVolumeAlertsPerHour"]) ?? 20) })),
+        targetWindows.map(windowMinutes => {
+          const t = target(windowMinutes);
+          const profile = arr(p["availableVolumeProfiles"]).map(obj).find(v => num(v["windowMinutes"]) === windowMinutes);
+          const label = windowMinutes < 60 ? windowMinutes + " minutes" : windowMinutes === 60 ? "1 hour" : windowMinutes === 240 ? "4 hours" : windowMinutes === 1440 ? "1 day" : windowMinutes % 60 === 0 ? (windowMinutes / 60) + " hours" : windowMinutes + " minutes";
+          return h("div", { class: "card stack volume-target" },
+            h("p", { class: "muted" }, str(profile?.["label"]) || "Scanner interval " + label + " · " + str(profile?.["baselineMode"])),
+            toggle("v-on-" + windowMinutes, label + " window", t["enabled"] !== false, "Alert only when this scanner window meets your threshold."),
+            h("div", { class: "filters" },
+              h("label", { class: "field", for: "v-multiple-" + windowMinutes }, h("span", null, "Minimum surge (×)"),
+                h("input", { id: "v-multiple-" + windowMinutes, name: "v-multiple-" + windowMinutes, type: "number", min: "1.5", max: "20", step: "0.1", required: true, value: String(num(t["minMultiple"]) ?? 2) })),
+              h("label", { class: "field", for: "v-cooldown-" + windowMinutes }, h("span", null, "Cooldown (minutes)"),
+                h("input", { id: "v-cooldown-" + windowMinutes, name: "v-cooldown-" + windowMinutes, type: "number", min: "0", max: "1440", step: "5", required: true, value: String(num(t["cooldownMinutes"]) ?? 60) })),
+              h("label", { class: "field", for: "v-turnover-" + windowMinutes }, h("span", null, "Minimum turnover (USDT)"),
+                h("input", { id: "v-turnover-" + windowMinutes, name: "v-turnover-" + windowMinutes, type: "number", min: "0", step: "100", required: true, value: String(num(t["minTurnoverUsdt"]) ?? 0) })),
+              h("label", { class: "field", for: "v-samples-" + windowMinutes }, h("span", null, "Minimum baseline samples"),
+                h("input", { id: "v-samples-" + windowMinutes, name: "v-samples-" + windowMinutes, type: "number", min: "1", max: "1000", step: "1", required: true, value: String(num(t["minBaselineSamples"]) ?? 3) })),
+              h("label", { class: "field", for: "v-scope-" + windowMinutes }, h("span", null, "Alert coverage"),
+                h("select", { id: "v-scope-" + windowMinutes, name: "v-scope-" + windowMinutes },
+                  h("option", { value: "all", selected: t["scope"] !== "watchlists" }, "All scanned markets"),
+                  h("option", { value: "watchlists", selected: t["scope"] === "watchlists" }, "Only my watchlists")))));
+        })),
       h("fieldset", { class: "card" }, h("legend", null, icon("bell", "icon sm"), "Alerts in the bot chat"),
         toggle("a-signals", "Signal lifecycle alerts", a["signalLifecycle"] === true, "New, entered, stopped and exited signals."),
-        toggle("a-volume", "Volume-surge alerts", a["volumeSurges"] !== false, "When a coin trades 3× or more its usual hourly volume. Every scanned coin, or only your watchlists if you choose below."),
+        toggle("a-volume", "Volume-surge alerts", a["volumeSurges"] !== false, "Alerts compare each enabled scanner interval with its own historical baseline. Configure the available window thresholds above."),
         toggle("a-reports", "Report alerts", a["reports"] === true, "Daily, weekly, monthly, quarterly and yearly reports."),
         toggle("a-watch", "Only for my watchlists", a["watchlistOnly"] === true),
         toggle("quiet-on", "Quiet hours (UTC)", quiet !== null, "Non-urgent alerts wait until quiet hours end."),
@@ -140,6 +183,7 @@ export const profileAccess: ScreenDef<AccountData> = {
           kv("Pro until", a["proUntil"] === null ? (pro ? "No end date" : "—") : dateTime(a["proUntil"], ctx.local["tz"] ?? "UTC")),
           canBuy ? kv("Trial", trialText(obj(a["trial"]))) : null,
           kv("Roles", (d.me?.roles ?? []).join(", ") || "user"))),
+      h("div", { class: "card stack" }, h("h2", null, "Your preferences"), h("p", { class: "muted" }, "Manage volume-surge alerts, signal notifications, quiet hours and display settings."), h("a", { class: "btn block-btn", href: href("/settings") }, icon("settings", "icon sm"), " Settings"), h("a", { class: "btn block-btn", href: href("/watchlists") }, icon("watchlists", "icon sm"), " Manage watchlists")),
       a["couponsEnabled"] === true ? redeemForm(ctx) : null,
       canBuy ? commerce(d, ctx) : null,
       arr(a["grants"]).length === 0 ? null : h("div", { class: "card" }, h("h2", null, "Access history"),

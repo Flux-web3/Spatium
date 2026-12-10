@@ -84,11 +84,13 @@ export const home: ScreenDef<HomeData> = {
     return { market, active, perf };
   },
   isEmpty: d => arr(section(d.market)?.["instruments"]).length === 0 && arr(section(d.active)?.["items"]).length === 0 && arr(section(d.perf)?.["periods"]).length === 0,
-  empty: (_d, ctx) => h("div", { class: "stack" }, shadowBanner(), emptyNote("Nothing published yet", "SPATIUM has not published signals or reports yet. Alerts will arrive in the bot chat when they do."), sectionHead("Explore"), moreGrid()),
+  empty: (_d, ctx) => h("div", { class: "stack" }, shadowBanner(), emptyNote("Scanner is preparing coverage", "No scanner instruments are currently available. Signals and reports will appear only after they are produced from eligible market data."), sectionHead("Explore"), moreGrid()),
   view(d, ctx) {
     const market = section(d.market), active = section(d.active), perf = section(d.perf);
     const periods = arr(perf?.["periods"]);
     const p0 = periods[0];
+    const scanner = obj(market?.["scanner"]);
+    const scannerState = str(scanner["state"]);
     return h("div", { class: "stack" },
       shadowBanner(),
       h("div", { class: "tiles" },
@@ -99,6 +101,11 @@ export const home: ScreenDef<HomeData> = {
           h("span", { class: "hero-foot" }, d.perf.ok ? (p0 !== undefined && str(p0["label"]) !== "" ? str(p0["label"]) + " · hypothetical" : "Hypothetical outcomes") : "Performance data is currently unavailable", icon("chevron", "icon xs"))),
         h("a", { class: "tile", href: href("/signals") }, h("span", { class: "tile-icon" }, icon("signals", "icon sm")), h("span", { class: "tile-k" }, "Active signals"), h("span", { class: "tile-v", "data-metric": "active-count" }, active === null ? "—" : String(arr(active["items"]).length) + (active["nextCursor"] !== null ? "+" : ""))),
         h("a", { class: "tile", href: href("/market") }, h("span", { class: "tile-icon" }, icon("market", "icon sm")), h("span", { class: "tile-k" }, "Instruments"), h("span", { class: "tile-v" }, market === null ? "—" : String(arr(market["instruments"]).length)))),
+      market === null ? h("p", { class: "muted" }, "Scanner coverage is currently unavailable.")
+        : h("div", { class: "card stack" },
+          h("h2", null, "Scanner coverage"),
+          h("p", null, String(num(scanner["eligibleInstruments"]) ?? arr(market["instruments"]).length) + " eligible instruments across supported spot and perpetual markets."),
+          h("p", { class: "muted" }, "Last successful collection: " + (scanner["lastSuccessfulCollectionAt"] === null ? "not yet recorded" : dateTime(scanner["lastSuccessfulCollectionAt"], tz(ctx))) + " · status: " + (scannerState || "unknown"))),
       sectionHead("Latest active signals", { path: "/signals", label: "See all" }),
       active === null ? h("p", { class: "muted" }, "Active signals are currently unavailable.")
         : arr(active["items"]).length === 0 ? h("p", { class: "muted" }, "No active signals right now.")
@@ -111,7 +118,7 @@ export const home: ScreenDef<HomeData> = {
 };
 
 function moreGrid(): VNode {
-  const items: [string, string, IconName, string][] = [["/market", "Market", "market", "Coverage"], ["/watchlists", "Watchlists", "watchlists", "Your lists"], ["/settings", "Settings", "settings", "Alerts, display"], ["/methodology", "Methodology", "methodology", "How it works"]];
+  const items: [string, string, IconName, string][] = [["/market", "Market", "market", "Coverage"], ["/watchlists", "Watchlists", "watchlists", "Your lists"], ["/methodology", "Methodology", "methodology", "How it works"]];
   return h("nav", { class: "more", "aria-label": "More" }, items.map(([p, t, i, sub]) => h("a", { class: "more-item", href: href(p) },
     h("span", { class: "more-icon" }, icon(i, "icon sm")), h("span", { class: "more-text" }, h("span", { class: "more-title" }, t), h("span", { class: "more-sub" }, sub)))));
 }
@@ -124,7 +131,7 @@ export const market: ScreenDef<R> = {
   title: "Market",
   load: async ctx => must(await ctx.api.get<R>("/market/overview")),
   isEmpty: d => arr(d["instruments"]).length === 0,
-  empty: () => h("div", { class: "stack" }, shadowBanner(), emptyNote("No instruments yet", "Instruments appear here once SPATIUM publishes signals for them.")),
+  empty: () => h("div", { class: "stack" }, shadowBanner(), emptyNote("Scanner catalogue unavailable", "The market catalogue is independent of published signals. If this persists, scanner coverage may be paused or unavailable.")),
   view: (d, ctx) => h("div", { class: "stack" },
     shadowBanner(),
     h("p", { class: "muted meta-line" }, icon("clock", "icon xs"), "As of " + dateTime(d["asOf"], tz(ctx)) + " · data class: " + str(d["dataClass"])),
@@ -133,10 +140,10 @@ export const market: ScreenDef<R> = {
       avatar(str(i["symbol"])),
       h("span", { class: "row-main" },
         h("span", { class: "sym" }, h("strong", null, str(i["symbol"])), " ", h("span", { class: "chip" }, productLabel(i["productType"]))),
-        h("span", { class: "muted meta" }, venueLabel(i["venue"]) + " · last signal " + dateOnly(i["lastIssuedAt"]))),
+        h("span", { class: "muted meta" }, venueLabel(i["venue"]) + (str(i["lastIssuedAt"]) === "" ? " · scanner monitored" : " · last signal " + dateOnly(i["lastIssuedAt"])))),
       h("span", { class: "row-side stacked" },
         h("span", { class: "count" }, h("strong", null, String(num(i["active"]) ?? 0)), " active"),
-        h("span", { class: i["dataQuality"] === "complete" ? "chip ok" : "chip warn" }, str(i["dataQuality"])))))))
+        h("span", { class: i["dataQuality"] === "complete" || i["dataQuality"] === "scanner_ready" ? "chip ok" : "chip warn" }, str(i["dataQuality"])))))))
 };
 
 // ---------------------------------------------------------------------------
@@ -147,7 +154,7 @@ export const signals: ScreenDef<R> = {
   title: "Signals",
   load: async ctx => must(await ctx.api.get<R>("/signals", { view: ctx.local["view"] ?? "active", venue: ctx.local["venue"], productType: ctx.local["productType"], outcome: ctx.local["view"] === "history" ? ctx.local["outcome"] : undefined, cursor: ctx.local["cursor"], limit: "20" })),
   isEmpty: d => arr(d["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, signalControls(ctx), emptyNote(ctx.local["view"] === "history" ? "No signals match" : "No active signals", ctx.local["view"] === "history" ? "Try clearing the filters." : "Active signals will appear here and in the bot chat." + (d["realTime"] === false ? " With free access they appear after a delay." : ""))),
+  empty: (d, ctx) => h("div", { class: "stack" }, signalControls(ctx), emptyNote(ctx.local["view"] === "history" ? "No signals match" : "No active signals", ctx.local["view"] === "history" ? "Try clearing the filters." : "The scanner is monitoring eligible markets. Signals appear only when a strategy qualifies on completed market data; no placeholder signals are created." + (d["realTime"] === false ? " With free access they appear after a delay." : ""))),
   view: (d, ctx) => h("div", { class: "stack" },
     signalControls(ctx),
     shadowBanner(),
@@ -344,7 +351,7 @@ export const reports: ScreenDef<ReportsData> = {
     return { kind, page: must(await ctx.api.get<R>("/reports", { kind, cursor: ctx.local["cursor"], limit: "12" })), one: null };
   },
   isEmpty: d => d.one === null && arr(d.page?.["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, kindTabs(d.kind, ctx), emptyNote("No " + periodLabel(d.kind).toLowerCase() + " reports yet", "Reports are published after each period closes.")),
+  empty: (d, ctx) => h("div", { class: "stack" }, kindTabs(d.kind, ctx), emptyNote("No " + periodLabel(d.kind).toLowerCase() + " reports yet", "Reports appear after evidence-backed simulated outcomes are available for the period. SPATIUM does not create placeholder reports or performance figures.")),
   view(d, ctx) {
     if (d.one !== null) return reportCard(d.one, true);
     return h("div", { class: "stack" },

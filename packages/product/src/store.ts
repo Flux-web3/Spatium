@@ -5,7 +5,7 @@ import type { CommercialHistory, Entitlement, OfferRouteId, TrialState } from ".
 import type { OrderState, PaymentOrder } from "./payments.js";
 import { DEFAULT_PREFERENCES, withPreferenceDefaults, type Preferences, type WatchlistUpsert } from "./validation.js";
 import type { TelegramUser } from "./init-data.js";
-import type { MarketAlert } from "./notifications.js";
+import { volumeSurgeGroupKey, type MarketAlert } from "./notifications.js";
 
 /**
  * PostgreSQL persistence for schema vie_app (migration 013). Every query is
@@ -566,16 +566,180 @@ export class PostgresProductStore {
     return new Set((await this.db.query<{ snapshot_public_id: string }>("SELECT snapshot_public_id FROM vie_app.report_alert_state")).rows.map(r => r.snapshot_public_id));
   }
 
+  /** Atomically claim a per-user cooldown slot for one instrument and scanner window. */
+  public async claimUserVolumeCooldown(input: { readonly userId: string; readonly venue: string; readonly productType: string; readonly symbol: string;
+    readonly windowMinutes: number; readonly cooldownMinutes: number; readonly nowMs: number }, q: Queryable = this.db): Promise<boolean> {
+    const r = await q.query(
+      `INSERT INTO vie_app.user_volume_alert_cooldowns
+         (user_id,venue,product_type,symbol,window_minutes,last_sent_at,updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$6)
+       ON CONFLICT (user_id,venue,product_type,symbol,window_minutes) DO UPDATE
+         SET last_sent_at=EXCLUDED.last_sent_at, updated_at=EXCLUDED.updated_at
+       WHERE vie_app.user_volume_alert_cooldowns.last_sent_at <= EXCLUDED.last_sent_at - ($7::integer * interval '1 minute')`,
+      [input.userId,input.venue,input.productType,input.symbol,input.windowMinutes,d(input.nowMs),input.cooldownMinutes]);
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  /**
+   * Read recent same-pair volume alerts already queued for this user. The payload is kept user-scoped
+   * and filtered again by event time in ProductService so delayed fan-out cannot resurrect stale context.
+   */
+  public async recentVolumeSurgeMessages(input: {
+    readonly userId: string;
+    readonly symbol: string;
+    readonly productType: string;
+    readonly sinceMs: number;
+    readonly excludeDedupeKey: string;
+    readonly limit: number;
+  }, q: Queryable = this.db): Promise<readonly {
+    readonly body: Record<string, unknown>;
+    readonly createdAtMs: number;
+    readonly occurredAtMs: number;
+  }[]> {
+    const rows = (await q.query<{ body: Record<string, unknown>; created_at: Date; sent_at: Date | null }>(
+      `SELECT body,created_at,sent_at
+         FROM vie_app.bot_messages
+        WHERE user_id=$1
+          AND event='market.volume_surge'
+          AND state IN ('pending','sending','sent')
+          AND created_at >= $2
+          AND body #>> '{instrument,symbol}' = $3
+          AND body #>> '{instrument,productType}' = $4
+          AND dedupe_key <> $5
+        ORDER BY created_at DESC,message_id DESC
+        LIMIT $6`,
+      [input.userId,d(input.sinceMs),input.symbol,input.productType,input.excludeDedupeKey,input.limit]
+    )).rows;
+    return rows.map(row => ({
+      body: row.body,
+      createdAtMs: row.created_at.getTime(),
+      occurredAtMs: (row.sent_at ?? row.created_at).getTime()
+    }));
+  }
+
+  /** Claim one slot in the user's UTC-hour volume-alert budget. Caller holds the surrounding transaction. */
+  public async claimUserVolumeBudget(userId: string, limit: number, nowMs: number, q: Queryable): Promise<{ readonly allowed: boolean; readonly noticeNeeded: boolean; readonly hourBucketMs: number }> {
+    const hourBucketMs = Math.floor(nowMs / 3_600_000) * 3_600_000;
+    await q.query(
+      `INSERT INTO vie_app.user_volume_alert_budget (user_id,hour_bucket,sent_count,suppressed_count,created_at,updated_at)
+       VALUES ($1,$2,0,0,$3,$3) ON CONFLICT (user_id,hour_bucket) DO NOTHING`,
+      [userId,d(hourBucketMs),d(nowMs)]);
+    const row = (await q.query<{ sent_count: number; notice_sent_at: Date | null }>(
+      `SELECT sent_count,notice_sent_at FROM vie_app.user_volume_alert_budget
+        WHERE user_id=$1 AND hour_bucket=$2 FOR UPDATE`,[userId,d(hourBucketMs)])).rows[0]!;
+    if (row.sent_count < limit) {
+      await q.query(`UPDATE vie_app.user_volume_alert_budget SET sent_count=sent_count+1,updated_at=$3 WHERE user_id=$1 AND hour_bucket=$2`,
+        [userId,d(hourBucketMs),d(nowMs)]);
+      return { allowed: true, noticeNeeded: false, hourBucketMs };
+    }
+    await q.query(
+      `UPDATE vie_app.user_volume_alert_budget
+          SET suppressed_count=suppressed_count+1,
+              notice_sent_at=COALESCE(notice_sent_at,$3),updated_at=$3
+        WHERE user_id=$1 AND hour_bucket=$2`,[userId,d(hourBucketMs),d(nowMs)]);
+    return { allowed: false, noticeNeeded: row.notice_sent_at === null, hourBucketMs };
+  }
+
+  /** Undo a budget reservation when the per-instrument cooldown rejects the event. */
+  public async releaseUserVolumeBudget(userId: string, hourBucketMs: number, nowMs: number, q: Queryable): Promise<void> {
+    await q.query(`UPDATE vie_app.user_volume_alert_budget SET sent_count=greatest(0,sent_count-1),updated_at=$3 WHERE user_id=$1 AND hour_bucket=$2`,
+      [userId,d(hourBucketMs),d(nowMs)]);
+  }
+
+  /** Claim expired-hour digest rows once; only reachable, consented users are returned. */
+  public async claimExpiredVolumeDigests(nowMs: number, q: Queryable): Promise<readonly { readonly userId: string; readonly chatId: string; readonly hourBucketMs: number; readonly suppressedCount: number }[]> {
+    const currentHour = d(Math.floor(nowMs / 3_600_000) * 3_600_000);
+    const rows = (await q.query<{ user_id: string; chat_id: string; hour_bucket: Date; suppressed_count: number }>(
+      `SELECT b.user_id,t.chat_id::text,b.hour_bucket,b.suppressed_count
+         FROM vie_app.user_volume_alert_budget b
+         JOIN vie_app.users u ON u.user_id=b.user_id
+         JOIN vie_app.telegram_identities t ON t.user_id=b.user_id
+         LEFT JOIN vie_app.notification_preferences p ON p.user_id=b.user_id
+        WHERE b.hour_bucket < $1 AND b.suppressed_count > 0 AND b.digest_sent_at IS NULL
+          AND u.status='active' AND u.consent_version IS NOT NULL AND t.chat_id IS NOT NULL AND NOT t.bot_blocked
+          AND COALESCE((p.alerts->>'volumeSurges')::boolean,true)
+        ORDER BY b.hour_bucket,b.user_id
+        LIMIT 200 FOR UPDATE OF b SKIP LOCKED`,[currentHour])).rows;
+    for (const r of rows) await q.query(
+      `UPDATE vie_app.user_volume_alert_budget SET digest_sent_at=$3,updated_at=$3 WHERE user_id=$1 AND hour_bucket=$2 AND digest_sent_at IS NULL`,
+      [r.user_id,r.hour_bucket,d(nowMs)]);
+    return rows.map(r => ({ userId:r.user_id,chatId:r.chat_id,hourBucketMs:r.hour_bucket.getTime(),suppressedCount:r.suppressed_count }));
+  }
+
+  public async pruneUserVolumeBudgets(olderThanMs: number): Promise<number> {
+    return (await this.db.query("DELETE FROM vie_app.user_volume_alert_budget WHERE hour_bucket < $1",[d(olderThanMs)])).rowCount ?? 0;
+  }
+
+  /** Retain cooldown keys for 90 days; inactive keys no longer affect any user's alerts. */
+  public async pruneUserVolumeCooldowns(olderThanMs: number): Promise<number> {
+    return (await this.db.query("DELETE FROM vie_app.user_volume_alert_cooldowns WHERE last_sent_at < $1",[d(olderThanMs)])).rowCount ?? 0;
+  }
+
   // -------------------------------------------------------------------------
   // Market alerts queued by the database scanner (migration 016)
   // -------------------------------------------------------------------------
-  /** Alerts not yet fanned out, oldest first, locked so two runtimes never fan out the same alert. */
-  public async claimMarketAlerts(limit: number, q: Queryable): Promise<readonly { readonly alertId: string; readonly kind: string; readonly createdAtMs: number; readonly alert: MarketAlert }[]> {
-    return (await q.query<{ alert_id: string; kind: string; venue: string; product_type: string; symbol: string; audience: "owner" | "public"; severity: string; payload: Record<string, unknown>; created_at: Date }>(
-      `SELECT alert_id::text, kind, venue, product_type, symbol, audience, severity, payload, created_at FROM vie_app.market_alerts
-        WHERE fanned_out_at IS NULL ORDER BY alert_id LIMIT $1 FOR UPDATE SKIP LOCKED`, [limit])).rows
-      .map(r => ({ alertId: r.alert_id, kind: r.kind, createdAtMs: new Date(r.created_at).getTime(),
-        alert: { venue: r.venue, productType: r.product_type, symbol: r.symbol, audience: r.audience, severity: r.severity, payload: r.payload } }));
+  /**
+   * Claim a seed batch, acquire transaction-level locks for its logical surge groups, then read all
+   * un-fanned venue rows for those groups in a fresh statement snapshot. This prevents concurrent
+   * workers from splitting one cross-exchange alert into multiple partial notifications.
+   */
+  public async claimMarketAlerts(limit: number, q: Queryable, readyBeforeMs: number): Promise<readonly { readonly alertId: string; readonly kind: string; readonly createdAtMs: number; readonly alert: MarketAlert }[]> {
+    const seeds = (await q.query<{ alert_id: string; kind: string; venue: string; product_type: string; symbol: string;
+      audience: "owner" | "public"; severity: string; payload: Record<string, unknown>; created_at: Date }>(
+      `SELECT seed_alert.alert_id::text,seed_alert.kind,seed_alert.venue,seed_alert.product_type,seed_alert.symbol,
+              seed_alert.audience,seed_alert.severity,seed_alert.payload,seed_alert.created_at
+         FROM vie_app.market_alerts seed_alert
+        WHERE seed_alert.fanned_out_at IS NULL
+          AND (seed_alert.kind <> 'volume_surge' OR (
+            seed_alert.created_at <= $2
+            AND NOT EXISTS (
+              SELECT 1 FROM vie_app.market_alerts pending
+               WHERE pending.fanned_out_at IS NULL
+                 AND pending.kind='volume_surge'
+                 AND pending.created_at > $2
+                 AND regexp_replace(upper(pending.symbol),'[-_/:. ]','','g') = regexp_replace(upper(seed_alert.symbol),'[-_/:. ]','','g')
+                 AND pending.product_type=seed_alert.product_type
+                 AND pending.payload->>'windowMinutes'=seed_alert.payload->>'windowMinutes'
+                 AND pending.payload->>'windowStart'=seed_alert.payload->>'windowStart'
+                 AND pending.payload->>'windowEnd'=seed_alert.payload->>'windowEnd'
+            )
+          ))
+        ORDER BY seed_alert.alert_id
+        LIMIT $1`, [limit, d(readyBeforeMs)])).rows;
+    if (seeds.length === 0) return [];
+
+    const seedIds = seeds.map(row => row.alert_id);
+    const groupKeys = [...new Set(seeds.filter(row => row.kind === "volume_surge")
+      .map(row => volumeSurgeGroupKey({ venue: row.venue, productType: row.product_type, symbol: row.symbol,
+        audience: row.audience, severity: row.severity, payload: row.payload })))].sort();
+
+    // Lock group identities before locking source rows. A second worker waits, then sees the first worker's
+    // fanned_out_at updates and cannot claim a partial copy of the same group.
+    if (groupKeys.length > 0) {
+      await q.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended(k,0))
+           FROM unnest($1::text[]) AS keys(k)
+          ORDER BY k`, [groupKeys]);
+    }
+
+    return (await q.query<{ alert_id: string; kind: string; venue: string; product_type: string; symbol: string;
+      audience: "owner" | "public"; severity: string; payload: Record<string, unknown>; created_at: Date }>(
+      `SELECT a.alert_id::text,a.kind,a.venue,a.product_type,a.symbol,a.audience,a.severity,a.payload,a.created_at
+         FROM vie_app.market_alerts a
+        WHERE a.fanned_out_at IS NULL
+          AND (a.kind <> 'volume_surge' OR a.created_at <= $2)
+          AND (
+            a.alert_id = ANY($1::bigint[])
+            OR (a.kind='volume_surge' AND concat_ws('|',
+                 regexp_replace(upper(a.symbol),'[-_/:. ]','','g'),a.product_type,
+                 a.payload->>'windowMinutes',a.payload->>'windowStart',a.payload->>'windowEnd'
+               ) = ANY($3::text[]))
+          )
+        ORDER BY a.alert_id
+        FOR UPDATE OF a SKIP LOCKED`, [seedIds,d(readyBeforeMs),groupKeys])).rows
+      .map(row => ({ alertId: row.alert_id, kind: row.kind, createdAtMs: new Date(row.created_at).getTime(),
+        alert: { venue: row.venue, productType: row.product_type, symbol: row.symbol, audience: row.audience,
+          severity: row.severity, payload: row.payload } }));
   }
 
   public async markMarketAlertFannedOut(alertId: string, recipients: number, nowMs: number, q: Queryable): Promise<void> {

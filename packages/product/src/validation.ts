@@ -178,25 +178,51 @@ export function parseGrantRequest(v: unknown, nowMs: number): GrantRequest {
   return { tier: "pro", endsAt, reason: str(o, "reason", REASON_MIN, REASON_MAX).trim() };
 }
 
+export interface VolumeTarget {
+  readonly windowMinutes: number;
+  readonly enabled: boolean;
+  readonly minMultiple: number;
+  readonly minTurnoverUsdt: number;
+  readonly minBaselineSamples: number;
+  readonly scope: "all" | "watchlists";
+  readonly cooldownMinutes: number;
+}
+export const VOLUME_WINDOWS = [30, 60, 240, 1440] as const;
+export const DEFAULT_VOLUME_TARGETS: readonly VolumeTarget[] = [
+  { windowMinutes: 30, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 3, scope: "all", cooldownMinutes: 120 },
+  { windowMinutes: 60, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 3, scope: "all", cooldownMinutes: 180 },
+  { windowMinutes: 240, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 14, scope: "all", cooldownMinutes: 480 },
+  { windowMinutes: 1440, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 90, scope: "all", cooldownMinutes: 1440 }
+];
 export interface Preferences {
   readonly alerts: {
     readonly signalLifecycle: boolean; readonly reports: boolean;
-    /** Volume-surge market alerts (Stage 13). Absent in preferences saved before it existed: treated as on. */
-    readonly volumeSurges: boolean;
-    readonly watchlistOnly: boolean; readonly quietHoursUtc: { readonly start: number; readonly end: number } | null;
+    readonly volumeSurges: boolean; readonly watchlistOnly: boolean;
+    readonly quietHoursUtc: { readonly start: number; readonly end: number } | null;
+    readonly volumeTargets: readonly VolumeTarget[];
+    /** Maximum per-user volume notifications per rolling UTC hour; excess events are summarized once. */
+    readonly maxVolumeAlertsPerHour: number;
   };
   readonly display: { readonly timezone: string; readonly compact: boolean };
+  readonly availableVolumeProfiles?: readonly { readonly windowMinutes: number; readonly label: string; readonly baselineMode: string;
+    readonly baselineLookbackMinutes: number | null; readonly baselineLookbackDays: number | null; readonly minBaselineSamples: number;
+    readonly alertMultiple: number; readonly cooldownMinutes: number; readonly minBaselineTurnover: number }[];
 }
-export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, volumeSurges: true, watchlistOnly: false, quietHoursUtc: null }, display: { timezone: "UTC", compact: false } };
+export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, volumeSurges: true, watchlistOnly: false, quietHoursUtc: null, volumeTargets: DEFAULT_VOLUME_TARGETS, maxVolumeAlertsPerHour: 20 }, display: { timezone: "UTC", compact: false } };
 
 /** Stored preferences completed with defaults for keys added after they were saved. */
 export function withPreferenceDefaults(stored: { readonly alerts: Partial<Preferences["alerts"]>; readonly display: Preferences["display"] }): Preferences {
-  return { alerts: { ...DEFAULT_PREFERENCES.alerts, ...stored.alerts }, display: stored.display };
+  const supplied = stored.alerts.volumeTargets;
+  const targets = supplied === undefined ? DEFAULT_VOLUME_TARGETS : [
+    ...DEFAULT_VOLUME_TARGETS.map(defaults => ({ ...defaults, ...(supplied.find(t => t.windowMinutes === defaults.windowMinutes) ?? {}) })),
+    ...supplied.filter(t => !(VOLUME_WINDOWS as readonly number[]).includes(t.windowMinutes) && t.windowMinutes >= 30)
+  ].sort((a,b) => a.windowMinutes-b.windowMinutes);
+  return { alerts: { ...DEFAULT_PREFERENCES.alerts, ...stored.alerts, volumeTargets: targets }, display: stored.display };
 }
 
 export function parsePreferences(v: unknown): Preferences {
   const o = exactObject(v, ["alerts", "display"]);
-  const a = exactObject(o["alerts"], ["signalLifecycle", "reports", "watchlistOnly", "quietHoursUtc"], ["volumeSurges"]);
+  const a = exactObject(o["alerts"], ["signalLifecycle", "reports", "watchlistOnly", "quietHoursUtc"], ["volumeSurges", "volumeTargets", "maxVolumeAlertsPerHour"]);
   let quiet: Preferences["alerts"]["quietHoursUtc"] = null;
   if (a["quietHoursUtc"] !== null) {
     const q = exactObject(a["quietHoursUtc"], ["start", "end"]);
@@ -206,9 +232,34 @@ export function parsePreferences(v: unknown): Preferences {
   const d = exactObject(o["display"], ["timezone", "compact"]);
   return {
     alerts: { signalLifecycle: bool(a, "signalLifecycle"), reports: bool(a, "reports"), volumeSurges: a["volumeSurges"] === undefined ? true : bool(a, "volumeSurges"),
-      watchlistOnly: bool(a, "watchlistOnly"), quietHoursUtc: quiet },
+      watchlistOnly: bool(a, "watchlistOnly"), quietHoursUtc: quiet,
+      volumeTargets: parseVolumeTargets(a["volumeTargets"]), maxVolumeAlertsPerHour: a["maxVolumeAlertsPerHour"] === undefined ? 20 : int(a, "maxVolumeAlertsPerHour", 1, 100) },
     display: { timezone: str(d, "timezone", 3, 64, IANA_TZ), compact: bool(d, "compact") }
   };
+}
+
+function parseVolumeTargets(v: unknown): readonly VolumeTarget[] {
+  if (v === undefined) return DEFAULT_VOLUME_TARGETS;
+  if (!Array.isArray(v) || v.length < VOLUME_WINDOWS.length || v.length > 20) bad("invalid_field:volumeTargets");
+  const list = v as unknown[];
+  const seen = new Set<number>();
+  const targets: VolumeTarget[] = list.map((raw: unknown) => {
+    const o = exactObject(raw, ["windowMinutes", "enabled", "minMultiple", "minTurnoverUsdt", "minBaselineSamples", "scope", "cooldownMinutes"]);
+    const windowMinutes = int(o, "windowMinutes", 5, 1440);
+    if (windowMinutes < 30 || windowMinutes % 5 !== 0 || seen.has(windowMinutes)) bad("invalid_volume_window");
+    seen.add(windowMinutes);
+    if (typeof o["minMultiple"] !== "number" || !Number.isFinite(o["minMultiple"]) || o["minMultiple"] < 1.5 || o["minMultiple"] > 20) bad("invalid_field:minMultiple");
+    if (typeof o["minTurnoverUsdt"] !== "number" || !Number.isFinite(o["minTurnoverUsdt"]) || o["minTurnoverUsdt"] < 0 || o["minTurnoverUsdt"] > 1_000_000_000_000) bad("invalid_field:minTurnoverUsdt");
+    const minMultiple = o["minMultiple"] as number;
+    const minTurnoverUsdt = o["minTurnoverUsdt"] as number;
+    const scopeValue = o["scope"];
+    if (scopeValue !== "all" && scopeValue !== "watchlists") bad("invalid_field:scope");
+    const scope = scopeValue as "all" | "watchlists";
+    return { windowMinutes, enabled: bool(o, "enabled"), minMultiple, minTurnoverUsdt,
+      minBaselineSamples: int(o, "minBaselineSamples", 1, 1000), scope, cooldownMinutes: int(o, "cooldownMinutes", 0, 1440) };
+  });
+  for (const w of VOLUME_WINDOWS) if (!seen.has(w)) bad("missing_default_volume_window:" + w);
+  return targets.sort((a,b) => a.windowMinutes-b.windowMinutes);
 }
 
 export interface InstrumentRef { readonly venue: "binance" | "bybit"; readonly productType: "spot" | "linear_perpetual"; readonly symbol: string }

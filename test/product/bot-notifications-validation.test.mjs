@@ -8,7 +8,7 @@ import {
   CONSENT_VERSION, DEFAULT_PREFERENCES, FixedWindowLimiter, GLOBAL_MAX_PER_SECOND, MAX_DELIVERY_ATTEMPTS, NOT_ADVICE, QUERY_ALLOWLISTS, RequestValidationError,
   SHADOW_DISCLOSURE, SendPacer, decodeCursor, dedupeKey, eligible, encodeCursor, lifecycleTimeline, loadProductContract, matchEndpoint, notBefore,
   parseCallbackData, parseInvoiceRequest, parsePreferences, parseStrictJson, parseUpdate, parseWatchlistUpsert, renderMyId, renderNotification, renderPlan,
-  renderSignals, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
+  renderSignals, renderVolumeSettings, renderVolumeSurge, renderVolumeSurgeGroup, volumeSurgeGroupKey, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
 } from "../../packages/product/dist/index.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -60,7 +60,9 @@ test("[P-BOT-02] payment, chat-member and callback updates parse strictly", () =
   assert.deepEqual(parseCallbackData("consent:" + CONSENT_VERSION), { action: "consent", version: CONSENT_VERSION });
   assert.deepEqual(parseCallbackData("pref:reports:off"), { action: "pref", key: "reports", on: false });
   assert.deepEqual(parseCallbackData("stop"), { action: "stop" });
-  for (const bad of ["consent:", "pref:x:on", "pref:reports:maybe", "STOP", "x".repeat(65), "consent:2026-12-07.1;drop"]) assert.equal(parseCallbackData(bad).action, "invalid", bad);
+  assert.deepEqual(parseCallbackData("volume:open"), { action: "volume_open" });
+  assert.deepEqual(parseCallbackData("vwin:240:off"), { action: "volume_window", windowMinutes: 240, on: false });
+  for (const bad of ["consent:", "pref:x:on", "pref:reports:maybe", "vwin:5:on", "STOP", "x".repeat(65), "consent:2026-12-07.1;drop"]) assert.equal(parseCallbackData(bad).action, "invalid", bad);
 });
 
 test("[P-BOT-03] AC-BOT-02: 5,000 malformed or random updates never throw and are ignored or parsed safely", () => {
@@ -184,10 +186,108 @@ test("[P-NOT-02b] market alerts: owner-only stays with the owner; public alerts 
   assert.throws(() => parsePreferences({ ...legacy, alerts: { ...legacy.alerts, volumeSurges: "yes" } }));
 });
 
+test("[P-BOT-02d] preferences reject legacy 5-minute user-facing targets", () => {
+  assert.deepEqual(DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes), [30,60,240,1440]);
+  const invalid = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: [
+      { windowMinutes: 5, enabled: true, minMultiple: 3, minTurnoverUsdt: 0, minBaselineSamples: 12, scope: "all", cooldownMinutes: 30 },
+      ...DEFAULT_PREFERENCES.alerts.volumeTargets.filter(t => t.windowMinutes !== 30)
+    ] } };
+  assert.throws(() => parsePreferences(invalid), /invalid_volume_window/u);
+});
+
+test("[P-BOT-02c] volume settings renderer exposes the supported windows and hourly cap", () => {
+  const r = renderVolumeSettings(DEFAULT_PREFERENCES.alerts.volumeTargets, "https://app.example.invalid/", DEFAULT_PREFERENCES.alerts.maxVolumeAlertsPerHour);
+  assert.match(r.text, /Hourly cap: 20 alerts/u);
+  for (const window of ["30m", "1h", "4h", "1d"]) assert.ok(r.text.includes(window), window);
+  assert.doesNotMatch(r.text, /(^|\\n)5m:/u);
+  assert.deepEqual(DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes), [30,60,240,1440]);
+  assert.ok(r.buttons.flat().some(b => b.callbackData === "vwin:60:off"));
+});
+
+test("[P-NOT-02d] personal volume targets independently filter windows, surge multiples and turnover", () => {
+  const surge = { event: "market.volume_surge", alertId: "17", alert: SURGE };
+  assert.deepEqual(eligible(surge, recipient()), { ok: true });
+  const highThreshold = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 6 } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: highThreshold })).reason, "below_user_threshold");
+  const turnoverFloor = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minTurnoverUsdt: 50_000_000 } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: turnoverFloor })).reason, "below_user_turnover_floor");
+  const disabledWindow = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, enabled: false } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: disabledWindow })).reason, "volume_window_disabled");
+  const baselineFilter = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minBaselineSamples: 8 } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: baselineFilter })).reason, "below_user_baseline_samples");
+  const scoped = { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, scope: "watchlists" } : t) } };
+  assert.equal(eligible(surge, recipient({ preferences: scoped })).reason, "not_on_watchlist");
+  assert.deepEqual(eligible(surge, recipient({ preferences: scoped, watchlistKeys: new Set(["binance:spot:BTCUSDT"]) })), { ok: true });
+  const otherWindow = { ...surge, alert: { ...SURGE, payload: { ...SURGE.payload, windowMinutes: 240, baselineSamples: 14 } } };
+  assert.deepEqual(eligible(otherWindow, recipient({ preferences: highThreshold })), { ok: true }, "a 1h rule must not affect a 4h alert");
+});
+
+test("[P-NOT-02f] surge severity labels distinguish surge, high and critical", () => {
+  const surge = renderVolumeSurge({ ...SURGE, severity: "alert", payload: { ...SURGE.payload, multiple: 4.9 } }, null);
+  const atFive = renderVolumeSurge({ ...SURGE, severity: "alert", payload: { ...SURGE.payload, multiple: 5 } }, null);
+  const high = renderVolumeSurge({ ...SURGE, severity: "high", payload: { ...SURGE.payload, multiple: 5.01 } }, null);
+  const critical = renderVolumeSurge({ ...SURGE, severity: "critical", payload: { ...SURGE.payload, multiple: 15.01 } }, null);
+  assert.match(surge.text, /Volume surge/u);
+  assert.match(atFive.text, /Volume surge/u, "exactly 5x remains in the surge tier");
+  assert.match(high.text, /HIGH volume alert/u, "high starts above 5x");
+  assert.match(critical.text, /CRITICAL volume alert/u);
+
+  const group = renderVolumeSurgeGroup([
+    { alertId: "201", alert: { ...SURGE, severity: "high", payload: { ...SURGE.payload, multiple: 15 } } },
+    { alertId: "202", alert: { ...SURGE, venue: "okx", severity: "critical", payload: { ...SURGE.payload, multiple: 15.01 } } }
+  ], null);
+  assert.match(group.text, /Synchronized CRITICAL volume alert/u);
+  assert.match(group.text, /Binance · HIGH · 15.0×/u);
+  assert.match(group.text, /okx · CRITICAL · 15.01×/u);
+});
+
+test("[P-NOT-02e] one grouped volume alert preserves each exchange's independent measurements", () => {
+  const bybit = { ...SURGE, venue: "bybit", payload: { ...SURGE.payload, multiple: 4.8, turnover: 31_200_000, baseline: 6_500_000 } };
+  const okx = { ...SURGE, venue: "okx", payload: { ...SURGE.payload, multiple: 6.1, turnover: 18_400_000, baseline: 3_000_000 } };
+  assert.equal(volumeSurgeGroupKey(SURGE), volumeSurgeGroupKey(bybit), "venue is not part of logical grouping identity");
+  const rendered = renderVolumeSurgeGroup([
+    { alertId: "101", alert: SURGE },
+    { alertId: "102", alert: bybit },
+    { alertId: "103", alert: okx }
+  ], null);
+  assert.match(rendered.text, /Detected on 3 exchanges/u);
+  assert.match(rendered.text, /Binance/u);
+  assert.match(rendered.text, /Bybit/u);
+  assert.match(rendered.text, /okx/u);
+  assert.match(rendered.text, /48.31M USDT/u);
+  assert.match(rendered.text, /31.20M USDT/u);
+  assert.match(rendered.text, /18.40M USDT/u);
+  assert.match(rendered.text, /not pooled/u);
+});
+
+test("[P-NOT-02g] same-pair prior surges render above the new alert without pooling exchanges", () => {
+  const withHistory = renderVolumeSurgeGroup(
+    [{ alertId: "new-301", alert: { ...SURGE, payload: { ...SURGE.payload, windowMinutes: 60, multiple: 6.2 } } }],
+    null,
+    [{ windowMinutes: 30, ageMinutes: 120, venues: [
+      { venue: "binance", multiple: 10 },
+      { venue: "bybit", multiple: 7.4 }
+    ] }],
+    240
+  );
+  assert.ok(withHistory.text.indexOf("Earlier activity for BTCUSDT") < withHistory.text.indexOf("New alert:"));
+  assert.ok(withHistory.text.indexOf("New alert:") < withHistory.text.indexOf("HIGH volume alert"));
+  assert.match(withHistory.text, /30m: Binance 10\.0×, Bybit 7\.4× \(2 hours ago\)/u);
+
+  const withoutHistory = renderVolumeSurgeGroup([{ alertId: "new-302", alert: SURGE }], null);
+  assert.doesNotMatch(withoutHistory.text, /Earlier activity/u, "standalone alerts stay unchanged when no recent same-pair event exists");
+});
+
 test("[P-NOT-02c] volume-surge and shadow-signal messages show the facts and their labels", () => {
   const def = contract.notifications.find(n => n.event === "market.volume_surge");
   const t = renderNotification(def, { event: "market.volume_surge", alertId: "17", alert: SURGE }, null).text;
-  for (const part of ["High volume surge: BTCUSDT · Binance spot", "BTCUSDT volume 5.2× normal in the last hour", "Turnover: 48.31M USDT (11:00–12:00 UTC, 2027-01-31)",
+  for (const part of ["🔴 HIGH volume alert: BTCUSDT · Binance spot", "BTCUSDT volume 5.2× normal in the last hour", "Turnover: 48.31M USDT (11:00–12:00 UTC, 2027-01-31)",
     "Baseline: 9.29M USDT", "same UTC window over the previous 7 days (7 complete samples)", "Price move: +3.40% (100 → 103.4)", "Detected: 12:00 UTC", "not a trading signal and not financial advice"]) assert.ok(t.includes(part), part + "\n" + t);
   const perp = renderNotification(def, { event: "market.volume_surge", alertId: "19", alert: { ...SURGE, venue: "bybit", productType: "linear_perpetual", severity: "alert" } }, null).text;
   assert.ok(perp.startsWith("🟠 Volume surge: BTCUSDT · Bybit perpetual"), perp);
@@ -282,6 +382,13 @@ test("[P-VAL-02] request schemas reject unknown fields and invalid values", () =
   rejects(() => parseInvoiceRequest({ planId: "lifetime" }));
   rejects(() => parseInvoiceRequest({ planId: "monthly", offer: "half_off" }));
   assert.deepEqual(parsePreferences(DEFAULT_PREFERENCES), DEFAULT_PREFERENCES);
+  assert.equal(DEFAULT_PREFERENCES.alerts.maxVolumeAlertsPerHour, 20);
+  assert.equal(parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, maxVolumeAlertsPerHour: 7 } }).alerts.maxVolumeAlertsPerHour, 7);
+  rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, maxVolumeAlertsPerHour: 101 } }));
+  const customized = parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts,
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 3.5, cooldownMinutes: 15, minTurnoverUsdt: 25000 } : t) } });
+  assert.deepEqual(customized.alerts.volumeTargets.find(t => t.windowMinutes === 60), { windowMinutes: 60, enabled: true, minMultiple: 3.5, minTurnoverUsdt: 25000, minBaselineSamples: 3, scope: "all", cooldownMinutes: 15 });
+  rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, volumeTargets: [{ windowMinutes: 60, enabled: true, minMultiple: "2", minTurnoverUsdt: 0, cooldownMinutes: 60 }] } }));
   rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, extra: 1 }));
   rejects(() => parsePreferences({ ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, quietHoursUtc: { start: 5, end: 5 } } }));
   const wl = parseWatchlistUpsert({ name: "Majors", instruments: [{ venue: "binance", productType: "spot", symbol: "BTCUSDT" }] });

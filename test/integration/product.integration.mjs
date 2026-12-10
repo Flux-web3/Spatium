@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { Database, PublicationRepository, applyMigrations, ensureProductLoginRole, loadMigrationFiles, scramSha256Verifier } from "../../packages/persistence/dist/index.js";
 import {
-  CONSENT_VERSION, FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductService, SendPacer, loadProductContract, signInitDataForTest
+  CONSENT_VERSION, DEFAULT_PREFERENCES, FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductService, SendPacer, loadProductContract, signInitDataForTest
 } from "../../packages/product/dist/index.js";
 import { BotApi, WEBHOOK_ALLOWED_UPDATES, createProductServer, deliver, holdSingleton, processUpdates, runOperator, verifyRuntimeRole, webhookUrl } from "../../apps/product/dist/index.js";
 
@@ -369,6 +369,16 @@ test("[PI10] AC-API-03 / AC-ACC-02 / AC-ACC-05: no cross-user writes; free users
     assert.equal((await call(base, "DELETE", "/api/app/v1/watchlists/" + id, { token: b.token })).status, 404);
     assert.equal((await call(base, "GET", "/api/app/v1/watchlists", { token: b.token })).json.items.length, 0);
     assert.equal((await call(base, "GET", "/api/app/v1/watchlists", { token: a.token })).json.items[0].name, "A list");
+    const defaultsA = (await call(base, "GET", "/api/app/v1/preferences", { token: a.token })).json;
+    const personalAlerts = { ...defaultsA.alerts, maxVolumeAlertsPerHour: 7,
+      volumeTargets: defaultsA.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 4.5, cooldownMinutes: 15 } : t) };
+    assert.equal((await call(base, "PUT", "/api/app/v1/preferences", { token: a.token, body: { alerts: personalAlerts, display: defaultsA.display } })).status, 200);
+    const savedA = (await call(base, "GET", "/api/app/v1/preferences", { token: a.token })).json;
+    const untouchedB = (await call(base, "GET", "/api/app/v1/preferences", { token: b.token })).json;
+    assert.equal(savedA.alerts.maxVolumeAlertsPerHour, 7);
+    assert.equal(savedA.alerts.volumeTargets.find(t => t.windowMinutes === 60).minMultiple, 4.5);
+    assert.equal(untouchedB.alerts.maxVolumeAlertsPerHour, 20, "another user keeps independent defaults");
+    assert.equal(untouchedB.alerts.volumeTargets.find(t => t.windowMinutes === 60).minMultiple, 3);
     // Free and Pro receive the same product capabilities: analytics breakdowns work and active signals are immediate.
     assert.equal((await call(base, "GET", "/api/app/v1/performance/breakdown?by=venue", { token: a.token })).status, 200);
     const active = await call(base, "GET", "/api/app/v1/signals?view=active", { token: a.token });
@@ -539,6 +549,269 @@ test("[PI15] AC-NOT-04: delivery honours the delivery flag, 429 retry_after, blo
   const status = await service.adminDelivery({ user: { ...u.user, roles: ["support"] }, recentSignIn: true });
   assert.ok(status.deadLetters24h >= 1);
   assert.equal(status.deliveryEnabled, true);
+});
+
+test("[PI15c] Telegram commands can configure volume rules and manage personal watchlists", async () => {
+  const { service } = await fresh();
+  const u = await consented(service, 9451);
+  const command = (update_id, text) => service.handleUpdate({ update_id, message: {
+    message_id: update_id, from: { id: 9451, first_name: "Fixture", is_bot: false },
+    chat: { id: 9451, type: "private" }, text
+  } });
+  assert.equal((await command(1, "/volume 60 4.5 15 25000")).outcome, "volume_target_saved");
+  let prefs = await service.store.preferences(u.user.userId);
+  assert.deepEqual(prefs.alerts.volumeTargets.find(t => t.windowMinutes === 60),
+    { windowMinutes: 60, enabled: true, minMultiple: 4.5, minTurnoverUsdt: 25000, minBaselineSamples: 3, scope: "all", cooldownMinutes: 15 });
+  assert.equal((await command(2, "/volume limit 8")).outcome, "volume_limit_saved");
+  prefs = await service.store.preferences(u.user.userId);
+  assert.equal(prefs.alerts.maxVolumeAlertsPerHour, 8);
+  assert.equal((await command(3, "/volume scope 60 watchlists")).outcome, "volume_scope_saved");
+  prefs = await service.store.preferences(u.user.userId);
+  assert.equal(prefs.alerts.volumeTargets.find(t => t.windowMinutes === 60).scope, "watchlists");
+  assert.equal((await command(4, "/volume")).outcome, "volume_settings");
+  assert.equal((await command(5, "/watchlist create Telegram Majors")).outcome, "watchlist_updated");
+  let lists = (await service.watchlists(u.user)).items;
+  assert.equal(lists[0].name, "Telegram Majors");
+  assert.equal((await command(6, "/watchlist rename Telegram Majors|Core Majors")).outcome, "watchlist_updated");
+  lists = (await service.watchlists(u.user)).items;
+  assert.equal(lists[0].name, "Core Majors");
+  assert.equal((await command(7, "/watchlist delete Core Majors")).outcome, "watchlist_updated");
+  assert.equal((await service.watchlists(u.user)).items.length, 0);
+  assert.equal((await command(8, "/stop")).outcome, "stopped");
+  prefs = await service.store.preferences(u.user.userId);
+  assert.equal(prefs.alerts.signalLifecycle, false);
+  assert.equal(prefs.alerts.reports, false);
+  assert.equal(prefs.alerts.volumeSurges, false, "/stop must disable every alert category");
+});
+
+test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain isolated", async () => {
+  const { service, store } = await fresh();
+  const a = await consented(service, 9401);
+  const b = await consented(service, 9402);
+  const capped = await consented(service, 9403);
+  for (const id of ["9401","9402","9403"]) await store.setChat(id,id,clock);
+  const surge = (alertId, symbol = "BTCUSDT", windowMinutes = 60, multiple = 5.2) => ({
+    event: "market.volume_surge", alertId: String(alertId),
+    alert: { venue: "binance", productType: "spot", symbol, audience: "public", severity: "high",
+      payload: { windowMinutes, multiple, turnover: 48_000_000, baseline: 9_000_000, baselineSamples: windowMinutes === 5 ? 12 : windowMinutes === 240 ? 14 : windowMinutes === 1440 ? 90 : 3, windowStart: new Date(clock-60_000).toISOString(),
+        windowEnd: new Date(clock).toISOString(), detectedAt: new Date(clock).toISOString(), baselineMode: "same_slot_daily",
+        baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1 } }
+  });
+  const prefsA = await store.preferences(a.user.userId);
+  await store.savePreferences(a.user.userId, { ...prefsA, alerts: { ...prefsA.alerts,
+    volumeTargets: prefsA.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 6 } : t) } }, clock);
+  assert.equal(await service.notifyUser(a.user.userId, surge(1)), false, "user A's 6x threshold suppresses 5.2x");
+  assert.equal(await service.notifyUser(b.user.userId, surge(1)), true, "user B's default threshold remains independent");
+  const queuedAlert = { event: "market.volume_surge", feature: "alerts.volume_surge", body: {
+    instrument: { venue: "binance", productType: "spot", symbol: "BTCUSDT" },
+    marketAlert: { alertId: "1", audience: "public", severity: "high", payload: { windowMinutes: 60, multiple: 5.2, turnover: 48_000_000, baselineSamples: 3 } }
+  } };
+  assert.deepEqual(await service.stillEligible({ ...queuedAlert, userId: b.user.userId }), { ok: true, reason: null }, "send-time recheck retains scanner facts for an eligible recipient");
+  assert.deepEqual(await service.stillEligible({ ...queuedAlert, userId: a.user.userId }), { ok: false, reason: "below_user_threshold" }, "send-time recheck applies the recipient's current threshold");
+  const lower = await store.preferences(a.user.userId);
+  await store.savePreferences(a.user.userId, { ...lower, alerts: { ...lower.alerts,
+    volumeTargets: lower.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 3 } : t) } }, clock);
+  assert.equal(await service.notifyUser(a.user.userId, surge(2)), true, "user A can change their own threshold");
+  assert.equal(await service.notifyUser(a.user.userId, surge(3)), false, "same instrument/window is suppressed by user cooldown");
+
+  const p = await store.preferences(capped.user.userId);
+  await store.savePreferences(capped.user.userId, { ...p, alerts: { ...p.alerts, maxVolumeAlertsPerHour: 1 } }, clock);
+  assert.equal(await service.notifyUser(capped.user.userId, surge(4, "BTCUSDT", 30)), true);
+  assert.equal(await service.notifyUser(capped.user.userId, surge(5, "ETHUSDT", 30)), false, "hourly cap suppresses excess alerts");
+  assert.equal(await service.notifyUser(capped.user.userId, surge(6, "SOLUSDT", 30)), false, "only one cap notice is created per hour");
+  const budget = (await db.query("SELECT sent_count,suppressed_count FROM vie_app.user_volume_alert_budget WHERE user_id=$1", [capped.user.userId])).rows[0];
+  assert.deepEqual([budget.sent_count,budget.suppressed_count],[1,2]);
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-cap|%'",[capped.user.userId]),1);
+  clock += 3_600_000;
+  await service.fanOutMarketAlerts();
+  assert.equal(await count("SELECT count(*)::text AS n FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-digest|%'",[capped.user.userId]),1);
+
+  // The same 1h DOGEUSDT surge appears on three exchanges. One user must receive one message
+  // containing all eligible venue observations, without combining their turnover/baseline values.
+  const windowStart = new Date(clock - 3_600_000).toISOString();
+  const windowEnd = new Date(clock).toISOString();
+  const venueEvents = [
+    { venue: "binance", multiple: 5.2, turnover: 48_000_000, baseline: 9_000_000, severity: "high" },
+    { venue: "bybit", multiple: 4.8, turnover: 31_200_000, baseline: 6_500_000, severity: "alert" },
+    { venue: "okx", multiple: 16, turnover: 18_400_000, baseline: 1_150_000, severity: "critical" }
+  ];
+  for (const v of venueEvents) {
+    const payload = { windowMinutes: 60, multiple: v.multiple, turnover: v.turnover, baseline: v.baseline, baselineSamples: 14,
+      windowStart, windowEnd, detectedAt: windowEnd, baselineMode: "same_slot_daily", baselineLookbackDays: 14,
+      sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1,
+      quoteVolume24h: 987654321, tickerRank: 7, internalTickerSnapshot: { rawRank: 7 } };
+    await db.query(
+      `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+       VALUES ('volume_surge',$1,$2,'spot','DOGEUSDT','public',$4,$3::jsonb,$5)`,
+      ["cross_exchange_" + v.venue + "_grouped_fixture",v.venue,JSON.stringify(payload),v.severity,new Date(clock-60_000)]
+    );
+  }
+  const prefsBeforeGroup = await store.preferences(a.user.userId);
+  await store.savePreferences(a.user.userId, { ...prefsBeforeGroup, alerts: { ...prefsBeforeGroup.alerts,
+    volumeTargets: prefsBeforeGroup.alerts.volumeTargets.map(t => t.windowMinutes === 60 ? { ...t, minMultiple: 5.5 } : t) } }, clock);
+  const groupedFanout = await service.fanOutMarketAlerts();
+  assert.equal(groupedFanout.alerts, 3, "all venue scanner rows are claimed together");
+  assert.equal(groupedFanout.queued, 3, "eligible users each receive one grouped message");
+  const groupedRows = (await db.query(
+    "SELECT message_id::text,event,feature,body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%DOGEUSDT%'",
+    [b.user.userId]
+  )).rows;
+  assert.equal(groupedRows.length, 1, "three venue events enqueue one user-facing message");
+  assert.equal(groupedRows[0].body.marketAlerts.length, 3);
+
+  const stricterRows = (await db.query(
+    "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%DOGEUSDT%'",
+    [a.user.userId]
+  )).rows;
+  assert.equal(stricterRows.length, 1);
+  assert.equal(stricterRows[0].body.marketAlerts.length, 1,
+    "the 5.5x user threshold filters venue observations independently");
+  assert.equal(stricterRows[0].body.marketAlerts[0].venue, "okx",
+    "only the 16x critical venue observation clears the stricter threshold");
+  assert.equal(stricterRows[0].body.marketAlert.severity, "critical");
+  const cappedRows = (await db.query(
+    "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%DOGEUSDT%'",
+    [capped.user.userId]
+  )).rows;
+  assert.equal(cappedRows.length, 1, "the hourly cap counts one grouped notification");
+  assert.equal(cappedRows[0].body.marketAlerts.length, 3);
+  for (const venueAlert of groupedRows[0].body.marketAlerts) {
+    assert.equal("quoteVolume24h" in venueAlert.payload, false, "ticker-derived 24h turnover is not persisted in delivery body");
+    assert.equal("tickerRank" in venueAlert.payload, false, "internal ticker rank is not persisted in delivery body");
+    assert.equal("internalTickerSnapshot" in venueAlert.payload, false, "raw internal ticker metadata is not persisted in delivery body");
+  }
+  assert.match(groupedRows[0].body.reply.text,/Detected on 3 exchanges/u);
+  assert.match(groupedRows[0].body.reply.text,/Binance/u);
+  assert.match(groupedRows[0].body.reply.text,/Bybit/u);
+  assert.match(groupedRows[0].body.reply.text,/okx/u);
+  assert.match(groupedRows[0].body.reply.text,/not pooled/u);
+  assert.equal(groupedRows[0].body.marketAlert.severity,"critical","a critical constituent upgrades the grouped notification");
+  assert.match(groupedRows[0].body.reply.text,/Synchronized CRITICAL volume alert/u);
+  assert.match(groupedRows[0].body.reply.text,/okx · CRITICAL · 16.0×/u);
+  assert.deepEqual(await service.stillEligible({
+    userId: b.user.userId, event: groupedRows[0].event, feature: groupedRows[0].feature, body: groupedRows[0].body
+  }),{ok:true,reason:null},"send-time checks every constituent venue independently");
+  const groupedRecipientCounts = (await db.query(
+    "SELECT venue,recipients FROM vie_app.market_alerts WHERE source_ref LIKE 'cross_exchange_%_grouped_fixture' ORDER BY venue"
+  )).rows;
+  assert.deepEqual(groupedRecipientCounts.map(r => [r.venue, r.recipients]), [
+    ["binance",2], ["bybit",2], ["okx",3]
+  ], "source-row recipient counts reflect per-user per-venue eligibility");
+  assert.equal(await count(
+    "SELECT count(*)::text AS n FROM vie_app.market_alerts WHERE source_ref LIKE 'cross_exchange_%_grouped_fixture' AND fanned_out_at IS NOT NULL",
+    []
+  ),3,"every source venue row is marked as fanned out after the single grouped notification");
+
+  // Critical cross-exchange groups bypass quiet-hour deferral and enter the critical delivery lane.
+  const criticalStart = new Date(clock - 3_600_000).toISOString();
+  const criticalEnd = new Date(clock).toISOString();
+  for (const v of [
+    { venue: "binance", severity: "high", multiple: 5.2 },
+    { venue: "bybit", severity: "critical", multiple: 16.4 }
+  ]) {
+    const payload = { windowMinutes: 60, multiple: v.multiple, turnover: 16_400_000, baseline: 1_000_000,
+      baselineSamples: 14, windowStart: criticalStart, windowEnd: criticalEnd, detectedAt: criticalEnd,
+      baselineMode: "same_slot_daily", baselineLookbackDays: 14, sourceTimeframe: "5m",
+      priceOpen: 100, priceClose: 104, priceChangePct: 4 };
+    await db.query(
+      `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+       VALUES ('volume_surge',$1,$2,'spot','AVAXUSDT','public',$3,$4::jsonb,$5)`,
+      ["critical_group_" + v.venue + "_fixture",v.venue,v.severity,JSON.stringify(payload),new Date(clock-60_000)]
+    );
+  }
+  await service.fanOutMarketAlerts();
+  const criticalRows = (await db.query(
+    "SELECT priority,not_before,body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%AVAXUSDT%'",
+    [b.user.userId]
+  )).rows;
+  assert.equal(criticalRows.length,1,"critical cross-exchange event still produces one grouped notification");
+  assert.equal(criticalRows[0].priority,"critical","critical venue severity raises grouped message to the critical queue");
+  assert.equal(criticalRows[0].body.marketAlert.severity,"critical","group envelope preserves the highest constituent severity");
+  assert.match(criticalRows[0].body.reply.text,/Synchronized CRITICAL volume alert/u);
+  assert.equal(new Date(criticalRows[0].not_before).getTime(),clock,"critical group is not delayed by quiet-hour scheduling");
+
+  // A late-arriving venue row must extend the grace period; do not send an early partial alert.
+  const staggerStart = new Date(clock - 3_600_000).toISOString();
+  const staggerEnd = new Date(clock).toISOString();
+  const staggerPayload = (multiple, turnover, baseline) => ({ windowMinutes: 60, multiple, turnover, baseline, baselineSamples: 3,
+    windowStart: staggerStart, windowEnd: staggerEnd, detectedAt: staggerEnd, baselineMode: "same_slot_daily",
+    baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 102, priceChangePct: 2 });
+  await db.query(
+    `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+     VALUES ('volume_surge','staggered_binance_fixture','binance','spot','ADAUSDT','public','high',$1::jsonb,$2)`,
+    [JSON.stringify(staggerPayload(4.1,12_000_000,2_900_000)),new Date(clock-60_000)]
+  );
+  await db.query(
+    `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+     VALUES ('volume_surge','staggered_bybit_fixture','bybit','spot','ADA-USDT','public','high',$1::jsonb,$2)`,
+    [JSON.stringify(staggerPayload(5.0,9_000_000,1_800_000)),new Date(clock-10_000)]
+  );
+  const waiting = await service.fanOutMarketAlerts();
+  assert.equal(waiting.alerts,0,"the group waits while a matching venue row is inside the aggregation grace period");
+  clock += 30_000;
+  const released = await service.fanOutMarketAlerts();
+  assert.equal(released.alerts,2,"both venue rows are released after the newest row clears grace");
+  const lateGroupRows = (await db.query(
+    "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND dedupe_key LIKE 'volume-group|u:%ADAUSDT%'",
+    [b.user.userId]
+  )).rows;
+  assert.equal(lateGroupRows.length,1,"late venue arrival still produces one logical alert");
+  assert.equal(lateGroupRows[0].body.marketAlerts.length,2);
+});
+
+test("[PI15d] same-pair volume surges form a user-scoped four-hour thread across intervals and exchanges", async () => {
+  const { service, store } = await fresh();
+  const u = await consented(service, 9411);
+  await store.setChat("9411", "9411", clock);
+
+  const addAndFanOut = async (windowMinutes, venues, baseMultiple) => {
+    const windowEnd = new Date(clock).toISOString();
+    const windowStart = new Date(clock - windowMinutes * 60_000).toISOString();
+    for (let i = 0; i < venues.length; i++) {
+      const venue = venues[i];
+      const multiple = baseMultiple - i * 0.5;
+      const payload = {
+        windowMinutes, multiple, turnover: 30_000_000 + i * 1_000_000, baseline: 3_000_000,
+        baselineSamples: windowMinutes === 30 ? 7 : windowMinutes === 60 ? 14 : windowMinutes === 240 ? 30 : 90,
+        windowStart, windowEnd, detectedAt: new Date(clock - 60_000).toISOString(),
+        baselineMode: "same_slot_daily", baselineLookbackDays: windowMinutes === 30 ? 7 : windowMinutes === 60 ? 14 : 30,
+        sourceTimeframe: windowMinutes === 1440 ? "1d" : "5m", priceOpen: 100, priceClose: 103, priceChangePct: 3
+      };
+      await db.query(
+        `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+         VALUES ('volume_surge',$1,$2,'spot','LINKUSDT','public',$3,$4::jsonb,$5)`,
+        [`thread_${windowMinutes}_${venue}_${clock}_fixture`,venue,multiple > 15 ? "critical" : multiple > 5 ? "high" : "alert",
+          JSON.stringify(payload),new Date(clock - 60_000)]
+      );
+    }
+    const result = await service.fanOutMarketAlerts();
+    assert.equal(result.queued, 1, "the user receives one logical message for the current same-window exchange group");
+    const rows = (await db.query(
+      "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND event='market.volume_surge' AND body #>> '{instrument,symbol}'='LINKUSDT' ORDER BY message_id",
+      [u.user.userId]
+    )).rows;
+    return rows.at(-1).body;
+  };
+
+  const first = await addAndFanOut(30, ["binance", "bybit"], 10);
+  assert.equal(first.marketAlerts.length, 2, "the first interval is grouped across exchanges");
+  assert.doesNotMatch(first.reply.text, /Earlier activity/u, "no history is added to the first alert");
+
+  clock += 2 * 60 * 60_000;
+  const second = await addAndFanOut(60, ["binance", "bybit"], 6.5);
+  assert.match(second.reply.text, /Earlier activity for LINKUSDT \(last 4 hours\):/u);
+  assert.match(second.reply.text, /30m: Binance 10\.0×, Bybit 9\.5× \(2 hours ago\)/u);
+  assert.equal(second.marketAlerts.length, 2, "the new interval still preserves each current venue observation");
+
+  clock += 60 * 60_000;
+  const third = await addAndFanOut(240, ["binance", "bybit"], 5.8);
+  assert.match(third.reply.text, /1h: Binance 6\.5×, Bybit 6\.0× \(1 hour ago\)/u);
+  assert.match(third.reply.text, /30m: Binance 10\.0×, Bybit 9\.5× \(3 hours ago\)/u);
+  assert.equal(third.marketAlerts.length, 2, "the current 4h alert is still grouped across exchanges");
+
+  clock += 5 * 60 * 60_000;
+  const isolated = await addAndFanOut(30, ["binance"], 8);
+  assert.doesNotMatch(isolated.reply.text, /Earlier activity/u, "same-pair alerts outside the intraday context window stay standalone");
 });
 
 test("[PI16] product reads come from the current publication only and agree across API views (AC-DATA-01/02)", async () => {

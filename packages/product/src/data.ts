@@ -14,7 +14,30 @@ export interface SignalQuery {
   readonly limit: number;
 }
 
+export interface MarketCatalogueInstrument {
+  readonly venue: string;
+  readonly productType: string;
+  readonly symbol: string;
+  readonly lastSuccessAt: string | null;
+}
+
+export interface ScannerVolumeProfile {
+  readonly windowMinutes: number;
+  readonly label: string;
+  readonly baselineMode: string;
+  readonly baselineLookbackMinutes: number | null;
+  readonly baselineLookbackDays: number | null;
+  readonly minBaselineSamples: number;
+  readonly alertMultiple: number;
+  readonly cooldownMinutes: number;
+  readonly minBaselineTurnover: number;
+}
+
 export interface ProductData {
+  /** Enabled scanner intervals; user preferences may target only intervals the scanner actually emits. */
+  volumeProfiles?(): Promise<readonly ScannerVolumeProfile[]>;
+  /** Scanner catalogue is independent of publication; optional only for legacy test adapters. */
+  marketCatalogue?(): Promise<readonly MarketCatalogueInstrument[]>;
   status(): Promise<{ readonly mode: string; readonly asOf: string; readonly publishedAt: string } | null>;
   signals(q: SignalQuery): Promise<readonly Rec[]>;
   signal(publicId: string): Promise<Rec | null>;
@@ -38,6 +61,13 @@ export class ProductionPublicationsOnly implements ProductData {
     const s = await this.inner.status();
     return s !== null && s.mode === "production";
   }
+  public async marketCatalogue(): Promise<readonly MarketCatalogueInstrument[]> {
+    return this.inner.marketCatalogue === undefined ? [] : this.inner.marketCatalogue();
+  }
+  public async volumeProfiles(): Promise<readonly ScannerVolumeProfile[]> {
+    return this.inner.volumeProfiles === undefined ? [] : this.inner.volumeProfiles();
+  }
+
   public async status(): Promise<{ readonly mode: string; readonly asOf: string; readonly publishedAt: string } | null> {
     const s = await this.inner.status();
     return s !== null && s.mode === "production" ? s : null;
@@ -55,6 +85,38 @@ export class ProductionPublicationsOnly implements ProductData {
 
 export class PostgresProductData implements ProductData {
   public constructor(private readonly db: Queryable) {}
+
+  /**
+   * Rights-scoped instrument metadata from the live scanner universe. This deliberately
+   * returns no price, volume, ticker, or candle fields. It is not derived from published
+   * signals, so the market and watchlist catalogue works before the first signal exists.
+   */
+  public async marketCatalogue(): Promise<readonly MarketCatalogueInstrument[]> {
+    const rows = (await this.db.query<{ venue: string; product_type: string; symbol: string; last_success_at: Date | null }>(
+      `SELECT venue, product_type, symbol, last_success_at
+         FROM vie_app.v_market_catalogue
+        ORDER BY venue, product_type, symbol
+        LIMIT 500`)).rows;
+    return rows.map(r => ({ venue: r.venue, productType: r.product_type, symbol: r.symbol,
+      lastSuccessAt: r.last_success_at?.toISOString() ?? null }));
+  }
+
+  /** Enabled global scanner intervals exposed as read-only choices for each user's own delivery rules. */
+  public async volumeProfiles(): Promise<readonly ScannerVolumeProfile[]> {
+    const rows = (await this.db.query<{ window_minutes: number; label: string; baseline_mode: string;
+      baseline_lookback_minutes: number | null; baseline_lookback_days: number | null; min_baseline_samples: number;
+      alert_multiple: string | number; cooldown_minutes: number; min_baseline_turnover: string | number }>(
+      `SELECT window_minutes,label,baseline_mode,baseline_lookback_minutes,baseline_lookback_days,
+              min_baseline_samples,alert_multiple,cooldown_minutes,min_baseline_turnover
+         FROM vie_app.v_scan_surge_rules
+        WHERE enabled=true
+        ORDER BY window_minutes,rule_id
+        LIMIT 20`)).rows;
+    return rows.map(r => ({ windowMinutes:r.window_minutes,label:r.label,baselineMode:r.baseline_mode,
+      baselineLookbackMinutes:r.baseline_lookback_minutes,baselineLookbackDays:r.baseline_lookback_days,
+      minBaselineSamples:r.min_baseline_samples,alertMultiple:Number(r.alert_multiple),cooldownMinutes:r.cooldown_minutes,
+      minBaselineTurnover:Number(r.min_baseline_turnover) }));
+  }
 
   public async status(): Promise<{ readonly mode: string; readonly asOf: string; readonly publishedAt: string } | null> {
     const r = (await this.db.query<{ mode: string; as_of: Date; published_at: Date }>("SELECT mode, as_of, published_at FROM vie_pub.v_status")).rows[0];

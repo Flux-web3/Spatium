@@ -6,7 +6,7 @@ import {
 } from "./access.js";
 import {
   type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMyId, renderMarket, renderPaySupport, renderPlan, renderRefusal, renderReport,
-  renderCouponGift, renderNoPayments, renderRedeem, renderSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
+  renderCouponGift, renderNoPayments, renderRedeem, renderSettings, renderVolumeSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
 } from "./bot.js";
 import {
   effectiveTrialState, entitlementEndMs, firstMonthOffer, planInvoice, recurringEnabled, sellablePlanIds, startTrial, waiveTrial, type CommercialHistory, type CommercialTerms, type InvoiceQuote
@@ -14,11 +14,11 @@ import {
 import { featureMap, PUBLIC_FLAGS, type NotificationDef, type ProductContract } from "./contract.js";
 import type { ProductData } from "./data.js";
 import { verifyInitData } from "./init-data.js";
-import { dedupeKey, eligible, notBefore, renderNotification, signalTransitionEvent, type ProductEvent, type RecipientFacts } from "./notifications.js";
+import { dedupeKey, eligible, notBefore, renderNotification, renderVolumeSurgeGroup, signalTransitionEvent, volumeSurgeGroupKey, type GroupedVolumeAlert, type PreviousVolumeSurgeSummary, type ProductEvent, type RecipientFacts } from "./notifications.js";
 import { decidePreCheckout, matchPayment, orderFromQuote, starsInvoiceLinkParams, type PaymentProvider, type PreCheckoutQuery, type SuccessfulPayment } from "./payments.js";
 import { AdminStore, normalizeCouponCode } from "./admin-store.js";
 import type { PostgresProductStore, UserRecord } from "./store.js";
-import { MAX_WATCHLISTS_PER_USER, type GrantRequest, type InvoiceRequest, type Preferences, type WatchlistUpsert } from "./validation.js";
+import { MAX_WATCHLISTS_PER_USER, parseWatchlistUpsert, type GrantRequest, type InvoiceRequest, type Preferences, type WatchlistUpsert } from "./validation.js";
 import {
   SHADOW_DISCLOSURE, decodeCursor, encodeCursor, isActive, lifecycleTimeline, marketOverview, performanceBreakdown, performanceSummary, reportSnapshot, signalDetail, signalSummary, visibleTo, type Rec
 } from "./views.js";
@@ -88,6 +88,8 @@ const PLAN_LABELS: Readonly<Record<string, string>> = { monthly: "Pro — 30 day
 
 /** How long a queued market alert stays worth sending. A surge is about the last hour; a daily shadow-signal update holds for the day. */
 export const MARKET_ALERT_MAX_AGE_MS = Object.freeze({ volume_surge: 20 * 60_000, shadow_signal: 20 * 3_600_000 });
+/** Give independently polled venues time to publish the same completed surge window before grouping. */
+export const MARKET_ALERT_AGGREGATION_GRACE_MS = 30_000;
 
 export class ProductService {
   public readonly features: ReadonlyMap<string, FeatureDef>;
@@ -276,7 +278,34 @@ export class ProductService {
     const realTime = this.can(u, "signals.active.view", flags);
     const nowMs = this.now();
     const visible = rows.filter(r => visibleTo(r, realTime, this.config.freeActiveDelaySeconds, nowMs).visible);
-    return marketOverview(visible, status?.asOf ?? null, status === null ? "none" : status.mode === "production" ? "exchange" : "non_production");
+    const overview = marketOverview(visible, status?.asOf ?? null, status === null ? "none" : status.mode === "production" ? "exchange" : "non_production");
+    // The selectable catalogue comes from the scanner's eligible universe, not from signals.
+    // That avoids a circular dependency where users need a published signal before creating a watchlist.
+    const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
+    const byInstrument = new Map<string, { active: number; lastIssuedAt: string; dataQuality: string }>();
+    for (const signal of visible) {
+      const key = [signal["venue"], signal["productType"], signal["symbol"]].join(":");
+      const item = byInstrument.get(key) ?? { active: 0, lastIssuedAt: "", dataQuality: "complete" };
+      if (isActive(signal)) item.active++;
+      const issued = typeof signal["issuedAt"] === "string" ? signal["issuedAt"] : "";
+      if (issued > item.lastIssuedAt) item.lastIssuedAt = issued;
+      const flags = Array.isArray(signal["flags"]) ? signal["flags"] : [];
+      if (flags.some(f => typeof f === "string" && /gap|unavailable|incomplete/u.test(f))) item.dataQuality = "degraded";
+      byInstrument.set(key, item);
+    }
+    const instruments = catalogue.map(i => {
+      const key = [i.venue, i.productType, i.symbol].join(":");
+      const activity = byInstrument.get(key);
+      const fresh = i.lastSuccessAt !== null && nowMs - Date.parse(i.lastSuccessAt) <= 30 * 60_000;
+      return { venue: i.venue, productType: i.productType, symbol: i.symbol, active: activity?.active ?? 0,
+        lastIssuedAt: activity?.lastIssuedAt ?? "", dataQuality: activity?.dataQuality ?? (fresh ? "scanner_ready" : "stale"),
+        lastDataAt: i.lastSuccessAt, lastClose: null, change24h: null, quoteVolume24h: null };
+    });
+    const latestDataAt = catalogue.map(i => i.lastSuccessAt).filter((v): v is string => v !== null).sort().at(-1) ?? null;
+    return { ...overview, dataClass: status === null && catalogue.length > 0 ? "scanner_metadata_only" : overview["dataClass"], asOf: latestDataAt ?? status?.asOf ?? null, instruments, scanner: {
+      eligibleInstruments: catalogue.length, lastSuccessfulCollectionAt: latestDataAt,
+      state: catalogue.length === 0 ? "unavailable" : latestDataAt !== null && nowMs - Date.parse(latestDataAt) <= 30 * 60_000 ? "collecting" : "stale"
+    }, pricesAvailable: false };
   }
 
   public async instruments(u: UserRecord): Promise<Record<string, unknown>> {
@@ -335,11 +364,27 @@ export class ProductService {
   // -------------------------------------------------------------------------
   public async preferences(u: UserRecord): Promise<Preferences> {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
-    return this.store.preferences(u.userId);
+    const saved = await this.store.preferences(u.userId);
+    const profiles = (this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles())
+      .filter(profile => profile.windowMinutes >= 30);
+    const defaultWindows = new Set([30,60,240,1440]);
+    const activeWindows = new Set(profiles.map(profile => profile.windowMinutes));
+    const targets = saved.alerts.volumeTargets.filter(t => defaultWindows.has(t.windowMinutes) || activeWindows.has(t.windowMinutes));
+    for (const profile of profiles) {
+      if (targets.some(t => t.windowMinutes === profile.windowMinutes)) continue;
+      // Newly introduced scanner intervals are opt-in for each user; they never silently add alert volume.
+      targets.push({ windowMinutes: profile.windowMinutes, enabled: false, minMultiple: Math.max(3, profile.alertMultiple),
+        minTurnoverUsdt: 0, minBaselineSamples: profile.minBaselineSamples, scope: "all", cooldownMinutes: profile.cooldownMinutes });
+    }
+    return { ...saved, alerts: { ...saved.alerts, volumeTargets: targets.sort((a,b) => a.windowMinutes-b.windowMinutes) },
+      availableVolumeProfiles: profiles };
   }
 
   public async savePreferences(u: UserRecord, p: Preferences): Promise<Preferences> {
     await this.requireFeature(u, "preferences.manage", await this.requireEnabled());
+    const profiles = this.data.volumeProfiles === undefined ? [] : await this.data.volumeProfiles();
+    const allowed = new Set([30,60,240,1440, ...profiles.filter(x => x.windowMinutes >= 30).map(x => x.windowMinutes)]);
+    if (p.alerts.volumeTargets.some(t => !allowed.has(t.windowMinutes))) throw new ServiceError("invalid_request", 400, "volume_window_not_scanned");
     await this.store.savePreferences(u.userId, p, this.now());
     return p;
   }
@@ -749,12 +794,189 @@ export class ProductService {
     if (r === null) return false;
     if (!eligible(e, r.facts).ok) return false;
     const reply = renderNotification(def, e, this.config.miniAppUrl);
-    return this.store.enqueue({ dedupeKey: dedupeKey(def, e, userId), userId, chatId: r.facts.chatId!, event: e.event, feature: def.feature, priority: def.priority,
+    const message = {
+      dedupeKey: dedupeKey(def, e, userId), userId, chatId: r.facts.chatId!, event: e.event, feature: def.feature, priority: def.priority,
       body: { reply, event: e.event, signalPublicId: "signal" in e ? e.signal["publicId"] : null,
         instrument: "signal" in e ? { venue: e.signal["venue"], productType: e.signal["productType"], symbol: e.signal["symbol"] }
           : "alert" in e ? { venue: e.alert.venue, productType: e.alert.productType, symbol: e.alert.symbol } : null,
-        marketAlert: "alert" in e ? { alertId: e.alertId, audience: e.alert.audience, severity: e.alert.severity } : null },
-      notBeforeMs: notBefore(def, r.facts.preferences, this.now()) }, q);
+        marketAlert: "alert" in e ? { alertId: e.alertId, audience: e.alert.audience, severity: e.alert.severity,
+          payload: e.event === "market.volume_surge" ? { windowMinutes: e.alert.payload["windowMinutes"], multiple: e.alert.payload["multiple"],
+            turnover: e.alert.payload["turnover"], baselineSamples: e.alert.payload["baselineSamples"] } : {} } : null },
+      notBeforeMs: notBefore(def, r.facts.preferences, this.now())
+    };
+    if (e.event !== "market.volume_surge") return this.store.enqueue(message, q);
+    const windowMinutes = Number(e.alert.payload["windowMinutes"]);
+    const target = r.facts.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
+    if (target === undefined || !target.enabled) return false;
+    const run = async (client: Queryable): Promise<boolean> => {
+      const nowMs = this.now();
+      const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
+      if (!budget.allowed) {
+        if (budget.noticeNeeded) await this.store.enqueue({
+          dedupeKey: "volume-cap|" + userId + "|" + budget.hourBucketMs, userId, chatId: r.facts.chatId!, event: "bot.reply",
+          feature: null, priority: "reply",
+          body: { reply: { text: "You reached your personal limit of " + r.facts.preferences.alerts.maxVolumeAlertsPerHour
+            + " volume alerts for this UTC hour. Further alerts are being grouped into an hourly summary; the scanner continues running. Change this limit in Profile → Settings or with /volume limit <1–100>.", buttons: [] } },
+          notBeforeMs: nowMs
+        }, client);
+        return false;
+      }
+      const cooled = await this.store.claimUserVolumeCooldown({
+        userId, venue: "all_exchanges", productType: e.alert.productType, symbol: e.alert.symbol.toUpperCase().replace(/[-_/.: ]/gu, ""),
+        windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs
+      }, client);
+      if (!cooled) {
+        await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
+        return false;
+      }
+      return this.store.enqueue(message, client);
+    };
+    return q === undefined ? this.store.tx(run) : run(q);
+  }
+
+  /**
+   * Queue one cross-exchange surge message for this user. Every venue is tested independently first,
+   * so entitlements, exact watchlist matches, thresholds, turnover floors and sample floors remain venue-scoped.
+   * Budget and cooldown are then reserved once for the whole logical alert.
+   */
+  public async notifyVolumeAlertGroup(userId: string, entries: readonly GroupedVolumeAlert[], q?: Queryable): Promise<readonly string[]> {
+    if (entries.length === 0) return [];
+    const def = this.notificationDefs.get("market.volume_surge");
+    if (def === undefined) return [];
+    const flags = await this.flags();
+    const r = await this.recipientFacts(userId, def.feature, flags);
+    if (r === null) return [];
+
+    const eligibleByVenue = new Map<string, GroupedVolumeAlert>();
+    for (const entry of entries) {
+      if (!eligible({ event: "market.volume_surge", alertId: entry.alertId, alert: entry.alert }, r.facts).ok) continue;
+      const previous = eligibleByVenue.get(entry.alert.venue);
+      const severityRank = (severity: string): number => severity === "critical" ? 3 : severity === "high" ? 2 : 1;
+      const score = severityRank(entry.alert.severity) * 1_000 + (Number(entry.alert.payload["multiple"]) || 0);
+      const previousScore = previous === undefined ? -Infinity
+        : severityRank(previous.alert.severity) * 1_000 + (Number(previous.alert.payload["multiple"]) || 0);
+      if (previous === undefined || score > previousScore) eligibleByVenue.set(entry.alert.venue, entry);
+    }
+    const eligibleEntries = [...eligibleByVenue.values()].sort((a,b) => a.alert.venue.localeCompare(b.alert.venue));
+    if (eligibleEntries.length === 0) return [];
+
+    const first = eligibleEntries[0]!.alert;
+    const windowMinutes = Number(first.payload["windowMinutes"]);
+    const target = r.facts.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
+    if (target === undefined || !target.enabled) return [];
+
+    const normalizedSymbol = first.symbol.toUpperCase().replace(/[-_/.: ]/gu, "");
+    const groupKey = volumeSurgeGroupKey(first);
+    const dedupe = "volume-group|u:" + userId + "|" + groupKey;
+    const critical = eligibleEntries.some(x => x.alert.severity === "critical");
+    const priority = critical ? "critical" as const : def.priority;
+    const notBeforeMs = critical ? this.now() : notBefore(def, r.facts.preferences, this.now());
+
+    const run = async (client: Queryable): Promise<readonly string[]> => {
+      const nowMs = this.now();
+      const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
+      if (!budget.allowed) {
+        if (budget.noticeNeeded) await this.store.enqueue({
+          dedupeKey: "volume-cap|" + userId + "|" + budget.hourBucketMs, userId, chatId: r.facts.chatId!, event: "bot.reply",
+          feature: null, priority: "reply",
+          body: { reply: { text: "You reached your personal limit of " + r.facts.preferences.alerts.maxVolumeAlertsPerHour
+            + " volume alerts for this UTC hour. Further alerts are being grouped into an hourly summary; the scanner continues running. Change this limit in Profile → Settings or with /volume limit <1–100>.", buttons: [] } },
+          notBeforeMs: nowMs
+        }, client);
+        return [];
+      }
+      const cooled = await this.store.claimUserVolumeCooldown({
+        userId, venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol,
+        windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs
+      }, client);
+      if (!cooled) {
+        await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
+        return [];
+      }
+
+      // Intraday threads span four hours; a new daily alert can refer to the previous 24 hours.
+      // The interval only controls context lookup, never alert timing or suppression.
+      const contextWindowMinutes = Math.min(1440, Math.max(240, windowMinutes));
+      const contextWindowMs = contextWindowMinutes * 60_000;
+      const recent = await this.store.recentVolumeSurgeMessages({
+        userId, symbol: normalizedSymbol, productType: first.productType,
+        sinceMs: nowMs - contextWindowMs, excludeDedupeKey: dedupe, limit: 5
+      }, client);
+      const previousSurges: PreviousVolumeSurgeSummary[] = [];
+      for (const row of recent) {
+        const rawAlerts = row.body["marketAlerts"];
+        if (!Array.isArray(rawAlerts)) continue;
+        const marketEnvelope = row.body["marketAlert"];
+        const envelopePayload = marketEnvelope !== null && typeof marketEnvelope === "object" && !Array.isArray(marketEnvelope)
+          ? (marketEnvelope as Record<string, unknown>)["payload"] : null;
+        const envelope = envelopePayload !== null && typeof envelopePayload === "object" && !Array.isArray(envelopePayload)
+          ? envelopePayload as Record<string, unknown> : {};
+        const firstRaw = rawAlerts[0];
+        const firstItem = firstRaw !== null && typeof firstRaw === "object" && !Array.isArray(firstRaw)
+          ? firstRaw as Record<string, unknown> : {};
+        const firstPayload = firstItem["payload"] !== null && typeof firstItem["payload"] === "object" && !Array.isArray(firstItem["payload"])
+          ? firstItem["payload"] as Record<string, unknown> : {};
+        const previousWindowMinutes = Number(envelope["windowMinutes"] ?? firstPayload["windowMinutes"]);
+        if (!Number.isInteger(previousWindowMinutes) || previousWindowMinutes <= 0) continue;
+
+        const venues: { venue: string; multiple: number }[] = [];
+        const detectedTimes: number[] = [];
+        for (const raw of rawAlerts) {
+          if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+          const item = raw as Record<string, unknown>;
+          const rawPayload = item["payload"];
+          if (rawPayload === null || typeof rawPayload !== "object" || Array.isArray(rawPayload)) continue;
+          const payload = rawPayload as Record<string, unknown>;
+          const venue = String(item["venue"] ?? "");
+          const multiple = Number(payload["multiple"]);
+          if (venue === "" || !Number.isFinite(multiple) || multiple <= 0) continue;
+          venues.push({ venue, multiple });
+          const detectedAt = Date.parse(String(payload["detectedAt"] ?? ""));
+          if (Number.isFinite(detectedAt)) detectedTimes.push(detectedAt);
+        }
+        if (venues.length === 0) continue;
+        const detectedAtMs = detectedTimes.length > 0 ? Math.max(...detectedTimes) : row.occurredAtMs;
+        const ageMs = nowMs - detectedAtMs;
+        if (ageMs < 0 || ageMs > contextWindowMs) continue;
+        previousSurges.push({
+          windowMinutes: previousWindowMinutes,
+          ageMinutes: Math.floor(ageMs / 60_000),
+          venues
+        });
+      }
+
+      const reply = renderVolumeSurgeGroup(eligibleEntries, this.config.miniAppUrl, previousSurges, contextWindowMinutes);
+      const message = {
+        dedupeKey: dedupe,
+        userId, chatId: r.facts.chatId!, event: "market.volume_surge", feature: def.feature, priority,
+        body: {
+          reply, event: "market.volume_surge",
+          instrument: { venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol },
+          marketAlert: { alertId: "group:" + groupKey, audience: "public",
+            severity: eligibleEntries.some(x => x.alert.severity === "critical") ? "critical"
+              : eligibleEntries.some(x => x.alert.severity === "high") ? "high" : "alert",
+            payload: { grouped: true, windowMinutes, windowStart: first.payload["windowStart"], windowEnd: first.payload["windowEnd"], venueCount: new Set(eligibleEntries.map(x => x.alert.venue)).size } },
+          marketAlerts: eligibleEntries.map(entry => {
+            const allowedPayloadKeys = ["windowMinutes","windowStart","windowEnd","multiple","turnover","baseline","baselineSamples",
+              "baselineMode","baselineLookbackMinutes","baselineLookbackDays","priceOpen","priceClose","priceChangePct","detectedAt"] as const;
+            const payload = Object.fromEntries(allowedPayloadKeys
+              .filter(key => entry.alert.payload[key] !== undefined)
+              .map(key => [key, entry.alert.payload[key]]));
+            return { alertId: entry.alertId, venue: entry.alert.venue,
+              productType: entry.alert.productType, symbol: entry.alert.symbol, audience: entry.alert.audience,
+              severity: entry.alert.severity, payload };
+          })
+        },
+        notBeforeMs
+      };
+      const queued = await this.store.enqueue(message, client);
+      if (!queued) {
+        await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
+        return [];
+      }
+      return eligibleEntries.map(entry => entry.alertId);
+    };
+    return q === undefined ? this.store.tx(run) : run(q);
   }
 
   /** Re-check an alert at send time (AC-NOT-03): preferences, entitlement, consent and reachability may have changed since enqueue. */
@@ -765,11 +987,32 @@ export class ProductService {
     if (!flags.has("product.enabled")) return { ok: false, reason: "service_disabled" };
     const r = await this.recipientFacts(m.userId, m.feature, flags);
     if (r === null) return { ok: false, reason: "user_missing" };
+    const grouped = m.body["marketAlerts"];
+    if (m.event === "market.volume_surge" && Array.isArray(grouped)) {
+      let checked = 0;
+      for (const raw of grouped) {
+        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, reason: "malformed_grouped_alert" };
+        const item = raw as Rec;
+        const rawPayload = item["payload"];
+        const payload = rawPayload !== null && typeof rawPayload === "object" && !Array.isArray(rawPayload) ? rawPayload as Rec : {};
+        const pseudo = {
+          event: "market.volume_surge", alertId: String(item["alertId"] ?? ""),
+          alert: { venue: String(item["venue"] ?? ""), productType: String(item["productType"] ?? ""),
+            symbol: String(item["symbol"] ?? ""), audience: item["audience"] === "public" ? "public" : "owner",
+            severity: String(item["severity"] ?? "medium"), payload }
+        } as ProductEvent;
+        const result = eligible(pseudo, r.facts);
+        if (!result.ok) return { ok: false, reason: result.reason };
+        checked++;
+      }
+      return checked > 0 ? { ok: true, reason: null } : { ok: false, reason: "no_eligible_markets" };
+    }
     const instrument = (m.body["instrument"] ?? null) as Rec | null;
     const market = (m.body["marketAlert"] ?? null) as Rec | null;
     const pseudo = (market !== null && instrument !== null
       ? { event: m.event, alertId: String(market["alertId"]), alert: { venue: String(instrument["venue"]), productType: String(instrument["productType"]), symbol: String(instrument["symbol"]),
-          audience: market["audience"] === "public" ? "public" : "owner", severity: String(market["severity"]), payload: {} } }
+          audience: market["audience"] === "public" ? "public" : "owner", severity: String(market["severity"]),
+          payload: (market["payload"] ?? {}) as Rec } }
       : instrument === null
       ? { event: m.event, grantId: "", state: "", endsAt: null, tier: "pro" }
       : { event: m.event, signal: instrument, signalEventId: "" }) as unknown as ProductEvent;
@@ -787,22 +1030,82 @@ export class ProductService {
     const flags = await this.flags();
     const enabled = flags.has("product.enabled");
     return this.store.tx(async q => {
-      const claimed = await this.store.claimMarketAlerts(batch, q);
-      if (claimed.length === 0) return { alerts: 0, queued: 0, expired: 0, suppressed: 0 };
       const nowMs = this.now();
-      const owners = await this.store.ownerUserIds(q);
+      const claimed = await this.store.claimMarketAlerts(batch, q, nowMs - MARKET_ALERT_AGGREGATION_GRACE_MS);
+      const owners = claimed.length > 0 ? await this.store.ownerUserIds(q) : [];
       const candidates = claimed.some(c => c.alert.audience === "public") ? await this.store.alertCandidates() : [];
       let queued = 0, expired = 0, suppressed = 0;
+
+      const volumeGroups = new Map<string, { entries: { entry: GroupedVolumeAlert; createdAtMs: number }[] }>();
       for (const c of claimed) {
-        const maxAge = c.kind === "volume_surge" ? MARKET_ALERT_MAX_AGE_MS.volume_surge : MARKET_ALERT_MAX_AGE_MS.shadow_signal;
+        if (c.kind !== "volume_surge") continue;
+        const key = volumeSurgeGroupKey(c.alert);
+        const group = volumeGroups.get(key) ?? { entries: [] };
+        group.entries.push({ entry: { alertId: c.alertId, alert: c.alert }, createdAtMs: c.createdAtMs });
+        volumeGroups.set(key, group);
+      }
+
+      // Non-volume market alerts retain their original owner/public delivery path.
+      for (const c of claimed) {
+        if (c.kind === "volume_surge") continue;
+        const maxAge = MARKET_ALERT_MAX_AGE_MS.shadow_signal;
         if (!enabled) { suppressed++; await this.store.markMarketAlertFannedOut(c.alertId, 0, nowMs, q); continue; }
         if (nowMs - c.createdAtMs > maxAge) { expired++; await this.store.markMarketAlertFannedOut(c.alertId, 0, nowMs, q); continue; }
-        const e: ProductEvent = { event: c.kind === "volume_surge" ? "market.volume_surge" : "signal.shadow_update", alertId: c.alertId, alert: c.alert };
+        const e: ProductEvent = { event: "signal.shadow_update", alertId: c.alertId, alert: c.alert };
         const audience = c.alert.audience === "owner" ? owners : [...new Set([...owners, ...candidates])];
         let n = 0;
         for (const userId of audience) if (await this.notifyUser(userId, e, q)) n++;
         queued += n;
         await this.store.markMarketAlertFannedOut(c.alertId, n, nowMs, q);
+      }
+
+      // Each group produces one user-facing notification. Venue rows are still recorded and marked independently.
+      for (const group of volumeGroups.values()) {
+        const fresh: GroupedVolumeAlert[] = [];
+        for (const candidate of group.entries) {
+          if (nowMs - candidate.createdAtMs > MARKET_ALERT_MAX_AGE_MS.volume_surge) {
+            expired++;
+            await this.store.markMarketAlertFannedOut(candidate.entry.alertId, 0, nowMs, q);
+          } else fresh.push(candidate.entry);
+        }
+        if (fresh.length === 0) continue;
+        if (!enabled) {
+          suppressed += fresh.length;
+          for (const entry of fresh) await this.store.markMarketAlertFannedOut(entry.alertId, 0, nowMs, q);
+          continue;
+        }
+        const audience = [...new Set([...owners, ...candidates])];
+        let recipients = 0;
+        const sourceRecipients = new Map(fresh.map(entry => [entry.alertId, 0]));
+        for (const userId of audience) {
+          const deliveredAlertIds = await this.notifyVolumeAlertGroup(userId, fresh, q);
+          if (deliveredAlertIds.length === 0) continue;
+          recipients++;
+          for (const alertId of deliveredAlertIds) {
+            sourceRecipients.set(alertId, (sourceRecipients.get(alertId) ?? 0) + 1);
+          }
+        }
+        queued += recipients;
+        for (const entry of fresh) {
+          await this.store.markMarketAlertFannedOut(entry.alertId, sourceRecipients.get(entry.alertId) ?? 0, nowMs, q);
+        }
+      }
+
+      if (enabled) {
+        const digests = await this.store.claimExpiredVolumeDigests(nowMs, q);
+        for (const digest of digests) {
+          const start = new Date(digest.hourBucketMs).toISOString().slice(0,16).replace("T"," ");
+          const end = new Date(digest.hourBucketMs + 3_600_000).toISOString().slice(0,16).replace("T"," ");
+          const queuedDigest = await this.store.enqueue({
+            dedupeKey: "volume-digest|" + digest.userId + "|" + digest.hourBucketMs, userId: digest.userId, chatId: digest.chatId,
+            event: "bot.reply", feature: null, priority: "reply",
+            body: { reply: { text: "SPATIUM volume-alert summary (" + start + "–" + end + " UTC): "
+              + digest.suppressedCount + " additional surge alerts were grouped after you reached your hourly limit. "
+              + "Your scanner continued running; no scanner events were deleted. Review your Profile → Settings to adjust your alert windows or hourly cap.", buttons: [] } },
+            notBeforeMs: nowMs
+          }, q);
+          if (queuedDigest) queued++;
+        }
       }
       return { alerts: claimed.length, queued, expired, suppressed };
     });
@@ -856,7 +1159,9 @@ export class ProductService {
     const prunedUpdates = await this.store.pruneUpdates(nowMs - RETENTION_DAYS.telegramUpdates * 86_400_000);
     const prunedSessions = await this.store.pruneSessions(nowMs - RETENTION_DAYS.sessions * 86_400_000);
     const prunedMessages = await this.store.pruneMessages(nowMs - RETENTION_DAYS.botMessages * 86_400_000);
-    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates, prunedSessions, prunedMessages };
+    const prunedVolumeCooldowns = await this.store.pruneUserVolumeCooldowns(nowMs - 90 * 86_400_000);
+    const prunedVolumeBudgets = await this.store.pruneUserVolumeBudgets(nowMs - 7 * 86_400_000);
+    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates, prunedSessions, prunedMessages, prunedVolumeCooldowns, prunedVolumeBudgets };
   }
 
   // -------------------------------------------------------------------------
@@ -902,6 +1207,25 @@ export class ProductService {
         return { outcome: "consent_accepted" };
       }
       const prefs = await this.store.preferences(user.userId);
+      if (u.data.action === "volume_open") {
+        await this.answers?.answerCallbackQuery(u.callbackId, null);
+        if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderVolumeSettings(prefs.alerts.volumeTargets, this.config.miniAppUrl, prefs.alerts.maxVolumeAlertsPerHour));
+        return { outcome: "volume_settings_opened" };
+      }
+      if (u.data.action === "volume_window") {
+        const selectedWindow = u.data.windowMinutes;
+        const enabled = u.data.on;
+        if (!prefs.alerts.volumeTargets.some(t => t.windowMinutes === selectedWindow)) {
+          await this.answers?.answerCallbackQuery(u.callbackId, "That scanner interval is no longer available.");
+          return { outcome: "volume_window_unavailable" };
+        }
+        const nextTargets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === selectedWindow ? { ...t, enabled } : t);
+        const nextPrefs: Preferences = { ...prefs, alerts: { ...prefs.alerts, volumeTargets: nextTargets } };
+        await this.store.savePreferences(user.userId, nextPrefs, nowMs);
+        await this.answers?.answerCallbackQuery(u.callbackId, "Volume target saved.");
+        if (u.chatId !== null) await this.reply(u.updateId, 0, u.chatId, user.userId, renderVolumeSettings(nextTargets, this.config.miniAppUrl, prefs.alerts.maxVolumeAlertsPerHour));
+        return { outcome: "volume_target_updated" };
+      }
       const next: Preferences = u.data.action === "stop"
         ? { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false, volumeSurges: false } }
         : { ...prefs, alerts: { ...prefs.alerts, [u.data.key]: u.data.on } };
@@ -956,7 +1280,7 @@ export class ProductService {
     if (user.status !== "active") { await send(renderRefusal("user_suspended", null), userId); return { outcome: "suspended" }; }
     if (u.command === "stop") {
       const prefs = await this.store.preferences(userId);
-      await this.store.savePreferences(userId, { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false } }, nowMs);
+      await this.store.savePreferences(userId, { ...prefs, alerts: { ...prefs.alerts, signalLifecycle: false, reports: false, volumeSurges: false } }, nowMs);
       await send(renderStop(), userId);
       return { outcome: "stopped" };
     }
@@ -980,8 +1304,108 @@ export class ProductService {
           await send(renderReport((page["items"] as Record<string, unknown>[])[0] ?? null, kind, app), userId);
           return { outcome: "report" };
         }
-        case "watchlist": await send(renderWatchlists((await this.watchlists(user))["items"] as { name: string; instruments: unknown[] }[], app), userId); return { outcome: "watchlist" };
+        case "watchlist": {
+          const items = (await this.watchlists(user))["items"] as { watchlistId: string; name: string; instruments: WatchlistUpsert["instruments"] }[];
+          if (u.args === "") {
+            await send(renderWatchlists(items, app), userId);
+            return { outcome: "watchlist" };
+          }
+          const [action, ...parts] = u.args.split(/\s+/u);
+          if (action === "create") {
+            const name = parts.join(" ").trim();
+            if (name === "") { await send({ text: "Usage: /watchlist create <name>", buttons: [] }, userId); return { outcome: "watchlist_usage" }; }
+            await this.createWatchlist(user, parseWatchlistUpsert({ name, instruments: [] }));
+          } else if (action === "add" || action === "remove") {
+            const args = parts.join(" ").split("|").map(v => v.trim());
+            if (args.length !== 4) {
+              await send({ text: "Usage: /watchlist " + action + " <list name>|<binance or bybit>|<spot or linear_perpetual>|<symbol>\\nExample: /watchlist add Majors|binance|spot|BTCUSDT", buttons: [] }, userId);
+              return { outcome: "watchlist_usage" };
+            }
+            const [name, venue, productType, symbol] = args;
+            const list = items.find(w => w.name.toLowerCase() === name!.toLowerCase());
+            if (list === undefined) throw new ServiceError("not_found", 404, "watchlist_not_found");
+            if (action === "add") {
+              const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
+              const found = catalogue.some(i => i.venue === venue && i.productType === productType && i.symbol === symbol);
+              if (!found) throw new ServiceError("invalid_request", 400, "instrument_not_in_scanner_catalogue");
+            }
+            const ref = { venue, productType, symbol };
+            const instruments = action === "add"
+              ? [...list.instruments.filter(i => !(i.venue === venue && i.productType === productType && i.symbol === symbol)), ref]
+              : list.instruments.filter(i => !(i.venue === venue && i.productType === productType && i.symbol === symbol));
+            await this.updateWatchlist(user, list.watchlistId, parseWatchlistUpsert({ name: list.name, instruments }));
+          } else if (action === "rename") {
+            const args = parts.join(" ").split("|").map(v => v.trim());
+            if (args.length !== 2) { await send({ text: "Usage: /watchlist rename <current name>|<new name>", buttons: [] }, userId); return { outcome: "watchlist_usage" }; }
+            const list = items.find(w => w.name.toLowerCase() === args[0]!.toLowerCase());
+            if (list === undefined) throw new ServiceError("not_found", 404, "watchlist_not_found");
+            await this.updateWatchlist(user, list.watchlistId, parseWatchlistUpsert({ name: args[1], instruments: list.instruments }));
+          } else if (action === "delete") {
+            const name = parts.join(" ").trim();
+            const list = items.find(w => w.name.toLowerCase() === name.toLowerCase());
+            if (list === undefined) throw new ServiceError("not_found", 404, "watchlist_not_found");
+            await this.deleteWatchlist(user, list.watchlistId);
+          } else {
+            await send({ text: "Commands: /watchlist create <name>; /watchlist add <name>|<venue>|<productType>|<symbol>; /watchlist remove <name>|<venue>|<productType>|<symbol>; /watchlist rename <old name>|<new name>; /watchlist delete <name>.", buttons: [] }, userId);
+            return { outcome: "watchlist_usage" };
+          }
+          const updated = (await this.watchlists(user))["items"] as { name: string; instruments: unknown[] }[];
+          await send(renderWatchlists(updated, app), userId);
+          return { outcome: "watchlist_updated" };
+        }
         case "settings": await send(renderSettings((await this.preferences(user)).alerts), userId); return { outcome: "settings" };
+        case "volume": {
+          const prefs = await this.preferences(user);
+          if (u.args === "") {
+            await send(renderVolumeSettings(prefs.alerts.volumeTargets, app, prefs.alerts.maxVolumeAlertsPerHour), userId);
+            return { outcome: "volume_settings" };
+          }
+          const limitMatch = /^limit\s+(\d{1,3})$/u.exec(u.args);
+          if (limitMatch !== null) {
+            const maxVolumeAlertsPerHour = Number(limitMatch[1]);
+            if (maxVolumeAlertsPerHour < 1 || maxVolumeAlertsPerHour > 100) {
+              await send({ text: "Hourly cap must be between 1 and 100. Use /volume to see current settings.", buttons: [] }, userId);
+              return { outcome: "volume_limit_invalid" };
+            }
+            const updated = { ...prefs, alerts: { ...prefs.alerts, maxVolumeAlertsPerHour } };
+            await this.store.savePreferences(user.userId, updated, nowMs);
+            await send(renderVolumeSettings(updated.alerts.volumeTargets, app, maxVolumeAlertsPerHour), userId);
+            return { outcome: "volume_limit_saved" };
+          }
+          const scopeMatch = /^scope\s+(\d{1,4})\s+(all|watchlists)$/u.exec(u.args);
+          if (scopeMatch !== null) {
+            const windowMinutes = Number(scopeMatch[1]);
+            const scope = scopeMatch[2] as "all" | "watchlists";
+            if (windowMinutes < 30 || windowMinutes > 1440 || windowMinutes % 5 !== 0 || !prefs.alerts.volumeTargets.some(t => t.windowMinutes === windowMinutes)) {
+              await send({ text: "That interval is not currently enabled by the scanner. Use /volume to see available intervals.", buttons: [] }, userId);
+              return { outcome: "volume_scope_unsupported" };
+            }
+            const targets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === windowMinutes ? { ...t, scope } : t);
+            await this.store.savePreferences(user.userId, { ...prefs, alerts: { ...prefs.alerts, volumeTargets: targets } }, nowMs);
+            await send(renderVolumeSettings(targets, app, prefs.alerts.maxVolumeAlertsPerHour), userId);
+            return { outcome: "volume_scope_saved" };
+          }
+          const m = /^(\d{1,4})\s+(1(?:\.\d+)?|[2-9](?:\.\d+)?|1[0-9](?:\.\d+)?|20(?:\.0+)?)\s+(0|[1-9]\d{0,3})\s+(0|[1-9]\d{0,11}(?:\.\d+)?)(?:\s+(\d{1,3}))?$/u.exec(u.args);
+          if (m === null) {
+            await send({ text: "Usage: /volume <window> <minimum-multiple> <cooldown-minutes> <minimum-turnover-USDT> [min-baseline-samples]\\nExample: /volume 60 3 60 25000 3\\nUse /volume scope <window> all|watchlists. Intervals must be at least 30 minutes, match an enabled scanner profile and be five-minute aligned.", buttons: [] }, userId);
+            return { outcome: "volume_usage" };
+          }
+          const windowMinutes = Number(m[1]), minMultiple = Number(m[2]), cooldownMinutes = Number(m[3]), minTurnoverUsdt = Number(m[4]);
+          const currentTarget = prefs.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
+          if (windowMinutes < 30 || windowMinutes > 1440 || windowMinutes % 5 !== 0 || currentTarget === undefined) {
+            await send({ text: "That interval is not currently enabled by the scanner. Use /volume to see available intervals.", buttons: [] }, userId);
+            return { outcome: "volume_window_unsupported" };
+          }
+          const minBaselineSamples = m[5] === undefined ? currentTarget.minBaselineSamples : Number(m[5]);
+          if (minMultiple < 1.5 || minMultiple > 20 || cooldownMinutes > 1440 || minTurnoverUsdt > 1_000_000_000_000 || minBaselineSamples < 1 || minBaselineSamples > 1000) {
+            await send({ text: "One or more values are outside the allowed range. Use /volume for current settings and valid ranges.", buttons: [] }, userId);
+            return { outcome: "volume_invalid_values" };
+          }
+          const targets = prefs.alerts.volumeTargets.map(t => t.windowMinutes === windowMinutes ? { ...t, enabled: true, minMultiple, cooldownMinutes, minTurnoverUsdt, minBaselineSamples } : t);
+          await this.store.savePreferences(user.userId, { ...prefs, alerts: { ...prefs.alerts, volumeTargets: targets } }, nowMs);
+          await send(renderVolumeSettings(targets, app, prefs.alerts.maxVolumeAlertsPerHour), userId);
+          return { outcome: "volume_target_saved" };
+        }
         case "plan": {
           const acc = await this.access(user);
           const plans = (await this.plans(user))["plans"] as { label: string; priceStars: number; available: boolean }[];

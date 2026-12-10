@@ -575,6 +575,9 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.match(p.text, /owner operational-risk acceptance is active/iu);
     assert.match(p.text, /not provider approval/u);
     assert.match(p.text, /every user · owner-risk accepted/u);
+    assert.match(p.text, /Five-minute candles are source data only/u);
+    assert.match(p.text, /Current interval \(minutes; 30–1435, divisible by 5\)/u);
+    assert.doesNotMatch(p.text, /id="surge_5m_6h-enabled"/u, "5m source-only profile has no enable control");
     const csrf = await b.csrf("/admin/scanner");
 
     // Revoke the four scoped collection decisions: forward start must fail closed even while display remains active.
@@ -601,18 +604,58 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.deepEqual([st.min_quote_volume_24h, st.universe_size, st.max_age_minutes], ["6000000", 30, 15]);
     assert.equal((await b.post("/admin/scanner/settings", { ...form, universe_size: "99" })).location, "/admin/scanner?m=invalid");
     assert.equal((await b.post("/admin/scanner/settings", { ...form, min_quote_volume_24h: "3;DROP" })).location, "/admin/scanner?m=invalid");
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, high_multiple: "6" })).location, "/admin/scanner?m=invalid", "scanner settings reject edits to the fixed high threshold");
+    assert.equal((await b.post("/admin/scanner/settings", { ...form, critical_multiple: "16" })).location, "/admin/scanner?m=invalid", "scanner settings reject edits to the fixed critical threshold");
     assert.equal((await db.query("SELECT min_quote_volume_24h::text FROM vie.scan_settings")).rows[0].min_quote_volume_24h, "6000000");
 
-    const ruleForm = { _csrf: csrf, enabled: "on", lookback_days: "3", alert_multiple: "3", high_multiple: "5", cooldown_minutes: "120",
+    const ruleForm = { _csrf: csrf, enabled: "on", lookback_days: "7", alert_multiple: "3", cooldown_minutes: "120",
       min_baseline_turnover: "5000", reason: "Adjust the 30-minute comparison horizon." };
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", ruleForm)).location, "/admin/scanner?m=scanner_unchanged");
-    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "1" })).location, "/admin/scanner?m=surge_rule_updated");
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "14" })).location, "/admin/scanner?m=surge_rule_updated");
     const rule = (await db.query("SELECT baseline_lookback_days, min_baseline_samples FROM vie.scan_surge_rules WHERE rule_id='surge_30m_3d'")).rows[0];
-    assert.deepEqual([rule.baseline_lookback_days, rule.min_baseline_samples], [1, 1]);
-    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "4" })).location, "/admin/scanner?m=invalid", "30m baseline is limited to 1–3 days");
-    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, alert_multiple: "6", high_multiple: "5" })).location, "/admin/scanner?m=invalid", "high below alert is refused");
+    assert.deepEqual([rule.baseline_lookback_days, rule.min_baseline_samples], [14, 14]);
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "6" })).location, "/admin/scanner?m=invalid", "30m baseline cannot be shorter than seven days");
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "15" })).location, "/admin/scanner?m=invalid", "30m baseline cannot exceed fourteen days");
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, alert_multiple: "6" })).location, "/admin/scanner?m=invalid", "surge trigger cannot exceed fixed 5x high boundary");
+    const currentRuleForm = { ...ruleForm, lookback_days: "14" };
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...currentRuleForm, high_multiple: "15" })).location, "/admin/scanner?m=invalid", "high threshold is fixed at 5x and cannot be edited");
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...currentRuleForm, critical_multiple: "16" })).location, "/admin/scanner?m=invalid", "critical threshold is fixed at 15x and cannot be edited");
+    const createRuleForm = { _csrf: csrf, rule_id: "surge_test_30m", label: "Test 30-minute rule", window_minutes: "30",
+      baseline_days: "7", alert_multiple: "3", cooldown_minutes: "120", min_baseline_turnover: "5000", reason: "test fixed severity boundaries" };
+    assert.equal((await b.post("/admin/scanner/rules/create", { ...createRuleForm, high_multiple: "6" })).location, "/admin/scanner?m=invalid");
+    assert.equal((await b.post("/admin/scanner/rules/create", { ...createRuleForm, critical_multiple: "16" })).location, "/admin/scanner?m=invalid");
+
+    // Each built-in scanner interval enforces its own historical-average range at the admin boundary.
+    for (const [ruleId, below, above] of [
+      ["surge_1h_1_3d", "6", "15"],
+      ["surge_4h_2w", "13", "31"],
+      ["surge_1d_4w", "29", "181"]
+    ]) {
+      assert.equal((await b.post("/admin/scanner/rules/" + ruleId, { ...ruleForm, lookback_days: below })).location,
+        "/admin/scanner?m=invalid", ruleId + " rejects a lookback below its supported range");
+      assert.equal((await b.post("/admin/scanner/rules/" + ruleId, { ...ruleForm, lookback_days: above })).location,
+        "/admin/scanner?m=invalid", ruleId + " rejects a lookback above its supported range");
+    }
+
+    // The old 5m rule remains a source-candle profile only: the UI hides its form and the route refuses re-enabling it.
+    assert.equal((await b.post("/admin/scanner/rules/surge_5m_6h", {
+      _csrf: csrf, enabled: "on", lookback_minutes: "360", alert_multiple: "3",
+      cooldown_minutes: "30", min_baseline_turnover: "25000", reason: "5m is source data only"
+    })).location, "/admin/scanner?m=invalid");
+    assert.equal((await db.query("SELECT enabled FROM vie.scan_surge_rules WHERE rule_id='surge_5m_6h'")).rows[0].enabled, false);
+
+    // The owner-facing custom interval form and server boundary both start at 30m.
+    const custom = { _csrf: csrf, rule_id: "surge_15m_admin_ci", label: "15m must be rejected", window_minutes: "15",
+      baseline_days: "14", alert_multiple: "3", cooldown_minutes: "120",
+      min_baseline_turnover: "5000", reason: "CI verifies the 30m custom minimum and fixed severity tiers." };
+    assert.equal((await b.post("/admin/scanner/rules/create", custom)).location, "/admin/scanner?m=invalid");
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.scan_surge_rules WHERE rule_id='surge_15m_admin_ci'")).rows[0].n, 0);
+    assert.equal((await b.post("/admin/scanner/rules/create", { ...custom, rule_id: "surge_2h_admin_ci", label: "2h custom profile", window_minutes: "120" })).location, "/admin/scanner?m=surge_rule_created");
+    assert.deepEqual((await db.query("SELECT window_minutes,baseline_lookback_days,high_multiple FROM vie.scan_surge_rules WHERE rule_id='surge_2h_admin_ci'")).rows[0],
+      { window_minutes: 120, baseline_lookback_days: 14, high_multiple: "5" });
+
     const audited = (await db.query("SELECT action FROM vie_app.audit_log WHERE action LIKE 'scanner.%' ORDER BY audit_id")).rows.map(r => r.action);
-    assert.deepEqual(audited, ["scanner.venue.set", "scanner.settings.update", "scanner.surge_rule.update"]);
+    assert.deepEqual(audited, ["scanner.venue.set", "scanner.settings.update", "scanner.surge_rule.update", "scanner.surge_rule.create"]);
 
     // Support reads but cannot change anything.
     const s = browser(origin);

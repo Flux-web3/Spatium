@@ -58,11 +58,11 @@ async function issueOne(signals, record, overrides = {}) {
 const entry = { type: "entry_filled", eventId: "e1", sequence: 1, occurredAtMs: T0 + DAY + 60_000, sourceCandleOpenTimeMs: T0 + DAY, referencePrice: "101", fillPrice: "101" };
 const adjust = (seq, prev, next, day) => ({ type: "stop_adjusted", eventId: "a" + seq, sequence: seq, occurredAtMs: T0 + (day + 1) * DAY + 60_000, sourceCandleOpenTimeMs: T0 + day * DAY, previousStop: prev, newStop: next, reason: "trail", rule: "s05-v1:stop", referencePrice: "120" });
 
-test("migrations 001-019 apply through the runner and validate", async () => {
+test("migrations 001-025 apply through the runner and validate", async () => {
   await fresh();
   const status = await validateSchema(db, await loadMigrationFiles(MIGRATIONS));
   assert.equal(status.status, "ok");
-  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store", "013_spatium_product", "014_spatium_free_tier", "015_spatium_admin_web", "016_spatium_live_market_scan", "017_owner_risk_acceptance_public_access", "018_multi_timeframe_volume_profiles", "019_crypto_only_market_universe"]);
+  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store", "013_spatium_product", "014_spatium_free_tier", "015_spatium_admin_web", "016_spatium_live_market_scan", "017_owner_risk_acceptance_public_access", "018_multi_timeframe_volume_profiles", "019_crypto_only_market_universe", "020_product_market_catalogue", "021_user_volume_alert_controls", "022_user_volume_alert_budget", "023_cross_exchange_alert_grouping", "024_extended_volume_baselines_and_severity", "025_volume_surge_thread_history"]);
 });
 
 test("issuance (including the initial stop) is immutable in the database; signals are never deleted", async () => {

@@ -12,7 +12,7 @@ import { SCREENS } from "../../apps/miniapp/build/screens.js";
 import { fatal, shell } from "../../apps/miniapp/build/shell.js";
 import { bridgeFrom, startParamOf } from "../../apps/miniapp/build/telegram.js";
 import { escapeHtml, findAll, h, renderToString, safeUrl, textOf } from "../../apps/miniapp/build/vdom.js";
-import { ACCESS, ME, PLANS, fakeFetch, makeCtx, routes } from "./fixtures.mjs";
+import { ACCESS, DEFAULT_PREFERENCES, ME, PLANS, fakeFetch, makeCtx, routes } from "./fixtures.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const contract = JSON.parse(readFileSync(path.join(ROOT, "config/spatium-product-contract.v1.json"), "utf8"));
@@ -269,10 +269,20 @@ test("[M10] watchlist and settings forms send exactly the server's schemas", asy
   assert.deepEqual(a.calls.at(-1).body, { name: "Alts", instruments: [{ venue: "bybit", productType: "spot", symbol: "ETHUSDT" }] });
   const b = await makeCtx();
   const sv = stateView(SCREENS.settings, await runScreen(SCREENS.settings, b.ctx, routeFor("settings"), () => true), b.ctx, routeFor("settings"));
-  const el = { "a-signals": { checked: true }, "a-reports": { checked: false }, "a-watch": { checked: true }, "a-volume": { checked: false }, "quiet-on": { checked: true }, "quiet-start": { value: "23" }, "quiet-end": { value: "6" }, "d-tz": { value: "Europe/London" }, "d-compact": { checked: false } };
+  const el = { "a-signals": { checked: true }, "a-reports": { checked: false }, "a-watch": { checked: true }, "a-volume": { checked: false }, "quiet-on": { checked: true }, "quiet-start": { value: "23" }, "quiet-end": { value: "6" }, "d-tz": { value: "Europe/London" }, "d-compact": { checked: false },
+    "v-max-hour": { value: String(DEFAULT_PREFERENCES.alerts.maxVolumeAlertsPerHour) } };
+  for (const t of DEFAULT_PREFERENCES.alerts.volumeTargets) {
+    el["v-on-" + t.windowMinutes] = { checked: t.enabled };
+    el["v-multiple-" + t.windowMinutes] = { value: String(t.minMultiple) };
+    el["v-turnover-" + t.windowMinutes] = { value: String(t.minTurnoverUsdt) };
+    el["v-samples-" + t.windowMinutes] = { value: String(t.minBaselineSamples) };
+    el["v-scope-" + t.windowMinutes] = { value: t.scope };
+    el["v-cooldown-" + t.windowMinutes] = { value: String(t.cooldownMinutes) };
+  }
   findAll(sv, n => n.tag === "form")[0].props.onsubmit({ preventDefault() {}, target: { elements: { namedItem: n => el[n] } } });
   await b.events.acts[0].fn();
-  assert.deepEqual(b.calls.at(-1).body, { alerts: { signalLifecycle: true, reports: false, volumeSurges: false, watchlistOnly: true, quietHoursUtc: { start: 23, end: 6 } }, display: { timezone: "Europe/London", compact: false } });
+  assert.deepEqual(b.calls.at(-1).body, { alerts: { signalLifecycle: true, reports: false, volumeSurges: false, watchlistOnly: true, quietHoursUtc: { start: 23, end: 6 },
+    volumeTargets: DEFAULT_PREFERENCES.alerts.volumeTargets, maxVolumeAlertsPerHour: DEFAULT_PREFERENCES.alerts.maxVolumeAlertsPerHour }, display: { timezone: "Europe/London", compact: false } });
 });
 
 test("[M11] shell, boot states and Telegram bridge: outside Telegram is refused; bridge never exposes the unverified user object", () => {

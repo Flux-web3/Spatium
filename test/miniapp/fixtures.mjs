@@ -1,7 +1,8 @@
 // Mini App test fixtures. API bodies are produced by the real view functions of @vie-mavi/product
 // from synthetic, clearly labelled records (FIXTURE, NOT EVIDENCE), so the client is tested against
 // the server's actual response shapes rather than hand-written guesses.
-import { lifecycleTimeline, marketOverview, performanceBreakdown, performanceSummary, reportSnapshot, signalDetail, signalSummary } from "../../packages/product/dist/index.js";
+import { DEFAULT_PREFERENCES, lifecycleTimeline, marketOverview, performanceBreakdown, performanceSummary, reportSnapshot, signalDetail, signalSummary } from "../../packages/product/dist/index.js";
+export { DEFAULT_PREFERENCES };
 import { ApiClient } from "../../apps/miniapp/build/api.js";
 
 export const LABEL = "SHADOW / SIMULATED — FIXTURE, NOT EVIDENCE";
@@ -56,7 +57,14 @@ export function routes({ empty = false } = {}) {
     "GET /reports/daily/2027-01-29": reportSnapshot(SNAP),
     "GET /methodology": empty ? { sections: [], versions: {}, label: LABEL } : { sections: [{ id: "overview", title: "Overview", body: "Fixture methodology text." }], versions: { methodologyVersion: "fixture-1" }, label: LABEL },
     "GET /watchlists": { items: empty ? [] : [{ watchlistId: "wl_" + "0".repeat(24), name: "Majors", instruments: [{ venue: "bybit", productType: "spot", symbol: "ETHUSDT" }] }], max: 10 },
-    "GET /preferences": { alerts: { signalLifecycle: true, reports: true, watchlistOnly: false, quietHoursUtc: { start: 22, end: 7 } }, display: { timezone: "UTC", compact: false } },
+    "GET /preferences": { ...DEFAULT_PREFERENCES, alerts: { ...DEFAULT_PREFERENCES.alerts, quietHoursUtc: { start: 22, end: 7 } }, availableVolumeProfiles: [
+      { windowMinutes: 5, label: "5m vs rolling 6h", baselineMode: "rolling", baselineLookbackMinutes: 360, baselineLookbackDays: null, minBaselineSamples: 12, alertMultiple: 3, cooldownMinutes: 30, minBaselineTurnover: 0 },
+      { windowMinutes: 30, label: "30m vs 1–3d", baselineMode: "same_slot_daily", baselineLookbackMinutes: null, baselineLookbackDays: 3, minBaselineSamples: 3, alertMultiple: 3, cooldownMinutes: 120, minBaselineTurnover: 0 },
+      { windowMinutes: 60, label: "1h vs 1–3d", baselineMode: "same_slot_daily", baselineLookbackMinutes: null, baselineLookbackDays: 3, minBaselineSamples: 3, alertMultiple: 3, cooldownMinutes: 180, minBaselineTurnover: 0 },
+      { windowMinutes: 240, label: "4h vs 14d", baselineMode: "same_slot_daily", baselineLookbackMinutes: null, baselineLookbackDays: 14, minBaselineSamples: 14, alertMultiple: 3, cooldownMinutes: 480, minBaselineTurnover: 0 },
+      { windowMinutes: 1440, label: "1d vs 90d", baselineMode: "rolling_daily", baselineLookbackMinutes: null, baselineLookbackDays: 90, minBaselineSamples: 90, alertMultiple: 3, cooldownMinutes: 1440, minBaselineTurnover: 0 }
+    ], display: { timezone: "UTC", compact: false } },
+    "PUT /preferences": { ok: true },
     "GET /access": ACCESS(),
     "GET /access/plans": PLANS,
   };
