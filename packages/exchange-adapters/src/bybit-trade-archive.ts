@@ -166,7 +166,7 @@ class BybitTradeCsvAggregator {
   private totalRows = 0;
   private validTrades = 0;
   private invalidRows = 0;
-  private duplicateRows = 0;
+  private adjacentDuplicateRows = 0;
   private rpiTrades = 0;
   private rpiUnreportedTrades = 0;
   private firstTradeTimeMs: number | null = null;
