@@ -32,7 +32,7 @@ UPDATE vie.scan_markets sm
 
 -- Automatically attach a 5m research mirror when a scanner market is added or activated.
 CREATE OR REPLACE FUNCTION vie.scan_ensure_baseline_series() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
   daily vie.candle_series;
   entitlement UUID;
@@ -63,7 +63,7 @@ BEGIN
   UPDATE vie.scan_markets SET series_5m_id=sid WHERE market_id=NEW.market_id AND series_5m_id IS NULL;
   RETURN NEW;
 END;
-$;
+$fn$;
 REVOKE ALL ON FUNCTION vie.scan_ensure_baseline_series() FROM PUBLIC;
 
 CREATE TRIGGER scan_markets_ensure_baseline_series
@@ -71,7 +71,7 @@ AFTER INSERT OR UPDATE OF active, series_1d_id ON vie.scan_markets
 FOR EACH ROW EXECUTE FUNCTION vie.scan_ensure_baseline_series();
 
 CREATE OR REPLACE FUNCTION vie.scan_mirror_baseline_candle() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$$
 DECLARE
   m RECORD;
   endpoint TEXT;
