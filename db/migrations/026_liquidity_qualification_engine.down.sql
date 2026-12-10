@@ -11,6 +11,10 @@ BEGIN
 END
 $schedule$;
 
+-- Restore the pre-026 Bybit request budget when rolling back this feature.
+UPDATE vie.scan_venues SET max_requests_per_tick=30,updated_at=now(),updated_by='migration_026_down'
+ WHERE venue='bybit' AND max_requests_per_tick=10;
+
 DROP FUNCTION IF EXISTS vie.scan_orderbook_tick(TIMESTAMPTZ);
 DROP FUNCTION IF EXISTS vie.scan_orderbook_url(TEXT,TEXT,TEXT);
 DROP FUNCTION IF EXISTS vie.liquidity_assess_and_publish(UUID,JSONB,TIMESTAMPTZ,TEXT);
