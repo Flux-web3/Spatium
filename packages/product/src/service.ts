@@ -880,6 +880,11 @@ export class ProductService {
     if (target === undefined || !target.enabled) return false;
     const run = async (client: Queryable): Promise<boolean> => {
       const nowMs = this.now();
+      const liquidityUpdate = eligibleEntries.some(entry => {
+        const raw = entry.alert.payload["liquidity"];
+        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
+        return Number((raw as Rec)["revision"] ?? 1) > 1;
+      });
       const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
       if (!budget.allowed) {
         if (budget.noticeNeeded) await this.store.enqueue({
@@ -962,13 +967,15 @@ export class ProductService {
         }, client);
         return [];
       }
-      const cooled = await this.store.claimUserVolumeCooldown({
-        userId, venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol,
-        windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs
-      }, client);
-      if (!cooled) {
-        await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
-        return [];
+      if (!liquidityUpdate) {
+        const cooled = await this.store.claimUserVolumeCooldown({
+          userId, venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol,
+          windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs
+        }, client);
+        if (!cooled) {
+          await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
+          return [];
+        }
       }
 
       // Intraday threads span four hours; a new daily alert can refer to the previous 24 hours.
