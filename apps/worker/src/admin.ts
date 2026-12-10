@@ -16,7 +16,7 @@ import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
 import { CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
 import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
-import { CandleRepository, QualificationRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
+import { CandleRepository, QualificationRepository, RightsRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
 import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
@@ -397,7 +397,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
 
       // Check the precise provider/product/dataset/channel/purpose entitlement
       // before reading credentials or making a provider request.
-      const refusal = await new QualificationRepository(db).refusal(series.entitlementId, {
+      const refusal = await new RightsRepository(db).refusal(series.entitlementId, {
         venue: series.key.venue,
         productType: series.key.productType,
         dataset: "klines",
@@ -422,8 +422,8 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       let totalRejected = 0;
       let totalInvalid = 0;
       let totalOpenSkipped = 0;
-      let earliestImportedDate: string | null = null;
-      let latestImportedDate: string | null = null;
+      let earliestImportedDate = "";
+      let latestImportedDate = "";
       let reachedFromDate = false;
 
       for (let pageNo = 0; pageNo < 100; pageNo += 1) {
@@ -457,8 +457,8 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         if (inRange.length > 0) {
           const inRangeEarliest = new Date(inRange[0]!.openTimeMs).toISOString().slice(0, 10);
           const inRangeLatest = new Date(inRange[inRange.length - 1]!.openTimeMs).toISOString().slice(0, 10);
-          earliestImportedDate = earliestImportedDate === null || inRangeEarliest < earliestImportedDate ? inRangeEarliest : earliestImportedDate;
-          latestImportedDate = latestImportedDate === null || inRangeLatest > latestImportedDate ? inRangeLatest : latestImportedDate;
+          if (earliestImportedDate === "" || inRangeEarliest < earliestImportedDate) earliestImportedDate = inRangeEarliest;
+          if (latestImportedDate === "" || inRangeLatest > latestImportedDate) latestImportedDate = inRangeLatest;
         }
         pageReports.push({
           endDate: cursorEndDate, sourceChecksum: checksum, returned: page.closed.length,
@@ -481,7 +481,8 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         provider: series.provider, source: "authenticated_api", venue: series.key.venue,
         productType: series.key.productType, symbol: series.key.symbol, timeframe: series.key.timeframe,
         requestedFrom: fromDate, requestedUntil: untilDate,
-        earliestImportedDate, latestImportedDate, pageCount: pageReports.length,
+        earliestImportedDate: earliestImportedDate || null, latestImportedDate: latestImportedDate || null,
+        pageCount: pageReports.length,
         inserted: totalInserted, duplicates: totalDuplicates, conflicts: totalConflicts,
         rejected: totalRejected, invalid: totalInvalid, openSkipped: totalOpenSkipped,
         pages: pageReports,
