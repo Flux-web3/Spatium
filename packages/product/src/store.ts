@@ -755,8 +755,8 @@ export class PostgresProductStore {
   }
 
   /** Whether this user has already received (or is currently sending) this source alert. */
-  public async hasSentVolumeAlert(userId: string, alertId: string): Promise<boolean> {
-    const row = (await this.db.query<{ delivered: boolean }>(
+  public async hasSentVolumeAlert(userId: string, alertId: string, q: Queryable = this.db): Promise<boolean> {
+    const row = (await q.query<{ delivered: boolean }>(
       `SELECT EXISTS (
          SELECT 1
            FROM vie_app.bot_messages m
