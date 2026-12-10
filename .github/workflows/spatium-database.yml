@@ -146,11 +146,23 @@ jobs:
           SPATIUM_BACKUP_PRODUCTION_DESTINATION_APPROVED: "true"
           SPATIUM_RESTORE_ADMIN_DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
         run: |
+          set -euo pipefail
           mkdir -p "$SPATIUM_BACKUP_DESTINATION_DIR"
-          node apps/worker/dist/admin.js backup:run --job-key "gha:${{ github.run_id }}" | tee "$RUNNER_TEMP/backup.json" | jq '{status, backupId, error}'
-          id="$(jq -r '.backupId // empty' "$RUNNER_TEMP/backup.json")"
-          [ "$(jq -r .status "$RUNNER_TEMP/backup.json")" = completed ] && [ -n "$id" ] || { echo "::error::backup failed"; exit 1; }
-          node apps/worker/dist/admin.js backup:restore-test --backup-id "$id" | tee "$RUNNER_TEMP/restore.json" | jq '{backupId, result, targetDatabase}'
+          if ! node apps/worker/dist/admin.js backup:run --job-key "gha:${{ github.run_id }}" > "$RUNNER_TEMP/backup.json" 2> "$RUNNER_TEMP/backup.stderr"; then
+            cat "$RUNNER_TEMP/backup.stderr" >&2 || true
+            cat "$RUNNER_TEMP/backup.json" >&2 || true
+            exit 1
+          fi
+          if [ -s "$RUNNER_TEMP/backup.stderr" ]; then cat "$RUNNER_TEMP/backup.stderr" >&2; fi
+          jq -e 'if .status == "completed" and ((.backupId // "") | length > 0) then {status, backupId, error} else error("backup did not complete: " + (.error // "unknown")) end' "$RUNNER_TEMP/backup.json"
+          id="$(jq -er '.backupId' "$RUNNER_TEMP/backup.json")"
+          if ! node apps/worker/dist/admin.js backup:restore-test --backup-id "$id" > "$RUNNER_TEMP/restore.json" 2> "$RUNNER_TEMP/restore.stderr"; then
+            cat "$RUNNER_TEMP/restore.stderr" >&2 || true
+            cat "$RUNNER_TEMP/restore.json" >&2 || true
+            exit 1
+          fi
+          if [ -s "$RUNNER_TEMP/restore.stderr" ]; then cat "$RUNNER_TEMP/restore.stderr" >&2; fi
+          jq -e '{backupId, result, targetDatabase}' "$RUNNER_TEMP/restore.json"
 
       - name: Keep the encrypted artifact (30 days)
         if: env.OPERATION == 'backup' && success()
