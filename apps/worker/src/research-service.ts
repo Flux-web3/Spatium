@@ -54,7 +54,8 @@ export function seriesLabel(series: CandleSeriesRecord): string {
 export type ForwardOutcome =
   | { readonly status: "disabled" }
   | { readonly status: "blocked"; readonly reason: "data_stale" | "data_unavailable"; readonly expectedCandleOpenTimeMs: number }
-  | { readonly status: "evaluated"; readonly newEvaluations: number; readonly signals: number; readonly newEvents: number; readonly lastDecision: string | null }
+  | { readonly status: "waiting"; readonly reason: "forward_window_not_started"; readonly forwardStartAt: string; readonly latestCandleOpenTime: string; readonly outsideWindowCandles: number }
+  | { readonly status: "evaluated"; readonly newEvaluations: number; readonly evaluatedCandles: number; readonly outsideWindowCandles: number; readonly signals: number; readonly newEvents: number; readonly lastDecision: string | null }
   | { readonly status: "failed"; readonly error: string };
 
 /**
@@ -150,6 +151,23 @@ export class ForwardS05Runner {
         });
       }
       const inWindow = result.evaluations.filter(record => record.decision.action !== "outside_window");
+      const outsideWindowCandles = result.evaluations.length - inWindow.length;
+      if (inWindow.length === 0) {
+        health.setComponent("strategy:" + label, "not_ready", {
+          reason: "forward_window_not_started",
+          forwardStartAt: new Date(this.options.forwardStartMs).toISOString(),
+          latestCandle: new Date(last.openTimeMs).toISOString(),
+          outsideWindowCandles,
+          configHash
+        }, now);
+        return {
+          status: "waiting",
+          reason: "forward_window_not_started",
+          forwardStartAt: new Date(this.options.forwardStartMs).toISOString(),
+          latestCandleOpenTime: new Date(last.openTimeMs).toISOString(),
+          outsideWindowCandles
+        };
+      }
       const newEvaluations = await this.db.withTransaction(client => insertEvaluations(client, { ...context, inputSnapshotHash: result.manifest.dataSnapshot.contentHash }, inWindow, uuidBySource, true));
 
       // Ledger consistency: the stored lifecycle must rebuild to the in-memory state.
@@ -160,7 +178,10 @@ export class ForwardS05Runner {
         }
       }
       const lastDecision = inWindow.at(-1)?.decision.action ?? null;
-      health.setComponent("strategy:" + label, "ok", { latestCandle: new Date(last.openTimeMs).toISOString(), lastDecision, configHash }, now);
+      health.setComponent("strategy:" + label, "ok", {
+        latestCandle: new Date(last.openTimeMs).toISOString(), lastDecision, configHash,
+        evaluatedCandles: inWindow.length, outsideWindowCandles
+      }, now);
       health.setComponent("signals:" + label, "ok", {
         signals: result.signals.length,
         open: result.trades.filter(t => t.status === "open").length,
@@ -168,7 +189,10 @@ export class ForwardS05Runner {
         record: "SHADOW / SIMULATED"
       }, now);
       health.setComponent("ledger:" + label, "ok", { reconciled: result.trades.length }, now);
-      return { status: "evaluated", newEvaluations, signals: result.signals.length, newEvents, lastDecision };
+      return {
+        status: "evaluated", newEvaluations, evaluatedCandles: inWindow.length, outsideWindowCandles,
+        signals: result.signals.length, newEvents, lastDecision
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       health.setComponent("signals:" + label, "failing", { error: message }, now);
