@@ -1139,7 +1139,7 @@ export class ProductService {
   /**
    * Fan market alerts queued by the database scanner out to eligible users. Owner-audience alerts (the source's
    * terms allow internal display only) go to owners and nobody else; public alerts go to every alert candidate,
-   * filtered per user by entitlement, preferences and watchlist. Alerts that waited too long (the service was
+   * filtered per user by entitlement, preferences, watchlist and assessed liquidity qualification. Alerts that waited too long (the service was
    * asleep or down) are closed without sending: "volume 5× in the last hour" is wrong an hour later.
    */
   public async fanOutMarketAlerts(batch = 50): Promise<{ readonly alerts: number; readonly queued: number; readonly expired: number; readonly suppressed: number }> {
