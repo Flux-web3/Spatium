@@ -92,7 +92,7 @@ export const MARKET_ALERT_MAX_AGE_MS = Object.freeze({ volume_surge: 20 * 60_000
 export const MARKET_ALERT_AGGREGATION_GRACE_MS = 30_000;
 
 
-interface LiveMarketPrice { readonly lastPrice: string; readonly change24hPct: string | null; readonly quoteVolume24h: string | null; readonly asOf: string }
+interface LiveMarketPrice { readonly lastPrice: string; readonly priceType: "last" | "mark"; readonly change24hPct: string | null; readonly quoteVolume24h: string | null; readonly asOf: string }
 interface ExchangeTicker { symbol?: unknown; lastPrice?: unknown; priceChangePercent?: unknown; quoteVolume?: unknown; turnover24h?: unknown; price24hPcnt?: unknown }
 const MARKET_PRICE_CACHE_TTL_MS = 5_000;
 let marketPriceCache: { expiresAt: number; prices: Map<string, LiveMarketPrice>; sources: number } | null = null;
@@ -131,6 +131,7 @@ export async function liveMarketPrices(now = Date.now()): Promise<{ prices: Map<
       const volume = venue === "binance" ? row.quoteVolume : row.turnover24h;
       prices.set([venue, productType, symbol].join(":"), {
         lastPrice: last,
+        priceType: "last",
         change24hPct: change !== null && Number.isFinite(change) ? change.toFixed(4) : null,
         quoteVolume24h: typeof volume === "string" || typeof volume === "number" ? String(volume) : null,
         asOf
@@ -141,12 +142,28 @@ export async function liveMarketPrices(now = Date.now()): Promise<{ prices: Map<
     get("https://api.binance.com/api/v3/ticker/24hr"),
     get("https://fapi.binance.com/fapi/v1/ticker/24hr"),
     get("https://api.bybit.com/v5/market/tickers?category=spot"),
-    get("https://api.bybit.com/v5/market/tickers?category=linear")
+    get("https://api.bybit.com/v5/market/tickers?category=linear"),
+    get("https://fapi.binance.com/fapi/v1/premiumIndex")
   ]);
   parseRows(endpoints[0], "binance", "spot");
   parseRows(endpoints[1], "binance", "linear_perpetual");
   parseRows(endpoints[2], "bybit", "spot");
   parseRows(endpoints[3], "bybit", "linear_perpetual");
+  // A mark price is a valid live perpetual reference when the 24h last-trade ticker is absent.
+  // Keep the price type explicit and never fabricate 24h change/turnover from a mark-price response.
+  if (Array.isArray(endpoints[4])) {
+    const asOf = new Date(now).toISOString();
+    let added = 0;
+    for (const item of endpoints[4] as readonly { symbol?: unknown; markPrice?: unknown }[]) {
+      const symbol = typeof item.symbol === "string" ? item.symbol.toUpperCase() : "";
+      const mark = typeof item.markPrice === "string" || typeof item.markPrice === "number" ? String(item.markPrice) : "";
+      const key = ["binance", "linear_perpetual", symbol].join(":");
+      if (symbol === "" || mark === "" || !Number.isFinite(Number(mark)) || Number(mark) <= 0 || prices.has(key)) continue;
+      prices.set(key, { lastPrice: mark, priceType: "mark", change24hPct: null, quoteVolume24h: null, asOf });
+      added++;
+    }
+    if (endpoints[4].length > 0 && added >= 0) sources++;
+  }
   marketPriceCache = { expiresAt: now + MARKET_PRICE_CACHE_TTL_MS, prices, sources };
   return { prices, sources, asOf: prices.size > 0 ? new Date(now).toISOString() : null };
 }
@@ -363,7 +380,7 @@ export class ProductService {
       const price = live.prices.get(key);
       return { venue: i.venue, productType: i.productType, symbol: i.symbol, active: activity?.active ?? 0,
         lastIssuedAt: activity?.lastIssuedAt ?? "", dataQuality: activity?.dataQuality ?? (fresh ? "scanner_ready" : "stale"),
-        lastDataAt: i.lastSuccessAt, lastClose: null, lastPrice: price?.lastPrice ?? null,
+        lastDataAt: i.lastSuccessAt, lastClose: null, lastPrice: price?.lastPrice ?? null, priceType: price?.priceType ?? null,
         change24h: price?.change24hPct ?? null, quoteVolume24h: price?.quoteVolume24h ?? null,
         priceAsOf: price?.asOf ?? null, priceStatus: price === undefined ? "unavailable" : "live" };
     });
