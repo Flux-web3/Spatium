@@ -253,8 +253,10 @@ BEGIN
      book_ms:=(extract(epoch FROM p_received_at)*1000)::bigint;
      update_id:=p_payload->>'lastUpdateId'; seq:=NULL;
    END IF;
-   book_age:=GREATEST(0,(extract(epoch FROM p_received_at)*1000)::bigint-book_ms)::integer;
-   IF jsonb_typeof(bids) IS DISTINCT FROM 'array' OR COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(bids)='array' THEN bids ELSE '[]'::jsonb END),0)=0
+   book_age:=((extract(epoch FROM p_received_at)*1000)::bigint-book_ms)::integer;
+   IF book_age<0 THEN
+     status:='unverified'; tradeability:='unverified'; tier:=NULL; flags:=jsonb_build_array('FUTURE_BOOK_TIMESTAMP');
+   ELSIF jsonb_typeof(bids) IS DISTINCT FROM 'array' OR COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(bids)='array' THEN bids ELSE '[]'::jsonb END),0)=0
       OR jsonb_typeof(asks) IS DISTINCT FROM 'array' OR COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(asks)='array' THEN asks ELSE '[]'::jsonb END),0)=0 THEN
      status:='unverified'; tradeability:='unverified'; tier:=NULL; flags:=jsonb_build_array('INVALID_OR_INCOMPLETE_BOOK');
    ELSIF book_age>policy.max_book_age_ms THEN
@@ -278,19 +280,30 @@ BEGIN
         WHERE market_id=e.market_id AND latest_close IS NOT NULL
           AND open_time>=latest_close-interval '30 minutes' AND open_time+interval '5 minutes'<=latest_close;
        IF COALESCE(e.quote_volume_24h,0)<policy.min_turnover_24h_usdt THEN flags:=flags||jsonb_build_array('LOW_24H_TURNOVER'); END IF;
-       IF COALESCE(turnover_30m,0)<policy.min_turnover_30m_usdt THEN flags:=flags||jsonb_build_array('LOW_30M_TURNOVER'); END IF;
+       IF e.window_minutes=30 AND COALESCE(turnover_30m,0)<policy.min_turnover_30m_usdt THEN flags:=flags||jsonb_build_array('LOW_30M_TURNOVER'); END IF;
        IF bid_depth<policy.min_depth_per_side_1pct_usdt THEN flags:=flags||jsonb_build_array('THIN_BID_DEPTH'); END IF;
        IF ask_depth<policy.min_depth_per_side_1pct_usdt THEN flags:=flags||jsonb_build_array('THIN_ASK_DEPTH'); END IF;
        IF spread>policy.max_spread_pct THEN flags:=flags||jsonb_build_array('WIDE_SPREAD'); END IF;
-       IF jsonb_array_length(flags)=0 THEN
+       -- Do not mistake a truncated depth response for the full +/-1% price band.
+       IF (SELECT min((x->>0)::numeric) FROM jsonb_array_elements(bids) x)>bid_limit THEN
+         flags:=flags||jsonb_build_array('INCOMPLETE_BID_DEPTH_BAND');
+       END IF;
+       IF (SELECT max((x->>0)::numeric) FROM jsonb_array_elements(asks) x)<ask_limit THEN
+         flags:=flags||jsonb_build_array('INCOMPLETE_ASK_DEPTH_BAND');
+       END IF;
+       IF flags @> '["INCOMPLETE_BID_DEPTH_BAND"]'::jsonb OR flags @> '["INCOMPLETE_ASK_DEPTH_BAND"]'::jsonb THEN
+         status:='unverified'; tradeability:='unverified'; tier:=NULL;
+       ELSIF jsonb_array_length(flags)=0 THEN
          IF e.quote_volume_24h>=policy.preferred_turnover_24h_usdt
-           AND turnover_30m>=policy.preferred_turnover_30m_usdt
+           AND (e.window_minutes<>30 OR turnover_30m>=policy.preferred_turnover_30m_usdt)
            AND bid_depth>=policy.preferred_depth_per_side_1pct_usdt
            AND ask_depth>=policy.preferred_depth_per_side_1pct_usdt
            AND spread<=policy.preferred_spread_pct THEN tier:='A';
          ELSE tier:='B'; END IF;
        ELSE tier:='C'; END IF;
-       tradeability:=CASE WHEN tier='C' OR jsonb_array_length(baseline_flags)>0 THEN 'restricted' ELSE 'qualified' END;
+       IF status<>'unverified' THEN
+         tradeability:=CASE WHEN tier='C' OR jsonb_array_length(baseline_flags)>0 THEN 'restricted' ELSE 'qualified' END;
+       END IF;
        sizes:=policy.reference_trade_sizes_usdt;
        FOR size IN SELECT value::text::numeric FROM jsonb_array_elements(sizes) LOOP
          slippage:=jsonb_set(slippage,ARRAY['buy_'||size::text],vie.liquidity_walk_book(asks,'buy',size,mid,policy.depth_band_pct),true);
@@ -344,9 +357,9 @@ REVOKE ALL ON FUNCTION vie.liquidity_assess_and_publish(UUID,JSONB,TIMESTAMPTZ,T
 CREATE OR REPLACE FUNCTION vie.scan_orderbook_url(p_venue TEXT,p_product TEXT,p_symbol TEXT) RETURNS TEXT
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
  SELECT CASE
-  WHEN p_venue='binance' AND p_product='spot' THEN 'https://api.binance.com/api/v3/depth?symbol='||p_symbol||'&limit=100'
-  WHEN p_venue='binance' AND p_product='linear_perpetual' THEN 'https://fapi.binance.com/fapi/v1/depth?symbol='||p_symbol||'&limit=100'
-  WHEN p_venue='bybit' AND p_product='spot' THEN 'https://api.bybit.com/v5/market/orderbook?category=spot&symbol='||p_symbol||'&limit=50'
+  WHEN p_venue='binance' AND p_product='spot' THEN 'https://api.binance.com/api/v3/depth?symbol='||p_symbol||'&limit=1000'
+  WHEN p_venue='binance' AND p_product='linear_perpetual' THEN 'https://fapi.binance.com/fapi/v1/depth?symbol='||p_symbol||'&limit=1000'
+  WHEN p_venue='bybit' AND p_product='spot' THEN 'https://api.bybit.com/v5/market/orderbook?category=spot&symbol='||p_symbol||'&limit=200'
   WHEN p_venue='bybit' AND p_product='linear_perpetual' THEN 'https://api.bybit.com/v5/market/orderbook?category=linear&symbol='||p_symbol||'&limit=200'
  END;
 $$;
