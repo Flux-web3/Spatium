@@ -82,6 +82,15 @@ test("CryptoDataDownload legacy URL preamble and unix/asset-volume headers are s
   assert.equal(page.closed[0].baseVolume, "10");
   assert.equal(page.closed[0].quoteVolume, "1000");
   assert.equal(page.closed[1].tradeCount, 7);
+  const missingBase = [
+    "https://www.cryptodatadownload.com/cdd/Binance_BTCUSDT_d.csv",
+    "unix,date,symbol,open,high,low,close,Volume BTC,Volume USDT,tradecount",
+    `${T0 / 1000},2026-01-01 00:00:00,BTCUSDT,99,101,98,100,,1000,5`
+  ].join("\n");
+  assert.deepEqual(
+    parseCryptoDataDownloadCsv(missingBase, key, T0 + 2 * H, "x").invalid.map(row => row.reason),
+    ["missing_field"]
+  );
   assert.throws(() => parseCryptoDataDownloadCsv(
     "https://example.invalid/file.csv\nnot,a,valid,schema\n1,2,3", key, T0 + 2 * H, "x"
   ), /schema header not found/);

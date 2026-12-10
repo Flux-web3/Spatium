@@ -126,11 +126,21 @@ export function parseCryptoDataDownloadCsv(textContent: string, series: CandleSe
     if (tradeText.trim() !== "" && tradeCount === null) {
       rows.push({ openTimeMs, candle: null, reason: "invalid_trade_count" }); continue;
     }
+    const openValue = asText(cells[openIndex]);
+    const highValue = asText(cells[highIndex]);
+    const lowValue = asText(cells[lowIndex]);
+    const closeValue = asText(cells[closeIndex]);
+    const baseVolumeValue = asText(cells[baseVolumeIndex]);
+    const quoteVolumeValue = asText(cells[quoteVolumeIndex]);
+    if (openValue === null || highValue === null || lowValue === null || closeValue === null || baseVolumeValue === null) {
+      rows.push({ openTimeMs, candle: null, reason: "missing_field" });
+      continue;
+    }
     try {
       const candle = validateCandle({
         series, openTimeMs, closeTimeMs: openTimeMs + TIMEFRAME_MS[series.timeframe],
-        open: asText(cells[openIndex]), high: asText(cells[highIndex]), low: asText(cells[lowIndex]), close: asText(cells[closeIndex]),
-        baseVolume: asText(cells[baseVolumeIndex]), quoteVolume: asText(cells[quoteVolumeIndex]), tradeCount,
+        open: openValue, high: highValue, low: lowValue, close: closeValue,
+        baseVolume: baseVolumeValue, quoteVolume: quoteVolumeValue, tradeCount,
         isFinal: true, source
       });
       rows.push({ openTimeMs, candle, reason: null });
