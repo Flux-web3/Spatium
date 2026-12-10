@@ -375,7 +375,7 @@ export class ProductService {
       byInstrument.set(key, item);
     }
     const live = catalogue.length === 0 || (this.config.environment !== "production" && this.config.environment !== "staging")
-      ? { prices: new Map<string, LiveMarketPrice>(), sources: 0, asOf: null }
+      ? { prices: new Map<string, LiveMarketPrice>(), sources: 0, asOf: null, binancePerpetualState: "unavailable" as const }
       : await liveMarketPrices(nowMs);
     const instruments = catalogue.map(i => {
       const key = [i.venue, i.productType, i.symbol].join(":");
