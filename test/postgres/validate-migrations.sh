@@ -118,6 +118,9 @@ docker cp db/migrations/024_extended_volume_baselines_and_severity.up.sql "${CON
 docker cp db/migrations/024_extended_volume_baselines_and_severity.down.sql "${CONTAINER_NAME}:/tmp/024_extended_volume_baselines_and_severity.down.sql"
 docker cp test/postgres/smoke_024.sql "${CONTAINER_NAME}:/tmp/smoke_024.sql"
 docker cp test/postgres/smoke_024_down.sql "${CONTAINER_NAME}:/tmp/smoke_024_down.sql"
+docker cp db/migrations/025_volume_surge_thread_history.up.sql "${CONTAINER_NAME}:/tmp/025_volume_surge_thread_history.up.sql"
+docker cp db/migrations/025_volume_surge_thread_history.down.sql "${CONTAINER_NAME}:/tmp/025_volume_surge_thread_history.down.sql"
+docker cp test/postgres/smoke_025.sql "${CONTAINER_NAME}:/tmp/smoke_025.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
 
