@@ -258,9 +258,9 @@ test("[P-NOT-02h] liquidity qualification and baseline anomalies are visible wit
   }, null).text;
   assert.match(rendered, /SPARSE_HISTORY, LOW_BASELINE_ANOMALY/u);
   assert.match(rendered, /Liquidity: Tier B · Tradeable · restricted/u);
-  assert.match(rendered, /Bid 42\\.00K USDT · Ask 38\\.50K USDT · Spread 0\\.080%/u);
-  assert.match(rendered, /Estimated slippage vs mid \\(buy \\/ sell\\)/u);
-  assert.match(rendered, /\\$10,000: insufficient depth \\/ insufficient depth/u);
+  assert.ok(rendered.includes("Bid 42.00K USDT · Ask 38.50K USDT · Spread 0.080%"));
+  assert.ok(rendered.includes("Estimated slippage vs mid (buy / sell)"));
+  assert.ok(rendered.includes("$10,000: insufficient depth / insufficient depth"));
   assert.match(rendered, /Market-data alert only/u);
 
   const unverified = renderVolumeSurge({
