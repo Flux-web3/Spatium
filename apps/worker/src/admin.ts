@@ -472,7 +472,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
           conflicts: result.conflicts, rejected: result.rejected.length,
           ambiguousCandles: archive.boundaryTimestampAmbiguities, openCandlesSkipped: archive.openCandlesSkipped
         });
-        if (archive.invalidRows > 0 || archive.boundaryTimestampAmbiguities > 0) {
+        if (archive.invalidRows > 0 || archive.boundaryTimestampAmbiguities > 0 || archive.openCandlesSkipped > 0 || result.conflicts > 0 || result.rejected.length > 0) {
           throw new Error("Bybit trade archive " + date + " had invalid rows or timestamp-ambiguous candles; partial inserts are retained, but this range is not complete. See day report: " + JSON.stringify(reports.at(-1)));
         }
       }
@@ -489,8 +489,9 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     case "funding:series": {
       const venue = venueOf(required(flags, "venue"));
       const symbol = required(flags, "symbol");
+      if (venue !== "bybit") throw new Error("Only Bybit funding-series acquisition is implemented in this build.");
       const provider = venue;
-      const endpoint = venue === "bybit" ? "https://api.bybit.com/v5/market/funding/history" : "https://fapi.binance.com/fapi/v1/fundingRate";
+      const endpoint = "https://api.bybit.com/v5/market/funding/history";
       print(await new FundingRepository(db).ensureSeries({ venue, symbol, provider, sourceEndpoint: endpoint }));
       return;
     }
@@ -554,7 +555,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     case "funding:status": {
       const fundingRepo = new FundingRepository(db);
       const series = await fundingRepo.getSeries(required(flags, "series-id"));
-      print({ series, status: await fundingRepo.status(series.seriesId), rates: await fundingRepo.listRates(series.seriesId) });
+      print({ series, status: await fundingRepo.status(series.seriesId) });
       return;
     }
     case "candles:cdd:backfill": {
