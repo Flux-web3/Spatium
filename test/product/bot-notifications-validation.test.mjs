@@ -267,7 +267,7 @@ test("[P-NOT-02h] liquidity qualification and baseline anomalies are visible wit
     ...SURGE,
     payload: { ...SURGE.payload, liquidity: { ...assessment, revision: 2 } }
   }, null).text;
-  assert.match(reassessed, /Liquidity reassessment: a fresh order-book snapshot replaced an earlier unverified result/u);
+  assert.match(reassessed, /Liquidity reassessment: a fresh order-book snapshot updated the previous assessment/u);
 
   const unverified = renderVolumeSurge({
     ...SURGE,
