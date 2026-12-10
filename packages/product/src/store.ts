@@ -754,6 +754,23 @@ export class PostgresProductStore {
       audience: row.audience, severity: row.severity, payload: row.payload };
   }
 
+  /** Whether this user has already received (or is currently sending) this source alert. */
+  public async hasSentVolumeAlert(userId: string, alertId: string): Promise<boolean> {
+    const row = (await this.db.query<{ delivered: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1
+           FROM vie_app.bot_messages m
+           CROSS JOIN LATERAL jsonb_array_elements(
+             CASE WHEN jsonb_typeof(m.body->'marketAlerts')='array' THEN m.body->'marketAlerts' ELSE '[]'::jsonb END
+           ) AS item(value)
+          WHERE m.user_id=$1
+            AND m.event='market.volume_surge'
+            AND m.state IN ('sending','sent')
+            AND item.value->>'alertId'=$2
+       ) AS delivered`, [userId, alertId])).rows[0];
+    return row?.delivered === true;
+  }
+
   public async markMarketAlertFannedOut(alertId: string, recipients: number, nowMs: number, q: Queryable): Promise<void> {
     await q.query("UPDATE vie_app.market_alerts SET fanned_out_at = $2, recipients = $3 WHERE alert_id = $1::bigint AND fanned_out_at IS NULL", [alertId, d(nowMs), recipients]);
   }
