@@ -5,6 +5,7 @@ import {
   metadataArray,
   metadataDecimal,
   metadataOptionalDecimal,
+  metadataOptionalSafeInteger,
   metadataRecord,
   metadataString,
   requestedSymbolMatches,
@@ -61,6 +62,10 @@ export function parseBybitInstrument(
   const baseAsset = metadataString("bybit", row.baseCoin, "baseCoin");
   const quoteAsset = metadataString("bybit", row.quoteCoin, "quoteCoin");
   const exchangeStatus = metadataString("bybit", row.status, "status");
+  const launchTimeMs = metadataOptionalSafeInteger("bybit", row, "launchTime", "launchTime");
+  const fundingIntervalMinutes = category === "linear"
+    ? metadataOptionalSafeInteger("bybit", row, "fundingInterval", "fundingInterval")
+    : null;
   const priceFilter = metadataRecord("bybit", row.priceFilter, "priceFilter");
   const lotSizeFilter = metadataRecord("bybit", row.lotSizeFilter, "lotSizeFilter");
   const priceTickSize = metadataDecimal("bybit", priceFilter.tickSize, "priceFilter.tickSize", false);
@@ -147,6 +152,8 @@ export function parseBybitInstrument(
     quoteAsset,
     settlementAsset,
     exchangeStatus,
+    launchTimeMs,
+    fundingIntervalMinutes,
     isTrading: exchangeStatus === "Trading",
     contractType,
     priceTickSize,
