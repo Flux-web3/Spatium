@@ -132,7 +132,7 @@ function parseTrade(cells: Record<string, string>, series: CandleSeriesKey, rang
   if (time.ms < range.startMs || time.ms >= range.endMs) throw new Error("trade_timestamp_outside_archive_date");
   let timeOrder = time.order;
   if (spot) {
-    if (!/^\\d+$/u.test(tradeId)) throw new Error("invalid_spot_trade_id");
+    if (!/^\d+$/u.test(tradeId)) throw new Error("invalid_spot_trade_id");
     const sequence = BigInt(tradeId);
     if (sequence <= 0n || sequence >= 1_000_000_000_000_000_000n) throw new Error("spot_trade_id_out_of_range");
     // Spot archive IDs count trades within the UTC day and order executions that share one millisecond.
