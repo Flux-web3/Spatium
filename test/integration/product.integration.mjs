@@ -761,6 +761,71 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   assert.equal(lateGroupRows[0].body.marketAlerts.length,2);
 });
 
+test("[PI15e] restricted volume surges are suppressed and stale queued revisions are replaced by liquidity corrections", async () => {
+  const { service, store, db } = await fresh();
+  const u = await consented(service, 9499);
+  await store.setChat("9499", "9499", clock);
+  const windowStart = new Date(clock - 60 * 60_000).toISOString();
+  const windowEnd = new Date(clock).toISOString();
+  const basePayload = {
+    eventId: "evt_liquidity_gate_9499", windowMinutes: 60, multiple: 8, turnover: 12_000_000,
+    baseline: 1_500_000, baselineSamples: 14, windowStart, windowEnd,
+    detectedAt: new Date(clock - 60_000).toISOString(), baselineMode: "same_slot_daily",
+    baselineLookbackDays: 14, sourceTimeframe: "5m", priceOpen: 100, priceClose: 104, priceChangePct: 4
+  };
+  const initial = {
+    ...basePayload,
+    liquidity: { status: "assessed", tier: "C", tradeabilityStatus: "restricted", revision: 1 }
+  };
+  const inserted = await db.query(
+    `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+     VALUES ('volume_surge','liquidity_gate_9499','binance','spot','GATEUSDT','public','high',$1::jsonb,$2)
+     RETURNING alert_id::text`,
+    [JSON.stringify(initial), new Date(clock - 60_000)]
+  );
+  const alertId = inserted.rows[0].alert_id;
+  const blocked = await service.fanOutMarketAlerts();
+  assert.equal(blocked.alerts, 1);
+  assert.equal(blocked.queued, 0, "an initially restricted market is not sent to Telegram");
+  assert.equal((await db.query("SELECT recipients FROM vie_app.market_alerts WHERE alert_id=$1", [alertId])).rows[0].recipients, 0);
+
+  const qualified = { ...basePayload, liquidity: { status: "assessed", tier: "A", tradeabilityStatus: "qualified", revision: 2 } };
+  await db.query(
+    "UPDATE vie_app.market_alerts SET payload=$2::jsonb,fanned_out_at=NULL,recipients=NULL,created_at=$3 WHERE alert_id=$1",
+    [alertId, JSON.stringify(qualified), new Date(clock - 60_000)]
+  );
+  const firstDelivery = await service.fanOutMarketAlerts();
+  assert.equal(firstDelivery.queued, 1, "a qualified revision becomes deliverable");
+  const messages = () => db.query(
+    "SELECT body,event,feature FROM vie_app.bot_messages WHERE user_id=$1 AND event='market.volume_surge' ORDER BY message_id",
+    [u.user.userId]
+  );
+  const firstMessage = (await messages()).rows.at(-1);
+  assert.equal(firstMessage.body.marketAlerts[0].payload.liquidity.revision, 2);
+  assert.deepEqual(await service.stillEligible({
+    userId: u.user.userId, event: firstMessage.event, feature: firstMessage.feature, body: firstMessage.body
+  }), { ok: true, reason: null });
+
+  const restrictedUpdate = { ...basePayload, liquidity: { status: "assessed", tier: "C", tradeabilityStatus: "restricted", revision: 3 } };
+  await db.query(
+    "UPDATE vie_app.market_alerts SET payload=$2::jsonb,fanned_out_at=NULL,recipients=NULL,created_at=$3 WHERE alert_id=$1",
+    [alertId, JSON.stringify(restrictedUpdate), new Date(clock - 60_000)]
+  );
+  assert.deepEqual(await service.stillEligible({
+    userId: u.user.userId, event: firstMessage.event, feature: firstMessage.feature, body: firstMessage.body
+  }), { ok: false, reason: "market_alert_superseded" },
+  "a queued qualified snapshot cannot be sent after the source has become restricted");
+
+  const correction = await service.fanOutMarketAlerts();
+  assert.equal(correction.queued, 1, "the material restricted reassessment is delivered as a correction");
+  const updatedMessage = (await messages()).rows.at(-1);
+  assert.equal(updatedMessage.body.marketAlerts[0].payload.liquidity.revision, 3);
+  assert.equal(updatedMessage.body.marketAlerts[0].payload.liquidity.tradeabilityStatus, "restricted");
+  assert.deepEqual(await service.stillEligible({
+    userId: u.user.userId, event: updatedMessage.event, feature: updatedMessage.feature, body: updatedMessage.body
+  }), { ok: true, reason: null });
+});
+
 test("[PI15d] same-pair volume surges form a user-scoped four-hour thread across intervals and exchanges", async () => {
   const { service, store } = await fresh();
   const u = await consented(service, 9411);
