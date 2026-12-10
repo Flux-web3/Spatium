@@ -208,6 +208,56 @@ const multiple = (v: unknown): string => {
   return (n > 15 && oneDecimal <= 15 ? n.toFixed(2) : n.toFixed(1)) + "×";
 };
 
+function liquidityAndBaselineLines(payload: Rec): string[] {
+  const lines: string[] = [];
+  const rawAnomalies = payload["anomalyFlags"];
+  const anomalyFlags = Array.isArray(rawAnomalies) ? rawAnomalies.map(String) : [];
+  if (anomalyFlags.length > 0) lines.push("Baseline / data-quality flags: " + anomalyFlags.join(", "));
+
+  const raw = payload["liquidity"];
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return lines;
+  const liq = raw as Rec;
+  const status = String(liq["status"] ?? "unverified");
+  if (status !== "assessed") {
+    const flags = Array.isArray(liq["flags"]) ? liq["flags"].map(String) : ["book not verified"];
+    lines.push("Liquidity: UNVERIFIED — " + flags.join(", ") + ". No tradeability tier assigned.");
+    return lines;
+  }
+
+  const tier = String(liq["tier"] ?? "C");
+  const tierLabel = tier === "A" ? "A · Highly tradeable" : tier === "B" ? "B · Tradeable" : "C · Low liquidity / restricted";
+  lines.push("Liquidity: Tier " + tierLabel + " · " + String(liq["tradeabilityStatus"] ?? "restricted"));
+  if (liq["spreadPct"] !== null && liq["spreadPct"] !== undefined) {
+    lines.push("Book (±1% mid): Bid " + compactAmount(liq["bidDepth1PctUsdt"]) + " USDT · Ask " +
+      compactAmount(liq["askDepth1PctUsdt"]) + " USDT · Spread " + Number(liq["spreadPct"]).toFixed(3) + "%");
+  }
+
+  const rawSlippage = liq["slippage"];
+  if (rawSlippage !== null && typeof rawSlippage === "object" && !Array.isArray(rawSlippage)) {
+    const slippage = rawSlippage as Rec;
+    const sizes = [500, 1000, 5000, 10000];
+    const formatSide = (entry: unknown): string => {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return "n/a";
+      const metric = entry as Rec;
+      if (metric["status"] !== "filled") return "insufficient depth";
+      const n = Number(metric["slippagePctVsMid"]);
+      return Number.isFinite(n) ? n.toFixed(3) + "%" : "n/a";
+    };
+    const parts = sizes.map(size => {
+      const buy = slippage["buy_" + size];
+      const sell = slippage["sell_" + size];
+      if (buy === undefined && sell === undefined) return null;
+      return "$" + size.toLocaleString("en-US") + ": " + formatSide(buy) + " / " + formatSide(sell);
+    }).filter((part): part is string => part !== null);
+    if (parts.length > 0) lines.push("Estimated slippage vs mid (buy / sell): " + parts.join(" · "));
+  }
+
+  const liquidityFlags = Array.isArray(liq["flags"]) ? liq["flags"].map(String) : [];
+  if (liquidityFlags.length > 0) lines.push("Liquidity flags: " + liquidityFlags.join(", "));
+  return lines;
+}
+
+
 /** Every surge notification names its own window and the exact historical comparison used. */
 const surgeSeverityRank = (severity: string): number => severity === "critical" ? 3 : severity === "high" ? 2 : 1;
 const surgeSeverityLabel = (severity: string): string =>
@@ -282,6 +332,7 @@ export function renderVolumeSurgeGroup(
         + (data["priceChangePct"] === undefined ? "" : " · price move: " + signed(data["priceChangePct"])),
       "Comparison: " + String(data["baselineMode"] ?? "venue-specific baseline")
         + (data["baselineLookbackDays"] === undefined ? "" : " over " + String(data["baselineLookbackDays"]) + " days"),
+      ...liquidityAndBaselineLines(data),
       ""
     );
   }
@@ -319,6 +370,7 @@ export function renderVolumeSurge(
     "",
     "Turnover: " + compactAmount(p["turnover"]) + " USDT (" + utc(p["windowStart"]) + "–" + utc(p["windowEnd"]) + " UTC, " + utcDate(p["windowEnd"]) + ")",
     "Baseline: " + compactAmount(p["baseline"]) + " USDT · " + baselineDescription,
+    ...liquidityAndBaselineLines(p),
     "Price move: " + signed(p["priceChangePct"]) + " (" + String(p["priceOpen"]) + " → " + String(p["priceClose"]) + ")",
     "Detected: " + utc(p["detectedAt"]) + " UTC · " + source + " from " + (VENUE_NAMES[a.venue] ?? a.venue) + "'s public market data",
     "",
