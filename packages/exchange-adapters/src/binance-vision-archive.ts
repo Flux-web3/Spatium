@@ -118,7 +118,7 @@ export class BinanceVisionArchiveClient {
     const archive = await boundedFetch(this.fetchImpl, archiveUrl, this.timeoutMs, MAX_ARCHIVE_BYTES);
     const checksumBytes = await boundedFetch(this.fetchImpl, checksumUrl, this.timeoutMs, 4096);
     const checksumText = new TextDecoder("utf-8", { fatal: true }).decode(checksumBytes).trim();
-    const match = /^([a-f0-9]{64})\\s+\\*?([^\\s]+)$/iu.exec(checksumText);
+    const match = /^([a-f0-9]{64})\s+\*?([^\s]+)$/iu.exec(checksumText);
     if (match === null || match[2] !== archiveUrl.split("/").at(-1)) throw new Error("Binance archive checksum file has an unexpected format or filename.");
     const archiveSha256 = sha256(archive);
     if (archiveSha256 !== match[1]!.toLowerCase()) throw new Error("Binance archive SHA-256 checksum mismatch.");
