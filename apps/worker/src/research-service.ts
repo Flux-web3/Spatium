@@ -125,7 +125,8 @@ export class ForwardS05Runner {
         costs: this.options.costs,
         fill: this.options.fill,
         funding: fundingFor(series),
-        window: { startMs: this.options.forwardStartMs, endMs: last.closeTimeMs, label: "forward_shadow" }
+        window: { startMs: this.options.forwardStartMs, endMs: last.closeTimeMs, label: "forward_shadow" },
+        allowPendingFinalSignal: true
       });
 
       let newEvents = 0;

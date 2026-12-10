@@ -64,6 +64,37 @@ test("replay: identical inputs give identical results; manifest pins data and co
   assert.ok(a.trades.length >= 1, "the fixture trend produces at least one signal");
 });
 
+test("forward replay issues an eligible signal on the latest completed candle before the next candle is available", () => {
+  const full = replay();
+  const expected = full.signals[0];
+  const sourceIndex = candles.findIndex(c => c.openTimeMs === expected.view.issuance.sourceCandleOpenTimeMs);
+  assert.ok(sourceIndex > 0);
+  const source = candles[sourceIndex];
+  const prefix = candles.slice(0, sourceIndex + 1);
+  const pending = runS05Replay({
+    runId: "run-test", candles: prefix, config: defaultS05Config("1d"), costs: COSTS, fill: FILL,
+    funding: { status: "not_applicable" },
+    window: { startMs: window.startMs, endMs: source.closeTimeMs + 1, label: "forward_shadow" },
+    allowPendingFinalSignal: true
+  });
+  const signal = pending.signals.find(s => s.view.issuance.sourceCandleOpenTimeMs === source.openTimeMs);
+  assert.ok(signal, "latest completed candle decision is issued without waiting for the next candle to close");
+  assert.deepEqual(signal.view.issuance, expected.view.issuance, "issuance identity remains deterministic");
+  assert.equal(signal.events.length, 0, "entry remains pending until the next candle open is available");
+  const trade = pending.trades.find(t => t.signalId === signal.view.issuance.signalId);
+  assert.equal(trade.status, "not_filled", "pending entry is not falsely marked as filled");
+  const completed = runS05Replay({
+    runId: "run-test", candles: candles.slice(0, sourceIndex + 2), config: defaultS05Config("1d"), costs: COSTS, fill: FILL,
+    funding: { status: "not_applicable" },
+    window: { startMs: window.startMs, endMs: candles[sourceIndex + 1].closeTimeMs + 1, label: "forward_shadow" },
+    allowPendingFinalSignal: true
+  });
+  const filled = completed.signals.find(s => s.view.issuance.sourceCandleOpenTimeMs === source.openTimeMs);
+  assert.deepEqual(filled.view.issuance, signal.view.issuance);
+  assert.equal(filled.events[0].type, "entry_filled");
+  assert.equal(filled.events[0].referencePrice, candles[sourceIndex + 1].open);
+});
+
 test("replay never fills on the signal candle and uses no future observations", () => {
   const result = replay();
   const first = result.signals[0];
