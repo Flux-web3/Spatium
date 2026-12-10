@@ -6,7 +6,7 @@ DECLARE
   wrong_series UUID;
   refusal TEXT;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM vie.operating_profiles WHERE territory_code='NG') THEN
+  IF vie.current_territory() IS DISTINCT FROM 'NG' THEN
     INSERT INTO vie.operating_profiles(territory_code,location_label,location_kind,purpose,recorded_by)
     VALUES ('NG','migration smoke','test','private_research','migration-smoke');
   END IF;
