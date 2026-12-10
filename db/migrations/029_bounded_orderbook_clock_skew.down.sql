@@ -158,3 +158,4 @@ BEGIN
  RETURN v_assessment_id;
 END;
 $$;
+DELETE FROM vie.schema_migrations WHERE version='029_bounded_orderbook_clock_skew';
