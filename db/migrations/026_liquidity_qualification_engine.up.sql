@@ -628,7 +628,7 @@ COMMENT ON TABLE vie.liquidity_assessments IS
 COMMENT ON TABLE vie.scan_liquidity_policies IS
  'Versioned global Spot/linear-perpetual liquidity thresholds. Initial values are product calibration defaults, not exchange minimums.';
 COMMENT ON TABLE vie.liquidity_orderbook_requests IS
- 'Candidate-only order-book REST requests. At most two per venue are dispatched per 30-second qualification tick; responses are reduced to derived metrics.';
+ 'Candidate-only order-book REST requests. At most one per venue is dispatched per 30-second qualification tick; responses are reduced to derived metrics.';
 COMMENT ON COLUMN vie.volume_surge_events.anomaly_flags IS
  'Quality flags preserve low historical baselines, sparse history and low 24-hour turnover without deleting or suppressing the raw volume event.';
 
