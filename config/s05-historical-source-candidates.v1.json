@@ -1,0 +1,114 @@
+{
+  "schema": "spatium-s05-historical-source-candidates-v1",
+  "assessedAt": "2026-12-10",
+  "purpose": "S05 daily OHLCV historical coverage for research inside SPATIUM",
+  "protocolId": "s05-real-data-v1",
+  "requiredCoverage": {
+    "timeframe": "1d",
+    "instruments": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT"
+    ],
+    "warmupCandles": 360,
+    "trainWindow": "through 2022-12-31 with at least 365 candles after warm-up",
+    "validationWindow": "2023-01-01 through 2023-12-31 (at least 330 candles)",
+    "outOfSampleWindow": "2024-01-01 through 2026-11-30 (at least 700 candles)",
+    "minimumFirstCandle": "approximately 2021-01-06 for contiguous daily coverage",
+    "venueIdentity": "each venue × product × instrument evaluated independently; aggregated global prices are not interchangeable with exchange OHLCV"
+  },
+  "candidates": [
+    {
+      "id": "binance-vision",
+      "provider": "Binance Vision",
+      "access": "free public archive",
+      "coverage": "spot archives from 2017; USD-M futures archive available by symbol/interval; verify per-symbol files and checksums",
+      "commercialRights": "non-commercial only under CC BY-NC-SA 4.0; commercial use requires separate written enterprise licence",
+      "exchangeSpecific": true,
+      "s05Fit": "history depth is suitable, but not eligible for SPATIUM product research under currently retrieved terms",
+      "status": "blocked_rights",
+      "evidence": [
+        "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md",
+        "https://github.com/binance/binance-public-data"
+      ]
+    },
+    {
+      "id": "cryptodatadownload",
+      "provider": "CryptoDataDownload",
+      "access": "free CSV downloads",
+      "coverage": "multi-exchange spot/futures OHLCV; per-symbol depth varies; verify files before use",
+      "commercialRights": "non-commercial only; website terms expressly disallow commercial use",
+      "exchangeSpecific": true,
+      "s05Fit": "potential historical depth, but not eligible for SPATIUM product research",
+      "status": "blocked_rights",
+      "evidence": [
+        "https://www.cryptodatadownload.com/data/",
+        "https://www.cryptodatadownload.com/terms-of-use/"
+      ]
+    },
+    {
+      "id": "candlefeed-free",
+      "provider": "CandleFeed",
+      "access": "free tier",
+      "coverage": "last 30 days, top five symbols; OHLCV and funding",
+      "commercialRights": "internal business use permitted by terms; raw data redistribution prohibited",
+      "exchangeSpecific": true,
+      "s05Fit": "insufficient historical depth by approximately five years",
+      "status": "insufficient_history",
+      "evidence": [
+        "https://candlefeed.ai/pricing/",
+        "https://candlefeed.ai/terms/"
+      ]
+    },
+    {
+      "id": "candlefeed-builder",
+      "provider": "CandleFeed",
+      "access": "paid Builder tier; site currently says it is not accepting new subscriptions",
+      "coverage": "full Binance history; perpetual candles to 2019 and spot to 2017",
+      "commercialRights": "internal business research/backtesting permitted; no raw data redistribution",
+      "exchangeSpecific": true,
+      "s05Fit": "best technical fit found for Binance venue-specific history; acquisition unavailable until subscription access is restored and provider entitlement is recorded",
+      "status": "candidate_acquisition_blocked",
+      "evidence": [
+        "https://candlefeed.ai/pricing/",
+        "https://candlefeed.ai/coverage/",
+        "https://candlefeed.ai/terms/"
+      ]
+    },
+    {
+      "id": "coingecko-demo",
+      "provider": "CoinGecko Demo API",
+      "access": "free",
+      "coverage": "up to one year of historical data; free tier does not provide historical OHLCV candles suitable for this protocol",
+      "commercialRights": "commercial use not included",
+      "exchangeSpecific": false,
+      "s05Fit": "not suitable: insufficient depth, no exchange-specific candles, and no commercial rights",
+      "status": "not_eligible",
+      "evidence": [
+        "https://www.coingecko.com/learn/coingecko-api-troubleshooting-guide-and-solutions",
+        "https://support.coingecko.com/articles/1043089972-what-are-the-differences-between-commercial-and-custom-licenses"
+      ]
+    },
+    {
+      "id": "coingecko-paid",
+      "provider": "CoinGecko paid API",
+      "access": "paid Basic or Analyst tier",
+      "coverage": "Basic: two years; Analyst and above: full daily history; aggregated market data",
+      "commercialRights": "standard commercial rights on paid plans",
+      "exchangeSpecific": false,
+      "s05Fit": "could support a separately preregistered aggregated-market study, but cannot be substituted into the frozen exchange-specific S05 protocol",
+      "status": "alternative_protocol_only",
+      "evidence": [
+        "https://www.coingecko.com/learn/coingecko-api-troubleshooting-guide-and-solutions",
+        "https://support.coingecko.com/articles/1043089972-what-are-the-differences-between-commercial-and-custom-licenses"
+      ]
+    }
+  ],
+  "decision": "No free source found that simultaneously provides sufficient 2021–2026 exchange-specific daily OHLCV history and rights suitable for use inside SPATIUM. Do not ingest blocked sources. Continue the existing forward shadow capture; pursue CandleFeed Builder access or written Binance/Bybit rights clarification.",
+  "guardrails": [
+    "A public URL or successful HTTP response is not a data licence.",
+    "No synthetic, interpolated, cross-venue, or global-aggregate candles may be relabelled as exchange data.",
+    "Do not modify frozen protocol v1 to fit available history.",
+    "Any imported series must retain source, license/entitlement, venue, product, symbol, timeframe, checksum, coverage report, and immutable snapshot hash."
+  ]
+}
