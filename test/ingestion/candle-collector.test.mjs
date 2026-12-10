@@ -154,6 +154,24 @@ test("CryptoDataDownload API client uses Token header, endpoint-scoped requests 
   );
 });
 
+test("CryptoDataDownload 1-minute endpoint is paced to the 100-requests/hour limit", async () => {
+  const sleeps = [];
+  let now = 0;
+  const client = new CryptoDataDownloadApiClient({
+    apiToken: "test-key",
+    minRequestIntervalMs: 0,
+    now: () => now,
+    sleep: async ms => { sleeps.push(ms); now += ms; },
+    fetchImpl: async () => new Response(JSON.stringify({ result: [] }), {
+      status: 200, headers: { "content-type": "application/json" }
+    })
+  });
+  const minuteKey = { ...key, timeframe: "1m" };
+  await client.fetchHistoricalCandlesPage(minuteKey);
+  await client.fetchHistoricalCandlesPage(minuteKey);
+  assert.deepEqual(sleeps, [36_000]);
+});
+
 test("CryptoDataDownload API UM endpoint is distinct from Spot and COIN-M remains unsupported", async () => {
   let requested = "";
   const client = new CryptoDataDownloadApiClient({

@@ -113,10 +113,13 @@ export class CryptoDataDownloadApiClient {
     return value;
   }
 
-  private async pace(): Promise<void> {
+  private async pace(interval: string): Promise<void> {
+    // CDD publishes a stricter 100-requests/hour cap for 1-minute data
+    // endpoints, compared with the 60/min general API burst limit.
+    const minimumInterval = Math.max(this.minRequestIntervalMs, interval === "1m" ? 36_000 : 0);
     const now = this.now();
     const delay = Math.max(0, this.nextRequestAtMs - now);
-    this.nextRequestAtMs = Math.max(now, this.nextRequestAtMs) + this.minRequestIntervalMs;
+    this.nextRequestAtMs = Math.max(now, this.nextRequestAtMs) + minimumInterval;
     if (delay > 0) await this.sleep(delay);
   }
 
@@ -154,7 +157,7 @@ export class CryptoDataDownloadApiClient {
 
     let lastStatus = 0;
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
-      await this.pace();
+      await this.pace(interval);
       let response: Response;
       try {
         response = await this.fetchImpl(url, {

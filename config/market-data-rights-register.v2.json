@@ -1245,7 +1245,8 @@
       "productType": "spot",
       "dataType": "Historical Binance Spot OHLCV CSV bars",
       "accessReview": "CDD API endpoints are available under the API plan at the API hostname and use Authorization: Token. The plan page advertises $79.99/month and a 'Personal commercial license'. This phrase is not yet evidence of permission for use by a commercial software product/company such as SPATIUM, user-facing derivative signal output, storage/retention, or a sublicense of underlying Binance data. Free website CSV downloads remain governed by the public non-commercial website terms. Spot daily catalogue lists 1,104 symbols (Public) and UM daily lists 776 (Premium) in the 2026-06-12 catalogue; catalogue counts/dates are not proof of per-symbol coverage or specific subscription entitlements.",
-      "coverageReview": "CDD API offers Binance Spot and USDⓈ-M UM OHLCV endpoints with symbol, interval, enddate and limit parameters; API JSON uses unix (milliseconds), date, symbol, OHLC, volume (base), volume_from (quote) and tradecount. Data is newest-first. S05 only needs 1d initially; no Bybit OHLCV counterpart has been qualified."
+      "coverageReview": "CDD API offers Binance Spot and USDⓈ-M UM OHLCV endpoints with symbol, interval, enddate and limit parameters; API JSON uses unix (milliseconds), date, symbol, OHLC, volume (base), volume_from (quote) and tradecount. Data is newest-first. S05 only needs 1d initially; no Bybit OHLCV counterpart has been qualified.",
+      "apiRateLimits": "General API: 60 requests/minute burst, 10,000/day; 1-minute OHLCV: 100/hour; maximum 2,000 data rows per response. Client enforces 1 request/second for normal intervals and 36 seconds for 1m."
     },
     {
       "legalEntity": "CryptoDataDownload.com (publisher; upstream exchange data rights remain separately unverified)",
@@ -1299,7 +1300,8 @@
       "productType": "linear_perpetual",
       "dataType": "Historical Binance USDⓈ-M (UM) USDT perpetual OHLCV CSV bars; COIN-M excluded",
       "accessReview": "CDD API endpoints are available under the API plan at the API hostname and use Authorization: Token. The plan page advertises $79.99/month and a 'Personal commercial license'. This phrase is not yet evidence of permission for use by a commercial software product/company such as SPATIUM, user-facing derivative signal output, storage/retention, or a sublicense of underlying Binance data. Free website CSV downloads remain governed by the public non-commercial website terms. Spot daily catalogue lists 1,104 symbols (Public) and UM daily lists 776 (Premium) in the 2026-06-12 catalogue; catalogue counts/dates are not proof of per-symbol coverage or specific subscription entitlements.",
-      "coverageReview": "CDD API offers Binance Spot and USDⓈ-M UM OHLCV endpoints with symbol, interval, enddate and limit parameters; API JSON uses unix (milliseconds), date, symbol, OHLC, volume (base), volume_from (quote) and tradecount. Data is newest-first. S05 only needs 1d initially; no Bybit OHLCV counterpart has been qualified."
+      "coverageReview": "CDD API offers Binance Spot and USDⓈ-M UM OHLCV endpoints with symbol, interval, enddate and limit parameters; API JSON uses unix (milliseconds), date, symbol, OHLC, volume (base), volume_from (quote) and tradecount. Data is newest-first. S05 only needs 1d initially; no Bybit OHLCV counterpart has been qualified.",
+      "apiRateLimits": "General API: 60 requests/minute burst, 10,000/day; 1-minute OHLCV: 100/hour; maximum 2,000 data rows per response. Client enforces 1 request/second for normal intervals and 36 seconds for 1m."
     }
   ]
 }
