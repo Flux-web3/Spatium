@@ -179,7 +179,7 @@ function walkBook(
     const levelCapacity = asNonNegativeDecimalString(decMul(level.price, level.quantity));
     const allocation = decCmp(levelCapacity, remaining) >= 0 ? remaining : levelCapacity;
     const quantity = decDiv(allocation, level.price, 24, "half_even");
-    baseQuantity = decAdd(baseQuantity, quantity);
+    baseQuantity = asNonNegativeDecimalString(decAdd(baseQuantity, quantity));
     filled = asNonNegativeDecimalString(decAdd(filled, allocation));
     remaining = asNonNegativeDecimalString(decSub(remaining, allocation));
   }
