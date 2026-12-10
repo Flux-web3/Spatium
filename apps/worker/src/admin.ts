@@ -538,8 +538,8 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         pages.push({ endTimeMs: cursorEnd, pageSha256: page.pageHash, records: page.rates.length, earliestMs: earliest,
           inserted: result.inserted, duplicates: result.identicalDuplicates, conflicts: result.conflicts });
         if (result.conflicts > 0) throw new Error("Funding history contains conflicting re-delivered rates; conflicting rows were preserved and the backfill is incomplete.");
-        if (earliest !== null && earliest <= fromMs) { reachedFrom = true; break; }
-        if (page.rates.length === 0) throw new Error("Bybit returned an empty funding page before the requested --from timestamp.");
+        if (earliest === null) throw new Error("Bybit returned an empty funding page before the requested --from timestamp.");
+        if (earliest <= fromMs) { reachedFrom = true; break; }
         const nextEnd = earliest - 1;
         if (nextEnd >= cursorEnd) throw new Error("Funding pagination made no progress; stopping without claiming coverage.");
         cursorEnd = nextEnd;
