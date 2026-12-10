@@ -132,18 +132,48 @@ export const market: ScreenDef<R> = {
   load: async ctx => must(await ctx.api.get<R>("/market/overview")),
   isEmpty: d => arr(d["instruments"]).length === 0,
   empty: () => h("div", { class: "stack" }, shadowBanner(), emptyNote("Scanner catalogue unavailable", "The market catalogue is independent of published signals. If this persists, scanner coverage may be paused or unavailable.")),
-  view: (d, ctx) => h("div", { class: "stack" },
-    shadowBanner(),
-    h("p", { class: "muted meta-line" }, icon("clock", "icon xs"), "As of " + dateTime(d["asOf"], tz(ctx)) + " · data class: " + str(d["dataClass"])),
-    d["pricesAvailable"] === false ? h("p", { class: "callout" }, icon("lock", "icon sm"), h("span", null, "Live prices are not shown: market-data publication is not enabled.")) : null,
-    h("ul", { class: "list cards", "aria-label": "Instruments" }, arr(d["instruments"]).map(i => h("li", { class: "row inst" },
-      avatar(str(i["symbol"])),
-      h("span", { class: "row-main" },
-        h("span", { class: "sym" }, h("strong", null, str(i["symbol"])), " ", h("span", { class: "chip" }, productLabel(i["productType"]))),
-        h("span", { class: "muted meta" }, venueLabel(i["venue"]) + (str(i["lastIssuedAt"]) === "" ? " · scanner monitored" : " · last signal " + dateOnly(i["lastIssuedAt"])))),
-      h("span", { class: "row-side stacked" },
-        h("span", { class: "count" }, h("strong", null, String(num(i["active"]) ?? 0)), " active"),
-        h("span", { class: i["dataQuality"] === "complete" || i["dataQuality"] === "scanner_ready" ? "chip ok" : "chip warn" }, str(i["dataQuality"])))))))
+  view: (d, ctx) => {
+    const all = arr(d["instruments"]);
+    const query = String(ctx.local["marketSearch"] ?? "").trim().toLowerCase();
+    const venue = String(ctx.local["marketVenue"] ?? "");
+    const product = String(ctx.local["marketProduct"] ?? "");
+    const coverage = String(ctx.local["marketCoverage"] ?? "");
+    const sort = String(ctx.local["marketSort"] ?? "symbol");
+    const filtered = all.filter(i =>
+      (query === "" || str(i["symbol"]).toLowerCase().includes(query)) &&
+      (venue === "" || str(i["venue"]) === venue) &&
+      (product === "" || str(i["productType"]) === product) &&
+      (coverage === "" || (coverage === "ready"
+        ? ["complete", "scanner_ready"].includes(str(i["dataQuality"]))
+        : str(i["dataQuality"]) !== "complete" && str(i["dataQuality"]) !== "scanner_ready"))
+    );
+    const rows = [...filtered].sort((x,y) => {
+      if (sort === "venue") return venueLabel(x["venue"]).localeCompare(venueLabel(y["venue"])) || str(x["symbol"]).localeCompare(str(y["symbol"]));
+      if (sort === "product") return productLabel(x["productType"]).localeCompare(productLabel(y["productType"])) || str(x["symbol"]).localeCompare(str(y["symbol"]));
+      return str(x["symbol"]).localeCompare(str(y["symbol"]));
+    });
+    return h("div", { class: "stack" },
+      shadowBanner(),
+      h("p", { class: "muted meta-line" }, icon("clock", "icon xs"), "As of " + dateTime(d["asOf"], tz(ctx)) + " · data class: " + str(d["dataClass"])),
+      d["pricesAvailable"] === false ? h("p", { class: "callout" }, icon("lock", "icon sm"), h("span", null, "Live prices are not shown: market-data publication is not enabled.")) : null,
+      h("label", { class: "field", for: "market-search" }, h("span", null, "Search instruments"),
+        h("input", { id: "market-search", type: "search", placeholder: "Search by symbol", value: String(ctx.local["marketSearch"] ?? ""), oninput: (e: Event) => ctx.setLocal({ marketSearch: (e.target as HTMLInputElement).value }) })),
+      h("div", { class: "filters" },
+        select("market-venue", "Exchange", venue, [["", "All exchanges"], ["binance", "Binance"], ["bybit", "Bybit"]], v => ctx.setLocal({ marketVenue: v || null })),
+        select("market-product", "Market type", product, [["", "All markets"], ["spot", "Spot"], ["linear_perpetual", "Perpetual"]], v => ctx.setLocal({ marketProduct: v || null })),
+        select("market-coverage", "Scanner status", coverage, [["", "All statuses"], ["ready", "Ready"], ["degraded", "Needs attention"]], v => ctx.setLocal({ marketCoverage: v || null })),
+        select("market-sort", "Sort by", sort, [["symbol", "Symbol A–Z"], ["venue", "Exchange"], ["product", "Market type"]], v => ctx.setLocal({ marketSort: v }))),
+      h("p", { class: "muted meta-line", role: "status" }, "Showing " + rows.length + " of " + all.length + " instruments"),
+      rows.length === 0 ? emptyNote("No matching instruments", "Change or clear your search and filters to see more of the scanner catalogue.") :
+        h("ul", { class: "list cards", "aria-label": "Instruments" }, rows.map(i => h("li", { class: "row inst" },
+          avatar(str(i["symbol"])),
+          h("span", { class: "row-main" },
+            h("span", { class: "sym" }, h("strong", null, str(i["symbol"])), " ", h("span", { class: "chip" }, productLabel(i["productType"]))),
+            h("span", { class: "muted meta" }, venueLabel(i["venue"]) + (str(i["lastIssuedAt"]) === "" ? " · scanner monitored" : " · last signal " + dateOnly(i["lastIssuedAt"])))),
+          h("span", { class: "row-side stacked" },
+            h("span", { class: "count" }, h("strong", null, String(num(i["active"]) ?? 0)), " active"),
+            h("span", { class: i["dataQuality"] === "complete" || i["dataQuality"] === "scanner_ready" ? "chip ok" : "chip warn" }, str(i["dataQuality"])))))))
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -154,7 +184,7 @@ export const signals: ScreenDef<R> = {
   title: "Signals",
   load: async ctx => must(await ctx.api.get<R>("/signals", { view: ctx.local["view"] ?? "active", venue: ctx.local["venue"], productType: ctx.local["productType"], outcome: ctx.local["view"] === "history" ? ctx.local["outcome"] : undefined, cursor: ctx.local["cursor"], limit: "20" })),
   isEmpty: d => arr(d["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, signalControls(ctx), emptyNote(ctx.local["view"] === "history" ? "No signals match" : "No active signals", ctx.local["view"] === "history" ? "Try clearing the filters." : "The scanner is monitoring eligible markets. Signals appear only when a strategy qualifies on completed market data; no placeholder signals are created." + (d["realTime"] === false ? " With free access they appear after a delay." : ""))),
+  empty: (d, ctx) => h("div", { class: "stack" }, signalControls(ctx), shadowBanner(), emptyNote(ctx.local["view"] === "history" ? "No signals match" : "No active signals", ctx.local["view"] === "history" ? "Try clearing the filters." : "The scanner is monitoring eligible markets. Signals appear only when a strategy qualifies on completed market data; no placeholder signals are created." + (d["realTime"] === false ? " With free access they appear after a delay." : ""))),
   view: (d, ctx) => h("div", { class: "stack" },
     signalControls(ctx),
     shadowBanner(),
@@ -351,7 +381,7 @@ export const reports: ScreenDef<ReportsData> = {
     return { kind, page: must(await ctx.api.get<R>("/reports", { kind, cursor: ctx.local["cursor"], limit: "12" })), one: null };
   },
   isEmpty: d => d.one === null && arr(d.page?.["items"]).length === 0,
-  empty: (d, ctx) => h("div", { class: "stack" }, kindTabs(d.kind, ctx), emptyNote("No " + periodLabel(d.kind).toLowerCase() + " reports yet", "Reports appear after evidence-backed simulated outcomes are available for the period. SPATIUM does not create placeholder reports or performance figures.")),
+  empty: (d, ctx) => h("div", { class: "stack" }, kindTabs(d.kind, ctx), shadowBanner(), emptyNote("No " + periodLabel(d.kind).toLowerCase() + " reports yet", "Reports appear after evidence-backed simulated outcomes are available for the period. SPATIUM does not create placeholder reports or performance figures.")),
   view(d, ctx) {
     if (d.one !== null) return reportCard(d.one, true);
     return h("div", { class: "stack" },
