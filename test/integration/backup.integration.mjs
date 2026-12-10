@@ -140,7 +140,34 @@ test("[44]-[54] restore into a fresh disposable database reconciles every subsys
   const backup = await runBackup(db, backupOptions(destination, { jobKey: "it:restore" }));
   assert.equal(backup.status, "completed", backup.error ?? "");
   const sourceBefore = stable(await integritySummary(db));
+  // Restore isolation temporarily changes only the SET membership option inside
+  // its probe transaction. Verify no global role grant survives the rollback.
+  const readerMembershipBefore = (await db.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM pg_auth_members
+       WHERE roleid = 'vie_publication_reader'::regrole
+         AND member = session_user::regrole
+     ) AS present,
+     COALESCE((
+       SELECT set_option FROM pg_auth_members
+       WHERE roleid = 'vie_publication_reader'::regrole
+         AND member = session_user::regrole
+     ), false) AS set_option`
+  )).rows[0];
   const report = await restoreTest(restoreOptions(destination, backup.backupId));
+  const readerMembershipAfter = (await db.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM pg_auth_members
+       WHERE roleid = 'vie_publication_reader'::regrole
+         AND member = session_user::regrole
+     ) AS present,
+     COALESCE((
+       SELECT set_option FROM pg_auth_members
+       WHERE roleid = 'vie_publication_reader'::regrole
+         AND member = session_user::regrole
+     ), false) AS set_option`
+  )).rows[0];
+  assert.deepEqual(readerMembershipAfter, readerMembershipBefore, "restore role probe must not leave a permanent SET grant");
   for (const [name, check] of Object.entries(report.checks)) assert.equal(check.ok, true, name + ": " + check.detail);
   assert.equal(report.result, "passed");
   for (const required of ["artifact_checksum", "decryption", "archive_readable", "database_created", "schemas", "migrations_match_manifest", "migration_checksums_vs_files",
