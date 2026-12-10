@@ -117,7 +117,7 @@ export class CandleRepository {
       [key.venue, key.productType, key.symbol, key.timeframe, sourceKind, provider, sourceEndpoint, purpose]
     );
     const result = await this.db.query<SeriesRow>(
-      `SELECT * FROM vie.candle_series WHERE venue = $1 AND product_type = $2 AND symbol = $3 AND timeframe = $4 AND source_kind = $5 AND purpose = $6`,
+      `SELECT * FROM vie.candle_series WHERE venue = $1 AND product_type = $2 AND symbol = $3 AND timeframe = $4 AND source_kind = $5 AND purpose = $6 AND provider = $7`,
       [key.venue, key.productType, key.symbol, key.timeframe, sourceKind, purpose]
     );
     const row = result.rows[0];
@@ -134,7 +134,7 @@ export class CandleRepository {
   }
 
   public async listSeries(): Promise<readonly CandleSeriesRecord[]> {
-    const result = await this.db.query<SeriesRow>("SELECT * FROM vie.candle_series ORDER BY venue, product_type, symbol, timeframe, source_kind");
+    const result = await this.db.query<SeriesRow>("SELECT * FROM vie.candle_series ORDER BY venue, product_type, symbol, timeframe, source_kind, provider");
     return result.rows.map(toSeries);
   }
 

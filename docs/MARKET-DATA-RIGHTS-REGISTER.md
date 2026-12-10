@@ -1,6 +1,6 @@
 # SPATIUM market-data rights register (v2)
 
-**Product:** SPATIUM (VIE engine) — crypto Spot and linear perpetuals only. **Source of truth:** [`config/market-data-rights-register.v2.json`](../config/market-data-rights-register.v2.json) (this page is generated from it). **Prepared:** 2026-12-01 by engineering as a draft for owner review. **Not legal advice.**
+**Product:** SPATIUM (VIE engine) — crypto Spot and linear perpetuals only. **Source of truth:** [`config/market-data-rights-register.v2.json`](../config/market-data-rights-register.v2.json) (this page is generated from it). **Prepared:** 2026-12-10 by engineering as a draft for owner review. **Not legal advice.**
 
 ## Status in one paragraph
 

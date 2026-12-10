@@ -92,6 +92,10 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   assert.equal(cli("rights:sync-register", "--file", path.join(ROOT, "config/market-data-rights-register.v2.json"), "--territory", "ZZ").recorded, 0, "idempotent");
   const listed = cli("rights:list");
   assert.ok(listed.entitlements.every(e => !String(e.permission_state).startsWith("approved")));
+  const cddRegistered = listed.entitlements.filter(e => e.provider === "cryptodatadownload");
+  assert.deepEqual(cddRegistered.map(e => e.product_type).sort(), ["linear_perpetual", "spot"]);
+  assert.ok(cddRegistered.every(e => e.access_channel === "archive_download" && e.purpose === "private_historical_research"
+    && e.permission_state === "pending_written_clarification"), "CDD sources are recorded as pending, never auto-approved");
   const bybit = listed.entitlements.filter(e => e.provider === "bybit");
   assert.ok(bybit.filter(e => e.territory_code === "ZZ").every(e => e.permission_state === "pending_written_clarification"));
   assert.ok(bybit.filter(e => e.territory_code === "NG" && ["private_forward_research", "third_party_display"].includes(e.purpose))

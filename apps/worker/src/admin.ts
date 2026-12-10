@@ -10,8 +10,10 @@ import {
   type Database
 } from "@vie-mavi/persistence";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { basename } from "node:path";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
-import { parseBinanceKlineCsv } from "@vie-mavi/exchange-adapters";
+import { parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
 import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
 import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
@@ -64,10 +66,10 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   aggregates --mapping-id <id> [--limit 10]
 
   Candles / research (public OHLCV only; collection requires an approved klines entitlement):
-  candles:series --venue <v> --product <p> --symbol <SYM> --timeframe <1m|5m|15m|1h|4h|1d> [--source exchange_rest|fixture|local_import] [--purpose historical|forward]
+  candles:series --venue <v> --product <p> --symbol <SYM> --timeframe <1m|5m|15m|1h|4h|1d> [--source exchange_rest|fixture|local_import] [--provider <provider>] [--purpose historical|forward]
   candles:enable --series-id <id> --entitlement-id <id> [--forward true]
   candles:disable --series-id <id>
-  candles:import --series-id <id> --file <binance-kline.csv>      (local_import/fixture series only)
+  candles:import --series-id <id> --file <archive.csv> [--format binance|cryptodatadownload] [--market spot|um]
   candles:status [--series-id <id>]
   baseline:compute --series-id <id> --at <iso> [--persist true]
   research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2] [--protocol <frozen.json> [--final-oos true]]
@@ -303,11 +305,21 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       if (!["exchange_rest", "fixture", "local_import"].includes(source)) throw new Error("Invalid --source.");
       const venue = venueOf(required(flags, "venue"));
       const key = { venue, productType: productOf(required(flags, "product")), symbol: required(flags, "symbol"), timeframe: timeframe as CandleTimeframe };
-      const endpoint = source === "exchange_rest" ? createCandleClient(config, createPublicDataClients(config, logger)).endpointFor(key) : null;
+      const provider = flags.get("provider") ?? (source === "exchange_rest" ? venue : source);
+      if (flags.has("provider") && source !== "local_import") throw new Error("--provider is only supported for local_import series.");
+      if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(provider)) throw new Error("--provider must be a lowercase identifier.");
+      if (provider === "cryptodatadownload" && (source !== "local_import" || venue !== "binance" || !["spot", "linear_perpetual"].includes(key.productType))) {
+        throw new Error("CryptoDataDownload import series must be Binance Spot or USDⓈ-M linear_perpetual local_import.");
+      }
+      const endpoint = source === "exchange_rest"
+        ? createCandleClient(config, createPublicDataClients(config, logger)).endpointFor(key)
+        : provider === "cryptodatadownload"
+          ? "https://www.cryptodatadownload.com/data/binance/#" + (key.productType === "spot" ? "spot" : "usdt-m-um")
+          : null;
       const purposeFlag = flags.get("purpose") ?? "historical";
       if (purposeFlag !== "historical" && purposeFlag !== "forward") throw new Error("--purpose must be historical or forward.");
       if (purposeFlag === "forward" && source !== "exchange_rest") throw new Error("Only exchange_rest series can be forward series (archives are historical only).");
-      print(await new CandleRepository(db).ensureSeries(key, source, source === "exchange_rest" ? venue : source, endpoint,
+      print(await new CandleRepository(db).ensureSeries(key, source, provider, endpoint,
         purposeFlag === "forward" ? "private_forward_research" : "private_historical_research"));
       return;
     }
@@ -321,12 +333,41 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const repo = new CandleRepository(db);
       const series = await repo.getSeries(required(flags, "series-id"));
       if (series.sourceKind === "exchange_rest") throw new Error("Imports go to a local_import or fixture series, never into an exchange series.");
-      if (series.key.venue !== "binance") throw new Error("Only Binance kline CSV archives are supported by this importer.");
       const file = required(flags, "file");
-      const page = parseBinanceKlineCsv(readFileSync(file, "utf8"), series.key, now, "file:" + file);
-      const result = await repo.insertCandles(series, page.closed, "file:" + file, now);
-      print({ parsed: page.closed.length, invalid: page.invalid.length, openSkipped: page.openCandlesSkipped, ...result, rejected: result.rejected.length,
-        note: "Operator is responsible for the archive's licence terms (Binance public data: personal non-commercial backtesting)." });
+      const bytes = readFileSync(file);
+      const checksum = createHash("sha256").update(bytes).digest("hex");
+      const format = flags.get("format") ?? (series.provider === "cryptodatadownload" ? "cryptodatadownload" : "binance");
+      let page: CandlePage;
+      let sourceRef: string;
+      let market: string | null = null;
+      if (format === "cryptodatadownload") {
+        if (series.sourceKind !== "local_import" || series.provider !== "cryptodatadownload") {
+          throw new Error("CryptoDataDownload imports require a local_import series created with --provider cryptodatadownload.");
+        }
+        if (series.key.venue !== "binance") throw new Error("CryptoDataDownload importer currently supports Binance Spot and UM only.");
+        market = required(flags, "market");
+        const expectedMarket = series.key.productType === "spot" ? "spot" : "um";
+        if (market !== expectedMarket) throw new Error("--market " + market + " does not match series product " + series.key.productType + " (expected " + expectedMarket + ").");
+        page = parseCryptoDataDownloadCsv(bytes.toString("utf8"), series.key, now,
+          "cryptodatadownload:" + market + ":" + basename(file) + ":" + checksum);
+        sourceRef = "cryptodatadownload:binance:" + market + ":" + basename(file) + ":sha256=" + checksum;
+      } else if (format === "binance") {
+        if (series.provider === "cryptodatadownload") throw new Error("CryptoDataDownload provider series must use --format cryptodatadownload.");
+        if (series.key.venue !== "binance") throw new Error("Binance kline CSV importer requires a Binance series.");
+        page = parseBinanceKlineCsv(bytes.toString("utf8"), series.key, now, "file:" + basename(file) + ":" + checksum);
+        sourceRef = "binance-kline-archive:" + basename(file) + ":sha256=" + checksum;
+      } else {
+        throw new Error("--format must be binance or cryptodatadownload.");
+      }
+      const result = await repo.insertCandles(series, page.closed, sourceRef, now);
+      print({
+        provider: series.provider, format, market, sourceChecksum: checksum,
+        parsed: page.closed.length, invalid: page.invalid.length, openSkipped: page.openCandlesSkipped,
+        ...result, rejected: result.rejected.length,
+        note: series.sourceKind === "local_import"
+          ? "Historical-only import. PostgreSQL verifies an approved archive_download entitlement for this provider, venue, product and purpose; this command never grants data rights."
+          : "Fixture import only; synthetic data remains non-publishable."
+      });
       return;
     }
     case "candles:status": {

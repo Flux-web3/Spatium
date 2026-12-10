@@ -35,16 +35,17 @@
     {
       "id": "cryptodatadownload",
       "provider": "CryptoDataDownload",
-      "access": "free CSV downloads",
-      "coverage": "multi-exchange spot/futures OHLCV; per-symbol depth varies; verify files before use",
-      "commercialRights": "non-commercial only; website terms expressly disallow commercial use",
+      "access": "Free downloadable standardized CSVs; Binance Spot and USDⓈ-M UM catalogues; hourly/daily coverage (intraday frequency and account requirements vary by file)",
+      "coverage": "Binance Spot/UM/COIN-M markets with per-symbol daily/hourly/minute files and multi-year history (catalogue advertises data back to 2017; exact start, gaps and frequency must be verified per downloaded file). SPATIUM adapter supports Spot and UM only; COIN-M excluded.",
+      "commercialRights": "Non-commercial use only under published terms; free dataset page labels CC BY-NC-SA 4.0. Commercial use excluded; upstream exchange rights separately unverified.",
       "exchangeSpecific": true,
-      "s05Fit": "potential historical depth, but not eligible for SPATIUM product research",
+      "s05Fit": "Technical adapter implemented for Binance Spot and UM standardized CSVs. Exchange identity and volume units preserved, but no archive has yet been legally qualified or ingested; S05 remains blocked until rights and contiguous coverage are verified.",
       "status": "blocked_rights",
       "evidence": [
         "https://www.cryptodatadownload.com/data/",
         "https://www.cryptodatadownload.com/terms-of-use/"
-      ]
+      ],
+      "technicalImplementation": "implemented"
     },
     {
       "id": "candlefeed-free",
@@ -104,11 +105,14 @@
       ]
     }
   ],
-  "decision": "No free source found that simultaneously provides sufficient 2021–2026 exchange-specific daily OHLCV history and rights suitable for use inside SPATIUM. Do not ingest blocked sources. Continue the existing forward shadow capture; pursue CandleFeed Builder access or written Binance/Bybit rights clarification.",
+  "decision": "CryptoDataDownload is selected as the next technical historical source and a provider-specific Binance Spot/UM CSV import path is implemented. It is not currently rights-eligible for commercial SPATIUM research: terms remain non-commercial and upstream exchange rights require written confirmation. No CDD archive has been downloaded or imported. Once rights are resolved, import each venue/product/symbol/timeframe into its own provider-tagged local_import series, verify file hashes and coverage, create an immutable snapshot and re-run S05 readiness. The frozen protocol remains unchanged.",
   "guardrails": [
     "A public URL or successful HTTP response is not a data licence.",
     "No synthetic, interpolated, cross-venue, or global-aggregate candles may be relabelled as exchange data.",
     "Do not modify frozen protocol v1 to fit available history.",
-    "Any imported series must retain source, license/entitlement, venue, product, symbol, timeframe, checksum, coverage report, and immutable snapshot hash."
+    "Any imported series must retain source, license/entitlement, venue, product, symbol, timeframe, checksum, coverage report, and immutable snapshot hash.",
+    "CryptoDataDownload imports must retain the explicit Binance market classification (Spot vs USDⓈ-M UM); COIN-M data is not accepted as linear perpetual.",
+    "Provider-scoped series identity prevents CDD records from colliding or blending with Binance Vision or other archive sources.",
+    "The CDD importer does not bypass the approved archive_download rights gate; the data remains blocked until publisher and upstream rights are resolved."
   ]
 }

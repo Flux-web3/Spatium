@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PublicRestError, parseBinanceCandlePage, parseBinanceKlineCsv, parseBybitCandlePage } from "../../packages/exchange-adapters/dist/index.js";
+import { PublicRestError, parseBinanceCandlePage, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, parseBybitCandlePage } from "../../packages/exchange-adapters/dist/index.js";
 import { CandleCollector, assessCandleFreshness, lastClosedOpenTime } from "../../packages/ingestion/dist/index.js";
 import { FakeClock } from "../helpers/fakes.mjs";
 
@@ -35,6 +35,39 @@ test("Bybit kline page: newest-first rows normalised, no trade count invented", 
   assert.equal(page.closed[0].tradeCount, null);
   assert.equal(page.closed[0].quoteVolume, "200");
   assert.throws(() => parseBybitCandlePage({ retCode: 0, result: { category: "spot", symbol: "BTCUSDT", list: [] } }, bybit, 0, "t"), TypeError);
+});
+
+test("CryptoDataDownload CSV validates symbol, UTC time and base/quote volume fields", () => {
+  const csv = [
+    "Unix Timestamp,Date,Symbol,Open,High,Low,Close,Volume (Crypto),Volume Base Ccy,Trade Count",
+    `${T0 / 1000},2026-01-01 00:00:00,BTC/USDT,99,101,98,100,10,1000,5`,
+    `${(T0 + H) / 1000},2026-01-01 01:00:00,BTCUSDT,100,102,99,101,3,301.5,7`
+  ].join("\n");
+  const page = parseCryptoDataDownloadCsv(csv, key, T0 + 3 * H, "cryptodatadownload:test");
+  assert.deepEqual(page.closed.map(c => c.openTimeMs), [T0, T0 + H]);
+  assert.equal(page.closed[0].baseVolume, "10");
+  assert.equal(page.closed[0].quoteVolume, "1000");
+  assert.equal(page.closed[0].tradeCount, 5);
+
+  const wrongSymbol = parseCryptoDataDownloadCsv(
+    "Unix Timestamp,Date,Symbol,Open,High,Low,Close,Volume (Crypto),Volume Base Ccy,Trade Count\n" +
+    `${T0 / 1000},2026-01-01 00:00:00,ETH/USDT,99,101,98,100,10,1000,5`,
+    key, T0 + 2 * H, "cryptodatadownload:test"
+  );
+  assert.deepEqual(wrongSymbol.invalid.map(row => row.reason), ["symbol_mismatch"]);
+
+  const wrongDate = parseCryptoDataDownloadCsv(
+    "Unix Timestamp,Date,Symbol,Open,High,Low,Close,Volume (Crypto),Volume Base Ccy,Trade Count\n" +
+    `${T0 / 1000},2026-01-02 00:00:00,BTCUSDT,99,101,98,100,10,1000,5`,
+    key, T0 + 2 * H, "cryptodatadownload:test"
+  );
+  assert.deepEqual(wrongDate.invalid.map(row => row.reason), ["date_timestamp_mismatch"]);
+
+  const micro = "Unix Timestamp,Date,Symbol,Open,High,Low,Close,Volume (Crypto),Volume Base Ccy,Trade Count\n" +
+    `${T0 * 1_000_000},2026-01-01 00:00:00,BTCUSDT,99,101,98,100,10,1000,5`;
+  assert.equal(parseCryptoDataDownloadCsv(micro, key, T0 + 2 * H, "cryptodatadownload:test").closed[0].openTimeMs, T0);
+  assert.throws(() => parseCryptoDataDownloadCsv(csv, { ...key, venue: "bybit" }, T0 + 3 * H, "x"), RangeError);
+  assert.throws(() => parseCryptoDataDownloadCsv(csv, { ...key, productType: "linear_perpetual", symbol: "BTCUSD" }, T0 + 3 * H, "x"), RangeError);
 });
 
 test("Binance archive CSV import handles millisecond and microsecond timestamps", () => {

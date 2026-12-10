@@ -114,7 +114,7 @@ Simulation and research records only. No orders, accounts, balances or keys. Des
 
 | Object | Role and enforced invariants |
 |---|---|
-| `candle_series` | One series per venue × product × symbol × timeframe × source kind (`exchange_rest`, `fixture`, `local_import`). `collection_enabled` requires `exchange_rest` and an entitlement; trigger `candle_series_rights_gate` requires that entitlement to be approved, current, same venue/product and dataset `klines`. `forward_evaluation_enabled` requires collection. Disabled by default. |
+| `candle_series` | One series per venue × product × symbol × timeframe × source kind × purpose × provider (`exchange_rest`, `fixture`, `local_import`). Provider-scoped `local_import` series keep archives from CryptoDataDownload, Binance Vision and other sources separate. `collection_enabled` requires `exchange_rest` and an entitlement; trigger `candle_series_rights_gate` requires that entitlement to be approved, current, same venue/product and dataset `klines`. `forward_evaluation_enabled` requires collection. Disabled by default. |
 | `timeframe_interval()` | Immutable timeframe → interval helper. |
 | `market_candles` | Final OHLCV candles. Trigger validates UTC-grid alignment, `close_time = open_time + timeframe` and `close_time ≤ fetched_at` (no incomplete candles); CHECKs enforce positive prices, OHLC ordering and non-negative volumes. Append-only (no UPDATE/DELETE). Unique per series and open time. |
 | `candle_conflicts` | Append-only evidence of a provider value that differs from the stored candle; the stored candle is never overwritten. |
@@ -165,7 +165,7 @@ Merged into `main` via PR #14 on 2 December 2026; no source is approved and no r
 | `entitlement_history` + triggers | Full row history of every insert/update; scope (provider…terms version) immutable; deletes refused |
 | view `entitlement_register` | Adds `permission_state` (`approved_<purpose>` or the status) |
 | `entitlement_refusal(...)` | The single rights decision: status, effective/expiry, review overdue, venue/product/dataset/channel/purpose/territory match, storage and purpose permission, Vision scope |
-| `candle_series.purpose` | `private_historical_research` or `private_forward_research`; identity now includes purpose; forward evaluation only on forward series; archive imports historical-only |
+| `candle_series.purpose` | `private_historical_research` or `private_forward_research`; identity includes purpose and provider; provider-tagged archive series require matching entitlement provider; forward evaluation only on forward series; archive imports historical-only |
 | `series_collection_refusal(series, mode, at)` | Collector gate before the first request |
 | trigger `market_candles_rights_gate` | Every candle write re-checks rights (revocation/expiry stop writes immediately); fixtures exempt |
 | `series_publication_refusal(series)` | Fixtures, archive imports and Vision provenance never publishable; otherwise needs an approved third-party-display/commercial entitlement |
