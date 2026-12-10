@@ -17,6 +17,10 @@ export interface InstrumentMetadataCandidate {
   readonly quoteAsset: string;
   readonly settlementAsset: string | null;
   readonly exchangeStatus: string;
+  /** Bybit launch timestamp in milliseconds when returned by instrument-info. */
+  readonly launchTimeMs?: number | null;
+  /** Current Bybit funding interval in minutes; historical interval changes must still be checked. */
+  readonly fundingIntervalMinutes?: number | null;
   readonly isTrading: boolean;
   readonly contractType: string | null;
   readonly priceTickSize: NonNegativeDecimalString;
