@@ -17,6 +17,8 @@ import {
 } from "../../packages/product/dist/index.js";
 import { BotApi, WEBHOOK_ALLOWED_UPDATES, createProductServer, deliver, holdSingleton, processUpdates, runOperator, verifyRuntimeRole, webhookUrl } from "../../apps/product/dist/index.js";
 
+const QUALIFIED_LIQUIDITY = Object.freeze({ status: "assessed", tier: "A", tradeabilityStatus: "qualified", revision: 1 });
+
 const url = process.env.VIE_TEST_DATABASE_URL;
 if (url === undefined || url === "") throw new Error("VIE_TEST_DATABASE_URL is required (see test/postgres/run-integration.sh).");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -595,7 +597,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     alert: { venue: "binance", productType: "spot", symbol, audience: "public", severity: "high",
       payload: { windowMinutes, multiple, turnover: 48_000_000, baseline: 9_000_000, baselineSamples: windowMinutes === 5 ? 12 : windowMinutes === 240 ? 14 : windowMinutes === 1440 ? 90 : 3, windowStart: new Date(clock-60_000).toISOString(),
         windowEnd: new Date(clock).toISOString(), detectedAt: new Date(clock).toISOString(), baselineMode: "same_slot_daily",
-        baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1 } }
+        baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1, liquidity: QUALIFIED_LIQUIDITY } }
   });
   const prefsA = await store.preferences(a.user.userId);
   await store.savePreferences(a.user.userId, { ...prefsA, alerts: { ...prefsA.alerts,
@@ -604,7 +606,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   assert.equal(await service.notifyUser(b.user.userId, surge(1)), true, "user B's default threshold remains independent");
   const queuedAlert = { event: "market.volume_surge", feature: "alerts.volume_surge", body: {
     instrument: { venue: "binance", productType: "spot", symbol: "BTCUSDT" },
-    marketAlert: { alertId: "1", audience: "public", severity: "high", payload: { windowMinutes: 60, multiple: 5.2, turnover: 48_000_000, baselineSamples: 3 } }
+    marketAlert: { alertId: "1", audience: "public", severity: "high", payload: { windowMinutes: 60, multiple: 5.2, turnover: 48_000_000, baselineSamples: 3, eventId: "fixture-event-1", liquidity: QUALIFIED_LIQUIDITY } }
   } };
   assert.deepEqual(await service.stillEligible({ ...queuedAlert, userId: b.user.userId }), { ok: true, reason: null }, "send-time recheck retains scanner facts for an eligible recipient");
   assert.deepEqual(await service.stillEligible({ ...queuedAlert, userId: a.user.userId }), { ok: false, reason: "below_user_threshold" }, "send-time recheck applies the recipient's current threshold");
@@ -639,7 +641,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     const payload = { windowMinutes: 60, multiple: v.multiple, turnover: v.turnover, baseline: v.baseline, baselineSamples: 14,
       windowStart, windowEnd, detectedAt: windowEnd, baselineMode: "same_slot_daily", baselineLookbackDays: 14,
       sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1,
-      quoteVolume24h: 987654321, tickerRank: 7, internalTickerSnapshot: { rawRank: 7 } };
+      quoteVolume24h: 987654321, tickerRank: 7, internalTickerSnapshot: { rawRank: 7 }, liquidity: QUALIFIED_LIQUIDITY, eventId: "fixture-" + v.venue };
     await db.query(
       `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
        VALUES ('volume_surge',$1,$2,'spot','DOGEUSDT','public',$4,$3::jsonb,$5)`,
@@ -712,7 +714,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     const payload = { windowMinutes: 60, multiple: v.multiple, turnover: 16_400_000, baseline: 1_000_000,
       baselineSamples: 14, windowStart: criticalStart, windowEnd: criticalEnd, detectedAt: criticalEnd,
       baselineMode: "same_slot_daily", baselineLookbackDays: 14, sourceTimeframe: "5m",
-      priceOpen: 100, priceClose: 104, priceChangePct: 4 };
+      priceOpen: 100, priceClose: 104, priceChangePct: 4, liquidity: QUALIFIED_LIQUIDITY, eventId: "critical-" + v.venue };
     await db.query(
       `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
        VALUES ('volume_surge',$1,$2,'spot','AVAXUSDT','public',$3,$4::jsonb,$5)`,
@@ -735,7 +737,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   const staggerEnd = new Date(clock).toISOString();
   const staggerPayload = (multiple, turnover, baseline) => ({ windowMinutes: 60, multiple, turnover, baseline, baselineSamples: 3,
     windowStart: staggerStart, windowEnd: staggerEnd, detectedAt: staggerEnd, baselineMode: "same_slot_daily",
-    baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 102, priceChangePct: 2 });
+    baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 102, priceChangePct: 2, liquidity: QUALIFIED_LIQUIDITY, eventId: "staggered-" + multiple });
   await db.query(
     `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
      VALUES ('volume_surge','staggered_binance_fixture','binance','spot','ADAUSDT','public','high',$1::jsonb,$2)`,
@@ -759,6 +761,82 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   assert.equal(lateGroupRows[0].body.marketAlerts.length,2);
 });
 
+test("[PI15e] restricted volume surges are suppressed and stale queued revisions are replaced by liquidity corrections", async () => {
+  const { service, store, db } = await fresh();
+  const u = await consented(service, 9499);
+  await store.setChat("9499", "9499", clock);
+  const windowStart = new Date(clock - 60 * 60_000).toISOString();
+  const windowEnd = new Date(clock).toISOString();
+  const basePayload = {
+    eventId: "evt_liquidity_gate_9499", windowMinutes: 60, multiple: 8, turnover: 12_000_000,
+    baseline: 1_500_000, baselineSamples: 14, windowStart, windowEnd,
+    detectedAt: new Date(clock - 60_000).toISOString(), baselineMode: "same_slot_daily",
+    baselineLookbackDays: 14, sourceTimeframe: "5m", priceOpen: 100, priceClose: 104, priceChangePct: 4
+  };
+  const initial = {
+    ...basePayload,
+    liquidity: { status: "assessed", tier: "C", tradeabilityStatus: "restricted", revision: 1 }
+  };
+  const inserted = await db.query(
+    `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
+     VALUES ('volume_surge','liquidity_gate_9499','binance','spot','GATEUSDT','public','high',$1::jsonb,$2)
+     RETURNING alert_id::text`,
+    [JSON.stringify(initial), new Date(clock - 60_000)]
+  );
+  const alertId = inserted.rows[0].alert_id;
+  const blocked = await service.fanOutMarketAlerts();
+  assert.equal(blocked.alerts, 1);
+  assert.equal(blocked.queued, 0, "an initially restricted market is not sent to Telegram");
+  assert.equal((await db.query("SELECT recipients FROM vie_app.market_alerts WHERE alert_id=$1", [alertId])).rows[0].recipients, 0);
+
+  const restrictedWithoutPriorDelivery = { ...basePayload,
+    liquidity: { status: "assessed", tier: "B", tradeabilityStatus: "restricted", revision: 2 } };
+  await db.query(
+    "UPDATE vie_app.market_alerts SET payload=$2::jsonb,fanned_out_at=NULL,recipients=NULL,created_at=$3 WHERE alert_id=$1",
+    [alertId, JSON.stringify(restrictedWithoutPriorDelivery), new Date(clock - 60_000)]
+  );
+  const stillBlocked = await service.fanOutMarketAlerts();
+  assert.equal(stillBlocked.queued, 0, "a restricted reassessment is not sent when no qualified alert reached the user");
+
+  const qualified = { ...basePayload, liquidity: { status: "assessed", tier: "A", tradeabilityStatus: "qualified", revision: 3 } };
+  await db.query(
+    "UPDATE vie_app.market_alerts SET payload=$2::jsonb,fanned_out_at=NULL,recipients=NULL,created_at=$3 WHERE alert_id=$1",
+    [alertId, JSON.stringify(qualified), new Date(clock - 60_000)]
+  );
+  const firstDelivery = await service.fanOutMarketAlerts();
+  assert.equal(firstDelivery.queued, 1, "a qualified revision becomes deliverable");
+  const messages = () => db.query(
+    "SELECT body,event,feature FROM vie_app.bot_messages WHERE user_id=$1 AND event='market.volume_surge' ORDER BY message_id",
+    [u.user.userId]
+  );
+  const firstMessage = (await messages()).rows.at(-1);
+  assert.equal(firstMessage.body.marketAlerts[0].payload.liquidity.revision, 3);
+  assert.deepEqual(await service.stillEligible({
+    userId: u.user.userId, event: firstMessage.event, feature: firstMessage.feature, body: firstMessage.body
+  }), { ok: true, reason: null });
+  await db.query("UPDATE vie_app.bot_messages SET state='sent',sent_at=$2,telegram_message_id=999 WHERE user_id=$1 AND event='market.volume_surge'",
+    [u.user.userId, new Date(clock)]);
+
+  const restrictedUpdate = { ...basePayload, liquidity: { status: "assessed", tier: "C", tradeabilityStatus: "restricted", revision: 4 } };
+  await db.query(
+    "UPDATE vie_app.market_alerts SET payload=$2::jsonb,fanned_out_at=NULL,recipients=NULL,created_at=$3 WHERE alert_id=$1",
+    [alertId, JSON.stringify(restrictedUpdate), new Date(clock - 60_000)]
+  );
+  assert.deepEqual(await service.stillEligible({
+    userId: u.user.userId, event: firstMessage.event, feature: firstMessage.feature, body: firstMessage.body
+  }), { ok: false, reason: "market_alert_superseded" },
+  "a queued qualified snapshot cannot be sent after the source has become restricted");
+
+  const correction = await service.fanOutMarketAlerts();
+  assert.equal(correction.queued, 1, "the material restricted reassessment is delivered as a correction");
+  const updatedMessage = (await messages()).rows.at(-1);
+  assert.equal(updatedMessage.body.marketAlerts[0].payload.liquidity.revision, 4);
+  assert.equal(updatedMessage.body.marketAlerts[0].payload.liquidity.tradeabilityStatus, "restricted");
+  assert.deepEqual(await service.stillEligible({
+    userId: u.user.userId, event: updatedMessage.event, feature: updatedMessage.feature, body: updatedMessage.body
+  }), { ok: true, reason: null });
+});
+
 test("[PI15d] same-pair volume surges form a user-scoped four-hour thread across intervals and exchanges", async () => {
   const { service, store } = await fresh();
   const u = await consented(service, 9411);
@@ -775,7 +853,7 @@ test("[PI15d] same-pair volume surges form a user-scoped four-hour thread across
         baselineSamples: windowMinutes === 30 ? 7 : windowMinutes === 60 ? 14 : windowMinutes === 240 ? 30 : 90,
         windowStart, windowEnd, detectedAt: new Date(clock - 60_000).toISOString(),
         baselineMode: "same_slot_daily", baselineLookbackDays: windowMinutes === 30 ? 7 : windowMinutes === 60 ? 14 : 30,
-        sourceTimeframe: windowMinutes === 1440 ? "1d" : "5m", priceOpen: 100, priceClose: 103, priceChangePct: 3
+        sourceTimeframe: windowMinutes === 1440 ? "1d" : "5m", priceOpen: 100, priceClose: 103, priceChangePct: 3, liquidity: QUALIFIED_LIQUIDITY, eventId: "thread-" + windowMinutes + "-" + venue + "-" + clock
       };
       await db.query(
         `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)

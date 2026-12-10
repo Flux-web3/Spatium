@@ -124,6 +124,22 @@ function eligibleForMarketAlert(e: Extract<ProductEvent, { alert: MarketAlert }>
     const target = r.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
     if (target === undefined || !target.enabled) return { ok: false, reason: "volume_window_disabled" };
     if ((r.preferences.alerts.watchlistOnly || target.scope === "watchlists") && !r.watchlistKeys.has(key)) return { ok: false, reason: "not_on_watchlist" };
+    // A first volume surge is user-deliverable only after its order-book assessment qualifies the market.
+    // Later restricted revisions are eligible for correction handling; ProductService verifies prior delivery.
+    const rawLiquidity = e.alert.payload["liquidity"];
+    if (rawLiquidity === null || typeof rawLiquidity !== "object" || Array.isArray(rawLiquidity)) {
+      return { ok: false, reason: "liquidity_unavailable" };
+    }
+    const liquidity = rawLiquidity as Rec;
+    if (liquidity["status"] !== "assessed") return { ok: false, reason: "liquidity_unverified" };
+    const tradeabilityStatus = liquidity["tradeabilityStatus"];
+    if (tradeabilityStatus !== "qualified" && tradeabilityStatus !== "restricted") {
+      return { ok: false, reason: "liquidity_unverified" };
+    }
+    const revision = Number(liquidity["revision"] ?? 1);
+    if (tradeabilityStatus === "restricted" && !(Number.isSafeInteger(revision) && revision > 1)) {
+      return { ok: false, reason: "market_not_tradeable" };
+    }
     const multiple = Number(e.alert.payload["multiple"]);
     const turnover = Number(e.alert.payload["turnover"]);
     const baselineSamples = Number(e.alert.payload["baselineSamples"]);
@@ -226,12 +242,14 @@ function liquidityAndBaselineLines(payload: Rec): string[] {
 
   const revision = Number(liq["revision"] ?? 1);
   if (Number.isFinite(revision) && revision > 1) {
-    lines.push("Liquidity reassessment: a fresh order-book snapshot updated the previous assessment.");
+    lines.push("Liquidity update: a fresh order-book snapshot changed the assessment.");
   }
   const tier = String(liq["tier"] ?? "C");
-  const tierLabel = tier === "A" ? "A · Highly tradeable" : tier === "B" ? "B · Tradeable" : "C · Low liquidity";
   const baselineRestricted = liq["tradeabilityStatus"] === "restricted" && tier !== "C";
-  lines.push("Liquidity: Tier " + tierLabel + (baselineRestricted ? " · restricted by baseline quality" : tier === "C" ? " · restricted" : ""));
+  const tradeabilityLabel = liq["tradeabilityStatus"] === "qualified"
+    ? (tier === "A" ? "Highly tradeable" : "Tradeable")
+    : baselineRestricted ? "Restricted by baseline quality" : "Restricted — low liquidity";
+  lines.push("Liquidity: Tier " + tier + " · " + tradeabilityLabel);
   if (liq["spreadPct"] !== null && liq["spreadPct"] !== undefined) {
     lines.push("Book (±1% mid): Bid " + compactAmount(liq["bidDepth1PctUsdt"]) + " USDT · Ask " +
       compactAmount(liq["askDepth1PctUsdt"]) + " USDT · Spread " + Number(liq["spreadPct"]).toFixed(3) + "%");

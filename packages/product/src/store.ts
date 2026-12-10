@@ -742,6 +742,35 @@ export class PostgresProductStore {
           severity: row.severity, payload: row.payload } }));
   }
 
+  /** Current source row used to reject stale queued volume-alert snapshots at send time. */
+  public async currentMarketAlert(alertId: string): Promise<MarketAlert | null> {
+    if (!/^\d+$/u.test(alertId)) return null;
+    const row = (await this.db.query<{ venue: string; product_type: string; symbol: string; audience: "owner" | "public";
+      severity: string; payload: Record<string, unknown> }>(
+      `SELECT venue,product_type,symbol,audience,severity,payload
+         FROM vie_app.market_alerts
+        WHERE alert_id=$1::bigint AND kind='volume_surge'`, [alertId])).rows[0];
+    return row === undefined ? null : { venue: row.venue, productType: row.product_type, symbol: row.symbol,
+      audience: row.audience, severity: row.severity, payload: row.payload };
+  }
+
+  /** Whether this user has already received this source alert. */
+  public async hasSentVolumeAlert(userId: string, alertId: string, q: Queryable = this.db): Promise<boolean> {
+    const row = (await q.query<{ delivered: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1
+           FROM vie_app.bot_messages m
+           CROSS JOIN LATERAL jsonb_array_elements(
+             CASE WHEN jsonb_typeof(m.body->'marketAlerts')='array' THEN m.body->'marketAlerts' ELSE '[]'::jsonb END
+           ) AS item(value)
+          WHERE m.user_id=$1
+            AND m.event='market.volume_surge'
+            AND m.state='sent'
+            AND item.value->>'alertId'=$2
+       ) AS delivered`, [userId, alertId])).rows[0];
+    return row?.delivered === true;
+  }
+
   public async markMarketAlertFannedOut(alertId: string, recipients: number, nowMs: number, q: Queryable): Promise<void> {
     await q.query("UPDATE vie_app.market_alerts SET fanned_out_at = $2, recipients = $3 WHERE alert_id = $1::bigint AND fanned_out_at IS NULL", [alertId, d(nowMs), recipients]);
   }

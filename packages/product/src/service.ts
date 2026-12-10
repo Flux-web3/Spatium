@@ -880,6 +880,11 @@ export class ProductService {
     if (target === undefined || !target.enabled) return false;
     const run = async (client: Queryable): Promise<boolean> => {
       const nowMs = this.now();
+      const liquidityUpdate = eligibleEntries.some(entry => {
+        const raw = entry.alert.payload["liquidity"];
+        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
+        return Number((raw as Rec)["revision"] ?? 1) > 1;
+      });
       const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
       if (!budget.allowed) {
         if (budget.noticeNeeded) await this.store.enqueue({
@@ -920,6 +925,10 @@ export class ProductService {
     const eligibleByVenue = new Map<string, GroupedVolumeAlert>();
     for (const entry of entries) {
       if (!eligible({ event: "market.volume_surge", alertId: entry.alertId, alert: entry.alert }, r.facts).ok) continue;
+      const rawLiquidity = entry.alert.payload["liquidity"];
+      const liquidity = rawLiquidity !== null && typeof rawLiquidity === "object" && !Array.isArray(rawLiquidity) ? rawLiquidity as Rec : {};
+      if (liquidity["tradeabilityStatus"] === "restricted" && Number(liquidity["revision"] ?? 1) > 1
+          && !(await this.store.hasSentVolumeAlert(userId, entry.alertId, q))) continue;
       const previous = eligibleByVenue.get(entry.alert.venue);
       const severityRank = (severity: string): number => severity === "critical" ? 3 : severity === "high" ? 2 : 1;
       const score = severityRank(entry.alert.severity) * 1_000 + (Number(entry.alert.payload["multiple"]) || 0);
@@ -937,7 +946,14 @@ export class ProductService {
 
     const normalizedSymbol = first.symbol.toUpperCase().replace(/[-_/.: ]/gu, "");
     const groupKey = volumeSurgeGroupKey(first);
-    const dedupe = "volume-group|u:" + userId + "|" + groupKey;
+    // Each material liquidity revision is a distinct delivery; stale queued revisions are rejected at send time.
+    const revisionKey = eligibleEntries.map(entry => {
+      const raw = entry.alert.payload["liquidity"];
+      const liquidity = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Rec : {};
+      const revision = Number(liquidity["revision"] ?? 0);
+      return entry.alert.venue + ":" + (Number.isSafeInteger(revision) ? revision : 0);
+    }).join(",");
+    const dedupe = "volume-group|u:" + userId + "|" + groupKey + "|r:" + revisionKey;
     const critical = eligibleEntries.some(x => x.alert.severity === "critical");
     const priority = critical ? "critical" as const : def.priority;
     const notBeforeMs = critical ? this.now() : notBefore(def, r.facts.preferences, this.now());
@@ -955,13 +971,15 @@ export class ProductService {
         }, client);
         return [];
       }
-      const cooled = await this.store.claimUserVolumeCooldown({
-        userId, venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol,
-        windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs
-      }, client);
-      if (!cooled) {
-        await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
-        return [];
+      if (!liquidityUpdate) {
+        const cooled = await this.store.claimUserVolumeCooldown({
+          userId, venue: "all_exchanges", productType: first.productType, symbol: normalizedSymbol,
+          windowMinutes, cooldownMinutes: target.cooldownMinutes, nowMs
+        }, client);
+        if (!cooled) {
+          await this.store.releaseUserVolumeBudget(userId, budget.hourBucketMs, nowMs, client);
+          return [];
+        }
       }
 
       // Intraday threads span four hours; a new daily alert can refer to the previous 24 hours.
@@ -972,10 +990,20 @@ export class ProductService {
         userId, symbol: normalizedSymbol, productType: first.productType,
         sinceMs: nowMs - contextWindowMs, excludeDedupeKey: dedupe, limit: 5
       }, client);
+      const currentEventIds = new Set(eligibleEntries.map(entry => String(entry.alert.payload["eventId"] ?? "")).filter(id => id !== ""));
       const previousSurges: PreviousVolumeSurgeSummary[] = [];
       for (const row of recent) {
         const rawAlerts = row.body["marketAlerts"];
         if (!Array.isArray(rawAlerts)) continue;
+        // A newer liquidity revision for the same source event is a correction, not earlier market activity.
+        const repeatsCurrentEvent = rawAlerts.some(raw => {
+          if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
+          const item = raw as Rec;
+          const payload = item["payload"];
+          return payload !== null && typeof payload === "object" && !Array.isArray(payload)
+            && currentEventIds.has(String((payload as Rec)["eventId"] ?? ""));
+        });
+        if (repeatsCurrentEvent) continue;
         const marketEnvelope = row.body["marketAlert"];
         const envelopePayload = marketEnvelope !== null && typeof marketEnvelope === "object" && !Array.isArray(marketEnvelope)
           ? (marketEnvelope as Record<string, unknown>)["payload"] : null;
@@ -1027,8 +1055,8 @@ export class ProductService {
               : eligibleEntries.some(x => x.alert.severity === "high") ? "high" : "alert",
             payload: { grouped: true, windowMinutes, windowStart: first.payload["windowStart"], windowEnd: first.payload["windowEnd"], venueCount: new Set(eligibleEntries.map(x => x.alert.venue)).size } },
           marketAlerts: eligibleEntries.map(entry => {
-            const allowedPayloadKeys = ["windowMinutes","windowStart","windowEnd","multiple","turnover","baseline","baselineSamples",
-              "baselineMode","baselineLookbackMinutes","baselineLookbackDays","priceOpen","priceClose","priceChangePct","detectedAt"] as const;
+            const allowedPayloadKeys = ["eventId","windowMinutes","windowStart","windowEnd","multiple","turnover","baseline","baselineSamples",
+              "baselineMode","baselineLookbackMinutes","baselineLookbackDays","priceOpen","priceClose","priceChangePct","detectedAt","liquidity"] as const;
             const payload = Object.fromEntries(allowedPayloadKeys
               .filter(key => entry.alert.payload[key] !== undefined)
               .map(key => [key, entry.alert.payload[key]]));
@@ -1064,13 +1092,39 @@ export class ProductService {
         if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, reason: "malformed_grouped_alert" };
         const item = raw as Rec;
         const rawPayload = item["payload"];
-        const payload = rawPayload !== null && typeof rawPayload === "object" && !Array.isArray(rawPayload) ? rawPayload as Rec : {};
-        const pseudo = {
-          event: "market.volume_surge", alertId: String(item["alertId"] ?? ""),
-          alert: { venue: String(item["venue"] ?? ""), productType: String(item["productType"] ?? ""),
-            symbol: String(item["symbol"] ?? ""), audience: item["audience"] === "public" ? "public" : "owner",
-            severity: String(item["severity"] ?? "medium"), payload }
-        } as ProductEvent;
+        const queuedPayload = rawPayload !== null && typeof rawPayload === "object" && !Array.isArray(rawPayload) ? rawPayload as Rec : {};
+        const alertId = String(item["alertId"] ?? "");
+        const queuedEventId = String(queuedPayload["eventId"] ?? "");
+        let pseudo: ProductEvent;
+        if (queuedEventId === "") {
+          // Compatibility for non-scanner callers and legacy queued rows without a source event id.
+          pseudo = {
+            event: "market.volume_surge", alertId,
+            alert: { venue: String(item["venue"] ?? ""), productType: String(item["productType"] ?? ""),
+              symbol: String(item["symbol"] ?? ""), audience: item["audience"] === "public" ? "public" : "owner",
+              severity: String(item["severity"] ?? "medium"), payload: queuedPayload }
+          } as ProductEvent;
+        } else {
+          const currentAlert = await this.store.currentMarketAlert(alertId);
+          if (currentAlert === null) return { ok: false, reason: "market_alert_missing" };
+          const queuedLiquidityRaw = queuedPayload["liquidity"];
+          const currentLiquidityRaw = currentAlert.payload["liquidity"];
+          const queuedLiquidity = queuedLiquidityRaw !== null && typeof queuedLiquidityRaw === "object" && !Array.isArray(queuedLiquidityRaw)
+            ? queuedLiquidityRaw as Rec : {};
+          const currentLiquidity = currentLiquidityRaw !== null && typeof currentLiquidityRaw === "object" && !Array.isArray(currentLiquidityRaw)
+            ? currentLiquidityRaw as Rec : {};
+          const queuedRevision = Number(queuedLiquidity["revision"] ?? 0);
+          const currentRevision = Number(currentLiquidity["revision"] ?? 0);
+          if (queuedEventId !== String(currentAlert.payload["eventId"] ?? "")
+              || !Number.isSafeInteger(queuedRevision) || queuedRevision !== currentRevision) {
+            return { ok: false, reason: "market_alert_superseded" };
+          }
+          if (currentLiquidity["tradeabilityStatus"] === "restricted" && currentRevision > 1
+              && !(await this.store.hasSentVolumeAlert(m.userId, alertId))) {
+            return { ok: false, reason: "market_not_tradeable" };
+          }
+          pseudo = { event: "market.volume_surge", alertId, alert: currentAlert } as ProductEvent;
+        }
         const result = eligible(pseudo, r.facts);
         if (!result.ok) return { ok: false, reason: result.reason };
         checked++;
@@ -1093,7 +1147,7 @@ export class ProductService {
   /**
    * Fan market alerts queued by the database scanner out to eligible users. Owner-audience alerts (the source's
    * terms allow internal display only) go to owners and nobody else; public alerts go to every alert candidate,
-   * filtered per user by entitlement, preferences and watchlist. Alerts that waited too long (the service was
+   * filtered per user by entitlement, preferences, watchlist and assessed liquidity qualification. Alerts that waited too long (the service was
    * asleep or down) are closed without sending: "volume 5× in the last hour" is wrong an hour later.
    */
   public async fanOutMarketAlerts(batch = 50): Promise<{ readonly alerts: number; readonly queued: number; readonly expired: number; readonly suppressed: number }> {
