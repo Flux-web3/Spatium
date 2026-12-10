@@ -1090,21 +1090,33 @@ export class ProductService {
         const rawPayload = item["payload"];
         const queuedPayload = rawPayload !== null && typeof rawPayload === "object" && !Array.isArray(rawPayload) ? rawPayload as Rec : {};
         const alertId = String(item["alertId"] ?? "");
-        const currentAlert = await this.store.currentMarketAlert(alertId);
-        if (currentAlert === null) return { ok: false, reason: "market_alert_missing" };
-        const queuedLiquidityRaw = queuedPayload["liquidity"];
-        const currentLiquidityRaw = currentAlert.payload["liquidity"];
-        const queuedLiquidity = queuedLiquidityRaw !== null && typeof queuedLiquidityRaw === "object" && !Array.isArray(queuedLiquidityRaw)
-          ? queuedLiquidityRaw as Rec : {};
-        const currentLiquidity = currentLiquidityRaw !== null && typeof currentLiquidityRaw === "object" && !Array.isArray(currentLiquidityRaw)
-          ? currentLiquidityRaw as Rec : {};
-        const queuedRevision = Number(queuedLiquidity["revision"] ?? 0);
-        const currentRevision = Number(currentLiquidity["revision"] ?? 0);
-        if (String(queuedPayload["eventId"] ?? "") !== String(currentAlert.payload["eventId"] ?? "")
-            || !Number.isSafeInteger(queuedRevision) || queuedRevision !== currentRevision) {
-          return { ok: false, reason: "market_alert_superseded" };
+        const queuedEventId = String(queuedPayload["eventId"] ?? "");
+        let pseudo: ProductEvent;
+        if (queuedEventId === "") {
+          // Compatibility for non-scanner callers and legacy queued rows without a source event id.
+          pseudo = {
+            event: "market.volume_surge", alertId,
+            alert: { venue: String(item["venue"] ?? ""), productType: String(item["productType"] ?? ""),
+              symbol: String(item["symbol"] ?? ""), audience: item["audience"] === "public" ? "public" : "owner",
+              severity: String(item["severity"] ?? "medium"), payload: queuedPayload }
+          } as ProductEvent;
+        } else {
+          const currentAlert = await this.store.currentMarketAlert(alertId);
+          if (currentAlert === null) return { ok: false, reason: "market_alert_missing" };
+          const queuedLiquidityRaw = queuedPayload["liquidity"];
+          const currentLiquidityRaw = currentAlert.payload["liquidity"];
+          const queuedLiquidity = queuedLiquidityRaw !== null && typeof queuedLiquidityRaw === "object" && !Array.isArray(queuedLiquidityRaw)
+            ? queuedLiquidityRaw as Rec : {};
+          const currentLiquidity = currentLiquidityRaw !== null && typeof currentLiquidityRaw === "object" && !Array.isArray(currentLiquidityRaw)
+            ? currentLiquidityRaw as Rec : {};
+          const queuedRevision = Number(queuedLiquidity["revision"] ?? 0);
+          const currentRevision = Number(currentLiquidity["revision"] ?? 0);
+          if (queuedEventId !== String(currentAlert.payload["eventId"] ?? "")
+              || !Number.isSafeInteger(queuedRevision) || queuedRevision !== currentRevision) {
+            return { ok: false, reason: "market_alert_superseded" };
+          }
+          pseudo = { event: "market.volume_surge", alertId, alert: currentAlert } as ProductEvent;
         }
-        const pseudo = { event: "market.volume_surge", alertId, alert: currentAlert } as ProductEvent;
         const result = eligible(pseudo, r.facts);
         if (!result.ok) return { ok: false, reason: result.reason };
         checked++;
