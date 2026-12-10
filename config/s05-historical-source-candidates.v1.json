@@ -138,7 +138,7 @@
         "https://public.bybit.com/trading/BTCUSDT/",
         "https://bybit-exchange.github.io/docs/v5/market/recent-trade"
       ],
-      "technicalImplementation": "Streaming gzip downloader; Spot/linear CSV parsers; exact decimal aggregation; SHA-256 compressed-file provenance; invalid-row/duplicate/RPI/timestamp-ambiguity reporting; `candles:bybit-trades:backfill`; dataset=trades/archive_download rights gates. No files downloaded or imported."
+      "technicalImplementation": "Streaming gzip downloader; Spot/linear CSV parsers; exact decimal aggregation; Spot daily sequence-ID ordering for same-millisecond executions; linear same-nanosecond/different-price ambiguity rejection; locally computed SHA-256 of compressed bytes plus gzip CRC integrity (no publisher .CHECKSUM sidecar); invalid-row/adjacent-duplicate/RPI reporting; `candles:bybit-trades:backfill`; dataset=trades/archive_download rights gates. No files downloaded or imported."
     },
     {
       "id": "bybit-funding-history",
@@ -153,7 +153,7 @@
         "https://bybit-exchange.github.io/docs/v5/market/history-fund-rate",
         "https://bybit-exchange.github.io/docs/v5/market/instrument"
       ],
-      "technicalImplementation": "BybitFundingHistoryClient with 200-row endTime-only paging; funding_series/funding_rates/funding_rate_conflicts store; signed decimal parsing; SHA-256 payload provenance; append-only and per-write funding-history rights gates; `funding:bybit:backfill`. No provider requests or data imports made."
+      "technicalImplementation": "BybitFundingHistoryClient with max 200 rows and endTime-only paging; funding_series/funding_rates/funding_rate_conflicts persistence; signed decimal normalization; SHA-256 of JSON-serialized page payloads (not raw response bytes); observed-interval frequency distribution; append-only and per-write funding-history rights gates; `funding:bybit:backfill`. No provider requests or data imports made. Cadence report alone does not prove complete coverage."
     }
   ],
   "decision": "Binance Vision is the free technical primary for Binance historical OHLCV. Bybit native V5 Klines are the free technical primary for Bybit native candles, with existing checkpointed collector; Bybit trade archives are a separately stored reconciliation dataset, never blended with native candles. Bybit Spot inception predates the frozen S05 2021-01-06 history requirement and is insufficient even if full inception history is acquired; Bybit linear may be eligible by depth but each BTC/ETH/SOL series needs actual gap/coverage qualification. Bybit funding history is a required separate input before any perpetual performance result. CDD remains optional fallback. All Bybit rights statuses remain pending_written_clarification. No Bybit data has been requested or imported. S05 protocol is unchanged.",
