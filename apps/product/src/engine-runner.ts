@@ -81,7 +81,7 @@ export class EngineRunner {
   public async baselineTick(): Promise<{ readonly started: boolean; readonly reason: string }> {
     if (this.config.engine === null) return { started: false, reason: "not_configured" };
     if (this.baselineChild !== null) return { started: false, reason: "running_here" };
-    const configured = this.config.engine.script.replace(/engine\\.js$/u, "baseline-engine.js");
+    const configured = this.config.engine.script.replace(/engine\.js$/u, "baseline-engine.js");
     const script = configured.endsWith("baseline-engine.js") ? configured : "apps/worker/dist/baseline-engine.js";
     if (!existsSync(script)) {
       this.log("baseline_engine_missing", { script });
@@ -105,7 +105,7 @@ export class EngineRunner {
       child.on("exit", (code, signal) => {
         clearTimeout(timer);
         this.baselineChild = null;
-        const line = tail.split("\\n").reverse().find(l => l.includes("\\"baseline_engine_result\\"") || l.includes("\\"baseline_engine_crashed\\"")) ?? null;
+        const line = tail.split("\n").reverse().find(l => l.includes("baseline_engine_result") || l.includes("baseline_engine_crashed")) ?? null;
         let result: unknown = null;
         try { result = line === null ? null : JSON.parse(line); } catch { result = null; }
         this.log("baseline_engine_exited", { code, signal, durationMs: this.now() - startedAt, result });
@@ -129,7 +129,7 @@ export class EngineRunner {
       child.on("exit", (code, signal) => {
         clearTimeout(timer);
         this.child = null;
-        const line = tail.split("\n").reverse().find(l => l.includes("\"engine_result\"") || l.includes("\"engine_crashed\"")) ?? null;
+        const line = tail.split("\n").reverse().find(l => l.includes("baseline_engine_result") || l.includes("baseline_engine_crashed")) ?? null;
         let result: unknown = null;
         try { result = line === null ? null : JSON.parse(line); } catch { result = null; }
         this.log("engine_exited", { code, signal, durationMs: this.now() - startedAt, result });
