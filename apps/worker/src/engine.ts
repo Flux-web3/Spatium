@@ -29,6 +29,10 @@ export interface EngineSummary {
   readonly runId: string | null;
   readonly series: number;
   readonly evaluated: number;
+  readonly waiting: number;
+  readonly decisionCandles: number;
+  readonly outsideWindowCandles: number;
+  readonly newEvaluations: number;
   readonly blocked: number;
   readonly failed: number;
   readonly signals: number;
@@ -61,7 +65,8 @@ async function main(): Promise<number> {
 }
 
 function empty(status: EngineSummary["status"], runId: string | null, reason?: string): EngineSummary {
-  return { status, runId, series: 0, evaluated: 0, blocked: 0, failed: 0, signals: 0, newEvents: 0, publication: { status: "skipped" }, ...(reason === undefined ? {} : { reason }) };
+  return { status, runId, series: 0, evaluated: 0, waiting: 0, decisionCandles: 0, outsideWindowCandles: 0, newEvaluations: 0,
+    blocked: 0, failed: 0, signals: 0, newEvents: 0, publication: { status: "skipped" }, ...(reason === undefined ? {} : { reason }) };
 }
 
 async function runPass(config: ReturnType<typeof loadConfig>, db: ReturnType<typeof createDatabase>, health: HealthRegistry, logger: JsonLogger): Promise<EngineSummary> {
@@ -89,11 +94,16 @@ async function runPass(config: ReturnType<typeof loadConfig>, db: ReturnType<typ
       health,
       logger
     });
-    let evaluated = 0, blocked = 0, failed = 0, newEvents = 0, signals = 0;
+    let evaluated = 0, waiting = 0, decisionCandles = 0, outsideWindowCandles = 0, newEvaluations = 0;
+    let blocked = 0, failed = 0, newEvents = 0, signals = 0;
     for (const s of series) {
       const outcome = await runner.runOnce(s);
-      if (outcome.status === "evaluated") { evaluated++; newEvents += outcome.newEvents; signals += outcome.signals; }
-      else if (outcome.status === "blocked") blocked++;
+      if (outcome.status === "evaluated") {
+        evaluated++; decisionCandles += outcome.evaluatedCandles; outsideWindowCandles += outcome.outsideWindowCandles;
+        newEvaluations += outcome.newEvaluations; newEvents += outcome.newEvents; signals += outcome.signals;
+      } else if (outcome.status === "waiting") {
+        waiting++; outsideWindowCandles += outcome.outsideWindowCandles;
+      } else if (outcome.status === "blocked") blocked++;
       else if (outcome.status === "failed") { failed++; logger.log("warn", "engine_series_failed", { series: seriesLabel(s), error: outcome.error }); }
     }
     let publication: EngineSummary["publication"];
@@ -107,7 +117,10 @@ async function runPass(config: ReturnType<typeof loadConfig>, db: ReturnType<typ
       const reason = redactConnectionSecrets(error instanceof Error ? error.message : String(error)).slice(0, 400);
       publication = error instanceof PublicationError ? { status: "refused", reason } : { status: "failed", reason };
     }
-    const summary: EngineSummary = { status: "completed", runId, series: series.length, evaluated, blocked, failed, signals, newEvents, publication };
+    const summary: EngineSummary = {
+      status: "completed", runId, series: series.length, evaluated, waiting, decisionCandles, outsideWindowCandles,
+      newEvaluations, blocked, failed, signals, newEvents, publication
+    };
     await db.query(
       `UPDATE vie.scan_engine_runs SET status = 'completed', finished_at = now(), daily_latest_open = $2, daily_series_at_latest = $3, summary = $4::jsonb WHERE run_id = $1::bigint`,
       [runId, settings.latest_open, settings.series_at_latest, JSON.stringify(summary)]);
