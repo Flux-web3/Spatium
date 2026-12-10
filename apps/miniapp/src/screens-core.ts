@@ -168,10 +168,10 @@ export const market: ScreenDef<R> = {
       h("div", { class: "market-live-head" },
         h("div", null,
           h("p", { class: "muted meta-line" }, icon("signals", "icon xs"), priceCount + " of " + all.length + " instruments priced · " + (priceAsOf === "" ? "feed unavailable" : "updated " + dateTime(priceAsOf, tz(ctx)))),
-          h("p", { class: "fine" }, "Live exchange ticker snapshots · refresh to fetch the latest prices.")),
+          h("p", { class: "fine" }, "Live exchange ticker snapshots · refresh to fetch the latest prices. Signal performance remains SHADOW / SIMULATED.")),
         h("button", { class: "btn small", type: "button", onclick: () => ctx.reload() }, icon("clock", "icon xs"), "Refresh")),
-      priceFeed["binancePerpetualState"] === "restricted_location"
-        ? h("p", { class: "callout" }, icon("alert", "icon sm"), h("span", null, "Binance Perpetual prices are unavailable because Binance returned a location-eligibility restriction. Binance Spot and both Bybit markets remain available; SPATIUM does not route around exchange location controls."))
+      priceFeed["binancePerpetualState"] !== "live"
+        ? h("p", { class: "callout" }, icon("alert", "icon sm"), h("span", null, "Binance Perpetual prices are unavailable. Binance's official Futures endpoint returned a location-eligibility restriction from the current access region. Binance Spot and both Bybit markets remain available; SPATIUM does not route around exchange location controls."))
         : priceCount === 0 ? h("p", { class: "callout" }, icon("alert", "icon sm"), h("span", null, "Live price feeds are temporarily unavailable. Instrument discovery and scanner status remain available.")) : null,
       h("p", { class: "muted meta-line" }, icon("clock", "icon xs"), "Scanner data as of " + dateTime(d["asOf"], tz(ctx)) + " · " + str(d["dataClass"])),
       h("label", { class: "field", for: "market-search" }, h("span", null, "Search instruments"),
