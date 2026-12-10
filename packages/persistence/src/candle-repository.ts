@@ -113,12 +113,12 @@ export class CandleRepository {
     await this.db.query(
       `INSERT INTO vie.candle_series (venue, product_type, symbol, timeframe, source_kind, provider, source_endpoint, purpose)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (venue, product_type, symbol, timeframe, source_kind, purpose) DO NOTHING`,
+       ON CONFLICT (venue, product_type, symbol, timeframe, source_kind, purpose, provider) DO NOTHING`,
       [key.venue, key.productType, key.symbol, key.timeframe, sourceKind, provider, sourceEndpoint, purpose]
     );
     const result = await this.db.query<SeriesRow>(
       `SELECT * FROM vie.candle_series WHERE venue = $1 AND product_type = $2 AND symbol = $3 AND timeframe = $4 AND source_kind = $5 AND purpose = $6 AND provider = $7`,
-      [key.venue, key.productType, key.symbol, key.timeframe, sourceKind, purpose]
+      [key.venue, key.productType, key.symbol, key.timeframe, sourceKind, purpose, provider]
     );
     const row = result.rows[0];
     if (row === undefined) throw new Error("Series row missing after upsert.");
@@ -141,7 +141,21 @@ export class CandleRepository {
   /** Enable live collection; the database trigger re-checks the klines entitlement. */
   /** Attach an archive-download entitlement to a local_import series (the database checks it matches). */
   public async setImportEntitlement(seriesId: string, entitlementId: string): Promise<CandleSeriesRecord> {
-    await this.db.query("UPDATE vie.candle_series SET entitlement_id = $2 WHERE series_id = $1 AND source_kind = 'local_import'", [seriesId, entitlementId]);
+    const series = await this.getSeries(seriesId);
+    if (series.sourceKind !== "local_import") throw new Error("Archive entitlements can only be attached to local_import series.");
+    const entitlement = (await this.db.query<{ provider: string }>(
+      "SELECT provider FROM vie.provider_entitlements WHERE entitlement_id = $1", [entitlementId]
+    )).rows[0];
+    if (entitlement === undefined) throw new Error("Unknown archive entitlement " + entitlementId);
+    if (series.provider !== "local_import" && series.provider !== entitlement.provider) {
+      throw new Error("Archive import provider mismatch: series provider " + series.provider + " does not match entitlement provider " + entitlement.provider + ".");
+    }
+    // Legacy provider-neutral local_import series are bound to the selected
+    // provider when an entitlement is attached; new imports are provider-scoped.
+    await this.db.query(
+      "UPDATE vie.candle_series SET provider = $3, entitlement_id = $2 WHERE series_id = $1 AND source_kind = 'local_import'",
+      [seriesId, entitlementId, entitlement.provider]
+    );
     return this.getSeries(seriesId);
   }
 

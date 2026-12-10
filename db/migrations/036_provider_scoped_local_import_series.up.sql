@@ -6,6 +6,31 @@ ALTER TABLE vie.candle_series
   ADD CONSTRAINT candle_series_identity
   UNIQUE (venue, product_type, symbol, timeframe, source_kind, purpose, provider);
 
+-- Bind legacy imported series to the provider of their already-recorded
+-- entitlement before enforcing exact provider matching going forward.
+UPDATE vie.candle_series AS series
+   SET provider = entitlement.provider
+  FROM vie.provider_entitlements AS entitlement
+ WHERE series.source_kind = 'local_import'
+   AND series.provider = 'local_import'
+   AND series.entitlement_id = entitlement.entitlement_id;
+
+DO $
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM vie.candle_series AS series
+      JOIN vie.provider_entitlements AS entitlement
+        ON entitlement.entitlement_id = series.entitlement_id
+     WHERE series.source_kind = 'local_import'
+       AND series.entitlement_id IS NOT NULL
+       AND series.provider <> entitlement.provider
+  ) THEN
+    RAISE EXCEPTION 'Existing local_import series have provider/entitlement mismatches; reconcile before applying migration 036';
+  END IF;
+END;
+$;
+
 CREATE OR REPLACE FUNCTION vie.enforce_candle_import_provider_identity() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
@@ -21,9 +46,7 @@ BEGIN
   IF entitlement_provider IS NULL THEN
     RAISE EXCEPTION 'Unknown archive import entitlement %', NEW.entitlement_id USING ERRCODE = '23514';
   END IF;
-  -- Existing provider-neutral local_import series remain compatible. New
-  -- provider-tagged series must use an entitlement issued for that provider.
-  IF NEW.provider <> 'local_import' AND NEW.provider <> entitlement_provider THEN
+  IF NEW.provider <> entitlement_provider THEN
     RAISE EXCEPTION 'Archive import provider mismatch: series provider % does not match entitlement provider %',
       NEW.provider, entitlement_provider USING ERRCODE = '23514';
   END IF;
