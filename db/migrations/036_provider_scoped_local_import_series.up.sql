@@ -15,7 +15,7 @@ UPDATE vie.candle_series AS series
    AND series.provider = 'local_import'
    AND series.entitlement_id = entitlement.entitlement_id;
 
-DO $
+DO $$
 BEGIN
   IF EXISTS (
     SELECT 1
@@ -29,7 +29,7 @@ BEGIN
     RAISE EXCEPTION 'Existing local_import series have provider/entitlement mismatches; reconcile before applying migration 036';
   END IF;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION vie.enforce_candle_import_provider_identity() RETURNS trigger
 LANGUAGE plpgsql
