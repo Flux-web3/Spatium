@@ -151,6 +151,8 @@ test("Bybit linear metadata preserves settlement and requires quantity reconcili
         baseCoin: "BTC",
         quoteCoin: "USDT",
         settleCoin: "USDT",
+        launchTime: "1585094400000",
+        fundingInterval: 480,
         ...bybitLinearFilters()
       }]
     }
@@ -164,6 +166,8 @@ test("Bybit linear metadata preserves settlement and requires quantity reconcili
   assert.equal(candidate.quantityUnitAssessment, "cross_check_required");
   assert.equal(candidate.priceTickSize, "0.1");
   assert.equal(candidate.quantityStep, "0.001");
+  assert.equal(candidate.launchTimeMs, Date.UTC(2020, 2, 25));
+  assert.equal(candidate.fundingIntervalMinutes, 480);
 
   const identity = approveInstrumentMapping(candidate, reconciliationEvidence);
   assert.equal(identity.sourceQuantityUnit, "base_asset");
@@ -181,6 +185,7 @@ test("Bybit Spot metadata uses precision and amount limits, not deprecated quant
         status: "Trading",
         baseCoin: "ETH",
         quoteCoin: "USDT",
+        launchTime: "1626307200000",
         ...bybitSpotFilters()
       }]
     }
@@ -196,6 +201,8 @@ test("Bybit Spot metadata uses precision and amount limits, not deprecated quant
   assert.equal(candidate.basePrecision, "0.000001");
   assert.equal(candidate.quotePrecision, "0.0000001");
   assert.equal(candidate.minQuoteOrderAmount, "5");
+  assert.equal(candidate.launchTimeMs, Date.UTC(2021, 6, 15));
+  assert.equal(candidate.fundingIntervalMinutes, null);
 });
 
 test("Bybit rejects category mismatches, inverse contracts and API errors", () => {
