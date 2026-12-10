@@ -469,7 +469,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         ambiguousCandles += archive.boundaryTimestampAmbiguities; openCandlesSkipped += archive.openCandlesSkipped;
         reports.push({
           date, archiveSha256: archive.archiveSha256, trades: archive.totalRows, validTrades: archive.validTrades,
-          invalidRows: archive.invalidRows, inserted: result.inserted, duplicates: result.identicalDuplicates,
+          adjacentDuplicateRows: archive.adjacentDuplicateRows, invalidRows: archive.invalidRows, inserted: result.inserted, duplicates: result.identicalDuplicates,
           conflicts: result.conflicts, rejected: result.rejected.length,
           ambiguousCandles: archive.boundaryTimestampAmbiguities, openCandlesSkipped: archive.openCandlesSkipped
         });
