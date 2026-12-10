@@ -92,9 +92,11 @@ export const MARKET_ALERT_MAX_AGE_MS = Object.freeze({ volume_surge: 20 * 60_000
 export const MARKET_ALERT_AGGREGATION_GRACE_MS = 30_000;
 
 
-interface LiveMarketPrice { readonly lastPrice: string; readonly priceType: "last" | "mark"; readonly change24hPct: string | null; readonly quoteVolume24h: string | null; readonly asOf: string }
+interface LiveMarketPrice { readonly lastPrice: string; readonly priceType: "last"; readonly change24hPct: string | null; readonly quoteVolume24h: string | null; readonly asOf: string }
 interface ExchangeTicker { symbol?: unknown; lastPrice?: unknown; priceChangePercent?: unknown; quoteVolume?: unknown; turnover24h?: unknown; price24hPcnt?: unknown }
 const MARKET_PRICE_CACHE_TTL_MS = 5_000;
+/** Do not relay Binance Futures prices to this deployment while its current access region is denied by Binance eligibility rules. */
+const BINANCE_PERPETUAL_ACCESS_ALLOWED = false;
 let marketPriceCache: { expiresAt: number; prices: Map<string, LiveMarketPrice>; sources: number; binancePerpetualState: "live" | "restricted_location" | "unavailable" } | null = null;
 
 /** Public ticker snapshots are fetched server-side, normalized and cached briefly to avoid browser fan-out. */
@@ -140,34 +142,15 @@ export async function liveMarketPrices(now = Date.now()): Promise<{ prices: Map<
   };
   const endpoints = await Promise.all([
     get("https://api.binance.com/api/v3/ticker/24hr"),
-    get("https://fapi.binance.com/fapi/v1/ticker/24hr"),
     get("https://api.bybit.com/v5/market/tickers?category=spot"),
-    get("https://api.bybit.com/v5/market/tickers?category=linear"),
-    get("https://fapi.binance.com/fapi/v1/premiumIndex")
+    get("https://api.bybit.com/v5/market/tickers?category=linear")
   ]);
   parseRows(endpoints[0], "binance", "spot");
-  parseRows(endpoints[1], "binance", "linear_perpetual");
-  parseRows(endpoints[2], "bybit", "spot");
-  parseRows(endpoints[3], "bybit", "linear_perpetual");
-  // A mark price is a valid live perpetual reference when the 24h last-trade ticker is absent.
-  // Keep the price type explicit and never fabricate 24h change/turnover from a mark-price response.
-  if (Array.isArray(endpoints[4])) {
-    const asOf = new Date(now).toISOString();
-    for (const item of endpoints[4] as readonly { symbol?: unknown; markPrice?: unknown }[]) {
-      const symbol = typeof item.symbol === "string" ? item.symbol.toUpperCase() : "";
-      const mark = typeof item.markPrice === "string" || typeof item.markPrice === "number" ? String(item.markPrice) : "";
-      const key = ["binance", "linear_perpetual", symbol].join(":");
-      if (symbol === "" || mark === "" || !Number.isFinite(Number(mark)) || Number(mark) <= 0 || prices.has(key)) continue;
-      prices.set(key, { lastPrice: mark, priceType: "mark", change24hPct: null, quoteVolume24h: null, asOf });
-    }
-    if (endpoints[4].length > 0) sources++;
-  }
-  const hasBinancePerpetualPrices = [...prices.keys()].some(key => key.startsWith("binance:linear_perpetual:"));
-  const isLocationRestriction = (value: unknown): boolean => value !== null && typeof value === "object" &&
-    "msg" in value && typeof (value as { msg?: unknown }).msg === "string" &&
-    /restricted location|eligibility/iu.test((value as { msg: string }).msg);
-  const binancePerpetualState = hasBinancePerpetualPrices ? "live" :
-    isLocationRestriction(endpoints[1]) || isLocationRestriction(endpoints[4]) ? "restricted_location" : "unavailable";
+  parseRows(endpoints[1], "bybit", "spot");
+  parseRows(endpoints[2], "bybit", "linear_perpetual");
+  // Binance returned a location-eligibility denial from the current access region.
+  // Do not fetch Futures tickers via a different server location or proxy to evade that restriction.
+  const binancePerpetualState = BINANCE_PERPETUAL_ACCESS_ALLOWED ? "unavailable" : "restricted_location";
   marketPriceCache = { expiresAt: now + MARKET_PRICE_CACHE_TTL_MS, prices, sources, binancePerpetualState };
   return { prices, sources, asOf: prices.size > 0 ? new Date(now).toISOString() : null, binancePerpetualState };
 }
