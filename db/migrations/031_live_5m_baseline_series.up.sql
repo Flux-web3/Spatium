@@ -71,7 +71,7 @@ AFTER INSERT OR UPDATE OF active, series_1d_id ON vie.scan_markets
 FOR EACH ROW EXECUTE FUNCTION vie.scan_ensure_baseline_series();
 
 CREATE OR REPLACE FUNCTION vie.scan_mirror_baseline_candle() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
   m RECORD;
   endpoint TEXT;
@@ -95,7 +95,7 @@ BEGIN
   ) ON CONFLICT (series_id, open_time) DO NOTHING;
   RETURN NEW;
 END;
-$$;
+$fn$;
 REVOKE ALL ON FUNCTION vie.scan_mirror_baseline_candle() FROM PUBLIC;
 
 CREATE TRIGGER scan_bars_mirror_baseline
