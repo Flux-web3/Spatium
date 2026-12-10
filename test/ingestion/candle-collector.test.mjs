@@ -136,6 +136,7 @@ test("CryptoDataDownload API client uses Token header, endpoint-scoped requests 
   assert.match(calls[1].url, /\/v1\/data\/ohlc\/binance\/spot\//u);
   assert.match(calls[1].url, /enddate=2026-11-30/u);
   assert.match(calls[1].url, /limit=2000/u);
+  assert.match(calls[1].url, /return=JSON/u);
   assert.equal(calls[1].url.includes(keyValue), false, "API token must never be placed in URL");
   assert.equal(calls[1].redirect, "error");
   assert.deepEqual(sleeps, [0]);

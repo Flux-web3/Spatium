@@ -149,6 +149,7 @@ export class CryptoDataDownloadApiClient {
     url.searchParams.set("symbol", series.symbol);
     url.searchParams.set("interval", interval);
     url.searchParams.set("limit", String(limit));
+    url.searchParams.set("return", "JSON");
     if (request.endDate !== undefined) url.searchParams.set("enddate", request.endDate);
 
     let lastStatus = 0;
