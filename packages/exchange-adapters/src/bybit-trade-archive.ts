@@ -36,7 +36,8 @@ export interface BybitTradeArchiveReport {
   readonly duplicateRows: number;
   readonly rpiTrades: number;
   readonly rpiUnreportedTrades: number;
-  readonly boundaryTimestampAmbiguities: number;\n  readonly openCandlesSkipped: number;
+  readonly boundaryTimestampAmbiguities: number;
+  readonly openCandlesSkipped: number;
   readonly firstTradeTimeMs: number | null;
   readonly lastTradeTimeMs: number | null;
   readonly candles: readonly Candle[];
@@ -67,7 +68,7 @@ interface Bucket {
 }
 
 function dateRange(value: string): { startMs: number; endMs: number } {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) throw new RangeError("archive date must be YYYY-MM-DD.");
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) throw new RangeError("archive date must be YYYY-MM-DD.");
   const startMs = Date.parse(value + "T00:00:00.000Z");
   if (!Number.isFinite(startMs) || new Date(startMs).toISOString().slice(0, 10) !== value) throw new RangeError("Invalid UTC archive date.");
   return { startMs, endMs: startMs + 86_400_000 };
@@ -92,12 +93,12 @@ function parseCsvLine(line: string): string[] {
 }
 function timestamp(value: string, spot: boolean): { ms: number; order: bigint } {
   if (spot) {
-    if (!/^\\d{13}$/u.test(value)) throw new Error("invalid_spot_timestamp_ms");
+    if (!/^\d{13}$/u.test(value)) throw new Error("invalid_spot_timestamp_ms");
     const ms = Number(value);
     if (!Number.isSafeInteger(ms)) throw new Error("unsafe_spot_timestamp_ms");
     return { ms, order: BigInt(ms) * 1_000_000n };
   }
-  const match = /^(\\d{10})(?:\\.(\\d{1,9}))?$/u.exec(value);
+  const match = /^(\d{10})(?:\.(\d{1,9}))?$/u.exec(value);
   if (match === null) throw new Error("invalid_linear_timestamp_seconds");
   const seconds = Number(match[1]);
   if (!Number.isSafeInteger(seconds)) throw new Error("unsafe_linear_timestamp_seconds");
@@ -180,7 +181,7 @@ class BybitTradeCsvAggregator {
     if (line === "") return;
     const cells = parseCsvLine(line);
     if (this.header === null) {
-      this.header = cells.map(cell => cell.trim());
+      this.header = cells.map((cell, index) => index === 0 ? cell.replace(/^\uFEFF/u, "").trim() : cell.trim());
       const required = this.spot ? ["id", "timestamp", "price", "volume", "side"] :
         ["timestamp", "symbol", "side", "size", "price", "trdMatchID", "homeNotional", "foreignNotional"];
       for (const name of required) if (!this.header.includes(name)) throw new Error("Bybit " + (this.spot ? "Spot" : "linear") + " archive header missing " + name + ".");
@@ -270,7 +271,7 @@ class BybitTradeCsvAggregator {
 
 export function parseBybitTradeArchiveCsv(csv: string, series: CandleSeriesKey, archiveDate: string, importedAtMs: number, source: string) {
   const parser = new BybitTradeCsvAggregator(series, archiveDate, importedAtMs);
-  const lines = csv.split(/\\r?\\n/u);
+  const lines = csv.split(/\r?\n/u);
   for (let index = 0; index < lines.length; index += 1) parser.addLine(lines[index]!, index + 1);
   return parser.finish(source);
 }
@@ -363,7 +364,7 @@ export class BybitTradeArchiveClient {
           decompressedBytes += (chunk as Buffer).byteLength;
           if (decompressedBytes > this.maxDecompressedBytes) throw new Error("Bybit decompressed archive exceeds configured size limit.");
           pending += decoder.decode(chunk as Buffer, { stream: true });
-          const lines = pending.split(/\\r?\\n/u);
+          const lines = pending.split(/\r?\n/u);
           pending = lines.pop() ?? "";
           for (const line of lines) parser.addLine(line, ++lineNumber);
         }
