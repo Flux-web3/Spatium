@@ -18,16 +18,7 @@ BEGIN
     WHEN p_status = 418 THEN interval '30 minutes'
     WHEN p_status = 429 OR p_error LIKE 'bybit_ret_10006%' THEN
       least(interval '30 minutes', greatest(interval '1 minute',
-        CASE WHEN p_retry_after ~ '^[0-9]{1,5}
-    ELSE least(interval '30 minutes', make_interval(secs => 30 * power(2, least(v_failures - 1, 6))::integer))
-  END;
-  UPDATE vie.scan_venues SET backoff_until = now() + v_backoff, status = 'backoff'
-   WHERE venue = p_venue AND product_type = p_product;
-  PERFORM vie.scan_log_event(p_venue, p_product, CASE WHEN v_failures >= 3 THEN 'error' ELSE 'warn' END, 'request_failed',
-    jsonb_build_object('status', p_status, 'error', left(p_error, 300), 'backoffSeconds', extract(epoch FROM v_backoff)::integer, 'consecutiveFailures', v_failures));
-END;
-$function$
- THEN make_interval(secs => p_retry_after::integer) ELSE interval '0' END,
+        CASE WHEN p_retry_after ~ '^[0-9]{1,5}' AND length(p_retry_after)<=5 THEN make_interval(secs => p_retry_after::integer) ELSE interval '0' END,
         make_interval(secs => 60 * power(2, least(v_failures - 1, 5))::integer)))
     ELSE least(interval '30 minutes', make_interval(secs => 30 * power(2, least(v_failures - 1, 6))::integer))
   END;
