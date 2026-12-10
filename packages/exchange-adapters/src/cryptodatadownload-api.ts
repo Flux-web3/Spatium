@@ -1,5 +1,6 @@
 import type { CandleSeriesKey } from "@vie-mavi/domain";
 import { PublicRestError } from "./public-rest-error.js";
+import { parseCryptoDataDownloadCsv } from "./cryptodatadownload.js";
 import { retryAfterMilliseconds, validatePublicHttpsBaseUrl } from "./public-json-http-client.js";
 
 const CDD_API_BASE_URL = "https://api.cryptodatadownload.com";
