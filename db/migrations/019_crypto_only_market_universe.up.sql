@@ -86,11 +86,8 @@ UPDATE vie.candle_series s
  WHERE s.collection_enabled
    AND EXISTS (SELECT 1 FROM vie.scan_excluded_bases x WHERE x.enabled AND x.base_asset=left(s.symbol,-4));
 
-UPDATE vie.volume_surge_events e
-   SET settings=COALESCE(e.settings,'{}'::jsonb) || jsonb_build_object('assetClassExcluded',true,'exclusionMigration',19)
- WHERE EXISTS (SELECT 1 FROM vie.scan_markets m
-                WHERE m.market_id=e.market_id
-                  AND EXISTS (SELECT 1 FROM vie.scan_excluded_bases x WHERE x.enabled AND x.base_asset=m.base_asset));
+-- Historical surge events are append-only. Exclusion is enforced by deactivating markets,
+-- disabling collection, and moving associated public alerts to owner-only below.
 
 -- Remove these alerts from public feed/fan-out. Previously sent Telegram messages cannot be recalled
 -- by changing the database record; all future collection and publication is blocked for these assets.
