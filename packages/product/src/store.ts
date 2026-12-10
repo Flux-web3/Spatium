@@ -744,7 +744,7 @@ export class PostgresProductStore {
 
   /** Current source row used to reject stale queued volume-alert snapshots at send time. */
   public async currentMarketAlert(alertId: string): Promise<MarketAlert | null> {
-    if (!/^\\d+$/u.test(alertId)) return null;
+    if (!/^\d+$/u.test(alertId)) return null;
     const row = (await this.db.query<{ venue: string; product_type: string; symbol: string; audience: "owner" | "public";
       severity: string; payload: Record<string, unknown> }>(
       `SELECT venue,product_type,symbol,audience,severity,payload
