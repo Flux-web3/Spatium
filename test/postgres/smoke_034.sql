@@ -12,7 +12,7 @@ BEGIN
    RAISE EXCEPTION 'assessment refresh must persist revisions and suppress unchanged notifications';
  END IF;
  v_tick:=pg_get_functiondef('vie.scan_orderbook_tick(timestamp with time zone)'::regprocedure);
- IF position('refresh_count<4' IN v_tick)=0 OR position('interval ''5 minutes''' IN v_tick)=0
+ IF position('refresh_count<4' IN v_tick)=0 OR position('COALESCE(a.last_retry_at,a.assessed_at)' IN v_tick)=0 OR position('interval ''5 minutes''' IN v_tick)=0
     OR position('interval ''30 minutes''' IN v_tick)=0 THEN
    RAISE EXCEPTION 'refreshes must be limited to four attempts, five-minute spacing and 30-minute event age';
  END IF;
