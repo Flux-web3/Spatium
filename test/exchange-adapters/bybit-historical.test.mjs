@@ -52,15 +52,22 @@ test("Bybit linear archive uses fractional-second ordering and validates base/qu
   assert.equal(report.rpiTrades, 1);
 });
 
-test("Bybit Spot millisecond timestamp collisions with different prices are explicitly marked ambiguous", () => {
+test("Bybit Spot same-millisecond trades use daily sequential IDs for deterministic execution order", () => {
+  // Deliberately reverse source rows: archive IDs provide the within-millisecond order.
   const csv = [
     "id,timestamp,price,volume,side,rpi",
-    "1001," + (T0 + 1_000) + ",100,1,buy,0",
-    "1002," + (T0 + 1_000) + ",101,1,sell,0"
-  ].join("\n");
+    "1002," + (T0 + 1_000) + ",101,1,sell,0",
+    "1001," + (T0 + 1_000) + ",100,1,buy,0"
+  ].join("\\n");
   const report = parseBybitTradeArchiveCsv(csv, spot, "2026-01-01", T0 + DAY, "source:fixture");
-  assert.equal(report.boundaryTimestampAmbiguities, 1);
-  assert.equal(report.candles.length, 0);
+  assert.equal(report.boundaryTimestampAmbiguities, 0);
+  assert.equal(report.candles.length, 1);
+  assert.equal(report.candles[0].open, "100");
+  assert.equal(report.candles[0].close, "101");
+  assert.equal(report.candles[0].high, "101");
+  assert.equal(report.candles[0].low, "100");
+  assert.equal(report.candles[0].baseVolume, "2");
+  assert.equal(report.candles[0].quoteVolume, "201");
 });
 
 test("Bybit trade archive client streams gzip, hashes compressed source and uses venue archive path", async () => {
