@@ -24,7 +24,8 @@ export interface FundingSeriesStatus {
   readonly rows: number;
   readonly firstFundingTimeMs: number | null;
   readonly lastFundingTimeMs: number | null;
-  readonly cadenceUniform: boolean;
+  readonly cadenceUniform: boolean | null;
+  readonly observedIntervals: number;
   readonly intervalMilliseconds: readonly number[];
   readonly conflicts: number;
 }
@@ -156,7 +157,8 @@ export class FundingRepository {
       rows: Number(row.rows),
       firstFundingTimeMs: row.first_time?.getTime() ?? null,
       lastFundingTimeMs: row.last_time?.getTime() ?? null,
-      cadenceUniform: orderedDeltas.length <= 1,
+      cadenceUniform: times.rows.length < 3 ? null : orderedDeltas.length === 1,
+      observedIntervals: Math.max(0, times.rows.length - 1),
       intervalMilliseconds: orderedDeltas,
       conflicts: Number(row.conflicts)
     };
