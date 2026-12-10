@@ -378,7 +378,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       if (series.purpose !== "private_historical_research" || series.key.venue !== "binance") throw new Error("Binance Vision archives are restricted to Binance private historical research.");
       const fromDate = required(flags, "from"), untilDate = required(flags, "until");
       const validDate = (value: string): boolean => {
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) return false;
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
         const parsed = Date.parse(value + "T00:00:00.000Z");
         return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
       };
@@ -431,7 +431,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       }
       const fromDate = required(flags, "from"), untilDate = required(flags, "until");
       const validDate = (value: string): boolean => {
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) return false;
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
         const parsed = Date.parse(value + "T00:00:00.000Z");
         return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
       };
@@ -505,7 +505,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       }
       const fromDate = required(flags, "from"), untilDate = required(flags, "until");
       const validDate = (value: string): boolean => {
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) return false;
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
         const parsed = Date.parse(value + "T00:00:00.000Z");
         return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
       };
