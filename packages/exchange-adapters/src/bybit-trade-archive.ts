@@ -323,32 +323,48 @@ export class BybitTradeArchiveClient {
 
   public async fetchDay(series: CandleSeriesKey, archiveDate: string, importedAtMs = this.now()): Promise<BybitTradeArchiveReport> {
     const url = this.archiveUrl(series, archiveDate);
-    const wait = Math.max(0, this.nextRequestAtMs - this.now());
-    if (wait > 0) await this.sleep(wait);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let response: Response | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     try {
       for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+        const wait = Math.max(0, this.nextRequestAtMs - this.now());
+        if (wait > 0) await this.sleep(wait);
+
+        const controller = new AbortController();
+        timer = setTimeout(() => controller.abort(), this.timeoutMs);
         try {
           response = await this.fetchImpl(url, { method: "GET", redirect: "error", signal: controller.signal });
         } catch (error) {
+          clearTimeout(timer);
+          timer = null;
+          this.nextRequestAtMs = this.now() + this.minRequestIntervalMs;
           if (attempt === this.maxAttempts) throw error;
           await this.sleep(Math.min(10_000, 500 * 2 ** (attempt - 1)));
           continue;
         }
+
         this.nextRequestAtMs = this.now() + this.minRequestIntervalMs;
         if (response.ok) break;
-        if ([403, 418, 451].includes(response.status)) throw new Error("Bybit public archive access blocked with HTTP " + response.status + "; no retry was attempted.");
+
+        clearTimeout(timer);
+        timer = null;
+        if (response.body !== null) await response.body.cancel().catch(() => undefined);
+        if ([403, 418, 451].includes(response.status)) {
+          throw new Error("Bybit public archive access blocked with HTTP " + response.status + "; no retry was attempted.");
+        }
         if (!RETRYABLE.has(response.status) || attempt === this.maxAttempts) {
           throw new Error("Bybit public archive returned HTTP " + response.status + " for " + url + ".");
         }
         const retry = Number(response.headers.get("retry-after") ?? "0");
         await this.sleep(Math.min(30_000, Math.max(500 * 2 ** (attempt - 1), Number.isFinite(retry) ? retry * 1000 : 0)));
       }
+
       if (response === null || !response.ok) throw new Error("Bybit archive request did not produce a successful response.");
       const contentLength = Number(response.headers.get("content-length") ?? "0");
-      if (Number.isFinite(contentLength) && contentLength > this.maxCompressedBytes) throw new Error("Bybit compressed archive exceeds configured size limit.");
+      if (Number.isFinite(contentLength) && contentLength > this.maxCompressedBytes) {
+        if (response.body !== null) await response.body.cancel().catch(() => undefined);
+        throw new Error("Bybit compressed archive exceeds configured size limit.");
+      }
       if (response.body === null) throw new Error("Bybit archive response body is empty.");
 
       const hash = createHash("sha256");
@@ -356,7 +372,10 @@ export class BybitTradeArchiveClient {
       const tap = new Transform({
         transform: (chunk: Buffer, _encoding, callback) => {
           compressedBytes += chunk.byteLength;
-          if (compressedBytes > this.maxCompressedBytes) { callback(new Error("Bybit compressed archive exceeds configured size limit.")); return; }
+          if (compressedBytes > this.maxCompressedBytes) {
+            callback(new Error("Bybit compressed archive exceeds configured size limit."));
+            return;
+          }
           hash.update(chunk);
           callback(null, chunk);
         }
@@ -392,7 +411,7 @@ export class BybitTradeArchiveClient {
       const parsed = parser.finish(sourceRef);
       return { url, archiveDate, archiveSha256, compressedBytes, decompressedBytes, ...parsed };
     } finally {
-      clearTimeout(timer);
+      if (timer !== null) clearTimeout(timer);
     }
   }
 }
