@@ -214,7 +214,7 @@ DECLARE
  bid NUMERIC; ask NUMERIC; mid NUMERIC; spread NUMERIC; bid_depth NUMERIC; ask_depth NUMERIC;
  turnover_30m NUMERIC; latest_close TIMESTAMPTZ; flags JSONB:='[]'::jsonb; baseline_flags JSONB;
  tier TEXT; status TEXT:='assessed'; tradeability TEXT; slippage JSONB:='{}'::jsonb;
- sizes JSONB; size NUMERIC; aud TEXT; assessment_id UUID; bid_limit NUMERIC; ask_limit NUMERIC;
+ sizes JSONB; size NUMERIC; aud TEXT; v_assessment_id UUID; bid_limit NUMERIC; ask_limit NUMERIC;
 BEGIN
  SELECT * INTO e FROM vie.volume_surge_events WHERE event_id=p_event_id;
  IF NOT FOUND THEN RETURN NULL; END IF;
@@ -236,7 +236,8 @@ BEGIN
      update_id:=p_payload->>'lastUpdateId'; seq:=NULL;
    END IF;
    book_age:=GREATEST(0,(extract(epoch FROM p_received_at)*1000)::bigint-book_ms)::integer;
-   IF jsonb_typeof(bids)<>'array' OR jsonb_array_length(bids)=0 OR jsonb_typeof(asks)<>'array' OR jsonb_array_length(asks)=0 THEN
+   IF jsonb_typeof(bids) IS DISTINCT FROM 'array' OR COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(bids)='array' THEN bids ELSE '[]'::jsonb END),0)=0
+      OR jsonb_typeof(asks) IS DISTINCT FROM 'array' OR COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(asks)='array' THEN asks ELSE '[]'::jsonb END),0)=0 THEN
      status:='unverified'; tradeability:='unverified'; tier:=NULL; flags:=jsonb_build_array('INVALID_OR_INCOMPLETE_BOOK');
    ELSIF book_age>policy.max_book_age_ms THEN
      status:='unverified'; tradeability:='unverified'; tier:=NULL; flags:=jsonb_build_array('STALE_BOOK');
@@ -291,8 +292,8 @@ BEGIN
   update_id,seq,e.quote_volume_24h,turnover_30m,bid,ask,mid,spread,bid_depth,ask_depth,tier,tradeability,
   status,flags,baseline_flags,slippage,COALESCE(policy.policy_version,'spatium-liquidity-v1-provisional')
  ) ON CONFLICT(event_id) DO NOTHING
- RETURNING assessment_id INTO assessment_id;
- IF assessment_id IS NULL THEN RETURN NULL; END IF;
+ RETURNING assessment_id INTO v_assessment_id;
+ IF v_assessment_id IS NULL THEN RETURN NULL; END IF;
  aud:=vie.market_alert_audience(e.venue,e.product_type,p_received_at);
  IF aud IS NOT NULL THEN
    INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload)
@@ -312,7 +313,7 @@ BEGIN
    ) ON CONFLICT(source_ref) DO NOTHING;
    PERFORM vie_app.request_wake('market',30);
  END IF;
- RETURN assessment_id;
+ RETURN v_assessment_id;
 END;
 $$;
 REVOKE ALL ON FUNCTION vie.liquidity_assess_and_publish(UUID,JSONB,TIMESTAMPTZ,TEXT) FROM PUBLIC;
@@ -330,16 +331,16 @@ $$;
 CREATE OR REPLACE FUNCTION vie.scan_orderbook_tick(p_now TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
- q RECORD; v RECORD; v_id BIGINT; v_body TEXT; v_status INTEGER; v_headers JSONB;
+ q RECORD; v RECORD; v_id BIGINT; v_body TEXT; v_status INTEGER; v_headers JSONB; v_found BOOLEAN;
  v_error TEXT; v_timeout BOOLEAN; v_payload JSONB; v_done INTEGER:=0; v_sent INTEGER:=0; v_failed INTEGER:=0;
 BEGIN
  IF to_regclass('net._http_response') IS NULL THEN RETURN jsonb_build_object('sent',0,'processed',0,'reason','pg_net_unavailable'); END IF;
  -- Resolve completed L2 requests first.
  FOR q IN SELECT * FROM vie.liquidity_orderbook_requests ORDER BY requested_at LIMIT 50 LOOP
   v_payload:=NULL; v_error:=NULL; v_status:=NULL; v_headers:=NULL; v_timeout:=false;
-  EXECUTE 'SELECT status_code,content,headers,COALESCE(timed_out,false),error_msg FROM net._http_response WHERE id=$1'
-    INTO v_status,v_body,v_headers,v_timeout,v_error USING q.request_id;
-  IF NOT FOUND THEN
+  EXECUTE 'SELECT true,status_code,content,headers,COALESCE(timed_out,false),error_msg FROM net._http_response WHERE id=$1'
+    INTO v_found,v_status,v_body,v_headers,v_timeout,v_error USING q.request_id;
+  IF NOT COALESCE(v_found,false) THEN
     IF q.requested_at<p_now-interval '2 minutes' THEN
       PERFORM vie.liquidity_assess_and_publish(q.event_id,NULL,p_now,'ORDERBOOK_RESPONSE_TIMEOUT');
       DELETE FROM vie.liquidity_orderbook_requests WHERE request_id=q.request_id;
@@ -583,5 +584,28 @@ BEGIN
 END;
 $function$
 
+
+
+DO $
+DECLARE j BIGINT;
+BEGIN
+ IF to_regclass('cron.job') IS NOT NULL THEN
+   FOR j IN SELECT jobid FROM cron.job WHERE jobname='spatium-liquidity-qualification' LOOP
+     PERFORM cron.unschedule(j);
+   END LOOP;
+   PERFORM cron.schedule('spatium-liquidity-qualification','30 seconds',
+     $job$SELECT vie.scan_orderbook_tick()$job$);
+ END IF;
+END
+$;
+
+COMMENT ON TABLE vie.liquidity_assessments IS
+ 'Point-in-time derived liquidity qualification for volume anomalies. Raw order-book levels are not retained; the live snapshot is reduced to two-sided depth, spread, book age and walk-the-book slippage.';
+COMMENT ON TABLE vie.scan_liquidity_policies IS
+ 'Versioned global Spot/linear-perpetual liquidity thresholds. Initial values are product calibration defaults, not exchange minimums.';
+COMMENT ON TABLE vie.liquidity_orderbook_requests IS
+ 'Candidate-only order-book REST requests. At most two per venue are dispatched per 30-second qualification tick; responses are reduced to derived metrics.';
+COMMENT ON COLUMN vie.volume_surge_events.anomaly_flags IS
+ 'Quality flags preserve low historical baselines, sparse history and low 24-hour turnover without deleting or suppressing the raw volume event.';
 
 INSERT INTO vie.schema_migrations(version) VALUES ('026_liquidity_qualification_engine');
