@@ -294,7 +294,12 @@ BEGIN
  ) ON CONFLICT(event_id) DO NOTHING
  RETURNING assessment_id INTO v_assessment_id;
  IF v_assessment_id IS NULL THEN RETURN NULL; END IF;
- aud:=vie.market_alert_audience(e.venue,e.product_type,p_received_at);
+ aud:=CASE
+  WHEN vie.scan_entitlement(e.venue,e.product_type,'third_party_display',p_received_at) IS NOT NULL
+   AND vie.scan_orderbook_entitlement(e.venue,e.product_type,'third_party_display',p_received_at) IS NOT NULL THEN 'public'
+  WHEN vie.scan_entitlement(e.venue,e.product_type,'private_forward_research',p_received_at) IS NOT NULL
+   AND vie.scan_orderbook_entitlement(e.venue,e.product_type,'private_forward_research',p_received_at) IS NOT NULL THEN 'owner'
+  END;
  IF aud IS NOT NULL THEN
    INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload)
    VALUES('volume_surge','surge:'||e.event_id,e.venue,e.product_type,e.symbol,aud,e.severity,
