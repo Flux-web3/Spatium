@@ -1,4 +1,4 @@
--- Migration 033 rollback: restore the prior request budget and backoff policy.
+-- Migration 033 rollback: restore the prior request budget and fixed retry backoff.
 UPDATE vie.scan_venues SET max_requests_per_tick=10, updated_at=now()
  WHERE venue='bybit' AND max_requests_per_tick=3;
 CREATE OR REPLACE FUNCTION vie.scan_venue_failure(p_venue text, p_product text, p_status integer, p_error text, p_retry_after text)
@@ -17,7 +17,7 @@ BEGIN
     WHEN p_status IN (403, 451) THEN interval '1 hour'
     WHEN p_status = 418 THEN interval '30 minutes'
     WHEN p_status = 429 OR p_error LIKE 'bybit_ret_10006%' THEN
-      greatest(interval '1 minute', CASE WHEN p_retry_after ~ '^[0-9]{1,5}$' THEN make_interval(secs => p_retry_after::integer) ELSE interval '0' END)
+      greatest(interval '1 minute', CASE WHEN p_retry_after ~ '^[0-9]{1,5}' AND length(p_retry_after)<=5 THEN make_interval(secs => p_retry_after::integer) ELSE interval '0' END)
     ELSE least(interval '30 minutes', make_interval(secs => 30 * power(2, least(v_failures - 1, 6))::integer))
   END;
   UPDATE vie.scan_venues SET backoff_until = now() + v_backoff, status = 'backoff'
