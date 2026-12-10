@@ -91,6 +91,66 @@ export const MARKET_ALERT_MAX_AGE_MS = Object.freeze({ volume_surge: 20 * 60_000
 /** Give independently polled venues time to publish the same completed surge window before grouping. */
 export const MARKET_ALERT_AGGREGATION_GRACE_MS = 30_000;
 
+
+interface LiveMarketPrice { readonly lastPrice: string; readonly change24hPct: string | null; readonly quoteVolume24h: string | null; readonly asOf: string }
+interface ExchangeTicker { symbol?: unknown; lastPrice?: unknown; priceChangePercent?: unknown; quoteVolume?: unknown; turnover24h?: unknown; price24hPcnt?: unknown }
+const MARKET_PRICE_CACHE_TTL_MS = 5_000;
+let marketPriceCache: { expiresAt: number; prices: Map<string, LiveMarketPrice>; sources: number } | null = null;
+
+/** Public ticker snapshots are fetched server-side, normalized and cached briefly to avoid browser fan-out. */
+export async function liveMarketPrices(now = Date.now()): Promise<{ prices: Map<string, LiveMarketPrice>; sources: number; asOf: string | null }> {
+  if (marketPriceCache !== null && marketPriceCache.expiresAt > now) {
+    const asOf = [...marketPriceCache.prices.values()].map(x => x.asOf).sort().at(-1) ?? null;
+    return { prices: marketPriceCache.prices, sources: marketPriceCache.sources, asOf };
+  }
+  const prices = new Map<string, LiveMarketPrice>();
+  let sources = 0;
+  const get = async (url: string): Promise<unknown> => {
+    try {
+      const response = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) });
+      if (!response.ok) return null;
+      return await response.json() as unknown;
+    } catch { return null; }
+  };
+  const parseRows = (raw: unknown, venue: "binance" | "bybit", productType: "spot" | "linear_perpetual"): void => {
+    let rows: readonly ExchangeTicker[] = [];
+    if (venue === "binance" && Array.isArray(raw)) rows = raw as ExchangeTicker[];
+    if (venue === "bybit") {
+      const root = raw !== null && typeof raw === "object" ? raw as { retCode?: unknown; result?: { list?: unknown } } : {};
+      if (root.retCode === 0 && Array.isArray(root.result?.list)) rows = root.result.list as ExchangeTicker[];
+    }
+    if (rows.length === 0) return;
+    sources++;
+    const asOf = new Date(now).toISOString();
+    for (const row of rows) {
+      const symbol = typeof row.symbol === "string" ? row.symbol.toUpperCase() : "";
+      const last = typeof row.lastPrice === "string" || typeof row.lastPrice === "number" ? String(row.lastPrice) : "";
+      if (symbol === "" || last === "" || !Number.isFinite(Number(last)) || Number(last) <= 0) continue;
+      const rawChange = venue === "binance" ? row.priceChangePercent : row.price24hPcnt;
+      const change = rawChange === undefined || rawChange === null ? null : Number(rawChange) * (venue === "bybit" ? 100 : 1);
+      const volume = venue === "binance" ? row.quoteVolume : row.turnover24h;
+      prices.set([venue, productType, symbol].join(":"), {
+        lastPrice: last,
+        change24hPct: change !== null && Number.isFinite(change) ? change.toFixed(4) : null,
+        quoteVolume24h: typeof volume === "string" || typeof volume === "number" ? String(volume) : null,
+        asOf
+      });
+    }
+  };
+  const endpoints = await Promise.all([
+    get("https://api.binance.com/api/v3/ticker/24hr"),
+    get("https://fapi.binance.com/fapi/v1/ticker/24hr"),
+    get("https://api.bybit.com/v5/market/tickers?category=spot"),
+    get("https://api.bybit.com/v5/market/tickers?category=linear")
+  ]);
+  parseRows(endpoints[0], "binance", "spot");
+  parseRows(endpoints[1], "binance", "linear_perpetual");
+  parseRows(endpoints[2], "bybit", "spot");
+  parseRows(endpoints[3], "bybit", "linear_perpetual");
+  marketPriceCache = { expiresAt: now + MARKET_PRICE_CACHE_TTL_MS, prices, sources };
+  return { prices, sources, asOf: prices.size > 0 ? new Date(now).toISOString() : null };
+}
+
 export class ProductService {
   public readonly features: ReadonlyMap<string, FeatureDef>;
   public readonly terms: CommercialTerms;
@@ -293,19 +353,25 @@ export class ProductService {
       if (flags.some(f => typeof f === "string" && /gap|unavailable|incomplete/u.test(f))) item.dataQuality = "degraded";
       byInstrument.set(key, item);
     }
+    const live = catalogue.length === 0 || (this.config.environment !== "production" && this.config.environment !== "staging")
+      ? { prices: new Map<string, LiveMarketPrice>(), sources: 0, asOf: null }
+      : await liveMarketPrices(nowMs);
     const instruments = catalogue.map(i => {
       const key = [i.venue, i.productType, i.symbol].join(":");
       const activity = byInstrument.get(key);
       const fresh = i.lastSuccessAt !== null && nowMs - Date.parse(i.lastSuccessAt) <= 30 * 60_000;
+      const price = live.prices.get(key);
       return { venue: i.venue, productType: i.productType, symbol: i.symbol, active: activity?.active ?? 0,
         lastIssuedAt: activity?.lastIssuedAt ?? "", dataQuality: activity?.dataQuality ?? (fresh ? "scanner_ready" : "stale"),
-        lastDataAt: i.lastSuccessAt, lastClose: null, change24h: null, quoteVolume24h: null };
+        lastDataAt: i.lastSuccessAt, lastClose: null, lastPrice: price?.lastPrice ?? null,
+        change24h: price?.change24hPct ?? null, quoteVolume24h: price?.quoteVolume24h ?? null,
+        priceAsOf: price?.asOf ?? null, priceStatus: price === undefined ? "unavailable" : "live" };
     });
     const latestDataAt = catalogue.map(i => i.lastSuccessAt).filter((v): v is string => v !== null).sort().at(-1) ?? null;
-    return { ...overview, dataClass: status === null && catalogue.length > 0 ? "scanner_metadata_only" : overview["dataClass"], asOf: latestDataAt ?? status?.asOf ?? null, instruments, scanner: {
+    return { ...overview, dataClass: status === null && catalogue.length > 0 ? "scanner_metadata_only" : overview["dataClass"], asOf: live.asOf ?? latestDataAt ?? status?.asOf ?? null, instruments, scanner: {
       eligibleInstruments: catalogue.length, lastSuccessfulCollectionAt: latestDataAt,
       state: catalogue.length === 0 ? "unavailable" : latestDataAt !== null && nowMs - Date.parse(latestDataAt) <= 30 * 60_000 ? "collecting" : "stale"
-    }, pricesAvailable: false };
+    }, pricesAvailable: live.prices.size > 0, priceFeed: { state: live.prices.size > 0 ? "live" : "unavailable", sourcesResponding: live.sources, refreshIntervalMs: MARKET_PRICE_CACHE_TTL_MS, asOf: live.asOf } };
   }
 
   public async instruments(u: UserRecord): Promise<Record<string, unknown>> {
