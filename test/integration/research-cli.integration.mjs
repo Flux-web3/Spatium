@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { CandleRepository, Database, applyMigrations, loadMigrationFiles } from "../../packages/persistence/dist/index.js";
+import { CandleRepository, FundingRepository, Database, applyMigrations, loadMigrationFiles } from "../../packages/persistence/dist/index.js";
 import { defaultS05Config } from "../../packages/research/dist/index.js";
 import { runPersistedBacktest, runPersistedWalkForward } from "../../apps/worker/dist/research-service.js";
 import { COSTS, DAY, FILL, T0, candlesFromCloses, choppyDeclineCloses, series, trendCloses } from "../helpers/candles.mjs";
@@ -25,6 +25,34 @@ async function fresh() {
   await db.query("DROP SCHEMA IF EXISTS vie_app CASCADE; DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
   await applyMigrations(db, await loadMigrationFiles(path.join(ROOT, "db/migrations")));
 }
+
+test("funding history persistence is idempotent across NUMERIC scale and preserves conflicting evidence", async () => {
+  await fresh();
+  const entitlementId = await approvedEntitlement(db, {
+    provider: "bybit", venue: "bybit", product: "linear_perpetual",
+    dataset: "funding_history", channel: "public_rest",
+    purpose: "private_historical_research", terms: "funding-history-repository-test"
+  });
+  const repo = new FundingRepository(db);
+  const series = await repo.ensureSeries({
+    venue: "bybit", symbol: "BTCUSDT", provider: "bybit",
+    sourceEndpoint: "https://api.bybit.com/v5/market/funding/history"
+  });
+  await repo.attachEntitlement(series.seriesId, entitlementId);
+  const attached = await repo.getSeries(series.seriesId);
+  const first = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.0001" }], "fixture:first", "a".repeat(64));
+  const duplicate = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.000100000000000000000000000000" }], "fixture:duplicate", "b".repeat(64));
+  const conflict = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "-0.0001" }], "fixture:conflict", "c".repeat(64));
+  assert.deepEqual(first, { inserted: 1, identicalDuplicates: 0, conflicts: 0 });
+  assert.deepEqual(duplicate, { inserted: 0, identicalDuplicates: 1, conflicts: 0 });
+  assert.deepEqual(conflict, { inserted: 0, identicalDuplicates: 0, conflicts: 1 });
+  const rates = await repo.listRates(series.seriesId);
+  assert.deepEqual(rates, [{ fundingTimeMs: T0, rate: "0.0001" }]);
+  const status = await repo.status(series.seriesId);
+  assert.equal(status.rows, 1);
+  assert.equal(status.conflicts, 1);
+  assert.equal(status.cadenceUniform, null, "one timestamp is insufficient to infer cadence");
+});
 
 test("persisted chronological split and walk-forward runs keep segments separate", async () => {
   await fresh();
