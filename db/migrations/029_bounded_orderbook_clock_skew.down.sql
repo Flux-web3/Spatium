@@ -1,0 +1,1 @@
+-- Migration 029 rollback: reapply migration 028 to restore strict future timestamp rejection.
