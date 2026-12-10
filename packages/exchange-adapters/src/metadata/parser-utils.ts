@@ -130,8 +130,8 @@ export function toCandidate(input: {
     minQuoteOrderAmount: input.minQuoteOrderAmount ?? null,
     basePrecision: input.basePrecision ?? null,
     quotePrecision: input.quotePrecision ?? null,
-    launchTimeMs: input.launchTimeMs ?? null,
-    fundingIntervalMinutes: input.fundingIntervalMinutes ?? null,
+    ...(input.launchTimeMs === undefined ? {} : { launchTimeMs: input.launchTimeMs }),
+    ...(input.fundingIntervalMinutes === undefined ? {} : { fundingIntervalMinutes: input.fundingIntervalMinutes }),
     canonicalInstrumentId: input.baseAsset + "/" + input.quoteAsset
   };
 }
