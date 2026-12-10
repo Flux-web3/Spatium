@@ -32,3 +32,21 @@ test("[MKT-LIVE-01] Binance and Bybit spot and linear tickers normalize into exc
     globalThis.fetch = originalFetch;
   }
 });
+
+test("[MKT-LIVE-02] Binance location restrictions are surfaced instead of being treated as empty ticker data", async () => {
+  const originalFetch = globalThis.fetch;
+  const restricted = { code: 0, msg: "Service unavailable from a restricted location according to Eligibility terms." };
+  globalThis.fetch = async input => {
+    const url = String(input);
+    if (url.includes("fapi.binance.com")) return new Response(JSON.stringify(restricted), { status: 200, headers: { "content-type": "application/json" } });
+    if (url.includes("api.binance.com")) return new Response(JSON.stringify([{ symbol: "BTCUSDT", lastPrice: "67000", priceChangePercent: "1.0", quoteVolume: "1000" }]), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ retCode: 0, result: { list: [{ symbol: "BTCUSDT", lastPrice: "67001", price24hPcnt: "0.01", turnover24h: "1000" }] } }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await liveMarketPrices(Date.now() + 10_000);
+    assert.equal(result.binancePerpetualState, "restricted_location");
+    assert.equal([...result.prices.keys()].some(key => key.startsWith("binance:linear_perpetual:")), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
