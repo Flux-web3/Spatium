@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PublicRestError, parseBinanceCandlePage, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, parseBybitCandlePage } from "../../packages/exchange-adapters/dist/index.js";
+import { PublicRestError, CryptoDataDownloadApiClient, parseBinanceCandlePage, parseBinanceKlineCsv, parseCryptoDataDownloadApiResponse, parseCryptoDataDownloadCsv, parseBybitCandlePage } from "../../packages/exchange-adapters/dist/index.js";
 import { CandleCollector, assessCandleFreshness, lastClosedOpenTime } from "../../packages/ingestion/dist/index.js";
 import { FakeClock } from "../helpers/fakes.mjs";
 
 const H = 3_600_000;
+const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);
 const key = { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "1h" };
 
@@ -94,6 +95,88 @@ test("CryptoDataDownload legacy URL preamble and unix/asset-volume headers are s
   assert.throws(() => parseCryptoDataDownloadCsv(
     "https://example.invalid/file.csv\nnot,a,valid,schema\n1,2,3", key, T0 + 2 * H, "x"
   ), /schema header not found/);
+});
+
+test("CryptoDataDownload API JSON maps unix/volume_from into canonical Binance candles", () => {
+  const body = JSON.stringify({ result: [
+    { unix: String(T0 + DAY), date: "2026-01-02", symbol: "BTCUSDT", open: "100", high: "102", low: "99", close: "101",
+      volume: "3", volume_from: "301.5", marketorder_volume: "1.5", marketorder_volume_from: "150", tradecount: "7" },
+    { unix: String(T0), date: "2026-01-01", symbol: "BTCUSDT", open: "99", high: "101", low: "98", close: "100",
+      volume: "10", volume_from: "1000", marketorder_volume: "5", marketorder_volume_from: "500", tradecount: "5" }
+  ] });
+  const dailyKey = { ...key, timeframe: "1d" };
+  const page = parseCryptoDataDownloadApiResponse(body, dailyKey, T0 + 3 * DAY, "cryptodatadownload-api:test");
+  assert.deepEqual(page.closed.map(c => c.openTimeMs), [T0, T0 + DAY]);
+  assert.equal(page.closed[0].baseVolume, "10");
+  assert.equal(page.closed[0].quoteVolume, "1000");
+  assert.equal(page.closed[0].tradeCount, 5);
+  assert.throws(() => parseCryptoDataDownloadApiResponse(JSON.stringify({ result: "Unable to pull data" }), dailyKey, T0 + 3 * DAY, "x"), /row array/);
+});
+
+test("CryptoDataDownload API client uses Token header, endpoint-scoped requests and bounded 429 retry", async () => {
+  const keyValue = "test-cdd-secret";
+  const calls = [];
+  const sleeps = [];
+  let attempt = 0;
+  const client = new CryptoDataDownloadApiClient({
+    apiToken: keyValue, minRequestIntervalMs: 0, maxAttempts: 2,
+    sleep: async ms => { sleeps.push(ms); },
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), headers: new Headers(init.headers), redirect: init.redirect });
+      attempt += 1;
+      if (attempt === 1) return new Response("rate limited", { status: 429, headers: { "retry-after": "0" } });
+      return new Response(JSON.stringify({ result: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+  });
+  const result = await client.fetchHistoricalCandlesPage({ ...key, timeframe: "1d" }, { endDate: "2026-11-30", limit: 2000 });
+  assert.equal(result.status, 200);
+  assert.equal(result.attempts, 2);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].headers.get("authorization"), "Token " + keyValue);
+  assert.match(calls[1].url, /\/v1\/data\/ohlc\/binance\/spot\//u);
+  assert.match(calls[1].url, /enddate=2026-11-30/u);
+  assert.match(calls[1].url, /limit=2000/u);
+  assert.equal(calls[1].url.includes(keyValue), false, "API token must never be placed in URL");
+  assert.equal(calls[1].redirect, "error");
+  assert.deepEqual(sleeps, [0]);
+  await assert.rejects(() => client.fetchHistoricalCandlesPage({ ...key, timeframe: "5m" }), RangeError);
+  await assert.rejects(() => client.fetchHistoricalCandlesPage({ ...key, timeframe: "1d" }, { endDate: "2026-02-30" }), TypeError);
+  assert.throws(() => new CryptoDataDownloadApiClient({ apiToken: " " }), TypeError);
+
+  const bounded = new CryptoDataDownloadApiClient({
+    apiToken: "test-key", minRequestIntervalMs: 0, maxResponseBytes: 10,
+    fetchImpl: async () => new Response(JSON.stringify({ result: [] }), { status: 200, headers: { "content-type": "application/json" } })
+  });
+  await assert.rejects(
+    () => bounded.fetchHistoricalCandlesPage({ ...key, timeframe: "1d" }),
+    error => error instanceof PublicRestError && error.kind === "response_too_large"
+  );
+});
+
+test("CryptoDataDownload API UM endpoint is distinct from Spot and COIN-M remains unsupported", async () => {
+  let requested = "";
+  const client = new CryptoDataDownloadApiClient({
+    apiToken: "test-key", minRequestIntervalMs: 0,
+    fetchImpl: async url => {
+      requested = String(url);
+      return new Response(JSON.stringify({ result: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+  });
+  await client.fetchHistoricalCandlesPage({ ...key, productType: "linear_perpetual", timeframe: "1d" });
+  assert.match(requested, /\/futures\/um\//u);
+  await assert.rejects(() => client.fetchHistoricalCandlesPage({ ...key, productType: "inverse_perpetual" }), RangeError);
+});
+
+test("CryptoDataDownload date-only UTC field is valid for intraday candles on the same UTC day", () => {
+  const csv = [
+    "Unix Timestamp,Date,Symbol,Open,High,Low,Close,Volume (Crypto),Volume Base Ccy,Trade Count",
+    `${(T0 + H) / 1000},2026-01-01,BTCUSDT,99,101,98,100,10,1000,5`
+  ].join("\n");
+  const page = parseCryptoDataDownloadCsv(csv, key, T0 + 3 * H, "cryptodatadownload:date-only");
+  assert.equal(page.closed.length, 1);
+  assert.equal(page.closed[0].openTimeMs, T0 + H);
+  const wrongDay = csv.replace("2026-01-01", "2026-01-02");
+  assert.deepEqual(parseCryptoDataDownloadCsv(wrongDay, key, T0 + 3 * H, "x").invalid.map(x => x.reason), ["date_timestamp_mismatch"]);
 });
 
 test("Binance archive CSV import handles millisecond and microsecond timestamps", () => {

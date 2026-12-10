@@ -35,17 +35,18 @@
     {
       "id": "cryptodatadownload",
       "provider": "CryptoDataDownload",
-      "access": "Legacy site provides public/free Binance Spot daily CSVs. Current structured CDD catalog (generated 2026-06-12) lists Binance Spot daily/hourly/minute OHLCV for 1,102 symbols from 2017-01-01 as Public (free). Legacy Binance page says hourly/minute access requires a free account. Binance UM appears as 776 symbols, daily from 2019-09-08 and hourly/minute from 2019-01-01, but the structured catalog lists all UM OHLCV endpoints under the $79.99/month API plan; legacy page instead says futures CSV access requires a free account. Resolve this access discrepancy before acquisition.",
-      "coverage": "Binance Spot: 1,102 symbols in the CDD catalog, all three intervals (1d/1h/1m) from 2017-01-01, marked Public (free); exact per-symbol first dates and completeness still need checking. Binance UM: 776 symbols; daily starts 2019-09-08, hourly/minute 2019-01-01, but catalog classifies UM OHLCV as API plan ($79.99/month). Legacy page lists free account registration for futures downloads, so access needs written/operational verification.",
-      "commercialRights": "The public website terms prohibit commercial use and say CDD does not verify third-party IP permissions. The free dataset page labels downloads CC BY-NC-SA 4.0. Paid API subscription pricing does not by itself establish commercial-use rights or supersede the website terms; get written licence/clarification for CDD and upstream Binance.",
+      "access": "Three access routes are now distinguished: (1) free website CSV downloads, governed by non-commercial website terms; (2) paid API at https://api.cryptodatadownload.com/v1, using Authorization: Token; advertised $79.99/month with a 'Personal commercial license'; and (3) structured coverage catalogue. The API catalogue (generated 2026-06-12) lists Binance Spot daily as Public (1,104 symbols) and UM daily as Premium (776 symbols). Exact subscription inclusion and API licence scope remain unconfirmed.",
+      "coverage": "Official API OpenAPI snapshot confirms Binance Spot and UM OHLCV endpoints. JSON rows use unix (milliseconds), date, symbol, open/high/low/close, volume (base), volume_from (quote), tradecount; response rows are newest-first. Parameters include symbol, interval (1d/1h/1m; UM catalogue/docs may also include 4h), enddate and limit. Current importer supports daily/hourly/minute for both products and 4h UM only. Per-symbol coverage/completeness must be verified from actual API pages before S05; catalogue counts are not coverage evidence.",
+      "commercialRights": "CDD API pricing page advertises 'Personal commercial license' with the $79.99/month plan. Its scope for a commercial software product/company, internal backtesting, derived signals, retention and public-facing outputs is not specified by this phrase. The separate free website CSV terms say non-commercial use. CDD's upstream Binance data rights/authority are not established. Written clarification is mandatory before import.",
       "exchangeSpecific": true,
-      "s05Fit": "Spot daily history is technically deep enough for the Binance Spot component of S05 (catalogue date 2017-01-01), subject to exact per-symbol completeness. UM has sufficient advertised daily depth (2019-09-08) but paid-API vs legacy free-account access is unresolved. CDD supplies no verified Bybit counterpart in this candidate assessment. It cannot alone fill the frozen 12-series venue/product matrix. No data ingested.",
+      "s05Fit": "API importer and rights-gated backfill command are implemented for Binance Spot and UM. Daily catalogues list 1,104 Spot (Public) and 776 UM (Premium) symbols, but actual per-symbol coverage needs inspection. CDD does not currently provide verified Bybit OHLCV source evidence and therefore cannot alone fill the frozen 12-series S05 matrix. No API requests or data imports have been performed.",
       "status": "blocked_rights",
       "evidence": [
-        "https://www.cryptodatadownload.com/data/binance/",
+        "https://www.cryptodatadownload.com/api/",
         "https://www.cryptodatadownload.com/terms-of-use/",
+        "https://api.cryptodatadownload.com/?format=openapi",
         "https://api.cryptodatadownload.com/static/catalog/CDD_Data_Catalog.html",
-        "https://www.cryptodatadownload.com/blog/posts/use-python-to-quickly-load-cryptocurrency-data/"
+        "https://www.cryptodatadownload.com/data/binance/"
       ],
       "technicalImplementation": "implemented"
     },
@@ -107,7 +108,7 @@
       ]
     }
   ],
-  "decision": "CryptoDataDownload remains selected as a technical source for Binance Spot and potentially UM history, and a provider-specific CSV importer is implemented. Fresh documentation review found: Spot OHLCV is listed as public/free in the structured CDD catalog; UM OHLCV is listed on the $79.99/month API plan, while the legacy Binance page describes free-account access for futures downloads. This access discrepancy needs resolution. Published CDD terms expressly limit use to non-commercial purposes and disclaim verification of upstream third-party rights. The paid API price is not treated as a commercial licence. No CDD files have been downloaded or imported. CDD also does not, on current evidence, replace the required Bybit Spot/linear-perpetual history. S05 remains blocked and its frozen protocol is unchanged.",
+  "decision": "CryptoDataDownload is selected as the technical Binance Spot/UM historical source. Both the website CSV importer and a new authenticated API backfill path are implemented. The API uses the official JSON schema, Authorization: Token, bounded rate pacing/retries, enddate paging and per-page SHA-256 provenance. CDD's $79.99/month plan advertises a 'Personal commercial license', but its scope for a commercial software product/company, historical strategy backtesting, derived signals, retention and upstream Binance rights must be confirmed in writing. Free website CSV use remains non-commercial under the website terms. No CDD data has been downloaded or imported. No Bybit historical OHLCV equivalent is verified, so CDD cannot alone satisfy S05's 12-series matrix. S05 protocol remains unchanged.",
   "guardrails": [
     "A public URL or successful HTTP response is not a data licence.",
     "No synthetic, interpolated, cross-venue, or global-aggregate candles may be relabelled as exchange data.",
@@ -119,6 +120,11 @@
     "Legacy CDD CSVs prepend a URL line before the actual header; parser locates and validates the schema header within the first three non-empty lines and supports legacy unix/Volume BTC/Volume USDT columns.",
     "CDD Spot free-download access and UM futures API/download access are different; do not assume that a free Spot CSV entitlement covers UM futures.",
     "Paid API subscription price is not equivalent to commercial data-use permission; require written commercial and upstream exchange rights.",
-    "CDD Binance data alone cannot satisfy the frozen S05 multi-venue matrix; Bybit history remains a separate source requirement."
+    "CDD Binance data alone cannot satisfy the frozen S05 multi-venue matrix; Bybit history remains a separate source requirement.",
+    "Authenticated CDD API calls use CDD_API_TOKEN only in the Authorization: Token header; never put tokens in URLs, CLI arguments, logs or source references.",
+    "API backfill requires an approved provider-matched archive_download entitlement before the first network request; database validates rights again on every candle write.",
+    "CDD's 'Personal commercial license' is not assumed to authorize SPATIUM as a commercial software product; keep all API entitlements pending written scope confirmation.",
+    "Free website CSV downloads remain non-commercial and must not inherit API-plan rights.",
+    "CDD historical data covers Binance only; obtain separate rights-approved Bybit Spot and linear-perpetual history before S05's complete 12-series matrix can be qualified."
   ]
 }

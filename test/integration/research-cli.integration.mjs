@@ -165,6 +165,15 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   assert.equal(cddImport.inserted, candles.length);
   assert.equal(cli("rights:check", "--series-id", cddSeries.seriesId).publicationRefusal, "archive_import_never_publishable");
 
+  // Authenticated CDD API backfill must validate the exact archive entitlement
+  // before reading a secret or opening a provider connection.
+  const cddApiSeries = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "ETHUSDT", "--timeframe", "1d",
+    "--source", "local_import", "--provider", "cryptodatadownload");
+  const refusedApiBackfill = raw("candles:cdd:backfill", "--series-id", cddApiSeries.seriesId,
+    "--from", "2021-01-06", "--until", "2026-11-30");
+  assert.notEqual(refusedApiBackfill.status, 0);
+  assert.match(refusedApiBackfill.stderr, /refused before provider contact: no_entitlement/);
+
   // Coverage report: deterministic, stored once per content.
   const cov1 = cli("qualify:coverage", "--series-id", archive.seriesId);
   const cov2 = cli("snapshot:create", "--series-id", archive.seriesId);

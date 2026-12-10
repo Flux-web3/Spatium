@@ -64,3 +64,6 @@ export type { BybitRiskTier, BybitRiskLimitSet } from "./bybit/risk-limit.js";
 export { assertPublicMarketDataRequest, PRIVATE_ENDPOINT_PATTERNS } from "./public-endpoint-guard.js";
 export { PublicOrderBookClient, ORDERBOOK_ADAPTER_VERSION } from "./public-orderbook-client.js";
 export type { PublicOrderBookClientOptions, PublicOrderBookSnapshot, PublicOrderBookLevel } from "./public-orderbook-client.js";
+
+export { CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse } from "./cryptodatadownload-api.js";
+export type { CryptoDataDownloadApiClientOptions, CryptoDataDownloadPageRequest, CryptoDataDownloadPageResponse } from "./cryptodatadownload-api.js";

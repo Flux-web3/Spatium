@@ -45,6 +45,15 @@ function utcDateMs(value: string): number | null {
   const n = Date.parse(normalized);
   return Number.isFinite(n) ? n : null;
 }
+function utcDateMatchesOpen(value: string, openTimeMs: number): boolean {
+  const raw = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(raw)) {
+    return new Date(openTimeMs).toISOString().slice(0, 10) === raw;
+  }
+  const parsed = utcDateMs(raw);
+  return parsed !== null && Math.abs(parsed - openTimeMs) <= 1000;
+}
+
 function normalizedSymbol(value: string): string { return value.trim().toUpperCase().replace(/[^A-Z0-9]/gu, ""); }
 function pairAssets(symbol: string): { base: string; quote: string } {
   const s = normalizedSymbol(symbol);
@@ -117,8 +126,7 @@ export function parseCryptoDataDownloadCsv(textContent: string, series: CandleSe
     if (normalizedSymbol(cells[symbolIndex] ?? "") !== targetSymbol) {
       rows.push({ openTimeMs, candle: null, reason: "symbol_mismatch" }); continue;
     }
-    const dateMs = utcDateMs(cells[dateIndex] ?? "");
-    if (dateMs === null || Math.abs(dateMs - openTimeMs) > 1000) {
+    if (!utcDateMatchesOpen(cells[dateIndex] ?? "", openTimeMs)) {
       rows.push({ openTimeMs, candle: null, reason: "date_timestamp_mismatch" }); continue;
     }
     const tradeText = tradeCountIndex === null ? "" : (cells[tradeCountIndex] ?? "");

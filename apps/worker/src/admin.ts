@@ -13,10 +13,10 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
-import { parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
+import { CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
 import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
-import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
+import { CandleRepository, QualificationRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
 import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
@@ -28,7 +28,6 @@ import { VIE_USAGE, isOfflineVieCommand, runOfflineVieCommand, runVieCommand } f
 import { RELEASE_READINESS_USAGE, isOfflineReadinessCommand, runDatabaseReadiness, runOfflineReadiness } from "./readiness/cli.js";
 import { VIE008_USAGE, isVie008Command, runVie008 } from "./vie008/cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
-import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
 import { CANONICAL_BENCHMARK_POLICY_DRAFT, PERIOD_KINDS, parsePeriod, validateBenchmarkPolicy, type BenchmarkPolicy, type PeriodKind } from "@vie-mavi/performance";
 import {
@@ -70,6 +69,7 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   candles:enable --series-id <id> --entitlement-id <id> [--forward true]
   candles:disable --series-id <id>
   candles:import --series-id <id> --file <archive.csv> [--format binance|cryptodatadownload] [--market spot|um]
+  candles:cdd:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 2000]
   candles:status [--series-id <id>]
   baseline:compute --series-id <id> --at <iso> [--persist true]
   research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2] [--protocol <frozen.json> [--final-oos true]]
@@ -314,7 +314,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const endpoint = source === "exchange_rest"
         ? createCandleClient(config, createPublicDataClients(config, logger)).endpointFor(key)
         : provider === "cryptodatadownload"
-          ? "https://www.cryptodatadownload.com/data/binance/#" + (key.productType === "spot" ? "spot" : "usdt-m-um")
+          ? "https://api.cryptodatadownload.com/v1/data/ohlc/binance/" + (key.productType === "spot" ? "spot/" : "futures/um/")
           : null;
       const purposeFlag = flags.get("purpose") ?? "historical";
       if (purposeFlag !== "historical" && purposeFlag !== "forward") throw new Error("--purpose must be historical or forward.");
@@ -367,6 +367,125 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         note: series.sourceKind === "local_import"
           ? "Historical-only import. PostgreSQL verifies an approved archive_download entitlement for this provider, venue, product and purpose; this command never grants data rights."
           : "Fixture import only; synthetic data remains non-publishable."
+      });
+      return;
+    }
+
+    case "candles:cdd:backfill": {
+      const repo = new CandleRepository(db);
+      const series = await repo.getSeries(required(flags, "series-id"));
+      if (series.sourceKind !== "local_import" || series.provider !== "cryptodatadownload") {
+        throw new Error("CDD API backfill requires a cryptodatadownload local_import series.");
+      }
+      if (series.purpose !== "private_historical_research") {
+        throw new Error("CDD API backfill is restricted to private_historical_research series.");
+      }
+      const fromDate = required(flags, "from");
+      const untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) {
+        throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      }
+      const pageLimit = Number(flags.get("page-limit") ?? "2000");
+      if (!Number.isSafeInteger(pageLimit) || pageLimit < 1 || pageLimit > 2000) {
+        throw new Error("--page-limit must be an integer from 1 to 2000.");
+      }
+
+      // Check the precise provider/product/dataset/channel/purpose entitlement
+      // before reading credentials or making a provider request.
+      const refusal = await new QualificationRepository(db).refusal(series.entitlementId, {
+        venue: series.key.venue,
+        productType: series.key.productType,
+        dataset: "klines",
+        channel: "archive_download",
+        purpose: "private_historical_research"
+      }, now);
+      if (refusal !== null) throw new Error("CDD API backfill refused before provider contact: " + refusal + ".");
+
+      const apiToken = process.env.CDD_API_TOKEN;
+      if (apiToken === undefined || apiToken.trim() === "") {
+        throw new Error("CDD_API_TOKEN is required. Store it as a worker secret; it is never accepted as a CLI argument.");
+      }
+      const client = new CryptoDataDownloadApiClient({ apiToken });
+      const pageReports: {
+        endDate: string; sourceChecksum: string; returned: number; inserted: number;
+        duplicates: number; conflicts: number; rejected: number; invalid: number; openSkipped: number;
+      }[] = [];
+      let cursorEndDate = untilDate;
+      let totalInserted = 0;
+      let totalDuplicates = 0;
+      let totalConflicts = 0;
+      let totalRejected = 0;
+      let totalInvalid = 0;
+      let totalOpenSkipped = 0;
+      let earliestImportedDate: string | null = null;
+      let latestImportedDate: string | null = null;
+      let reachedFromDate = false;
+
+      for (let pageNo = 0; pageNo < 100; pageNo += 1) {
+        const response = await client.fetchHistoricalCandlesPage(series.key, {
+          endDate: cursorEndDate,
+          limit: pageLimit
+        });
+        const checksum = createHash("sha256").update(response.body).digest("hex");
+        const sourceRef = "cryptodatadownload-api:" + series.key.productType + ":" + series.key.symbol + ":" +
+          series.key.timeframe + ":enddate=" + cursorEndDate + ":sha256=" + checksum;
+        const page = parseCryptoDataDownloadApiResponse(response.body, series.key, now, sourceRef);
+        if (page.closed.length === 0) {
+          throw new Error("CDD API returned no valid closed candles for " + series.key.symbol + " at enddate " + cursorEndDate + ".");
+        }
+        const pageEarliest = new Date(page.closed[0]!.openTimeMs).toISOString().slice(0, 10);
+        const pageLatest = new Date(page.closed[page.closed.length - 1]!.openTimeMs).toISOString().slice(0, 10);
+        if (pageLatest > untilDate) {
+          throw new Error("CDD API returned a candle later than the requested --until date.");
+        }
+        const inRange = page.closed.filter(candle => {
+          const day = new Date(candle.openTimeMs).toISOString().slice(0, 10);
+          return day >= fromDate && day <= untilDate;
+        });
+        const result = await repo.insertCandles(series, inRange, sourceRef, now);
+        totalInserted += result.inserted;
+        totalDuplicates += result.identicalDuplicates;
+        totalConflicts += result.conflicts;
+        totalRejected += result.rejected.length;
+        totalInvalid += page.invalid.length;
+        totalOpenSkipped += page.openCandlesSkipped;
+        if (inRange.length > 0) {
+          const inRangeEarliest = new Date(inRange[0]!.openTimeMs).toISOString().slice(0, 10);
+          const inRangeLatest = new Date(inRange[inRange.length - 1]!.openTimeMs).toISOString().slice(0, 10);
+          earliestImportedDate = earliestImportedDate === null || inRangeEarliest < earliestImportedDate ? inRangeEarliest : earliestImportedDate;
+          latestImportedDate = latestImportedDate === null || inRangeLatest > latestImportedDate ? inRangeLatest : latestImportedDate;
+        }
+        pageReports.push({
+          endDate: cursorEndDate, sourceChecksum: checksum, returned: page.closed.length,
+          inserted: result.inserted, duplicates: result.identicalDuplicates,
+          conflicts: result.conflicts, rejected: result.rejected.length,
+          invalid: page.invalid.length, openSkipped: page.openCandlesSkipped
+        });
+        if (pageEarliest <= fromDate) {
+          reachedFromDate = true;
+          break;
+        }
+        const previousDay = new Date(Date.parse(pageEarliest + "T00:00:00.000Z") - 86_400_000).toISOString().slice(0, 10);
+        if (previousDay >= cursorEndDate) throw new Error("CDD API pagination made no date progress; stopping without claiming coverage.");
+        cursorEndDate = previousDay;
+      }
+      if (!reachedFromDate) {
+        throw new Error("CDD API backfill reached its 100-page safety limit before --from; imported partial pages are retained and coverage remains incomplete.");
+      }
+      print({
+        provider: series.provider, source: "authenticated_api", venue: series.key.venue,
+        productType: series.key.productType, symbol: series.key.symbol, timeframe: series.key.timeframe,
+        requestedFrom: fromDate, requestedUntil: untilDate,
+        earliestImportedDate, latestImportedDate, pageCount: pageReports.length,
+        inserted: totalInserted, duplicates: totalDuplicates, conflicts: totalConflicts,
+        rejected: totalRejected, invalid: totalInvalid, openSkipped: totalOpenSkipped,
+        pages: pageReports,
+        note: "API token was sent only in the Authorization header. Each response page has a SHA-256 source reference. PostgreSQL re-checks the approved archive_download entitlement on every write."
       });
       return;
     }
