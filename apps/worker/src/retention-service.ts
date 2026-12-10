@@ -36,6 +36,12 @@ export interface DataClassDefinition {
 export const DATA_CLASSES: readonly DataClassDefinition[] = [
   { dataClass: "historical_market_candles", category: "source_derived", protected: false, note: "Exchange or archive OHLCV for historical research; deletion needs a governed migration (append-only trigger).",
     tables: [{ table: "market_candles", timeColumn: "open_time", key: "series_id, open_time", deletable: false, filter: "series_id IN (SELECT series_id FROM vie.candle_series WHERE purpose = 'private_historical_research')" }] },
+  { dataClass: "funding_history", category: "source_derived", protected: false, note: "Historical derivative funding rates, conflict observations and the funding-series identity. The current engine never deletes these append-only research inputs.",
+    tables: [
+      { table: "funding_series", timeColumn: "created_at", key: "series_id", deletable: false },
+      { table: "funding_rates", timeColumn: "funding_time", key: "series_id, funding_time", deletable: false },
+      { table: "funding_rate_conflicts", timeColumn: "observed_at", key: "conflict_id", deletable: false }
+    ] },
   { dataClass: "live_forward_candles", category: "source_derived", protected: false, note: "Forward-collected OHLCV.",
     tables: [{ table: "market_candles", timeColumn: "open_time", key: "series_id, open_time", deletable: false, filter: "series_id IN (SELECT series_id FROM vie.candle_series WHERE purpose = 'private_forward_research')" }] },
   { dataClass: "one_minute_aggregates", category: "source_derived", protected: false, note: "Trade-derived 1m aggregates.",
@@ -133,8 +139,12 @@ export async function planRetention(db: Database, policyId: string, version: str
   const classes: ClassPlan[] = [];
   const rightsRows = (await db.query<{ entitlement_id: string | null; permission_state: string | null; retention_permission: string | null; purpose: string | null; terms_version: string | null; n: string }>(
     `SELECT s.entitlement_id, e.permission_state, e.retention_permission, s.purpose, e.terms_version, count(*)::text AS n
-       FROM vie.candle_series s LEFT JOIN vie.entitlement_register e ON e.entitlement_id = s.entitlement_id
-      WHERE s.source_kind <> 'fixture' GROUP BY 1, 2, 3, 4, 5 ORDER BY 1`
+       FROM (
+         SELECT entitlement_id, purpose FROM vie.candle_series WHERE source_kind <> 'fixture'
+         UNION ALL
+         SELECT entitlement_id, purpose FROM vie.funding_series
+       ) s LEFT JOIN vie.entitlement_register e ON e.entitlement_id = s.entitlement_id
+      GROUP BY 1, 2, 3, 4, 5 ORDER BY 1`
   )).rows;
   for (const r of rightsRows) {
     if (r.permission_state === "revoked" || r.permission_state === "expired") reviewFlags.push("entitlement_" + r.permission_state + ":" + String(r.entitlement_id) + ": stored data needs a retention review (expiry/revocation is not a retention or deletion decision)");
