@@ -58,7 +58,7 @@ test("Bybit Spot same-millisecond trades use daily sequential IDs for determinis
     "id,timestamp,price,volume,side,rpi",
     "1002," + (T0 + 1_000) + ",101,1,sell,0",
     "1001," + (T0 + 1_000) + ",100,1,buy,0"
-  ].join("\\n");
+  ].join("\n");
   const report = parseBybitTradeArchiveCsv(csv, spot, "2026-01-01", T0 + DAY, "source:fixture");
   assert.equal(report.boundaryTimestampAmbiguities, 0);
   assert.equal(report.candles.length, 1);
