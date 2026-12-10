@@ -40,8 +40,8 @@ test("[LQ-02] a market meeting minimums but not preferred thresholds is Tier B",
     turnover30mUsdt: "150000",
     orderBook: {
       timestampMs: NOW - 100,
-      bids: [{ price: "99.95", quantity: "150" }, { price: "98.90", quantity: "0.01" }],
-      asks: [{ price: "100.05", quantity: "150" }, { price: "101.10", quantity: "0.01" }]
+      bids: [{ price: "99.93", quantity: "150" }, { price: "98.90", quantity: "0.01" }],
+      asks: [{ price: "100.07", quantity: "150" }, { price: "101.10", quantity: "0.01" }]
     }
   });
   assert.equal(result.liquidityTier, "B");
@@ -68,7 +68,7 @@ test("[LQ-04] spot and linear perpetual apply distinct turnover and spread polic
   const spot = qualifyLiquidity({
     ...basic,
     turnover24hUsdt: "8000000",
-    turnover30mUsdt: "200000",
+    turnover30mUsdt: "100000",
     orderBook: {
       timestampMs: NOW - 100,
       bids: [{ price: "99.90", quantity: "500" }, { price: "98.90", quantity: "0.01" }],
@@ -89,20 +89,20 @@ test("[LQ-04] spot and linear perpetual apply distinct turnover and spread polic
   assert.equal(spot.liquidityTier, "B");
   assert.equal(perpetual.liquidityTier, "C");
   assert.ok(perpetual.flags.includes("LOW_24H_TURNOVER"));
-  assert.ok(perpetual.flags.includes("LOW_30M_TURNOVER"));
+  assert.ok(!perpetual.flags.includes("LOW_30M_TURNOVER"));
   assert.equal(DEFAULT_LIQUIDITY_POLICIES.spot.maxSpreadPct, "0.20");
   assert.equal(DEFAULT_LIQUIDITY_POLICIES.linear_perpetual.maxSpreadPct, "0.15");
 });
 
-test("[LQ-05] 30m activity floor is not misapplied to 1h, 4h or 1d alerts", () => {
+test("[LQ-05] current 30m activity floor applies independently of the alert comparison interval", () => {
   const result = qualifyLiquidity({
     ...basic,
     turnover24hUsdt: "8000000",
     turnover30mUsdt: "0",
     alertWindowMinutes: 60
   });
-  assert.equal(result.liquidityTier, "B");
-  assert.ok(!result.flags.includes("LOW_30M_TURNOVER"));
+  assert.equal(result.liquidityTier, "C");
+  assert.ok(result.flags.includes("LOW_30M_TURNOVER"));
 });
 
 test("[LQ-06] baseline anomalies remain separate from liquidity tier and restrict tradeability qualification", () => {
@@ -110,7 +110,7 @@ test("[LQ-06] baseline anomalies remain separate from liquidity tier and restric
     ...basic,
     baselineQualityFlags: ["SPARSE_HISTORY", "LOW_BASELINE_ANOMALY"]
   });
-  assert.equal(result.liquidityTier, "A", "the order book itself remains highly liquid");
+  assert.equal(result.liquidityTier, "B", "baseline anomalies prevent a highest tier classification");
   assert.equal(result.tradeabilityStatus, "restricted");
   assert.deepEqual(result.baselineQualityFlags, ["SPARSE_HISTORY", "LOW_BASELINE_ANOMALY"]);
 });
