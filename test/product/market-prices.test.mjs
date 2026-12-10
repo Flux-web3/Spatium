@@ -26,7 +26,7 @@ test("[MKT-LIVE-01] Binance and Bybit spot and linear tickers normalize into exc
     assert.equal(result.prices.get("binance:linear_perpetual:BTCUSDT")?.priceType, "mark");
     assert.equal(result.prices.get("bybit:spot:BTCUSDT")?.change24hPct, "1.2500");
     assert.equal(result.prices.get("bybit:linear_perpetual:ETHUSDT")?.change24hPct, "-0.5000");
-    assert.equal(result.prices.size, 4);
+    assert.equal(result.prices.size, 5);
     assert.equal(result.asOf, new Date(now).toISOString());
   } finally {
     globalThis.fetch = originalFetch;
