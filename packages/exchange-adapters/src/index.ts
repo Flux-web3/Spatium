@@ -67,3 +67,6 @@ export type { PublicOrderBookClientOptions, PublicOrderBookSnapshot, PublicOrder
 
 export { CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse } from "./cryptodatadownload-api.js";
 export type { CryptoDataDownloadApiClientOptions, CryptoDataDownloadPageRequest, CryptoDataDownloadPageResponse } from "./cryptodatadownload-api.js";
+
+export { BinanceVisionArchiveClient } from "./binance-vision-archive.js";
+export type { BinanceVisionArchive, BinanceVisionArchiveClientOptions } from "./binance-vision-archive.js";
