@@ -789,7 +789,16 @@ test("[PI15e] restricted volume surges are suppressed and stale queued revisions
   assert.equal(blocked.queued, 0, "an initially restricted market is not sent to Telegram");
   assert.equal((await db.query("SELECT recipients FROM vie_app.market_alerts WHERE alert_id=$1", [alertId])).rows[0].recipients, 0);
 
-  const qualified = { ...basePayload, liquidity: { status: "assessed", tier: "A", tradeabilityStatus: "qualified", revision: 2 } };
+  const restrictedWithoutPriorDelivery = { ...basePayload,
+    liquidity: { status: "assessed", tier: "B", tradeabilityStatus: "restricted", revision: 2 } };
+  await db.query(
+    "UPDATE vie_app.market_alerts SET payload=$2::jsonb,fanned_out_at=NULL,recipients=NULL,created_at=$3 WHERE alert_id=$1",
+    [alertId, JSON.stringify(restrictedWithoutPriorDelivery), new Date(clock - 60_000)]
+  );
+  const stillBlocked = await service.fanOutMarketAlerts();
+  assert.equal(stillBlocked.queued, 0, "a restricted reassessment is not sent when no qualified alert reached the user");
+
+  const qualified = { ...basePayload, liquidity: { status: "assessed", tier: "A", tradeabilityStatus: "qualified", revision: 3 } };
   await db.query(
     "UPDATE vie_app.market_alerts SET payload=$2::jsonb,fanned_out_at=NULL,recipients=NULL,created_at=$3 WHERE alert_id=$1",
     [alertId, JSON.stringify(qualified), new Date(clock - 60_000)]
@@ -801,12 +810,14 @@ test("[PI15e] restricted volume surges are suppressed and stale queued revisions
     [u.user.userId]
   );
   const firstMessage = (await messages()).rows.at(-1);
-  assert.equal(firstMessage.body.marketAlerts[0].payload.liquidity.revision, 2);
+  assert.equal(firstMessage.body.marketAlerts[0].payload.liquidity.revision, 3);
   assert.deepEqual(await service.stillEligible({
     userId: u.user.userId, event: firstMessage.event, feature: firstMessage.feature, body: firstMessage.body
   }), { ok: true, reason: null });
+  await db.query("UPDATE vie_app.bot_messages SET state='sent',sent_at=$2 WHERE user_id=$1 AND event='market.volume_surge'",
+    [u.user.userId, new Date(clock)]);
 
-  const restrictedUpdate = { ...basePayload, liquidity: { status: "assessed", tier: "C", tradeabilityStatus: "restricted", revision: 3 } };
+  const restrictedUpdate = { ...basePayload, liquidity: { status: "assessed", tier: "C", tradeabilityStatus: "restricted", revision: 4 } };
   await db.query(
     "UPDATE vie_app.market_alerts SET payload=$2::jsonb,fanned_out_at=NULL,recipients=NULL,created_at=$3 WHERE alert_id=$1",
     [alertId, JSON.stringify(restrictedUpdate), new Date(clock - 60_000)]
@@ -819,7 +830,7 @@ test("[PI15e] restricted volume surges are suppressed and stale queued revisions
   const correction = await service.fanOutMarketAlerts();
   assert.equal(correction.queued, 1, "the material restricted reassessment is delivered as a correction");
   const updatedMessage = (await messages()).rows.at(-1);
-  assert.equal(updatedMessage.body.marketAlerts[0].payload.liquidity.revision, 3);
+  assert.equal(updatedMessage.body.marketAlerts[0].payload.liquidity.revision, 4);
   assert.equal(updatedMessage.body.marketAlerts[0].payload.liquidity.tradeabilityStatus, "restricted");
   assert.deepEqual(await service.stillEligible({
     userId: u.user.userId, event: updatedMessage.event, feature: updatedMessage.feature, body: updatedMessage.body
