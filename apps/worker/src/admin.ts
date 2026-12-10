@@ -13,10 +13,10 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
-import { BinanceVisionArchiveClient, CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
+import { BinanceVisionArchiveClient, BybitFundingHistoryClient, BybitTradeArchiveClient, CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
 import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
-import { CandleRepository, QualificationRepository, RightsRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
+import { CandleRepository, FundingRepository, QualificationRepository, RightsRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
 import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
@@ -420,6 +420,141 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         timeframe: series.key.timeframe, requestedFrom: fromDate, requestedUntil: untilDate, months: reports.length,
         inserted: totalInserted, duplicates: totalDuplicates, conflicts: totalConflicts, rejected: totalRejected, invalid: totalInvalid,
         archives: reports, note: "Monthly ZIPs and official SHA-256 CHECKSUM files were verified before parsing. PostgreSQL re-checks archive_download entitlement on every write; historical-only import." });
+      return;
+    }
+    case "candles:bybit-trades:backfill": {
+      const candleRepo = new CandleRepository(db);
+      const series = await candleRepo.getSeries(required(flags, "series-id"));
+      if (series.sourceKind !== "local_import" || series.provider !== "bybit-public-trades" ||
+          series.key.venue !== "bybit" || series.purpose !== "private_historical_research") {
+        throw new Error("Bybit trade archive backfill requires a bybit-public-trades Bybit historical local_import series.");
+      }
+      const fromDate = required(flags, "from"), untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      const maxDays = Number(flags.get("max-days") ?? "366");
+      if (!Number.isSafeInteger(maxDays) || maxDays < 1 || maxDays > 366) throw new Error("--max-days must be 1..366.");
+      const start = Date.parse(fromDate + "T00:00:00.000Z");
+      const end = Date.parse(untilDate + "T00:00:00.000Z");
+      const days = Math.floor((end - start) / 86_400_000) + 1;
+      if (days > maxDays) throw new Error("Requested interval spans " + days + " days; max-days is capped at 366.");
+      const refusal = await new RightsRepository(db).refusal(series.entitlementId, {
+        venue: "bybit", productType: series.key.productType, dataset: "trades",
+        channel: "archive_download", purpose: "private_historical_research"
+      }, now);
+      if (refusal !== null) throw new Error("Bybit trade archive backfill refused before provider contact: " + refusal + ".");
+      const client = new BybitTradeArchiveClient();
+      const reports: {
+        date: string; archiveSha256: string; trades: number; validTrades: number; invalidRows: number;
+        inserted: number; duplicates: number; conflicts: number; rejected: number;
+        ambiguousCandles: number; openCandlesSkipped: number;
+      }[] = [];
+      let inserted = 0, duplicates = 0, conflicts = 0, rejected = 0, invalidRows = 0;
+      let validTrades = 0, totalTrades = 0, ambiguousCandles = 0, openCandlesSkipped = 0;
+      for (let day = 0; day < days; day += 1) {
+        const date = new Date(start + day * 86_400_000).toISOString().slice(0, 10);
+        const archive = await client.fetchDay(series.key, date, now);
+        if (archive.candles.length === 0) {
+          throw new Error("Bybit trade archive " + date + " produced no eligible closed candles; prior days remain imported and this range is incomplete.");
+        }
+        const result = await candleRepo.insertCandles(series, archive.candles, archive.url + ":sha256=" + archive.archiveSha256, now);
+        inserted += result.inserted; duplicates += result.identicalDuplicates; conflicts += result.conflicts;
+        rejected += result.rejected.length; invalidRows += archive.invalidRows;
+        validTrades += archive.validTrades; totalTrades += archive.totalRows;
+        ambiguousCandles += archive.boundaryTimestampAmbiguities; openCandlesSkipped += archive.openCandlesSkipped;
+        reports.push({
+          date, archiveSha256: archive.archiveSha256, trades: archive.totalRows, validTrades: archive.validTrades,
+          invalidRows: archive.invalidRows, inserted: result.inserted, duplicates: result.identicalDuplicates,
+          conflicts: result.conflicts, rejected: result.rejected.length,
+          ambiguousCandles: archive.boundaryTimestampAmbiguities, openCandlesSkipped: archive.openCandlesSkipped
+        });
+        if (archive.invalidRows > 0 || archive.boundaryTimestampAmbiguities > 0) {
+          throw new Error("Bybit trade archive " + date + " had invalid rows or timestamp-ambiguous candles; partial inserts are retained, but this range is not complete. See day report: " + JSON.stringify(reports.at(-1)));
+        }
+      }
+      print({
+        provider: series.provider, venue: series.key.venue, productType: series.key.productType, symbol: series.key.symbol,
+        timeframe: series.key.timeframe, requestedFrom: fromDate, requestedUntil: untilDate, requestedDays: days,
+        totalTrades, validTrades, invalidRows, inserted, duplicates, conflicts, rejected, ambiguousCandles, openCandlesSkipped,
+        status: "downloaded_and_imported_all_requested_daily_archives",
+        caveat: "Trade-derived candles are independent reconstructions, not exchange-native klines. They are stored in a separate provider-scoped series and must be reconciled before S05 use.",
+        days: reports
+      });
+      return;
+    }
+    case "funding:series": {
+      const venue = venueOf(required(flags, "venue"));
+      const symbol = required(flags, "symbol");
+      const provider = venue;
+      const endpoint = venue === "bybit" ? "https://api.bybit.com/v5/market/funding/history" : "https://fapi.binance.com/fapi/v1/fundingRate";
+      print(await new FundingRepository(db).ensureSeries({ venue, symbol, provider, sourceEndpoint: endpoint }));
+      return;
+    }
+    case "funding:entitle":
+      print(await new FundingRepository(db).attachEntitlement(required(flags, "series-id"), required(flags, "entitlement-id")));
+      return;
+    case "funding:bybit:backfill": {
+      const fundingRepo = new FundingRepository(db);
+      const series = await fundingRepo.getSeries(required(flags, "series-id"));
+      if (series.venue !== "bybit" || series.provider !== "bybit" || series.productType !== "linear_perpetual") {
+        throw new Error("Bybit funding backfill currently supports Bybit linear perpetual series only.");
+      }
+      const fromDate = required(flags, "from"), untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      const pageLimit = Number(flags.get("page-limit") ?? "200");
+      const maxPages = Number(flags.get("max-pages") ?? "200");
+      if (!Number.isSafeInteger(pageLimit) || pageLimit < 1 || pageLimit > 200) throw new Error("--page-limit must be 1..200.");
+      if (!Number.isSafeInteger(maxPages) || maxPages < 1 || maxPages > 2000) throw new Error("--max-pages must be 1..2000.");
+      const fromMs = Date.parse(fromDate + "T00:00:00.000Z");
+      const untilMs = Date.parse(untilDate + "T23:59:59.999Z");
+      const refusal = await new RightsRepository(db).refusal(series.entitlementId, {
+        venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
+        channel: "public_rest", purpose: "private_historical_research"
+      }, now);
+      if (refusal !== null) throw new Error("Bybit funding backfill refused before provider contact: " + refusal + ".");
+      const client = new BybitFundingHistoryClient();
+      let cursorEnd = Math.min(untilMs, now);
+      let inserted = 0, duplicates = 0, conflicts = 0, pageCount = 0;
+      const pages: { endTimeMs: number; pageSha256: string; records: number; earliestMs: number | null; inserted: number; duplicates: number; conflicts: number }[] = [];
+      let reachedFrom = false;
+      for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
+        const page = await client.fetchPage(series.symbol, cursorEnd, pageLimit);
+        pageCount += 1;
+        const selected = page.rates.filter(rate => rate.fundingTimeMs >= fromMs && rate.fundingTimeMs <= untilMs);
+        const sourceRef = "bybit-funding-history:" + series.symbol + ":endTime=" + cursorEnd + ":sha256=" + page.pageHash;
+        const result = await fundingRepo.insertRates(series, selected, sourceRef, page.pageHash);
+        inserted += result.inserted; duplicates += result.identicalDuplicates; conflicts += result.conflicts;
+        const earliest = page.rates[0]?.fundingTimeMs ?? null;
+        pages.push({ endTimeMs: cursorEnd, pageSha256: page.pageHash, records: page.rates.length, earliestMs: earliest,
+          inserted: result.inserted, duplicates: result.identicalDuplicates, conflicts: result.conflicts });
+        if (result.conflicts > 0) throw new Error("Funding history contains conflicting re-delivered rates; conflicting rows were preserved and the backfill is incomplete.");
+        if (earliest !== null && earliest <= fromMs) { reachedFrom = true; break; }
+        if (page.rates.length === 0) throw new Error("Bybit returned an empty funding page before the requested --from timestamp.");
+        const nextEnd = earliest - 1;
+        if (nextEnd >= cursorEnd) throw new Error("Funding pagination made no progress; stopping without claiming coverage.");
+        cursorEnd = nextEnd;
+      }
+      if (!reachedFrom) throw new Error("Bybit funding backfill hit --max-pages before reaching --from; persisted pages are retained, but coverage is incomplete.");
+      const status = await fundingRepo.status(series.seriesId);
+      print({ provider: series.provider, venue: series.venue, symbol: series.symbol, requestedFrom: fromDate, requestedUntil: untilDate,
+        pages: pageCount, inserted, duplicates, conflicts, coverage: status,
+        caveat: "The API documents symbol-specific funding intervals. This importer does not assume a fixed 8-hour cadence; inspect intervalMilliseconds and the coverage range before using rates in a backtest.",
+        pageReports: pages });
+      return;
+    }
+    case "funding:status": {
+      const fundingRepo = new FundingRepository(db);
+      const series = await fundingRepo.getSeries(required(flags, "series-id"));
+      print({ series, status: await fundingRepo.status(series.seriesId), rates: await fundingRepo.listRates(series.seriesId) });
       return;
     }
     case "candles:cdd:backfill": {
