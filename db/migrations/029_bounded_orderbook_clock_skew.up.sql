@@ -163,5 +163,5 @@ BEGIN
  END IF;
  RETURN v_assessment_id;
 END;
-$function$
-
+$function$;
+REVOKE ALL ON FUNCTION vie.liquidity_assess_and_publish(UUID,JSONB,TIMESTAMPTZ,TEXT) FROM PUBLIC;
