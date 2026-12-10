@@ -248,7 +248,7 @@ BEGIN
             AND COALESCE(a.last_retry_at,a.assessed_at)<=p_now-interval '30 seconds'
           ) OR (
             a.assessment_status='assessed' AND a.refresh_count<4
-            AND a.assessed_at<=p_now-interval '5 minutes'
+            AND COALESCE(a.last_retry_at,a.assessed_at)<=p_now-interval '5 minutes'
             AND e.detected_at>=p_now-interval '30 minutes'
           ))
       AND NOT EXISTS(SELECT 1 FROM vie.liquidity_orderbook_requests r WHERE r.event_id=e.event_id)
@@ -257,7 +257,7 @@ BEGIN
             AND COALESCE(a.last_retry_at,a.assessed_at)<=p_now-interval '30 seconds'
           ) OR (
             a.assessment_status='assessed' AND a.refresh_count<4
-            AND a.assessed_at<=p_now-interval '5 minutes'
+            AND COALESCE(a.last_retry_at,a.assessed_at)<=p_now-interval '5 minutes'
             AND e.detected_at>=p_now-interval '30 minutes'
           ))
       AND m.active=true
