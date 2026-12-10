@@ -151,3 +151,18 @@ Notes:
 - `research:s05:readiness [--offline true]`
 
 Every command validates its input, prints the manifest, configuration and protocol hashes and the data class, labels output RESEARCH ONLY — SHADOW / SIMULATED, and never contacts an exchange.
+
+## 10. Historical coverage expansion assessment (10 December 2026)
+
+Machine-readable source assessment: [`config/s05-historical-source-candidates.v1.json`](../config/s05-historical-source-candidates.v1.json). It records each candidate's history depth, exchange specificity, commercial-use terms, acquisition state and protocol fit.
+
+**Finding: no free source was found that meets all three requirements for SPATIUM: (1) contiguous daily exchange-specific OHLCV deep enough for the frozen 2021–2026 train/validation/OOS windows, (2) rights suitable for research inside this product, and (3) practical access.** Public availability is not a licence.
+
+- Binance Vision has enough historical depth, but the retrieved 26 August 2026 dataset terms apply CC BY-NC-SA 4.0 and exclude commercial use absent a separate written enterprise licence. It is not ingested into SPATIUM.
+- CryptoDataDownload offers free historical CSVs but its terms and data page state non-commercial use only. It is not ingested.
+- CandleFeed's free tier permits internal business use but only provides 30 days for five symbols. Its paid Builder tier advertises Binance spot/perpetual history reaching 2017/2019 and internal business research use, but the provider currently states it is not accepting new subscriptions. This is the strongest technical candidate if access reopens and a source-specific entitlement is recorded.
+- CoinGecko Demo is not a commercial-use option and does not provide the required exchange-specific OHLCV history. Paid CoinGecko plans include commercial rights, but global aggregated pricing is not interchangeable with the venue-specific series frozen in S05; using it requires a separately preregistered protocol and strategy study.
+
+Current production candle inventory was rechecked on 10 December: **161 daily series; 94 have at least 360 candles; none has the 1,755 candles required by the protocol's combined minimums (360 warm-up + 365 training + 330 validation + 700 OOS). The frozen calendar windows span 2,155 daily slots, so the practical contiguous-history target is approximately 2021-01-06 through 2026-11-30. The earliest current series begins 2025-11-04. No real-data S05 backtest is therefore eligible.
+
+**Next acquisition path:** (a) request CandleFeed Builder access and written confirmation of internal product research rights; or (b) obtain written commercial licensing/clarification for Binance historical archives and complete the existing Binance/Bybit rights review. Once a source is cleared, import into a distinct `local_import` historical series, preserve source and checksum provenance, run coverage qualification, and only then re-run `research:s05:readiness`. Do not backfill the existing forward series with unapproved archives or rewrite the frozen protocol.
