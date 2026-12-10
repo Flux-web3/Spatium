@@ -814,7 +814,7 @@ test("[PI15e] restricted volume surges are suppressed and stale queued revisions
   assert.deepEqual(await service.stillEligible({
     userId: u.user.userId, event: firstMessage.event, feature: firstMessage.feature, body: firstMessage.body
   }), { ok: true, reason: null });
-  await db.query("UPDATE vie_app.bot_messages SET state='sent',sent_at=$2 WHERE user_id=$1 AND event='market.volume_surge'",
+  await db.query("UPDATE vie_app.bot_messages SET state='sent',sent_at=$2,telegram_message_id=999 WHERE user_id=$1 AND event='market.volume_surge'",
     [u.user.userId, new Date(clock)]);
 
   const restrictedUpdate = { ...basePayload, liquidity: { status: "assessed", tier: "C", tradeabilityStatus: "restricted", revision: 4 } };
