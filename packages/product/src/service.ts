@@ -98,7 +98,7 @@ const MARKET_PRICE_CACHE_TTL_MS = 5_000;
 let marketPriceCache: { expiresAt: number; prices: Map<string, LiveMarketPrice>; sources: number } | null = null;
 
 /** Public ticker snapshots are fetched server-side, normalized and cached briefly to avoid browser fan-out. */
-async function liveMarketPrices(now = Date.now()): Promise<{ prices: Map<string, LiveMarketPrice>; sources: number; asOf: string | null }> {
+export async function liveMarketPrices(now = Date.now()): Promise<{ prices: Map<string, LiveMarketPrice>; sources: number; asOf: string | null }> {
   if (marketPriceCache !== null && marketPriceCache.expiresAt > now) {
     const asOf = [...marketPriceCache.prices.values()].map(x => x.asOf).sort().at(-1) ?? null;
     return { prices: marketPriceCache.prices, sources: marketPriceCache.sources, asOf };
