@@ -17,6 +17,8 @@ import {
 } from "../../packages/product/dist/index.js";
 import { BotApi, WEBHOOK_ALLOWED_UPDATES, createProductServer, deliver, holdSingleton, processUpdates, runOperator, verifyRuntimeRole, webhookUrl } from "../../apps/product/dist/index.js";
 
+const QUALIFIED_LIQUIDITY = Object.freeze({ status: "assessed", tier: "A", tradeabilityStatus: "qualified", revision: 1 });
+
 const url = process.env.VIE_TEST_DATABASE_URL;
 if (url === undefined || url === "") throw new Error("VIE_TEST_DATABASE_URL is required (see test/postgres/run-integration.sh).");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -595,7 +597,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     alert: { venue: "binance", productType: "spot", symbol, audience: "public", severity: "high",
       payload: { windowMinutes, multiple, turnover: 48_000_000, baseline: 9_000_000, baselineSamples: windowMinutes === 5 ? 12 : windowMinutes === 240 ? 14 : windowMinutes === 1440 ? 90 : 3, windowStart: new Date(clock-60_000).toISOString(),
         windowEnd: new Date(clock).toISOString(), detectedAt: new Date(clock).toISOString(), baselineMode: "same_slot_daily",
-        baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1 } }
+        baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1, liquidity: QUALIFIED_LIQUIDITY } }
   });
   const prefsA = await store.preferences(a.user.userId);
   await store.savePreferences(a.user.userId, { ...prefsA, alerts: { ...prefsA.alerts,
@@ -604,7 +606,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   assert.equal(await service.notifyUser(b.user.userId, surge(1)), true, "user B's default threshold remains independent");
   const queuedAlert = { event: "market.volume_surge", feature: "alerts.volume_surge", body: {
     instrument: { venue: "binance", productType: "spot", symbol: "BTCUSDT" },
-    marketAlert: { alertId: "1", audience: "public", severity: "high", payload: { windowMinutes: 60, multiple: 5.2, turnover: 48_000_000, baselineSamples: 3 } }
+    marketAlert: { alertId: "1", audience: "public", severity: "high", payload: { windowMinutes: 60, multiple: 5.2, turnover: 48_000_000, baselineSamples: 3, eventId: "fixture-event-1", liquidity: QUALIFIED_LIQUIDITY } }
   } };
   assert.deepEqual(await service.stillEligible({ ...queuedAlert, userId: b.user.userId }), { ok: true, reason: null }, "send-time recheck retains scanner facts for an eligible recipient");
   assert.deepEqual(await service.stillEligible({ ...queuedAlert, userId: a.user.userId }), { ok: false, reason: "below_user_threshold" }, "send-time recheck applies the recipient's current threshold");
@@ -639,7 +641,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     const payload = { windowMinutes: 60, multiple: v.multiple, turnover: v.turnover, baseline: v.baseline, baselineSamples: 14,
       windowStart, windowEnd, detectedAt: windowEnd, baselineMode: "same_slot_daily", baselineLookbackDays: 14,
       sourceTimeframe: "5m", priceOpen: 100, priceClose: 101, priceChangePct: 1,
-      quoteVolume24h: 987654321, tickerRank: 7, internalTickerSnapshot: { rawRank: 7 } };
+      quoteVolume24h: 987654321, tickerRank: 7, internalTickerSnapshot: { rawRank: 7 }, liquidity: QUALIFIED_LIQUIDITY, eventId: "fixture-" + v.venue };
     await db.query(
       `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
        VALUES ('volume_surge',$1,$2,'spot','DOGEUSDT','public',$4,$3::jsonb,$5)`,
@@ -712,7 +714,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
     const payload = { windowMinutes: 60, multiple: v.multiple, turnover: 16_400_000, baseline: 1_000_000,
       baselineSamples: 14, windowStart: criticalStart, windowEnd: criticalEnd, detectedAt: criticalEnd,
       baselineMode: "same_slot_daily", baselineLookbackDays: 14, sourceTimeframe: "5m",
-      priceOpen: 100, priceClose: 104, priceChangePct: 4 };
+      priceOpen: 100, priceClose: 104, priceChangePct: 4, liquidity: QUALIFIED_LIQUIDITY, eventId: "critical-" + v.venue };
     await db.query(
       `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
        VALUES ('volume_surge',$1,$2,'spot','AVAXUSDT','public',$3,$4::jsonb,$5)`,
@@ -735,7 +737,7 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
   const staggerEnd = new Date(clock).toISOString();
   const staggerPayload = (multiple, turnover, baseline) => ({ windowMinutes: 60, multiple, turnover, baseline, baselineSamples: 3,
     windowStart: staggerStart, windowEnd: staggerEnd, detectedAt: staggerEnd, baselineMode: "same_slot_daily",
-    baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 102, priceChangePct: 2 });
+    baselineLookbackDays: 3, sourceTimeframe: "5m", priceOpen: 100, priceClose: 102, priceChangePct: 2, liquidity: QUALIFIED_LIQUIDITY, eventId: "staggered-" + multiple });
   await db.query(
     `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
      VALUES ('volume_surge','staggered_binance_fixture','binance','spot','ADAUSDT','public','high',$1::jsonb,$2)`,
@@ -775,7 +777,7 @@ test("[PI15d] same-pair volume surges form a user-scoped four-hour thread across
         baselineSamples: windowMinutes === 30 ? 7 : windowMinutes === 60 ? 14 : windowMinutes === 240 ? 30 : 90,
         windowStart, windowEnd, detectedAt: new Date(clock - 60_000).toISOString(),
         baselineMode: "same_slot_daily", baselineLookbackDays: windowMinutes === 30 ? 7 : windowMinutes === 60 ? 14 : 30,
-        sourceTimeframe: windowMinutes === 1440 ? "1d" : "5m", priceOpen: 100, priceClose: 103, priceChangePct: 3
+        sourceTimeframe: windowMinutes === 1440 ? "1d" : "5m", priceOpen: 100, priceClose: 103, priceChangePct: 3, liquidity: QUALIFIED_LIQUIDITY, eventId: "thread-" + windowMinutes + "-" + venue + "-" + clock
       };
       await db.query(
         `INSERT INTO vie_app.market_alerts(kind,source_ref,venue,product_type,symbol,audience,severity,payload,created_at)
