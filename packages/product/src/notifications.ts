@@ -124,8 +124,8 @@ function eligibleForMarketAlert(e: Extract<ProductEvent, { alert: MarketAlert }>
     const target = r.preferences.alerts.volumeTargets.find(t => t.windowMinutes === windowMinutes);
     if (target === undefined || !target.enabled) return { ok: false, reason: "volume_window_disabled" };
     if ((r.preferences.alerts.watchlistOnly || target.scope === "watchlists") && !r.watchlistKeys.has(key)) return { ok: false, reason: "not_on_watchlist" };
-    // A volume surge is user-deliverable only after its first usable order-book assessment qualifies the market.
-    // A later restricted revision is still delivered as a correction to a previously assessed state.
+    // A first volume surge is user-deliverable only after its order-book assessment qualifies the market.
+    // Later restricted revisions are eligible for correction handling; ProductService verifies prior delivery.
     const rawLiquidity = e.alert.payload["liquidity"];
     if (rawLiquidity === null || typeof rawLiquidity !== "object" || Array.isArray(rawLiquidity)) {
       return { ok: false, reason: "liquidity_unavailable" };
