@@ -137,7 +137,7 @@ BEGIN
   flags=EXCLUDED.flags,
   baseline_quality_flags=EXCLUDED.baseline_quality_flags,
   slippage_metrics=EXCLUDED.slippage_metrics,
-  policy_version=EXCLUDED.policy_version
+  policy_version=EXCLUDED.policy_version,
   revision=EXCLUDED.revision,
   refresh_count=GREATEST(vie.liquidity_assessments.refresh_count,EXCLUDED.refresh_count)
  WHERE EXCLUDED.assessment_status='assessed'
