@@ -68,10 +68,10 @@ function editor(d: WatchData, ctx: Ctx, current: R | null): VNode {
     h("div", { class: "filters" },
       h("label", { class: "field", for: "watchlist-venue" }, h("span", null, "Exchange"),
         h("select", { id: "watchlist-venue", onchange: (e: Event) => ctx.setLocal({ watchlistVenue: (e.target as HTMLSelectElement).value || null }) },
-          [["", "All exchanges"], ["binance", "Binance"], ["bybit", "Bybit"]].map(([v,t]) => h("option", { value: v, selected: v === venue }, t))));
+          [["", "All exchanges"], ["binance", "Binance"], ["bybit", "Bybit"]].map(([v,t]) => h("option", { value: v, selected: v === venue }, t)))),
       h("label", { class: "field", for: "watchlist-product" }, h("span", null, "Market type"),
         h("select", { id: "watchlist-product", onchange: (e: Event) => ctx.setLocal({ watchlistProduct: (e.target as HTMLSelectElement).value || null }) },
-          [["", "All markets"], ["spot", "Spot"], ["linear_perpetual", "Perpetual"]].map(([v,t]) => h("option", { value: v, selected: v === product }, t)))),
+          [["", "All markets"], ["spot", "Spot"], ["linear_perpetual", "Perpetual"]].map(([v,t]) => h("option", { value: v, selected: v === product }, t))))),
     h("p", { class: "muted meta-line", role: "status" }, "Showing " + visible.length + " of " + d.instruments.length + " instruments · " + selected.size + " selected"),
     d.instruments.length === 0 ? h("p", { class: "muted" }, "The scanner catalogue is currently unavailable. Try again when market coverage is restored.")
       : visible.length === 0 ? emptyNote("No matching instruments", "Change or clear your search and filters.")
