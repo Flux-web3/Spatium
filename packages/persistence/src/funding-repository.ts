@@ -1,4 +1,4 @@
-import type { Venue, ProductType } from "@vie-mavi/domain";
+import { dec, type Venue } from "@vie-mavi/domain";
 import type { Database } from "./database.js";
 
 export interface FundingSeriesRecord {
@@ -48,7 +48,7 @@ function decimal(value: string): string {
   if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(value)) throw new TypeError("Funding rate must be a plain signed decimal.");
   const [whole = "0", fraction = ""] = value.replace(/^-/, "").split(".");
   if (whole.length > 20 || fraction.length > 30) throw new RangeError("Funding rate exceeds NUMERIC(50,30) precision.");
-  return value;
+  return dec(value);
 }
 
 export class FundingRepository {
