@@ -23,7 +23,7 @@ export interface BybitFundingHistoryClientOptions {
 }
 
 function integerText(value: unknown, field: string): number {
-  if (typeof value !== "string" || !/^\\d+$/u.test(value)) throw new TypeError(field + " must be an unsigned integer string.");
+  if (typeof value !== "string" || !/^\d+$/u.test(value)) throw new TypeError(field + " must be an unsigned integer string.");
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed < 0) throw new RangeError(field + " is outside the safe integer range.");
   return parsed;
