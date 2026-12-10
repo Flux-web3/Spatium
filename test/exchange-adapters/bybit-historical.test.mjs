@@ -115,6 +115,32 @@ test("Bybit funding parser validates scope, preserves signed rates and sorts tim
   assert.throws(() => parseBybitFundingHistory(payload, "ETHUSDT", end, end), /symbol mismatch/);
   assert.throws(() => parseBybitFundingHistory({ retCode: 10001, result: { category: "linear", list: [] } }, "BTCUSDT", end, end), /retCode/);
 });
+test("Bybit gzip archive retries with a fresh abort signal after a network failure", async () => {
+  const csv = [
+    "id,timestamp,price,volume,side,rpi",
+    "1001," + (T0 + 1_000) + ",100,1,buy,0"
+  ].join("\n");
+  const compressed = gzipSync(Buffer.from(csv));
+  const signals = [];
+  let attempts = 0;
+  const client = new BybitTradeArchiveClient({
+    now: () => T0 + DAY,
+    minRequestIntervalMs: 0,
+    sleep: async () => undefined,
+    maxAttempts: 2,
+    fetchImpl: async (_url, init) => {
+      signals.push(init.signal);
+      attempts += 1;
+      if (attempts === 1) throw new TypeError("temporary network failure");
+      return new Response(compressed, { status: 200 });
+    }
+  });
+  const result = await client.fetchDay(spot, "2026-01-01", T0 + DAY);
+  assert.equal(result.validTrades, 1);
+  assert.equal(attempts, 2);
+  assert.notEqual(signals[0], signals[1], "each attempt must have its own AbortController");
+});
+
 
 test("Bybit funding client paginates with endTime only and enforces the 200-row maximum", async () => {
   const end = T0 + DAY;
