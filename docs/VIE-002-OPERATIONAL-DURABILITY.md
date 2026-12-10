@@ -325,3 +325,8 @@ Process liveness (the existing health snapshot) is distinct from subsystem readi
   - restore, cases 44–54;
   - backup/restore end-to-end repeated after a PostgreSQL restart.
 - `test/postgres/smoke_007.sql`: transitions, immutability, retention gate, single running backup.
+
+
+## Historical funding retention scope (migration 038)
+
+The retention catalogue now includes `funding_history` and covers `funding_series`, `funding_rates` and `funding_rate_conflicts`. The current retention engine treats all three tables as non-deletable. The rights-aware plan includes funding-series entitlement bindings when checking retention permission. The official policy remains an unapproved draft with no retention periods; adding the tables to the catalogue does not authorize deletion or imply provider retention permission.
