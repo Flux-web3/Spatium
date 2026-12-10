@@ -50,7 +50,7 @@ function extractSingleCsvZip(bytes: Uint8Array): Uint8Array {
   const nameLength = view.getUint16(centralOffset + 28, true);
   const localOffset = view.getUint32(centralOffset + 42, true);
   const name = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(centralOffset + 46, centralOffset + 46 + nameLength));
-  if (!name.endsWith(".csv") || name.includes("/") || name.includes("\\\\")) throw new Error("Binance ZIP entry must be a single root-level CSV.");
+  if (!name.endsWith(".csv") || name.includes("/") || name.includes("\\")) throw new Error("Binance ZIP entry must be a single root-level CSV.");
   if (uncompressedSize > MAX_CSV_BYTES || compressedSize > bytes.length) throw new Error("Binance CSV archive exceeds configured size limits.");
   if (view.getUint32(localOffset, true) !== 0x04034b50) throw new Error("Binance ZIP local file header is malformed.");
   const localNameLength = view.getUint16(localOffset + 26, true);
