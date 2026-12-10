@@ -130,6 +130,14 @@ function parseTrade(cells: Record<string, string>, series: CandleSeriesKey, rang
   if (cells.symbol !== undefined && cells.symbol !== series.symbol) throw new Error("symbol_mismatch");
   const time = timestamp(cells.timestamp ?? "", spot);
   if (time.ms < range.startMs || time.ms >= range.endMs) throw new Error("trade_timestamp_outside_archive_date");
+  let timeOrder = time.order;
+  if (spot) {
+    if (!/^\\d+$/u.test(tradeId)) throw new Error("invalid_spot_trade_id");
+    const sequence = BigInt(tradeId);
+    if (sequence <= 0n || sequence >= 1_000_000_000_000_000_000n) throw new Error("spot_trade_id_out_of_range");
+    // Spot archive IDs count trades within the UTC day and order executions that share one millisecond.
+    timeOrder = BigInt(time.ms) * 1_000_000_000_000_000_000n + sequence;
+  }
   const price = positiveDecimal(cells.price ?? "", "price");
   const side = cells.side;
   if (spot ? (side !== "buy" && side !== "sell") : (side !== "Buy" && side !== "Sell")) throw new Error("invalid_taker_side");
