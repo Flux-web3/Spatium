@@ -71,6 +71,17 @@ test("Bybit Spot same-millisecond trades use daily sequential IDs for determinis
   assert.equal(report.candles[0].baseVolume, "2");
   assert.equal(report.candles[0].quoteVolume, "201");
 });
+test("Bybit linear trades with different prices at an identical nanosecond timestamp remain ambiguous", () => {
+  const csv = [
+    "timestamp,symbol,side,size,price,tickDirection,trdMatchID,grossValue,homeNotional,foreignNotional,RPI",
+    "1767225600.100000000,BTCUSDT,Buy,1,100,PlusTick,id-a,100,1,100,0",
+    "1767225600.100000000,BTCUSDT,Sell,1,101,MinusTick,id-b,101,1,101,0"
+  ].join("\\n");
+  const report = parseBybitTradeArchiveCsv(csv, linear, "2026-01-01", T0 + DAY, "source:fixture");
+  assert.equal(report.boundaryTimestampAmbiguities, 1);
+  assert.equal(report.candles.length, 0);
+});
+
 
 test("Bybit trade archive client streams gzip, hashes compressed source and uses venue archive path", async () => {
   const csv = [
