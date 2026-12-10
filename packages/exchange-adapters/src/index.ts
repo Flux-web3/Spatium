@@ -70,3 +70,8 @@ export type { CryptoDataDownloadApiClientOptions, CryptoDataDownloadPageRequest,
 
 export { BinanceVisionArchiveClient } from "./binance-vision-archive.js";
 export type { BinanceVisionArchive, BinanceVisionArchiveClientOptions } from "./binance-vision-archive.js";
+
+export { BybitTradeArchiveClient, parseBybitTradeArchiveCsv } from "./bybit-trade-archive.js";
+export type { BybitTradeArchiveOptions, BybitTradeArchiveReport } from "./bybit-trade-archive.js";
+export { BybitFundingHistoryClient, parseBybitFundingHistory } from "./bybit-funding-history.js";
+export type { BybitFundingRate, BybitFundingPage, BybitFundingHistoryClientOptions } from "./bybit-funding-history.js";
