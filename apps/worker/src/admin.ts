@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
-import { CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
+import { BinanceVisionArchiveClient, CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
 import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
 import { CandleRepository, QualificationRepository, RightsRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
@@ -371,6 +371,57 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       return;
     }
 
+    case "candles:vision:backfill": {
+      const repo = new CandleRepository(db);
+      const series = await repo.getSeries(required(flags, "series-id"));
+      if (series.sourceKind !== "local_import" || series.provider !== "binance-vision") throw new Error("Binance Vision backfill requires a binance-vision local_import series.");
+      if (series.purpose !== "private_historical_research" || series.key.venue !== "binance") throw new Error("Binance Vision archives are restricted to Binance private historical research.");
+      const fromDate = required(flags, "from"), untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      const maxMonths = Number(flags.get("max-months") ?? "120");
+      if (!Number.isSafeInteger(maxMonths) || maxMonths < 1 || maxMonths > 120) throw new Error("--max-months must be an integer from 1 to 120.");
+      const refusal = await new RightsRepository(db).refusal(series.entitlementId, {
+        venue: "binance", productType: series.key.productType, dataset: "klines", channel: "archive_download", purpose: "private_historical_research"
+      }, now);
+      if (refusal !== null) throw new Error("Binance Vision archive backfill refused before provider contact: " + refusal + ".");
+      const client = new BinanceVisionArchiveClient();
+      const from = new Date(fromDate + "T00:00:00.000Z"), until = new Date(untilDate + "T00:00:00.000Z");
+      const reports: { month: string; archiveSha256: string; csvSha256: string; returned: number; inserted: number; duplicates: number; conflicts: number; rejected: number; invalid: number }[] = [];
+      let totalInserted = 0, totalDuplicates = 0, totalConflicts = 0, totalRejected = 0, totalInvalid = 0;
+      let cursor = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1));
+      const monthCount = (until.getUTCFullYear() - from.getUTCFullYear()) * 12 + until.getUTCMonth() - from.getUTCMonth() + 1;
+      if (monthCount > maxMonths) throw new Error("Requested range spans " + monthCount + " months; increase --max-months up to 120.");
+      for (let index = 0; index < monthCount; index += 1) {
+        const year = cursor.getUTCFullYear(), month = cursor.getUTCMonth() + 1;
+        const archive = await client.fetchMonthlyKlines(series.key, year, month);
+        const monthLabel = year + "-" + String(month).padStart(2, "0");
+        const sourceRef = "binance-vision:" + series.key.productType + ":" + series.key.symbol + ":" + series.key.timeframe + ":" + monthLabel +
+          ":archive-sha256=" + archive.archiveSha256 + ":checksum-sha256=" + archive.checksumSha256;
+        const page = parseBinanceKlineCsv(archive.csv, series.key, now, sourceRef);
+        const inRange = page.closed.filter(candle => {
+          const day = new Date(candle.openTimeMs).toISOString().slice(0, 10);
+          return day >= fromDate && day <= untilDate;
+        });
+        if (page.closed.length === 0) throw new Error("Binance Vision archive contained no valid candles for " + monthLabel + ".");
+        const result = await repo.insertCandles(series, inRange, sourceRef, now);
+        totalInserted += result.inserted; totalDuplicates += result.identicalDuplicates; totalConflicts += result.conflicts;
+        totalRejected += result.rejected.length; totalInvalid += page.invalid.length;
+        reports.push({ month: monthLabel, archiveSha256: archive.archiveSha256, csvSha256: createHash("sha256").update(archive.csv).digest("hex"),
+          returned: inRange.length, inserted: result.inserted, duplicates: result.identicalDuplicates, conflicts: result.conflicts,
+          rejected: result.rejected.length, invalid: page.invalid.length });
+        cursor = new Date(Date.UTC(year, month, 1));
+      }
+      print({ provider: series.provider, venue: series.key.venue, productType: series.key.productType, symbol: series.key.symbol,
+        timeframe: series.key.timeframe, requestedFrom: fromDate, requestedUntil: untilDate, months: reports.length,
+        inserted: totalInserted, duplicates: totalDuplicates, conflicts: totalConflicts, rejected: totalRejected, invalid: totalInvalid,
+        archives: reports, note: "Monthly ZIPs and official SHA-256 CHECKSUM files were verified before parsing. PostgreSQL re-checks archive_download entitlement on every write; historical-only import." });
+      return;
+    }
     case "candles:cdd:backfill": {
       const repo = new CandleRepository(db);
       const series = await repo.getSeries(required(flags, "series-id"));
