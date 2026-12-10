@@ -40,6 +40,14 @@ export const watchlists: ScreenDef<WatchData> = {
 
 function editor(d: WatchData, ctx: Ctx, current: R | null): VNode {
   const selected = new Set(arr(current?.["instruments"]).map(instKey));
+  const search = String(ctx.local["watchlistSearch"] ?? "").trim().toLowerCase();
+  const venue = String(ctx.local["watchlistVenue"] ?? "");
+  const product = String(ctx.local["watchlistProduct"] ?? "");
+  const visible = d.instruments.filter(i =>
+    (search === "" || str(i["symbol"]).toLowerCase().includes(search)) &&
+    (venue === "" || str(i["venue"]) === venue) &&
+    (product === "" || str(i["productType"]) === product)
+  );
   const submit = (e: Event): void => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
@@ -49,17 +57,30 @@ function editor(d: WatchData, ctx: Ctx, current: R | null): VNode {
     const body = { name, instruments: picked };
     ctx.act(current === null ? "Watchlist created." : "Watchlist saved.",
       () => (current === null ? ctx.api.send("POST", "/watchlists", body) : ctx.api.send("PUT", "/watchlists/" + str(current["watchlistId"]), body)),
-      () => { ctx.setLocal({ edit: null }, true); });
+      () => { ctx.setLocal({ edit: null, watchlistSearch: null, watchlistVenue: null, watchlistProduct: null }, true); });
   };
   return h("form", { class: "card form", onsubmit: submit, "aria-label": current === null ? "New watchlist" : "Edit watchlist" },
     h("h2", null, current === null ? "New watchlist" : "Edit " + str(current["name"])),
-    h("label", { class: "field", for: "wl-name" }, h("span", null, "Name"), h("input", { id: "wl-name", name: "wl-name", required: true, maxlength: "40", pattern: "[\\p{L}\\p{N} _.\\-]+", value: str(current?.["name"]) })),
+    h("label", { class: "field", for: "wl-name" }, h("span", null, "Name"), h("input", { id: "wl-name", name: "wl-name", required: true, maxlength: "40", pattern: "[\\p{L}\\p{N} _.\\-]+", placeholder: "e.g. Core watchlist", value: str(current?.["name"]) })),
+    h("p", { class: "muted fine" }, "Up to 50 instruments per watchlist · maximum 10 watchlists."),
+    h("label", { class: "field", for: "watchlist-search" }, h("span", null, "Find instruments"),
+      h("input", { id: "watchlist-search", type: "search", placeholder: "Search by symbol", value: String(ctx.local["watchlistSearch"] ?? ""), oninput: (e: Event) => ctx.setLocal({ watchlistSearch: (e.target as HTMLInputElement).value }) })),
+    h("div", { class: "filters" },
+      h("label", { class: "field", for: "watchlist-venue" }, h("span", null, "Exchange"),
+        h("select", { id: "watchlist-venue", onchange: (e: Event) => ctx.setLocal({ watchlistVenue: (e.target as HTMLSelectElement).value || null }) },
+          [["", "All exchanges"], ["binance", "Binance"], ["bybit", "Bybit"]].map(([v,t]) => h("option", { value: v, selected: v === venue }, t)))),
+      h("label", { class: "field", for: "watchlist-product" }, h("span", null, "Market type"),
+        h("select", { id: "watchlist-product", onchange: (e: Event) => ctx.setLocal({ watchlistProduct: (e.target as HTMLSelectElement).value || null }) },
+          [["", "All markets"], ["spot", "Spot"], ["linear_perpetual", "Perpetual"]].map(([v,t]) => h("option", { value: v, selected: v === product }, t))))),
+    h("p", { class: "muted meta-line", role: "status" }, "Showing " + visible.length + " of " + d.instruments.length + " instruments · " + selected.size + " selected"),
     d.instruments.length === 0 ? h("p", { class: "muted" }, "The scanner catalogue is currently unavailable. Try again when market coverage is restored.")
-      : h("fieldset", { class: "checks" }, h("legend", null, "Instruments"), d.instruments.map(i => h("label", { class: "check" },
-        h("input", { type: "checkbox", name: "i:" + instKey(i), checked: selected.has(instKey(i)) }), " " + instLabel(i)))),
+      : visible.length === 0 ? emptyNote("No matching instruments", "Change or clear your search and filters.")
+      : h("fieldset", { class: "checks" }, h("legend", null, "Select instruments"), visible.map(i => h("label", { class: "check" },
+        h("input", { type: "checkbox", name: "i:" + instKey(i), checked: selected.has(instKey(i)), disabled: !selected.has(instKey(i)) && selected.size >= 50 }), " " + instLabel(i)))),
+    selected.size >= 50 ? h("p", { class: "fine" }, "You have reached the 50-instrument limit. Remove an instrument before adding another.") : null,
     h("div", { class: "pager" },
       h("button", { class: "btn primary", type: "submit", disabled: ctx.busy }, current === null ? "Create" : "Save"),
-      current !== null ? h("button", { class: "btn", type: "button", onclick: () => ctx.setLocal({ edit: null }) }, "Cancel") : null));
+      current !== null ? h("button", { class: "btn", type: "button", onclick: () => ctx.setLocal({ edit: null, watchlistSearch: null, watchlistVenue: null, watchlistProduct: null }) }, "Cancel") : null));
 }
 
 // ---------------------------------------------------------------------------
