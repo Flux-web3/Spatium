@@ -150,17 +150,22 @@ export class FundingRepository {
     let previous: number | null = null;
     for (const item of times.rows) {
       const current = Number(item.ms);
-      if (previous !== null && current > previous) {\n        const delta = current - previous;\n        deltas.set(delta, (deltas.get(delta) ?? 0) + 1);\n      }
+      if (previous !== null && current > previous) {
+        const delta = current - previous;
+        deltas.set(delta, (deltas.get(delta) ?? 0) + 1);
+      }
       previous = current;
     }
-    const intervalCounts = [...deltas.entries()].sort(([a], [b]) => a - b).map(([milliseconds, occurrences]) => ({ milliseconds, occurrences }));\n    const orderedDeltas = intervalCounts.map(item => item.milliseconds);
+    const intervalCounts = [...deltas.entries()].sort(([a], [b]) => a - b).map(([milliseconds, occurrences]) => ({ milliseconds, occurrences }));
+    const orderedDeltas = intervalCounts.map(item => item.milliseconds);
     return {
       rows: Number(row.rows),
       firstFundingTimeMs: row.first_time?.getTime() ?? null,
       lastFundingTimeMs: row.last_time?.getTime() ?? null,
       cadenceUniform: times.rows.length < 3 ? null : orderedDeltas.length === 1,
       observedIntervals: Math.max(0, times.rows.length - 1),
-      intervalMilliseconds: orderedDeltas,\n      intervalCounts,
+      intervalMilliseconds: orderedDeltas,
+      intervalCounts,
       conflicts: Number(row.conflicts)
     };
   }
