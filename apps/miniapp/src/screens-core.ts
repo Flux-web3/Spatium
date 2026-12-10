@@ -152,10 +152,26 @@ export const market: ScreenDef<R> = {
       if (sort === "product") return productLabel(x["productType"]).localeCompare(productLabel(y["productType"])) || str(x["symbol"]).localeCompare(str(y["symbol"]));
       return str(x["symbol"]).localeCompare(str(y["symbol"]));
     });
+    const priceFeed = obj(d["priceFeed"]);
+    const priceAsOf = str(priceFeed["asOf"]);
+    const priceCount = all.filter(i => i["priceStatus"] === "live").length;
+    const priceCell = (i: R): VNode => {
+      const raw = str(i["lastPrice"]);
+      const n = Number(raw);
+      const price = raw !== "" && Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 8 }) : "—";
+      return h("span", { class: "market-price" },
+        h("strong", null, price),
+        h("span", { class: "muted meta " + (Number(i["change24h"]) < 0 ? "neg" : "pos") }, i["change24h"] === null || i["change24h"] === undefined ? "Price unavailable" : pctText(i["change24h"]) + " · 24h"));
+    };
     return h("div", { class: "stack" },
       shadowBanner(),
-      h("p", { class: "muted meta-line" }, icon("clock", "icon xs"), "As of " + dateTime(d["asOf"], tz(ctx)) + " · data class: " + str(d["dataClass"])),
-      d["pricesAvailable"] === false ? h("p", { class: "callout" }, icon("lock", "icon sm"), h("span", null, "Live prices are not shown: market-data publication is not enabled.")) : null,
+      h("div", { class: "market-live-head" },
+        h("div", null,
+          h("p", { class: "muted meta-line" }, icon("activity", "icon xs"), priceCount + " of " + all.length + " instruments priced · " + (priceAsOf === "" ? "feed unavailable" : "updated " + dateTime(priceAsOf, tz(ctx)))),
+          h("p", { class: "fine" }, "Live exchange ticker snapshots · refresh to fetch the latest prices.")),
+        h("button", { class: "btn small", type: "button", onclick: () => ctx.reload() }, icon("refresh-cw", "icon xs"), "Refresh")),
+      priceCount === 0 ? h("p", { class: "callout" }, icon("alert", "icon sm"), h("span", null, "Live price feeds are temporarily unavailable. Instrument discovery and scanner status remain available.")) : null,
+      h("p", { class: "muted meta-line" }, icon("clock", "icon xs"), "Scanner data as of " + dateTime(d["asOf"], tz(ctx)) + " · " + str(d["dataClass"])),
       h("label", { class: "field", for: "market-search" }, h("span", null, "Search instruments"),
         h("input", { id: "market-search", type: "search", placeholder: "Search by symbol", value: String(ctx.local["marketSearch"] ?? ""), oninput: (e: Event) => ctx.setLocal({ marketSearch: (e.target as HTMLInputElement).value }) })),
       h("div", { class: "filters" },
@@ -171,6 +187,7 @@ export const market: ScreenDef<R> = {
             h("span", { class: "sym" }, h("strong", null, str(i["symbol"])), " ", h("span", { class: "chip" }, productLabel(i["productType"]))),
             h("span", { class: "muted meta" }, venueLabel(i["venue"]) + (str(i["lastIssuedAt"]) === "" ? " · scanner monitored" : " · last signal " + dateOnly(i["lastIssuedAt"])))),
           h("span", { class: "row-side stacked" },
+            priceCell(i),
             h("span", { class: "count" }, h("strong", null, String(num(i["active"]) ?? 0)), " active"),
             h("span", { class: i["dataQuality"] === "complete" || i["dataQuality"] === "scanner_ready" ? "chip ok" : "chip warn" }, str(i["dataQuality"])))))))
   }
