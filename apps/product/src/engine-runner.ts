@@ -52,6 +52,8 @@ export function engineEnv(config: RuntimeConfig, parent: NodeJS.ProcessEnv): Rec
 export class EngineRunner {
   private child: ChildProcess | null = null;
   private exited: Promise<void> | null = null;
+  private baselineChild: ChildProcess | null = null;
+  private baselineExited: Promise<void> | null = null;
 
   public constructor(private readonly config: RuntimeConfig, private readonly db: Database, private readonly log: Log, private readonly now: () => number = Date.now) {}
 
@@ -75,6 +77,44 @@ export class EngineRunner {
     return { started: true, reason: d.reason };
   }
 
+  /** Run the independent VIE-001 V2 baseline pass; unlike S05, it is due every 5m candle. */
+  public async baselineTick(): Promise<{ readonly started: boolean; readonly reason: string }> {
+    if (this.config.engine === null) return { started: false, reason: "not_configured" };
+    if (this.baselineChild !== null) return { started: false, reason: "running_here" };
+    const configured = this.config.engine.script.replace(/engine\.js$/u, "baseline-engine.js");
+    const script = configured.endsWith("baseline-engine.js") ? configured : "apps/worker/dist/baseline-engine.js";
+    if (!existsSync(script)) {
+      this.log("baseline_engine_missing", { script });
+      return { started: false, reason: "script_missing" };
+    }
+    this.startBaseline(script);
+    return { started: true, reason: "scheduled" };
+  }
+
+  private startBaseline(script: string): void {
+    const startedAt = this.now();
+    const child = spawn(process.execPath, ["--max-old-space-size=256", script], { env: engineEnv(this.config, process.env), stdio: ["ignore", "pipe", "pipe"] });
+    this.baselineChild = child;
+    this.log("baseline_engine_started", { pid: child.pid ?? null, script });
+    let tail = "";
+    const keep = (b: Buffer): void => { tail = (tail + b.toString("utf8")).slice(-4000); };
+    child.stdout?.on("data", keep);
+    child.stderr?.on("data", keep);
+    const timer = setTimeout(() => { this.log("baseline_engine_timeout", { afterMs: 4 * 60_000 }); child.kill("SIGTERM"); }, 4 * 60_000);
+    this.baselineExited = new Promise<void>(resolve => {
+      child.on("exit", (code, signal) => {
+        clearTimeout(timer);
+        this.baselineChild = null;
+        const line = tail.split("\n").reverse().find(l => l.includes("baseline_engine_result") || l.includes("baseline_engine_crashed")) ?? null;
+        let result: unknown = null;
+        try { result = line === null ? null : JSON.parse(line); } catch { result = null; }
+        this.log("baseline_engine_exited", { code, signal, durationMs: this.now() - startedAt, result });
+        resolve();
+      });
+      child.on("error", e => { clearTimeout(timer); this.baselineChild = null; this.log("baseline_engine_spawn_error", { error: e.message.slice(0, 200) }); resolve(); });
+    });
+  }
+
   private start(): void {
     const startedAt = this.now();
     const child = spawn(process.execPath, ["--max-old-space-size=256", this.config.engine!.script], { env: engineEnv(this.config, process.env), stdio: ["ignore", "pipe", "pipe"] });
@@ -89,7 +129,7 @@ export class EngineRunner {
       child.on("exit", (code, signal) => {
         clearTimeout(timer);
         this.child = null;
-        const line = tail.split("\n").reverse().find(l => l.includes("\"engine_result\"") || l.includes("\"engine_crashed\"")) ?? null;
+        const line = tail.split("\n").reverse().find(l => l.includes("baseline_engine_result") || l.includes("baseline_engine_crashed")) ?? null;
         let result: unknown = null;
         try { result = line === null ? null : JSON.parse(line); } catch { result = null; }
         this.log("engine_exited", { code, signal, durationMs: this.now() - startedAt, result });
@@ -101,6 +141,7 @@ export class EngineRunner {
 
   public async stop(): Promise<void> {
     if (this.child !== null) this.child.kill("SIGTERM");
-    await this.exited;
+    if (this.baselineChild !== null) this.baselineChild.kill("SIGTERM");
+    await Promise.all([this.exited, this.baselineExited]);
   }
 }
