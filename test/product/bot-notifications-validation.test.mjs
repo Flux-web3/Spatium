@@ -263,6 +263,12 @@ test("[P-NOT-02h] liquidity qualification and baseline anomalies are visible wit
   assert.ok(rendered.includes("$10,000: insufficient depth / insufficient depth"));
   assert.match(rendered, /Market-data alert only/u);
 
+  const reassessed = renderVolumeSurge({
+    ...SURGE,
+    payload: { ...SURGE.payload, liquidity: { ...assessment, revision: 2 } }
+  }, null).text;
+  assert.match(reassessed, /Liquidity reassessment: a fresh order-book snapshot replaced an earlier unverified result/u);
+
   const unverified = renderVolumeSurge({
     ...SURGE,
     payload: { ...SURGE.payload, liquidity: { status: "unverified", tier: null, flags: ["STALE_BOOK"] } }
