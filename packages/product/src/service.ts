@@ -928,7 +928,7 @@ export class ProductService {
       const rawLiquidity = entry.alert.payload["liquidity"];
       const liquidity = rawLiquidity !== null && typeof rawLiquidity === "object" && !Array.isArray(rawLiquidity) ? rawLiquidity as Rec : {};
       if (liquidity["tradeabilityStatus"] === "restricted" && Number(liquidity["revision"] ?? 1) > 1
-          && !(await this.store.hasSentVolumeAlert(userId, entry.alertId))) continue;
+          && !(await this.store.hasSentVolumeAlert(userId, entry.alertId, q))) continue;
       const previous = eligibleByVenue.get(entry.alert.venue);
       const severityRank = (severity: string): number => severity === "critical" ? 3 : severity === "high" ? 2 : 1;
       const score = severityRank(entry.alert.severity) * 1_000 + (Number(entry.alert.payload["multiple"]) || 0);
