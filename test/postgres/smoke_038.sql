@@ -40,9 +40,26 @@ BEGIN
   BEGIN
     UPDATE vie.funding_rates SET rate=0.0002 WHERE series_id=funding_series AND funding_time='2026-01-01 00:00:00+00';
     RAISE EXCEPTION 'EXPECTED_FAILURE_NOT_RAISED';
-  EXCEPTION WHEN check_violation THEN
+  EXCEPTION WHEN SQLSTATE '55000' THEN
     GET STACKED DIAGNOSTICS refusal = MESSAGE_TEXT;
-    IF refusal NOT LIKE '%append-only%' AND refusal NOT LIKE '%immutable%' THEN RAISE; END IF;
+    IF refusal NOT LIKE '%append-only%' THEN RAISE; END IF;
+  END;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM vie.funding_rate_conflicts
+     WHERE series_id=funding_series AND funding_time='2026-01-01 00:00:00+00'
+       AND existing_rate=0.0001 AND observed_rate=0.0002
+  ) THEN
+    INSERT INTO vie.funding_rate_conflicts(series_id,funding_time,existing_rate,observed_rate,source_ref,page_sha256)
+    VALUES (funding_series,'2026-01-01 00:00:00+00',0.0001,0.0002,'smoke://conflict',repeat('b',64));
+  END IF;
+  BEGIN
+    UPDATE vie.funding_rate_conflicts SET observed_rate=0.0003
+     WHERE series_id=funding_series AND funding_time='2026-01-01 00:00:00+00' AND observed_rate=0.0002;
+    RAISE EXCEPTION 'EXPECTED_FAILURE_NOT_RAISED';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    GET STACKED DIAGNOSTICS refusal = MESSAGE_TEXT;
+    IF refusal NOT LIKE '%append-only%' THEN RAISE; END IF;
   END;
 
   INSERT INTO vie.provider_entitlements(
