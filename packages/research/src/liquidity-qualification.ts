@@ -5,7 +5,6 @@ import {
   decDiv,
   decMul,
   decSub,
-  type DecimalString,
   type NonNegativeDecimalString
 } from "@vie-mavi/domain";
 
@@ -150,7 +149,7 @@ function sumDepth(
   boundary: NonNegativeDecimalString,
   side: "bid" | "ask"
 ): NonNegativeDecimalString {
-  let total: NonNegativeDecimalString = "0";
+  let total: NonNegativeDecimalString = asNonNegativeDecimalString("0");
   for (const level of levels) {
     const inside = side === "bid"
       ? decCmp(level.price, boundary) >= 0
@@ -169,8 +168,8 @@ function walkBook(
 ): SlippageEstimate {
   const target = positive(notional, "reference trade size");
   let remaining = target;
-  let baseQuantity: DecimalString = "0";
-  let filled: NonNegativeDecimalString = "0";
+  let baseQuantity: NonNegativeDecimalString = asNonNegativeDecimalString("0");
+  let filled: NonNegativeDecimalString = asNonNegativeDecimalString("0");
 
   for (const level of levels) {
     const inside = side === "buy"
