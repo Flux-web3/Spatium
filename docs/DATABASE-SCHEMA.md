@@ -297,3 +297,12 @@ See [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md) and the [rights register](MARKET-
 - Telegram activation: the outbox claim/send/retry service and typed send-only adapter are implemented and tested, but delivery is disabled; no token/recipient is configured and no message has been sent.
 
 See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).
+
+
+## Historical funding data (migration 038)
+
+- `vie.funding_series`: one immutable venue/product/symbol/provider identity with an optional one-time entitlement binding.
+- `vie.funding_rates`: append-only timestamped signed rates, source reference and SHA-256 payload hash; writes require `funding_history · public_rest` entitlement for private historical research.
+- `vie.funding_rate_conflicts`: append-only evidence when a provider redelivers a different rate for an existing funding timestamp.
+- Funding is stored separately from candles and is never represented as zero when unavailable. Symbol-specific cadence and actual coverage must be qualified before strategy backtests consume the rates.
+- Migration 037 distinguishes Bybit trade-archive candle imports (`trades · archive_download`) from Binance/CryptoDataDownload candle archives (`klines · archive_download`).
