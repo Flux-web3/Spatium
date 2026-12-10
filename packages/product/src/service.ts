@@ -880,11 +880,6 @@ export class ProductService {
     if (target === undefined || !target.enabled) return false;
     const run = async (client: Queryable): Promise<boolean> => {
       const nowMs = this.now();
-      const liquidityUpdate = eligibleEntries.some(entry => {
-        const raw = entry.alert.payload["liquidity"];
-        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
-        return Number((raw as Rec)["revision"] ?? 1) > 1;
-      });
       const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
       if (!budget.allowed) {
         if (budget.noticeNeeded) await this.store.enqueue({
@@ -938,6 +933,11 @@ export class ProductService {
     }
     const eligibleEntries = [...eligibleByVenue.values()].sort((a,b) => a.alert.venue.localeCompare(b.alert.venue));
     if (eligibleEntries.length === 0) return [];
+    const liquidityUpdate = eligibleEntries.some(entry => {
+      const raw = entry.alert.payload["liquidity"];
+      if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
+      return Number((raw as Rec)["revision"] ?? 1) > 1;
+    });
 
     const first = eligibleEntries[0]!.alert;
     const windowMinutes = Number(first.payload["windowMinutes"]);
