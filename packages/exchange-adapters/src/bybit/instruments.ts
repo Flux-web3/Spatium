@@ -66,6 +66,9 @@ export function parseBybitInstrument(
   const fundingIntervalMinutes = category === "linear"
     ? metadataOptionalSafeInteger("bybit", row, "fundingInterval", "fundingInterval")
     : null;
+  if (fundingIntervalMinutes !== null && fundingIntervalMinutes <= 0) {
+    throw new InstrumentMetadataError("bybit", "fundingInterval", "Funding interval must be a positive number of minutes.");
+  }
   const priceFilter = metadataRecord("bybit", row.priceFilter, "priceFilter");
   const lotSizeFilter = metadataRecord("bybit", row.lotSizeFilter, "lotSizeFilter");
   const priceTickSize = metadataDecimal("bybit", priceFilter.tickSize, "priceFilter.tickSize", false);
