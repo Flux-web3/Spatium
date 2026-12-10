@@ -61,3 +61,5 @@ export type { CandlePage, CandleClientOptions } from "./candles.js";
 export { parseBybitRiskLimits, RiskLimitPayloadError, BYBIT_RISK_LIMIT_SCHEMA_VERSION } from "./bybit/risk-limit.js";
 export type { BybitRiskTier, BybitRiskLimitSet } from "./bybit/risk-limit.js";
 export { assertPublicMarketDataRequest, PRIVATE_ENDPOINT_PATTERNS } from "./public-endpoint-guard.js";
+export { PublicOrderBookClient, ORDERBOOK_ADAPTER_VERSION } from "./public-orderbook-client.js";
+export type { PublicOrderBookClientOptions, PublicOrderBookSnapshot, PublicOrderBookLevel } from "./public-orderbook-client.js";

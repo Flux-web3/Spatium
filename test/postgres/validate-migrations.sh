@@ -121,6 +121,9 @@ docker cp test/postgres/smoke_024_down.sql "${CONTAINER_NAME}:/tmp/smoke_024_dow
 docker cp db/migrations/025_volume_surge_thread_history.up.sql "${CONTAINER_NAME}:/tmp/025_volume_surge_thread_history.up.sql"
 docker cp db/migrations/025_volume_surge_thread_history.down.sql "${CONTAINER_NAME}:/tmp/025_volume_surge_thread_history.down.sql"
 docker cp test/postgres/smoke_025.sql "${CONTAINER_NAME}:/tmp/smoke_025.sql"
+docker cp db/migrations/026_liquidity_qualification_engine.up.sql "${CONTAINER_NAME}:/tmp/026_liquidity_qualification_engine.up.sql"
+docker cp db/migrations/026_liquidity_qualification_engine.down.sql "${CONTAINER_NAME}:/tmp/026_liquidity_qualification_engine.down.sql"
+docker cp test/postgres/smoke_026.sql "${CONTAINER_NAME}:/tmp/smoke_026.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
 
@@ -219,6 +222,12 @@ run_psql "migration 025 thread-history index smoke" "/tmp/smoke_025.sql"
 run_psql "migration 025 down (with data)" "/tmp/025_volume_surge_thread_history.down.sql"
 run_psql "migration 025 re-apply" "/tmp/025_volume_surge_thread_history.up.sql"
 run_psql "migration 025 re-apply smoke" "/tmp/smoke_025.sql"
+run_psql "migration 026 liquidity qualification engine" "/tmp/026_liquidity_qualification_engine.up.sql"
+run_psql "migration 026 live-orderbook owner-risk and execution-cost smoke" "/tmp/smoke_026.sql"
+run_psql "migration 026 rollback preserves append-only owner-risk evidence" "/tmp/026_liquidity_qualification_engine.down.sql"
+run_psql "migration 026 re-apply" "/tmp/026_liquidity_qualification_engine.up.sql"
+run_psql "migration 026 re-apply smoke" "/tmp/smoke_026.sql"
+run_psql "migration 026 down (final)" "/tmp/026_liquidity_qualification_engine.down.sql"
 run_psql "migration 025 down (final)" "/tmp/025_volume_surge_thread_history.down.sql"
 run_psql "migration 024 down (final)" "/tmp/024_extended_volume_baselines_and_severity.down.sql"
 run_psql "migration 024 final rollback smoke" "/tmp/smoke_024_down.sql"
@@ -266,4 +275,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: migration sequence 001–025, up/down/reapply, and rollback safety fixtures completed successfully."
+echo "PostgreSQL migration smoke test passed: migration sequence 001–026, up/down/reapply, and rollback safety fixtures completed successfully."
