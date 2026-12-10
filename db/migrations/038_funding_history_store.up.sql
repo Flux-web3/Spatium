@@ -35,6 +35,25 @@ $$;
 CREATE TRIGGER funding_series_rights_gate BEFORE INSERT OR UPDATE OF entitlement_id, provider, venue, product_type, purpose
   ON vie.funding_series FOR EACH ROW EXECUTE FUNCTION vie.enforce_funding_series_rights();
 
+CREATE FUNCTION vie.guard_funding_series_identity() RETURNS trigger
+LANGUAGE plpgsql AS $
+BEGIN
+  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'Funding series are never deleted' USING ERRCODE = '55000'; END IF;
+  IF (NEW.venue, NEW.product_type, NEW.symbol, NEW.provider, NEW.source_endpoint, NEW.purpose)
+     IS DISTINCT FROM
+     (OLD.venue, OLD.product_type, OLD.symbol, OLD.provider, OLD.source_endpoint, OLD.purpose) THEN
+    RAISE EXCEPTION 'Funding series identity and source endpoint are immutable' USING ERRCODE = '55000';
+  END IF;
+  IF OLD.entitlement_id IS NOT NULL AND NEW.entitlement_id IS DISTINCT FROM OLD.entitlement_id THEN
+    RAISE EXCEPTION 'Funding-series entitlement binding is immutable once attached' USING ERRCODE = '55000';
+  END IF;
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$;
+CREATE TRIGGER funding_series_identity_guard BEFORE UPDATE OR DELETE ON vie.funding_series
+  FOR EACH ROW EXECUTE FUNCTION vie.guard_funding_series_identity();
+
 CREATE TABLE vie.funding_rates (
   series_id UUID NOT NULL REFERENCES vie.funding_series(series_id),
   funding_time TIMESTAMPTZ NOT NULL,
@@ -72,4 +91,5 @@ $$;
 CREATE TRIGGER funding_rates_rights_gate BEFORE INSERT ON vie.funding_rates FOR EACH ROW EXECUTE FUNCTION vie.enforce_funding_rate_write_rights();
 
 CREATE TRIGGER funding_rates_append_only BEFORE UPDATE OR DELETE ON vie.funding_rates FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+CREATE TRIGGER funding_rate_conflicts_rights_gate BEFORE INSERT ON vie.funding_rate_conflicts FOR EACH ROW EXECUTE FUNCTION vie.enforce_funding_rate_write_rights();
 CREATE TRIGGER funding_rate_conflicts_append_only BEFORE UPDATE OR DELETE ON vie.funding_rate_conflicts FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
