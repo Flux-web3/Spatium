@@ -179,6 +179,14 @@ async function publicationIsolation(db: Database): Promise<{ ok: boolean; detail
     const outcomes: string[] = [];
     await c.query("BEGIN");
     try {
+      // Supabase's admin login may have ADMIN OPTION but SET FALSE for this
+      // restricted role. Grant SET only inside this probe transaction; every
+      // exit path rolls back, restoring the original cluster membership.
+      await c.query(`DO $grant$
+        BEGIN
+          EXECUTE format('GRANT vie_publication_reader TO %I WITH SET TRUE', session_user);
+        END
+        $grant$;`);
       await c.query("SET LOCAL ROLE vie_publication_reader");
       await c.query("SELECT count(*) FROM vie_pub.v_status");
       outcomes.push("reads vie_pub.v_status");

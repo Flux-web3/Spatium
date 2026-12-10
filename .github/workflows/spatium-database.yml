@@ -156,19 +156,29 @@ jobs:
           if [ -s "$RUNNER_TEMP/backup.stderr" ]; then cat "$RUNNER_TEMP/backup.stderr" >&2; fi
           jq -e 'if .status == "completed" and ((.backupId // "") | length > 0) then {status, backupId, error} else error("backup did not complete: " + (.error // "unknown")) end' "$RUNNER_TEMP/backup.json"
           id="$(jq -er '.backupId' "$RUNNER_TEMP/backup.json")"
-          if ! node apps/worker/dist/admin.js backup:restore-test --backup-id "$id" > "$RUNNER_TEMP/restore.json" 2> "$RUNNER_TEMP/restore.stderr"; then
-            cat "$RUNNER_TEMP/restore.stderr" >&2 || true
-            cat "$RUNNER_TEMP/restore.json" >&2 || true
-            exit 1
+          restore_status=0
+          node apps/worker/dist/admin.js backup:restore-test --backup-id "$id" > "$RUNNER_TEMP/restore.json" 2> "$RUNNER_TEMP/restore.stderr" || restore_status=$?
+          if [ -s "$RUNNER_TEMP/restore.json" ]; then
+            cp "$RUNNER_TEMP/restore.json" "$SPATIUM_BACKUP_DESTINATION_DIR/${id}.restore-report.json"
           fi
-          if [ -s "$RUNNER_TEMP/restore.stderr" ]; then cat "$RUNNER_TEMP/restore.stderr" >&2; fi
-          jq -e '{backupId, result, targetDatabase}' "$RUNNER_TEMP/restore.json"
+          if [ -s "$RUNNER_TEMP/restore.stderr" ]; then cat "$RUNNER_TEMP/restore.stderr" >&2 || true; fi
+          if [ "$restore_status" -ne 0 ]; then
+            cat "$RUNNER_TEMP/restore.json" >&2 || true
+            exit "$restore_status"
+          fi
+          jq -e '
+            if .result == "passed" and ((.backupId // "") | length > 0)
+            then {backupId, result, targetDatabase}
+            else error("restore test failed for backup " + (.backupId // "unknown") + ": " +
+              ((.checks // {}) | to_entries | map(select(.value.ok != true) | .key + ": " + (.value.detail // "failed")) | join("; ")))
+            end
+          ' "$RUNNER_TEMP/restore.json"
 
-      - name: Keep the encrypted artifact (30 days)
-        if: env.OPERATION == 'backup' && success()
+      - name: Keep the encrypted artifact and restore report (30 days)
+        if: ${{ always() && env.OPERATION == 'backup' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spatium-backup-${{ github.run_id }}
           path: ${{ runner.temp }}/spatium-backups
           retention-days: 30
-          if-no-files-found: error
+          if-no-files-found: warn
