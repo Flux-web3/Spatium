@@ -1,6 +1,6 @@
 -- Migration 031: live 5m baseline series, provenance, policy and mirror.
 \set ON_ERROR_STOP on
-DO $$
+DO $test$$
 DECLARE v_series INTEGER; v_bars BIGINT; v_policy TEXT;
 BEGIN
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='vie' AND table_name='scan_markets' AND column_name='series_5m_id') THEN
