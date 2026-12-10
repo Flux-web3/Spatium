@@ -137,7 +137,7 @@ export const settings: ScreenDef<R> = {
         })),
       h("fieldset", { class: "card" }, h("legend", null, icon("bell", "icon sm"), "Alerts in the bot chat"),
         toggle("a-signals", "Signal lifecycle alerts", a["signalLifecycle"] === true, "New, entered, stopped and exited signals."),
-        toggle("a-volume", "Volume-surge alerts", a["volumeSurges"] !== false, "When a coin trades 3× or more its usual hourly volume. Every scanned coin, or only your watchlists if you choose below."),
+        toggle("a-volume", "Volume-surge alerts", a["volumeSurges"] !== false, "Alerts compare each enabled scanner interval with its own historical baseline. Configure the available window thresholds above."),
         toggle("a-reports", "Report alerts", a["reports"] === true, "Daily, weekly, monthly, quarterly and yearly reports."),
         toggle("a-watch", "Only for my watchlists", a["watchlistOnly"] === true),
         toggle("quiet-on", "Quiet hours (UTC)", quiet !== null, "Non-urgent alerts wait until quiet hours end."),

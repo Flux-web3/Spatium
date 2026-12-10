@@ -606,12 +606,12 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.equal((await b.post("/admin/scanner/settings", { ...form, min_quote_volume_24h: "3;DROP" })).location, "/admin/scanner?m=invalid");
     assert.equal((await db.query("SELECT min_quote_volume_24h::text FROM vie.scan_settings")).rows[0].min_quote_volume_24h, "6000000");
 
-    const ruleForm = { _csrf: csrf, enabled: "on", lookback_days: "14", alert_multiple: "3", cooldown_minutes: "120",
+    const ruleForm = { _csrf: csrf, enabled: "on", lookback_days: "7", alert_multiple: "3", cooldown_minutes: "120",
       min_baseline_turnover: "5000", reason: "Adjust the 30-minute comparison horizon." };
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", ruleForm)).location, "/admin/scanner?m=scanner_unchanged");
-    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "7" })).location, "/admin/scanner?m=surge_rule_updated");
+    assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "14" })).location, "/admin/scanner?m=surge_rule_updated");
     const rule = (await db.query("SELECT baseline_lookback_days, min_baseline_samples FROM vie.scan_surge_rules WHERE rule_id='surge_30m_3d'")).rows[0];
-    assert.deepEqual([rule.baseline_lookback_days, rule.min_baseline_samples], [7, 7]);
+    assert.deepEqual([rule.baseline_lookback_days, rule.min_baseline_samples], [14, 14]);
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "6" })).location, "/admin/scanner?m=invalid", "30m baseline cannot be shorter than seven days");
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, lookback_days: "15" })).location, "/admin/scanner?m=invalid", "30m baseline cannot exceed fourteen days");
     assert.equal((await b.post("/admin/scanner/rules/surge_30m_3d", { ...ruleForm, alert_multiple: "6" })).location, "/admin/scanner?m=invalid", "surge trigger cannot exceed fixed 5x high boundary");

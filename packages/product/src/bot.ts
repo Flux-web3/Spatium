@@ -236,7 +236,7 @@ export function renderSettings(alerts: { readonly signalLifecycle: boolean; read
   return { text: "Alert settings\n\nSignal lifecycle alerts: " + (alerts.signalLifecycle ? "on" : "off") + "\nVolume-surge alerts: " + (alerts.volumeSurges ? "on" : "off")
       + "\nReport alerts: " + (alerts.reports ? "on" : "off")
       + "\nCoverage: " + (alerts.watchlistOnly ? "only coins on your watchlists" : "every scanned coin")
-      + "\n\nSignal and volume alerts cover every scanned coin unless you choose watchlist only. Use /volume to tune your five volume windows, or /stop to turn alerts off.",
+      + "\n\nSignal and volume alerts cover every scanned coin unless you choose watchlist only. Use /volume to tune your available volume windows, or /stop to turn alerts off.",
     buttons: [[b("signalLifecycle", "Signal alerts", alerts.signalLifecycle)], [b("volumeSurges", "Volume alerts", alerts.volumeSurges)], [b("reports", "Report alerts", alerts.reports)],
       [b("watchlistOnly", "Watchlist only", alerts.watchlistOnly)], [{ text: "Configure volume targets", callbackData: "volume:open" }]] };
 }
