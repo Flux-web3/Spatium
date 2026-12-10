@@ -450,12 +450,12 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       if (refusal !== null) throw new Error("Bybit trade archive backfill refused before provider contact: " + refusal + ".");
       const client = new BybitTradeArchiveClient();
       const reports: {
-        date: string; archiveSha256: string; trades: number; validTrades: number; invalidRows: number;
+        date: string; archiveSha256: string; trades: number; validTrades: number; adjacentDuplicateRows: number; invalidRows: number;
         inserted: number; duplicates: number; conflicts: number; rejected: number;
         ambiguousCandles: number; openCandlesSkipped: number;
       }[] = [];
       let inserted = 0, duplicates = 0, conflicts = 0, rejected = 0, invalidRows = 0;
-      let validTrades = 0, totalTrades = 0, ambiguousCandles = 0, openCandlesSkipped = 0;
+      let validTrades = 0, totalTrades = 0, adjacentDuplicateRows = 0, ambiguousCandles = 0, openCandlesSkipped = 0;
       for (let day = 0; day < days; day += 1) {
         const date = new Date(start + day * 86_400_000).toISOString().slice(0, 10);
         const archive = await client.fetchDay(series.key, date, now);
@@ -465,7 +465,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         const result = await candleRepo.insertCandles(series, archive.candles, archive.url + ":sha256=" + archive.archiveSha256, now);
         inserted += result.inserted; duplicates += result.identicalDuplicates; conflicts += result.conflicts;
         rejected += result.rejected.length; invalidRows += archive.invalidRows;
-        validTrades += archive.validTrades; totalTrades += archive.totalRows;
+        validTrades += archive.validTrades; totalTrades += archive.totalRows; adjacentDuplicateRows += archive.adjacentDuplicateRows;
         ambiguousCandles += archive.boundaryTimestampAmbiguities; openCandlesSkipped += archive.openCandlesSkipped;
         reports.push({
           date, archiveSha256: archive.archiveSha256, trades: archive.totalRows, validTrades: archive.validTrades,
@@ -480,7 +480,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       print({
         provider: series.provider, venue: series.key.venue, productType: series.key.productType, symbol: series.key.symbol,
         timeframe: series.key.timeframe, requestedFrom: fromDate, requestedUntil: untilDate, requestedDays: days,
-        totalTrades, validTrades, invalidRows, inserted, duplicates, conflicts, rejected, ambiguousCandles, openCandlesSkipped,
+        totalTrades, validTrades, adjacentDuplicateRows, invalidRows, inserted, duplicates, conflicts, rejected, ambiguousCandles, openCandlesSkipped,
         status: "downloaded_and_imported_all_requested_daily_archives",
         caveat: "Trade-derived candles are independent reconstructions, not exchange-native klines. They are stored in a separate provider-scoped series and must be reconciled before S05 use.",
         days: reports
