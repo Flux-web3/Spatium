@@ -175,7 +175,11 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       return;
     }
     case "schema-status": {
-      const result = await validateSchema(db, await loadMigrationFiles(migrationsDirectory()));
+      // Backups may run ahead of migrations, but must still reject unknown applied versions,
+      // missing checksums and checksum drift. Runtime/startup and migration checks remain strict.
+      const result = await validateSchema(db, await loadMigrationFiles(migrationsDirectory()), {
+        allowPending: flags.get("allow-pending") === "true"
+      });
       print(result);
       if (result.status !== "ok") process.exitCode = 2;
       return;

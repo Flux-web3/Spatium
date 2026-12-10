@@ -118,7 +118,7 @@ export async function applyMigrations(db: Database, files: readonly MigrationFil
 }
 
 export type SchemaValidation =
-  | { readonly status: "ok"; readonly versions: readonly string[] }
+  | { readonly status: "ok"; readonly versions: readonly string[]; readonly pending?: readonly string[] }
   | { readonly status: "invalid"; readonly problems: readonly string[] };
 
 /**
@@ -126,7 +126,11 @@ export type SchemaValidation =
  * build knows, with matching checksums. The worker refuses to ingest
  * otherwise; it never migrates implicitly.
  */
-export async function validateSchema(db: Database, files: readonly MigrationFile[]): Promise<SchemaValidation> {
+export async function validateSchema(
+  db: Database,
+  files: readonly MigrationFile[],
+  options: { readonly allowPending?: boolean } = {}
+): Promise<SchemaValidation> {
   const problems: string[] = [];
   const rows = await appliedMigrations(db);
   if (rows === null) return { status: "invalid", problems: ["schema_not_initialised"] };
@@ -137,8 +141,11 @@ export async function validateSchema(db: Database, files: readonly MigrationFile
     else if (row.checksum === null) problems.push("checksum_not_recorded:" + row.version);
     else if (row.checksum !== file.checksum) problems.push("checksum_mismatch:" + row.version);
   }
-  for (const file of files) {
-    if (!rows.some(row => row.version === file.version)) problems.push("pending_migration:" + file.version);
+  const pending = files.filter(file => !rows.some(row => row.version === file.version)).map(file => file.version);
+  if (!options.allowPending) {
+    for (const version of pending) problems.push("pending_migration:" + version);
   }
-  return problems.length === 0 ? { status: "ok", versions: rows.map(row => row.version) } : { status: "invalid", problems };
+  return problems.length === 0
+    ? { status: "ok", versions: rows.map(row => row.version), ...(pending.length > 0 ? { pending } : {}) }
+    : { status: "invalid", problems };
 }

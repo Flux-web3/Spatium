@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
 
 /**
  * PostgreSQL client tools (pg_dump / pg_restore / psql). Connection details
@@ -59,16 +60,74 @@ export async function runTool(cfg: PgToolsConfig, tool: "pg_dump" | "pg_restore"
     const child = spawn(cmd, argv, { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    if (io.stdoutFile !== undefined) child.stdout.pipe(createWriteStream(io.stdoutFile, { mode: 0o600 }));
-    else child.stdout.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
+    let stdinError: Error | null = null;
+    let stdoutError: Error | null = null;
+    const redact = (value: string): string => conn.password === "" ? value : value.split(conn.password).join("[REDACTED]");
+    const asError = (value: unknown): Error => value instanceof Error ? value : new Error(String(value));
+
     child.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf8"); });
-    if (io.stdinFile !== undefined) createReadStream(io.stdinFile).pipe(child.stdin);
-    else child.stdin.end();
-    child.on("error", error => reject(new PgToolError(tool + " could not start: " + error.message)));
-    child.on("close", code => {
-      const safe = (conn.password === "" ? stderr : stderr.split(conn.password).join("[REDACTED]")).slice(0, 2000);
-      if (code === 0) resolve(stdout);
-      else reject(new PgToolError(tool + " exited " + String(code) + ": " + safe));
+
+    // Await the destination file's finish event; child close alone does not prove
+    // that the pg_dump output stream has flushed to disk.
+    const stdoutTask: Promise<void> = io.stdoutFile !== undefined
+      ? pipeline(child.stdout, createWriteStream(io.stdoutFile, { mode: 0o600 })).catch(error => {
+          stdoutError = asError(error);
+          if (!child.killed) child.kill();
+        })
+      : new Promise<void>(done => {
+          child.stdout.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
+          child.stdout.once("end", done);
+          child.stdout.once("error", error => { stdoutError = asError(error); done(); });
+        });
+
+    // A PostgreSQL client can close stdin early (for example, when rejecting a
+    // truncated archive). Catch EPIPE and report the tool's stderr instead of
+    // allowing an unhandled stream error to crash the worker and strand its lease.
+    const stdinTask: Promise<void> = io.stdinFile !== undefined
+      ? pipeline(createReadStream(io.stdinFile), child.stdin).catch(error => {
+          stdinError = asError(error);
+          const streamCode = (stdinError as Error & { code?: string }).code;
+          // pg_restore may finish reading the archive TOC and close stdin before
+          // the producer finishes writing the remaining archive bytes. Do not
+          // kill it on EPIPE; its exit status below determines whether the
+          // requested restore/list operation itself succeeded.
+          const expectedPgRestoreClose = tool === "pg_restore" && streamCode === "EPIPE";
+          if (!child.killed && !expectedPgRestoreClose) child.kill();
+        })
+      : Promise.resolve();
+    if (io.stdinFile === undefined) child.stdin.end();
+
+    const closed = new Promise<number>((resolveClose, rejectClose) => {
+      child.once("error", rejectClose);
+      child.once("close", code => resolveClose(code ?? -1));
+    });
+
+    void closed.then(async code => {
+      await Promise.all([stdoutTask, stdinTask]);
+      const safeStderr = redact(stderr).slice(0, 2000);
+      const streamDetails = [stdinError, stdoutError].filter((value): value is Error => value !== null)
+        .map(value => redact(value.message)).join("; ");
+      if (code !== 0) {
+        const details = [safeStderr, streamDetails].filter(Boolean).join("; ");
+        reject(new PgToolError(tool + " exited " + String(code) + (details === "" ? "" : ": " + details)));
+        return;
+      }
+      if (stdoutError !== null) {
+        reject(new PgToolError(tool + " stdout stream failed: " + redact(stdoutError.message)));
+        return;
+      }
+      if (stdinError !== null) {
+        const streamCode = (stdinError as Error & { code?: string }).code;
+        const expectedPgRestoreClose = tool === "pg_restore" && streamCode === "EPIPE";
+        if (!expectedPgRestoreClose) {
+          reject(new PgToolError(tool + " stdin stream failed: " + redact(stdinError.message)));
+          return;
+        }
+      }
+      resolve(stdout);
+    }).catch(error => {
+      const message = error instanceof Error ? error.message : String(error);
+      reject(new PgToolError(tool + " could not start: " + redact(message)));
     });
   });
 }
