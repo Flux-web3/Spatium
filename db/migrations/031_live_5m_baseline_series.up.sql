@@ -15,7 +15,7 @@ SELECT sm.venue, sm.product_type, sm.symbol, '5m', 'exchange_rest', daily.provid
          WHEN 'bybit:linear_perpetual' THEN 'https://api.bybit.com/v5/market/kline'
        END,
        vie.scan_entitlement(sm.venue, sm.product_type, 'private_forward_research'),
-       'private_forward_research', false, false
+       'private_forward_research', true, false
   FROM vie.scan_markets sm
   JOIN vie.candle_series daily ON daily.series_id = sm.series_1d_id
  WHERE sm.active
@@ -55,7 +55,7 @@ BEGIN
     purpose,collection_enabled,forward_evaluation_enabled
   ) VALUES (
     NEW.venue,NEW.product_type,NEW.symbol,'5m','exchange_rest',daily.provider,endpoint,entitlement,
-    'private_forward_research',false,false
+    'private_forward_research',true,false
   ) ON CONFLICT (venue,product_type,symbol,timeframe,source_kind,purpose) DO NOTHING;
   SELECT series_id INTO sid FROM vie.candle_series
    WHERE venue=NEW.venue AND product_type=NEW.product_type AND symbol=NEW.symbol
