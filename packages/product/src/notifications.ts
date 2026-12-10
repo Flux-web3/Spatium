@@ -224,6 +224,10 @@ function liquidityAndBaselineLines(payload: Rec): string[] {
     return lines;
   }
 
+  const revision = Number(liq["revision"] ?? 1);
+  if (Number.isFinite(revision) && revision > 1) {
+    lines.push("Liquidity reassessment: a fresh order-book snapshot replaced an earlier unverified result.");
+  }
   const tier = String(liq["tier"] ?? "C");
   const tierLabel = tier === "A" ? "A · Highly tradeable" : tier === "B" ? "B · Tradeable" : "C · Low liquidity";
   const baselineRestricted = liq["tradeabilityStatus"] === "restricted" && tier !== "C";
