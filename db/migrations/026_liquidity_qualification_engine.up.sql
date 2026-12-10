@@ -543,6 +543,9 @@ BEGIN
     IF v_baseline<r.min_baseline_turnover THEN
       v_anomaly_flags := v_anomaly_flags || jsonb_build_array('LOW_BASELINE_ANOMALY');
     END IF;
+    IF COALESCE(m.quote_volume_24h,0)<s.min_quote_volume_24h THEN
+      v_anomaly_flags := v_anomaly_flags || jsonb_build_array('LOW_24H_TURNOVER');
+    END IF;
     v_multiple:=round(v_turnover/v_baseline,4);
     IF v_multiple<r.alert_multiple THEN
       v_status:='normal';
@@ -582,11 +585,9 @@ BEGIN
   END IF;
   RETURN v_last_event;
 END;
-$function$
+$function$;
 
-
-
-DO $
+DO $schedule$
 DECLARE j BIGINT;
 BEGIN
  IF to_regclass('cron.job') IS NOT NULL THEN
@@ -597,7 +598,7 @@ BEGIN
      $job$SELECT vie.scan_orderbook_tick()$job$);
  END IF;
 END
-$;
+$schedule$;
 
 COMMENT ON TABLE vie.liquidity_assessments IS
  'Point-in-time derived liquidity qualification for volume anomalies. Raw order-book levels are not retained; the live snapshot is reduced to two-sided depth, spread, book age and walk-the-book slippage.';
