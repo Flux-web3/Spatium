@@ -68,6 +68,26 @@ test("forward shadow evaluation is idempotent across restarts and extends with n
   assert.equal(signal.research_run_id, null);
 });
 
+test("a forward start inside the latest daily candle waits instead of reporting a completed evaluation", async () => {
+  const { record } = await setup(400);
+  const now = all[399].closeTimeMs + 60_000;
+  const forwardStartMs = all[399].openTimeMs + 12 * 60 * 60_000;
+  const health = new HealthRegistry(now);
+  const outcome = await new ForwardS05Runner(db, {
+    config: defaultS05Config("1d"), costs: COSTS, fill: FILL, forwardStartMs,
+    freshnessGraceMs: 0, now: () => now, health, logger: silent
+  }).runOnce(record);
+  assert.equal(outcome.status, "waiting");
+  assert.equal(outcome.reason, "forward_window_not_started");
+  assert.equal(outcome.forwardStartAt, new Date(forwardStartMs).toISOString());
+  assert.ok(outcome.outsideWindowCandles > 0);
+  assert.equal((await counts()).evaluations, 0, "pre-start candles are not persisted as forward decisions");
+  assert.equal((await counts()).signals, 0, "pre-start candles cannot issue shadow signals");
+  const component = health.snapshot(now).components.find(c => c.name.startsWith("strategy:"));
+  assert.equal(component.status, "not_ready");
+  assert.equal(component.detail.reason, "forward_window_not_started");
+});
+
 test("a stale feed blocks evaluation and is recorded as blocked, never as 'no signal'", async () => {
   const { record } = await setup(430);
   const health = new HealthRegistry(0);
