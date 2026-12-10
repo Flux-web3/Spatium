@@ -9,8 +9,8 @@ import {
 const NOW = 1_800_000_000_000;
 const deepBook = {
   timestampMs: NOW - 250,
-  bids: [{ price: "99.98", quantity: "600" }],
-  asks: [{ price: "100.02", quantity: "600" }]
+  bids: [{ price: "99.98", quantity: "600" }, { price: "98.90", quantity: "0.01" }],
+  asks: [{ price: "100.02", quantity: "600" }, { price: "101.10", quantity: "0.01" }]
 };
 const basic = {
   marketType: "spot",
@@ -40,8 +40,8 @@ test("[LQ-02] a market meeting minimums but not preferred thresholds is Tier B",
     turnover30mUsdt: "150000",
     orderBook: {
       timestampMs: NOW - 100,
-      bids: [{ price: "99.95", quantity: "150" }],
-      asks: [{ price: "100.05", quantity: "150" }]
+      bids: [{ price: "99.95", quantity: "150" }, { price: "98.90", quantity: "0.01" }],
+      asks: [{ price: "100.05", quantity: "150" }, { price: "101.10", quantity: "0.01" }]
     }
   });
   assert.equal(result.liquidityTier, "B");
@@ -55,8 +55,8 @@ test("[LQ-03] a thin ask side caps the tier at C despite strong turnover and bid
     ...basic,
     orderBook: {
       timestampMs: NOW - 100,
-      bids: [{ price: "99.98", quantity: "600" }],
-      asks: [{ price: "100.02", quantity: "20" }]
+      bids: [{ price: "99.98", quantity: "600" }, { price: "98.90", quantity: "0.01" }],
+      asks: [{ price: "100.02", quantity: "20" }, { price: "101.10", quantity: "0.01" }]
     }
   });
   assert.equal(result.liquidityTier, "C");
@@ -71,8 +71,8 @@ test("[LQ-04] spot and linear perpetual apply distinct turnover and spread polic
     turnover30mUsdt: "200000",
     orderBook: {
       timestampMs: NOW - 100,
-      bids: [{ price: "99.90", quantity: "500" }],
-      asks: [{ price: "100.10", quantity: "500" }]
+      bids: [{ price: "99.90", quantity: "500" }, { price: "98.90", quantity: "0.01" }],
+      asks: [{ price: "100.10", quantity: "500" }, { price: "101.10", quantity: "0.01" }]
     }
   });
   const perpetual = qualifyLiquidity({
@@ -134,8 +134,8 @@ test("[LQ-07] stale or future-dated books fail closed as unverified", () => {
 test("[LQ-08] slippage walks both sides and reports incomplete fills instead of extrapolating", () => {
   const book = {
     timestampMs: NOW - 100,
-    bids: [{ price: "99.98", quantity: "50" }],
-    asks: [{ price: "100.02", quantity: "50" }]
+    bids: [{ price: "99.98", quantity: "50" }, { price: "98.90", quantity: "0.01" }],
+    asks: [{ price: "100.02", quantity: "50" }, { price: "101.10", quantity: "0.01" }]
   };
   const result = qualifyLiquidity({ ...basic, orderBook: book });
   assert.equal(result.buySlippage[0].status, "filled", "$500 buy fills");
@@ -163,8 +163,8 @@ test("[LQ-10] malformed or unsorted books do not generate a liquidity tier", () 
     ...basic,
     orderBook: {
       timestampMs: NOW - 100,
-      bids: [{ price: "99.90", quantity: "10" }, { price: "99.95", quantity: "10" }],
-      asks: [{ price: "100.02", quantity: "10" }]
+      bids: [{ price: "99.90", quantity: "10" }, { price: "99.95", quantity: "10" }, { price: "98.90", quantity: "0.01" }],
+      asks: [{ price: "100.02", quantity: "10" }, { price: "101.10", quantity: "0.01" }]
     }
   });
   assert.equal(result.status, "unverified");
