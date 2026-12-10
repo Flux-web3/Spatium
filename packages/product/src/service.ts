@@ -925,6 +925,10 @@ export class ProductService {
     const eligibleByVenue = new Map<string, GroupedVolumeAlert>();
     for (const entry of entries) {
       if (!eligible({ event: "market.volume_surge", alertId: entry.alertId, alert: entry.alert }, r.facts).ok) continue;
+      const rawLiquidity = entry.alert.payload["liquidity"];
+      const liquidity = rawLiquidity !== null && typeof rawLiquidity === "object" && !Array.isArray(rawLiquidity) ? rawLiquidity as Rec : {};
+      if (liquidity["tradeabilityStatus"] === "restricted" && Number(liquidity["revision"] ?? 1) > 1
+          && !(await this.store.hasSentVolumeAlert(userId, entry.alertId))) continue;
       const previous = eligibleByVenue.get(entry.alert.venue);
       const severityRank = (severity: string): number => severity === "critical" ? 3 : severity === "high" ? 2 : 1;
       const score = severityRank(entry.alert.severity) * 1_000 + (Number(entry.alert.payload["multiple"]) || 0);
@@ -1114,6 +1118,10 @@ export class ProductService {
           if (queuedEventId !== String(currentAlert.payload["eventId"] ?? "")
               || !Number.isSafeInteger(queuedRevision) || queuedRevision !== currentRevision) {
             return { ok: false, reason: "market_alert_superseded" };
+          }
+          if (currentLiquidity["tradeabilityStatus"] === "restricted" && currentRevision > 1
+              && !(await this.store.hasSentVolumeAlert(m.userId, alertId))) {
+            return { ok: false, reason: "market_not_tradeable" };
           }
           pseudo = { event: "market.volume_surge", alertId, alert: currentAlert } as ProductEvent;
         }
