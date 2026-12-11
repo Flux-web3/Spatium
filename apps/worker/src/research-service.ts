@@ -51,14 +51,20 @@ export interface FundingQualificationReport {
   readonly reason: string | null;
   readonly fundingSeriesId: string | null;
   readonly intervalMinutes: number | null;
+  readonly fundingEntitlementId: string | null;
+  readonly metadataEntitlementId: string | null;
   readonly metadataSnapshotId: string | null;
   readonly metadataFetchedAt: string | null;
+  readonly metadataSourceEndpoint: string | null;
+  readonly metadataPayloadSha256: string | null;
   readonly coverageStart: string | null;
   readonly coverageEnd: string | null;
   readonly observationCount: number;
   readonly observedIntervals: number;
   readonly conflicts: number;
+  readonly rateSha256: string | null;
   readonly pageHashes: readonly string[];
+  readonly sourceRefs: readonly string[];
 }
 
 export interface QualifiedFundingInput {
@@ -73,10 +79,12 @@ function unavailableFunding(reason: string, fundingSeriesId: string | null = nul
   return {
     funding: { status: "unavailable", reason },
     qualification: {
-      status: "unavailable", reason, fundingSeriesId, intervalMinutes, metadataSnapshotId,
+      status: "unavailable", reason, fundingSeriesId, fundingEntitlementId: null, metadataEntitlementId: null,
+      intervalMinutes, metadataSnapshotId,
       metadataFetchedAt: metadataFetchedAtMs === null ? null : new Date(metadataFetchedAtMs).toISOString(),
+      metadataSourceEndpoint: null, metadataPayloadSha256: null,
       coverageStart: null, coverageEnd: null, observationCount,
-      observedIntervals: Math.max(0, observationCount - 1), conflicts, pageHashes
+      observedIntervals: Math.max(0, observationCount - 1), conflicts, rateSha256: null, pageHashes, sourceRefs: []
     }
   };
 }
@@ -97,9 +105,10 @@ export async function qualifyFundingForResearch(
 ): Promise<QualifiedFundingInput> {
   if (series.key.productType === "spot") {
     return { funding: { status: "not_applicable" }, qualification: {
-      status: "not_applicable", reason: null, fundingSeriesId: null, intervalMinutes: null,
-      metadataSnapshotId: null, metadataFetchedAt: null, coverageStart: null, coverageEnd: null,
-      observationCount: 0, observedIntervals: 0, conflicts: 0, pageHashes: []
+      status: "not_applicable", reason: null, fundingSeriesId: null, fundingEntitlementId: null,
+      metadataEntitlementId: null, intervalMinutes: null, metadataSnapshotId: null, metadataFetchedAt: null,
+      metadataSourceEndpoint: null, metadataPayloadSha256: null, coverageStart: null, coverageEnd: null,
+      observationCount: 0, observedIntervals: 0, conflicts: 0, rateSha256: null, pageHashes: [], sourceRefs: []
     } };
   }
   if (series.key.productType !== "linear_perpetual") {
@@ -232,11 +241,13 @@ export async function qualifyFundingForResearch(
       rates, evidence
     },
     qualification: {
-      status: "available", reason: null, fundingSeriesId: fundingSeries.seriesId, intervalMinutes,
-      metadataSnapshotId: metadata.snapshotId, metadataFetchedAt: new Date(metadata.fetchedAtMs).toISOString(),
+      status: "available", reason: null, fundingSeriesId: fundingSeries.seriesId,
+      fundingEntitlementId: fundingSeries.entitlementId, metadataEntitlementId: metadata.entitlementId,
+      intervalMinutes, metadataSnapshotId: metadata.snapshotId, metadataFetchedAt: new Date(metadata.fetchedAtMs).toISOString(),
+      metadataSourceEndpoint: metadata.sourceEndpoint, metadataPayloadSha256: metadata.payloadSha256,
       coverageStart: new Date(first.fundingTimeMs).toISOString(), coverageEnd: new Date(last.fundingTimeMs).toISOString(),
       observationCount: rates.length, observedIntervals: rates.length - 1, conflicts: 0,
-      pageHashes: history.pageSha256s
+      rateSha256, pageHashes: history.pageSha256s, sourceRefs: history.sourceRefs
     }
   };
 }
