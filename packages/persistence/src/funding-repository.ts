@@ -20,6 +20,19 @@ export interface FundingInsertResult {
   readonly identicalDuplicates: number;
   readonly conflicts: number;
 }
+export interface FundingHistoryWindow {
+  readonly rates: readonly FundingRateInput[];
+  readonly pageSha256s: readonly string[];
+  readonly sourceRefs: readonly string[];
+  readonly conflicts: number;
+}
+export interface BybitFundingIntervalMetadata {
+  readonly snapshotId: string;
+  readonly fetchedAtMs: number;
+  readonly sourceEndpoint: string;
+  readonly fundingIntervalMinutes: number | null;
+  readonly launchTimeMs: number | null;
+}
 export interface FundingSeriesStatus {
   readonly rows: number;
   readonly firstFundingTimeMs: number | null;
@@ -69,6 +82,60 @@ export class FundingRepository {
     )).rows[0];
     if (row === undefined) throw new Error("Funding series upsert did not return a row.");
     return toSeries(row);
+  }
+
+  public async findSeries(venue: Venue, symbol: string): Promise<FundingSeriesRecord | null> {
+    const row = (await this.db.query<SeriesRow>(
+      "SELECT * FROM vie.funding_series WHERE venue = $1 AND product_type = 'linear_perpetual' AND symbol = $2 AND provider = $1",
+      [venue, symbol]
+    )).rows[0];
+    return row === undefined ? null : toSeries(row);
+  }
+
+  /** Latest persisted official Bybit instrument snapshot for the linear symbol. */
+  public async latestBybitIntervalMetadata(symbol: string): Promise<BybitFundingIntervalMetadata | null> {
+    const row = (await this.db.query<{
+      snapshot_id: string; fetched_at: Date; source_endpoint: string;
+      funding_interval: string | null; launch_time: string | null;
+    }>(
+      `SELECT snapshot_id, fetched_at, source_endpoint,
+        candidate->>'fundingIntervalMinutes' AS funding_interval,
+        candidate->>'launchTimeMs' AS launch_time
+       FROM vie.instrument_metadata_snapshots
+       WHERE venue = 'bybit' AND product_type = 'linear_perpetual' AND venue_instrument_id = $1
+       ORDER BY fetched_at DESC, snapshot_id DESC LIMIT 1`, [symbol]
+    )).rows[0];
+    if (row === undefined) return null;
+    const interval = row.funding_interval === null ? null : Number(row.funding_interval);
+    const launchTime = row.launch_time === null ? null : Number(row.launch_time);
+    return {
+      snapshotId: row.snapshot_id, fetchedAtMs: row.fetched_at.getTime(), sourceEndpoint: row.source_endpoint,
+      fundingIntervalMinutes: interval !== null && Number.isSafeInteger(interval) ? interval : null,
+      launchTimeMs: launchTime !== null && Number.isSafeInteger(launchTime) ? launchTime : null
+    };
+  }
+
+  /** Rates plus page provenance and conflicts over the exact closed interval. */
+  public async loadWindow(seriesId: string, fromMs: number, untilMs: number): Promise<FundingHistoryWindow> {
+    if (!Number.isSafeInteger(fromMs) || !Number.isSafeInteger(untilMs) || fromMs < 0 || untilMs < fromMs) {
+      throw new RangeError("Funding history window must be a valid inclusive millisecond range.");
+    }
+    const rows = await this.db.query<{ funding_time: Date; rate: string; source_ref: string; page_sha256: string }>(
+      `SELECT funding_time, rate::text, source_ref, page_sha256 FROM vie.funding_rates
+       WHERE series_id = $1 AND funding_time >= $2 AND funding_time <= $3 ORDER BY funding_time ASC`,
+      [seriesId, new Date(fromMs), new Date(untilMs)]
+    );
+    const conflicts = (await this.db.query<{ n: string }>(
+      `SELECT COUNT(*)::text AS n FROM vie.funding_rate_conflicts
+       WHERE series_id = $1 AND funding_time >= $2 AND funding_time <= $3`,
+      [seriesId, new Date(fromMs), new Date(untilMs)]
+    )).rows[0];
+    return {
+      rates: rows.rows.map(row => ({ fundingTimeMs: row.funding_time.getTime(), rate: decimal(row.rate) })),
+      pageSha256s: [...new Set(rows.rows.map(row => row.page_sha256))].sort(),
+      sourceRefs: [...new Set(rows.rows.map(row => row.source_ref))].sort(),
+      conflicts: Number(conflicts?.n ?? "0")
+    };
   }
 
   public async getSeries(seriesId: string): Promise<FundingSeriesRecord> {
