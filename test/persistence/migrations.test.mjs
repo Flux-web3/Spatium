@@ -57,9 +57,13 @@ test("migration 042 retains every pre-existing provider entitlement dataset in b
   const up = await readFile(resolve(root, "db/migrations/042_bybit_funding_metadata_rights.up.sql"), "utf8");
   const down = await readFile(resolve(root, "db/migrations/042_bybit_funding_metadata_rights.down.sql"), "utf8");
   const allowedValues = sql => {
-    const matches = [...sql.matchAll(/dataset IN \\(([^)]+)\\)/gu)];
-    assert.ok(matches.length > 0, "dataset check constraint is present");
-    return [...matches.at(-1)[1].matchAll(/'([^']+)'/gu)].map(match => match[1]);
+    const marker = "dataset IN (";
+    const start = sql.lastIndexOf(marker);
+    assert.ok(start >= 0, "dataset check constraint is present");
+    const valuesStart = start + marker.length;
+    const end = sql.indexOf(")", valuesStart);
+    assert.ok(end > valuesStart, "dataset check constraint closes");
+    return sql.slice(valuesStart, end).split(",").map(value => value.trim().replace(/^'|'$/gu, ""));
   };
   const established = ["klines", "trades", "risk_limits", "funding_history", "fee_schedule", "ticker_24h", "orderbook"];
   assert.deepEqual(allowedValues(up), [...established, "instrument_metadata"]);
