@@ -15,7 +15,7 @@ CREATE TABLE vie.funding_instrument_metadata_snapshots (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX funding_instrument_metadata_latest_idx
-  ON vie.funding_instrument_metadata_snapshots(symbol, fetched_at DESC, snapshot_id DESC);
+  ON vie.funding_instrument_metadata_snapshots(symbol, created_at DESC, fetched_at DESC, snapshot_id DESC);
 
 CREATE FUNCTION vie.enforce_funding_instrument_metadata_rights() RETURNS trigger
 LANGUAGE plpgsql AS $$
