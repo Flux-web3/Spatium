@@ -330,3 +330,10 @@ Process liveness (the existing health snapshot) is distinct from subsystem readi
 ## Historical funding retention scope (migration 038)
 
 The retention catalogue now includes `funding_history` and covers `funding_series`, `funding_rates` and `funding_rate_conflicts`. The current retention engine treats all three tables as non-deletable. The rights-aware plan includes funding-series entitlement bindings when checking retention permission. The official policy remains an unapproved draft with no retention periods; adding the tables to the catalogue does not authorize deletion or imply provider retention permission.
+
+
+## Funding interval metadata evidence (migration 040)
+
+- The rights-aware retention catalogue includes `funding_instrument_metadata_snapshots` in the `funding_history` class alongside `funding_series`, `funding_rates` and `funding_rate_conflicts`.
+- All funding and metadata source tables are non-deletable under retention engine v1. The metadata row stores its exact Y11 entitlement ID; rights review and revocation are considered by the retention planner together with funding-series bindings.
+- The official retention policy remains a draft with no approved period. The catalogue does not authorize deletion or imply provider retention permission.
