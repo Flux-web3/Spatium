@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
-import { BinanceVisionArchiveClient, BybitFundingHistoryClient, BybitTradeArchiveClient, CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
+import { BinanceVisionArchiveClient, BybitFundingHistoryClient, BybitTradeArchiveClient, PublicInstrumentMetadataClient, CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
 import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
 import { CandleRepository, FundingRepository, QualificationRepository, RightsRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
@@ -494,6 +494,34 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const provider = venue;
       const endpoint = "https://api.bybit.com/v5/market/funding/history";
       print(await new FundingRepository(db).ensureSeries({ venue, symbol, provider, sourceEndpoint: endpoint }));
+      return;
+    }
+    case "funding:metadata:fetch": {
+      const symbol = required(flags, "symbol");
+      const metadataEntitlement = await new RightsRepository(db).latestScopedEntitlement({
+        provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+        channel: "public_rest", purpose: "private_historical_research"
+      }, now);
+      if (metadataEntitlement === null) throw new Error("Bybit instrument metadata fetch refused before provider contact: instrument_metadata_entitlement_missing.");
+      if (metadataEntitlement.refusal !== null) throw new Error("Bybit instrument metadata fetch refused before provider contact: " + metadataEntitlement.refusal + ".");
+      const snapshot = await new PublicInstrumentMetadataClient().getBybitLinearPerpetualSnapshot(symbol);
+      if (snapshot.candidate.venue !== "bybit" || snapshot.candidate.productType !== "linear_perpetual" ||
+          snapshot.candidate.venueInstrumentId !== symbol || snapshot.candidate.fundingIntervalMinutes === null ||
+          snapshot.candidate.fundingIntervalMinutes === undefined || snapshot.candidate.launchTimeMs === null ||
+          snapshot.candidate.launchTimeMs === undefined) {
+        throw new Error("Bybit returned incomplete or mismatched linear instrument metadata.");
+      }
+      const persisted = await new FundingRepository(db).persistBybitMetadataSnapshot({
+        symbol,
+        fundingIntervalMinutes: snapshot.candidate.fundingIntervalMinutes,
+        launchTimeMs: snapshot.candidate.launchTimeMs,
+        sourceEndpoint: snapshot.sourceEndpoint,
+        payloadSha256: snapshot.payloadSha256,
+        entitlementId: metadataEntitlement.entitlementId,
+        fetchedAtMs: now
+      });
+      print({ status: "metadata_snapshot_persisted", metadataEntitlementId: metadataEntitlement.entitlementId, snapshot: persisted,
+        caveat: "The current funding interval does not establish that the interval remained unchanged through all historical dates. Historical replay still verifies all observed funding timestamps and fails closed on gaps or interval mismatch." });
       return;
     }
     case "funding:entitle":
