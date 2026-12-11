@@ -211,7 +211,12 @@ async function readerDatabase() {
   return new Database({ connectionString: u.toString(), sslMode: "disable", maxConnections: 2, applicationName: "vie-publication-test" });
 }
 
-test("publication role reads only the sanitized views and can never write or read private tables", async () => {
+test("publication role reads only the sanitized views and can never write or read private tables", {
+  skip: process.env.VIE_TEST_DATABASE_KIND === "pglite" &&
+    process.env.VIE_TEST_PGLITE_PUBLICATION_ROLE_AUTH !== "supported"
+    ? "PGlite socket does not reproduce non-superuser login isolation; native PostgreSQL validates private/public role separation."
+    : false
+}, async () => {
   await pipeline();
   await runReportSchedulerPass(testCtx(), { asOfMs: LAST_CLOSE, owner: "pub", kinds: ["month"] });
   const published = await buildPublication(testCtx(), "test_demo", LAST_CLOSE, "test");
