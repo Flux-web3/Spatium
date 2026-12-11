@@ -154,6 +154,18 @@ test("spot has no funding; perpetual funding is never fabricated", () => {
   const fundedTrade = funded.trades.find(t => t.status === "closed");
   assert.ok(Number(fundedTrade.fundingCost) > 0);
   reconcileTrade(fundedTrade);
+
+  // An exchange settlement mark price must replace the approximate candle price.
+  const markedRates = rates.map(rate => ({ ...rate, markPrice: "1" }));
+  const marked = runS05Replay({ runId: "perp-marked", candles: perpCandles, config: defaultS05Config("1d"), costs: COSTS, fill: FILL, window,
+    funding: { status: "available", coverageStartMs: T0, coverageEndMs: T0 + perpCandles.length * DAY, rates: markedRates,
+      evidence: { seriesId: "mark-price-fixture", entitlementId: "mark-price-entitlement", metadataEntitlementId: null,
+        intervalMinutes: 480, metadataSnapshotId: null, metadataFetchedAtMs: null, metadataSourceEndpoint: null,
+        metadataPayloadSha256: null, rateCount: markedRates.length, markPriceCount: markedRates.length,
+        rateSha256: "a".repeat(64), pageSha256s: ["b".repeat(64)], sourceRefs: ["fixture:mark-price"] } } });
+  const markedTrade = marked.trades.find(t => t.status === "closed");
+  assert.ok(Math.abs(Number(markedTrade.fundingCost)) < Math.abs(Number(fundedTrade.fundingCost)),
+    "exchange settlement mark price must override the candle-price approximation");
   // Missing funding is never zero: no net result without funding (defect fixed in vie-shadow-sim-v2).
   assert.equal(trade.netCompleteness, "funding_missing");
   assert.equal(trade.realizedNetPnl, null);
