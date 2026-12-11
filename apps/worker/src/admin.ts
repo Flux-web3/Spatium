@@ -538,7 +538,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         throw new Error("Bybit funding backfill refused before provider contact: funding_interval_metadata_unverified_or_stale.");
       }
       if (metadata.fundingIntervalMinutes === null || metadata.fundingIntervalMinutes < 1 || metadata.fundingIntervalMinutes > 1440 ||
-          (metadata.launchTimeMs !== null && metadata.launchTimeMs > fromMs)) {
+          (metadata.launchTimeMs === null || metadata.launchTimeMs > fromMs)) {
         throw new Error("Bybit funding backfill refused before provider contact: funding_interval_or_listing_metadata_invalid_for_window.");
       }
       const intervalMs = metadata.fundingIntervalMinutes * 60_000;
