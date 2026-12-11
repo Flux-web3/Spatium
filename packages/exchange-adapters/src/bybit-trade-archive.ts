@@ -305,8 +305,11 @@ export class BybitTradeArchiveClient {
     this.maxCompressedBytes = options.maxCompressedBytes ?? MAX_COMPRESSED_BYTES;
     this.maxDecompressedBytes = options.maxDecompressedBytes ?? MAX_DECOMPRESSED_BYTES;
     for (const [name, value] of Object.entries({ timeoutMs: this.timeoutMs, maxAttempts: this.maxAttempts,
-      minRequestIntervalMs: this.minRequestIntervalMs, maxCompressedBytes: this.maxCompressedBytes, maxDecompressedBytes: this.maxDecompressedBytes })) {
+      maxCompressedBytes: this.maxCompressedBytes, maxDecompressedBytes: this.maxDecompressedBytes })) {
       if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(name + " must be a positive safe integer.");
+    }
+    if (!Number.isSafeInteger(this.minRequestIntervalMs) || this.minRequestIntervalMs < 0) {
+      throw new RangeError("minRequestIntervalMs must be a non-negative safe integer.");
     }
   }
 
