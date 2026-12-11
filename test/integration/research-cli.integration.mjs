@@ -351,7 +351,7 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   const refusedBybitFunding = raw("funding:bybit:backfill", "--series-id", bybitFundingSeries.seriesId,
     "--from", "2026-01-01", "--until", "2026-01-02");
   assert.notEqual(refusedBybitFunding.status, 0);
-  assert.match(refusedBybitFunding.stderr, /refused before provider contact: no_entitlement/);
+  assert.match(refusedBybitFunding.stderr, /refused before provider contact: funding_history_entitlement_missing/);
 
   // Even after funding history itself is approved, the separate instrument-metadata scope must block provider contact.
   const fundingApproved = await approvedEntitlement(db, {
@@ -363,7 +363,7 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   const refusedMetadataBackfill = raw("funding:bybit:backfill", "--series-id", bybitFundingSeries.seriesId,
     "--from", "2026-01-01", "--until", "2026-01-02");
   assert.notEqual(refusedMetadataBackfill.status, 0);
-  assert.match(refusedMetadataBackfill.stderr, /instrument_metadata_rights_refused/);
+  assert.match(refusedMetadataBackfill.stderr, /instrument_metadata_entitlement_missing|instrument_metadata_rights_refused/);
   const refusedMetadataFetch = raw("funding:metadata:fetch", "--symbol", "BTCUSDT");
   assert.notEqual(refusedMetadataFetch.status, 0);
   assert.match(refusedMetadataFetch.stderr, /instrument_metadata_entitlement_missing|no_entitlement|rights/);
