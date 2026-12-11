@@ -69,6 +69,19 @@ function decimal(value: string): string {
   return dec(value);
 }
 
+function positiveMarkPrice(value: string): string {
+  if (!/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/u.test(value)) {
+    throw new TypeError("Funding mark price must be a plain non-negative decimal.");
+  }
+  const [whole = "0", fraction = ""] = value.split(".");
+  if (whole.length > 20 || fraction.length > 30) {
+    throw new RangeError("Funding mark price exceeds NUMERIC(50,30) precision.");
+  }
+  const normalized = dec(value);
+  if (decCmp(normalized, "0") <= 0) throw new RangeError("Funding mark price must be positive.");
+  return normalized;
+}
+
 export class FundingRepository {
   public constructor(private readonly db: Database) {}
 
