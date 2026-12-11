@@ -149,7 +149,7 @@ export async function qualifyFundingForResearch(
     return unavailableFunding("funding_interval_metadata_invalid", fundingSeries.seriesId, metadata.snapshotId,
       intervalMinutes, metadata.fetchedAtMs);
   }
-  if (metadata.launchTimeMs !== null && metadata.launchTimeMs > fromMs) {
+  if (metadata.launchTimeMs === null || metadata.launchTimeMs > fromMs) {
     return unavailableFunding("funding_series_starts_after_research_window", fundingSeries.seriesId, metadata.snapshotId,
       intervalMinutes, metadata.fetchedAtMs);
   }
