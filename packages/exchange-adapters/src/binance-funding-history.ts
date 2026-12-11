@@ -139,9 +139,9 @@ export class BinanceFundingHistoryClient {
 
     const payload = await this.http.getJson(this.baseUrl, "/fapi/v1/fundingRate", {
       symbol,
-      startTime: startTimeMs,
-      endTime: endTimeMs,
-      limit
+      startTime: String(startTimeMs),
+      endTime: String(endTimeMs),
+      limit: String(limit)
     });
     const fetchedAtMs = this.now();
     return parseBinanceFundingHistory(payload, symbol, startTimeMs, endTimeMs, fetchedAtMs);
