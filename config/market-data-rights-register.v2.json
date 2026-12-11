@@ -956,7 +956,7 @@
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Bybit V5 funding history client and append-only funding-series/rate storage implemented. EndTime-only paging (maximum 200 records/page), exact signed decimal normalization, payload SHA-256 references, conflict preservation and public_rest funding_history rights gates are present. No API request or import has been performed; cadence and coverage still require per-symbol qualification.",
+      "implementation": "Funding-history client, append-only funding-series/rate/conflict storage and rights-gated 200-row endTime pagination implemented. Historical research now requires both the funding_history/public_rest/private_historical_research entitlement and the separate instrument_metadata/public_rest/private_historical_research entitlement used to validate fundingInterval/launchTime. The research runner requires fresh metadata (≤7 days), listing time no later than the window, leading/trailing settlements, a gap-free constant interval matching current metadata, no conflicts, and page provenance. No provider request or import has occurred.",
       "restrictions": [
         "As Y1."
       ],
@@ -975,7 +975,9 @@
         "bybit-terms-of-service",
         "bybit-v5-api-docs"
       ],
-      "intendedPurposes": [],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
       "permissionState": "pending_written_clarification",
       "permissions": {
         "storage": "pending_written_clarification",
@@ -1003,7 +1005,7 @@
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Existing Bybit instrument metadata parser retains launchTime and current fundingIntervalMinutes in append-only metadata snapshots. Historical funding backtests must separately preflight this instrument_metadata/public_rest/private_historical_research scope before using the interval as qualification evidence. No provider request made in this build.",
+      "implementation": "Parser persists Bybit launchTimeMs and current fundingIntervalMinutes. Historical funding backfills and replay qualification require the latest exact-scope instrument_metadata/public_rest/private_historical_research entitlement for the current operating territory. The current interval is not a historical interval schedule; any observed cadence change/missing settlement keeps funding unavailable. No provider request in this build.",
       "restrictions": [
         "Metadata is an auxiliary qualification input; it is not funding history and cannot replace the funding_history entitlement.",
         "Funding cadence exposed by current instrument metadata does not prove the full historical funding-interval schedule.",
