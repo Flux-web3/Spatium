@@ -32,6 +32,9 @@ BEGIN
   IF NEW.fetched_at > now() THEN
     RAISE EXCEPTION 'Funding interval metadata cannot be future-dated' USING ERRCODE = '23514';
   END IF;
+  IF NEW.source_endpoint <> 'https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=' || NEW.symbol THEN
+    RAISE EXCEPTION 'Funding interval metadata source endpoint does not match its Bybit symbol' USING ERRCODE = '23514';
+  END IF;
   refusal := vie.entitlement_refusal(
     NEW.entitlement_id, NEW.venue, NEW.product_type, 'instrument_metadata',
     'public_rest', 'private_historical_research', now()
