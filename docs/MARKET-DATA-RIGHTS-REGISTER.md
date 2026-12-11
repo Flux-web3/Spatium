@@ -45,7 +45,7 @@ Register / database permission states: `unknown`, `pending_terms_review`, `pendi
 | Y9-bybit-spot-publictrade-archive | bybit-public-trades · bybit · spot | trades · archive_download | https://public.bybit.com/spot/{SYMBOL}/{SYMBOL}_{YYYY-MM-DD}.csv.gz | private_historical_research | `pending_written_clarification` | Streaming gzip downloader, parser, OHLCV reconstruction, local compressed-file SHA-256 provenance/gzip CRC and dataset-specific rights gate implemented (no official archive checksum sidecar). Secondary reconciliation path only; archive coverage starts too late for S05 Spot. |
 | Y10-bybit-linear-publictrade-archive | bybit-public-trades · bybit · linear_perpetual | trades · archive_download | https://public.bybit.com/trading/{SYMBOL}/{SYMBOL}{YYYY-MM-DD}.csv.gz | private_historical_research | `pending_written_clarification` | Streaming gzip downloader, parser, OHLCV reconstruction, local compressed-file SHA-256 provenance/gzip CRC and dataset-specific rights gate implemented (no official archive checksum sidecar). Separate from native Klines; use for reconciliation only until qualified. |
 
-| Y11-bybit-linear-instrument-metadata | bybit · bybit · linear_perpetual | instrument_metadata · public_rest | GET https://api.bybit.com/v5/market/instruments-info?category=linear | private_historical_research | `pending_written_clarification` | Parser stores launchTime/fundingInterval; backfill and replay preflight this scope separately from Y6. Metadata must be ≤7 days old; current interval does not prove historical changes. |
+| Y11-bybit-linear-instrument-metadata | bybit · bybit · linear_perpetual | instrument_metadata · public_rest | GET https://api.bybit.com/v5/market/instruments-info?category=linear&symbol={SYMBOL} | private_historical_research | `pending_written_clarification` | `funding:metadata:fetch` stores response-payload SHA-256, exact endpoint and Y11 entitlement ID in append-only `funding_instrument_metadata_snapshots`. Generic mapping cache is not accepted for funding research. |
 ## Permissions by source
 
 | ID | storage | retention | historicalBacktesting | forwardResearch | internalSignal | derivedData | internalDisplay | thirdPartyDisplay | redistribution | commercialUse | serviceMonitoring |
@@ -66,6 +66,9 @@ Register / database permission states: `unknown`, `pending_terms_review`, `pendi
 | Y4 | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ⛔ not permitted |
 | Y5 | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ⛔ not permitted |
 | Y6 | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ❓ written clarification | ⛔ not permitted |
+| Y9 | ❓ written clarification | ❓ written clarification | ❓ written clarification | ⛔ not permitted | ❓ written clarification | ❓ written clarification | ❓ written clarification | ⛔ not permitted | ⛔ not permitted | ⛔ not permitted | ⛔ not permitted |
+| Y10 | ❓ written clarification | ❓ written clarification | ❓ written clarification | ⛔ not permitted | ❓ written clarification | ❓ written clarification | ❓ written clarification | ⛔ not permitted | ⛔ not permitted | ⛔ not permitted | ⛔ not permitted |
+| Y11 | ❓ written clarification | ❓ written clarification | ❓ written clarification | ⛔ not permitted | ⛔ not permitted | ❓ written clarification | ⛔ not permitted | ⛔ not permitted | ⛔ not permitted | ⛔ not permitted | ⛔ not permitted |
 
 ## Source-specific restrictions
 
@@ -80,10 +83,13 @@ Vision Dataset Terms v1.0 (last updated 2026-08-26; NEST EXCHANGE LIMITED (ADGM)
 
 Enforcement: `provider_entitlements_vision_scope` (Vision rows can only be `archive_download` + `private_historical_research`, with forward, third-party, redistribution and commercial permissions `not_permitted`); `candle_series_archive_historical` (archive series are never forward series); `series_publication_refusal` (archive imports and Vision provenance are never publishable); `guardDataClass` (production publication refuses `local_import`).
 
-### Bybit (Y1–Y6)
+### Bybit (Y1–Y11)
 
 The API Terms clauses 6.6, 6.7 and 6.9 are owner-supplied excerpts; engineering has not retrieved the current PDF. They raise unresolved restrictions around API monitoring, repackaging/resale and commercial exploitation. Under migration 017 the owner has instructed SPATIUM to include Bybit public Spot and linear-perpetual kline collection and derived public signal/alert display for production testing. This owner-risk decision is not a provider licence, consent or approval; provider permission fields remain not_assessed. No raw Service Data resale/repackaging, paid signals or commercial use are in product scope. Do not add API uptime/latency benchmarking or provider monitoring; keep service_monitoring_permission unassessed and the clarification request open. If Bybit sends a restriction or takedown instruction, record it and use the immediate revocation control.
 
+### Bybit historical funding and metadata (Y6, Y11)
+
+Funding history and the instrument metadata used to interpret its cadence are two separate rights scopes. Y6 (`funding_history · public_rest`) and Y11 (`instrument_metadata · public_rest`) each require their own `private_historical_research` entitlement. The funding CLI resolves the latest exact-scope entitlement in the operating territory; database write triggers repeat the check at persistence time. Metadata is stored in an append-only table with the Y11 entitlement ID and a hash of the JSON-serialized response payload. A newer pending or revoked record supersedes an older approval. Neither Y6 nor Y11 is currently approved, and no Bybit metadata or funding request has been made.
 ### Margin tiers
 
 Binance `GET /fapi/v1/leverageBracket` is a signed USER_DATA endpoint (API key) — excluded, refused by the HTTP guard. Bybit `GET /v5/market/risk-limit` is public, but its use is pending the API-terms clarification; only an offline exact validator exists. See [`config/cost-and-margin-source-register.v1.json`](../config/cost-and-margin-source-register.v1.json).
