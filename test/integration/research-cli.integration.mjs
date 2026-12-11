@@ -53,9 +53,28 @@ test("funding persistence is idempotent across NUMERIC scale and preserves rate/
   const rates = await repo.listRates(series.seriesId);
   assert.deepEqual(rates, [{ fundingTimeMs: T0, rate: "0.0001", markPrice: "90000" }]);
   const status = await repo.status(series.seriesId);
-  assert.equal(status.rows, 1);
-  assert.equal(status.conflicts, 1);
-  assert.equal(status.cadenceUniform, null, "one timestamp is insufficient to infer cadence");
+  const invalidMarkPrices = [
+    { value: "0", reason: /Funding mark price must be positive/ },
+    { value: "-90000", reason: /plain non-negative decimal/ },
+    { value: "1e3", reason: /plain non-negative decimal/ },
+    { value: "123456789012345678901", reason: /NUMERIC\(50,30\) precision/ },
+    { value: "1." + "1".repeat(31), reason: /NUMERIC\(50,30\) precision/ }
+  ];
+  for (const [index, invalid] of invalidMarkPrices.entries()) {
+    await assert.rejects(
+      () => repo.insertRates(
+        attached,
+        [{ fundingTimeMs: T0 + (index + 1) * 60_000, rate: "0.0001", markPrice: invalid.value }],
+        "fixture:invalid-mark:" + index,
+        "d".repeat(64)
+      ),
+      invalid.reason
+    );
+  }
+  const afterInvalid = await repo.status(series.seriesId);
+  assert.equal(afterInvalid.rows, 1, "invalid mark prices must not persist");
+  assert.equal(afterInvalid.conflicts, 1);
+  assert.equal(afterInvalid.cadenceUniform, null, "one timestamp is insufficient to infer cadence");
 });
 
 test("Binance USD-M funding is available only with approved B10 scope, full boundaries and uniform observed cadence", async () => {
