@@ -88,6 +88,8 @@ export interface FundingRate {
   readonly fundingTimeMs: number;
   /** Positive: longs pay shorts. Exact decimal fraction of notional. */
   readonly rate: string;
+  /** Exchange mark price at settlement, when supplied by the provider. */
+  readonly markPrice?: string | null;
 }
 
 /**
@@ -105,6 +107,7 @@ export interface FundingEvidence {
   readonly metadataSourceEndpoint: string | null;
   readonly metadataPayloadSha256: string | null;
   readonly rateCount: number;
+  readonly markPriceCount: number;
   readonly rateSha256: string;
   readonly pageSha256s: readonly string[];
   readonly sourceRefs: readonly string[];
