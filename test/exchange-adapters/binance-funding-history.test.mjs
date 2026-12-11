@@ -59,7 +59,7 @@ test("Binance USD-M funding parser de-duplicates identical timestamp rows and re
   assert.equal(identical.rates.length, 1);
   assert.throws(() => parseBinanceFundingHistory([
     rows[0], { ...rows[0], fundingRate: "-0.0001" }
-  ], "BTCUSDT", START, END, NOW), /Conflicting Binance funding rates/);
+  ], "BTCUSDT", START, END, NOW), /Conflicting Binance funding rate/);
 });
 
 test("Binance USD-M funding client uses the public fapi endpoint and bounded 1,000-row paging", async () => {
@@ -79,5 +79,5 @@ test("Binance USD-M funding client uses the public fapi endpoint and bounded 1,0
   ]);
   await client.fetchPage("BTCUSDT", START, END, 1_000);
   assert.equal(calls.length, 2);
-  assert.throws(() => client.fetchPage("BTCUSDT", START, END, 1_001), /1\.\.1000/);
+  await assert.rejects(() => client.fetchPage("BTCUSDT", START, END, 1_001), /1\.\.1000/);
 });
