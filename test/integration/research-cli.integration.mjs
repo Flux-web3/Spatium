@@ -229,6 +229,12 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   };
   const raw = (...args) => spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), ...args], { env, encoding: "utf8" });
 
+  // The dedicated Bybit metadata command must refuse before network access when
+  // the exact instrument_metadata scope is absent in the current territory.
+  const refusedMetadataFetch = raw("funding:metadata:fetch", "--symbol", "BTCUSDT");
+  assert.notEqual(refusedMetadataFetch.status, 0);
+  assert.match(refusedMetadataFetch.stderr, /instrument_metadata_entitlement_missing/);
+
   // Engineering flow on SYNTHETIC fixture data (no rights needed; never publishable).
   const created = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "BTCUSDT", "--timeframe", "1d", "--source", "fixture");
   const imported = cli("candles:import", "--series-id", created.seriesId, "--file", csv);
