@@ -94,6 +94,49 @@ async function probeSessionAdvisoryLocks() {
 
 const advisoryLocksSupported = await probeSessionAdvisoryLocks();
 
+async function probePublicationRoleAuthentication() {
+  const bootstrap = new Database({ connectionString: databaseUrl, sslMode: "disable", maxConnections: 2 });
+  let reader;
+  try {
+    await bootstrap.query("DO $ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_pub_viewer_it') THEN CREATE ROLE vie_pub_viewer_it LOGIN PASSWORD 'viewer_it_pw'; END IF; END $");
+    await bootstrap.query("GRANT vie_publication_reader TO vie_pub_viewer_it");
+    const readerUrl = new URL(databaseUrl);
+    readerUrl.username = "vie_pub_viewer_it";
+    readerUrl.password = "viewer_it_pw";
+    reader = new Database({ connectionString: readerUrl.toString(), sslMode: "disable", maxConnections: 1 });
+    const result = await reader.query(`
+      SELECT session_user, current_user,
+             COALESCE((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false) AS is_superuser,
+             has_table_privilege(current_user, 'vie.signals', 'SELECT') AS can_read_private,
+             has_table_privilege(current_user, 'vie_pub.v_signals', 'SELECT') AS can_read_public
+    `);
+    const row = result.rows[0] ?? {};
+    const supported = row.session_user === "vie_pub_viewer_it" &&
+      row.current_user === "vie_pub_viewer_it" &&
+      row.is_superuser === false &&
+      row.can_read_private === false &&
+      row.can_read_public === true;
+    console.log("PGlite publication-role probe: " + JSON.stringify({
+      sessionUser: row.session_user,
+      currentUser: row.current_user,
+      isSuperuser: row.is_superuser,
+      canReadPrivate: row.can_read_private,
+      canReadPublic: row.can_read_public,
+      roleIsolationSupported: supported
+    }));
+    return supported;
+  } catch (error) {
+    console.log("PGlite publication-role probe unavailable: " +
+      (error instanceof Error ? error.message : String(error)));
+    return false;
+  } finally {
+    await reader?.close();
+    await bootstrap.close();
+  }
+}
+
+const publicationRoleAuthenticationSupported = await probePublicationRoleAuthentication();
+
 if (process.argv.includes("--migration-preflight-only")) {
   console.log("PGlite migration-only smoke passed; integration suite was not started.");
   finishAndStop(0);
@@ -136,7 +179,8 @@ const env = {
   ...process.env,
   VIE_TEST_DATABASE_URL: databaseUrl,
   VIE_TEST_DATABASE_KIND: "pglite",
-  VIE_TEST_PGLITE_ADVISORY_LOCKS: advisoryLocksSupported ? "supported" : "unsupported"
+  VIE_TEST_PGLITE_ADVISORY_LOCKS: advisoryLocksSupported ? "supported" : "unsupported",
+  VIE_TEST_PGLITE_PUBLICATION_ROLE_AUTH: publicationRoleAuthenticationSupported ? "supported" : "unsupported"
 };
 delete env.VIE_TEST_PG_CONTAINER;
 const child = spawn(process.execPath, [
