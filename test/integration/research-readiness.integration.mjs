@@ -46,7 +46,9 @@ const count = async (sql, params = []) => Number((await db.query(sql, params)).r
 test("[R1] policy registry: idempotent by hash, one hash per version, invariants enforced by the database", async () => {
   await fresh();
   const repo = new BaselinePolicyRepository(db);
-  const p = proposedBaselinePolicy();
+  // Migration 031 seeds the canonical proposed policy; use an isolated test version
+  // so this case exercises the newly-registered path before the idempotent replay.
+  const p = { ...proposedBaselinePolicy(), version: proposedBaselinePolicy().version + "-integration-test" };
   assert.deepEqual(await repo.registerPolicy(p, "it"), { policyHash: baselinePolicyHash(p), status: "registered" });
   assert.deepEqual(await repo.registerPolicy(p, "it"), { policyHash: baselinePolicyHash(p), status: "already_registered" });
   await assert.rejects(() => repo.registerPolicy({ ...p, minimumEligibleSamples: 6 }, "it"), err => err instanceof BaselineConflictError && err.code === "policy_version_conflict");
