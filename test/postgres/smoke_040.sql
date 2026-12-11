@@ -1,4 +1,4 @@
-DO $
+DO $$
 DECLARE
   wrong_entitlement UUID;
   old_metadata_entitlement UUID;
@@ -65,4 +65,4 @@ BEGIN
   IF (SELECT COUNT(*) FROM vie.funding_instrument_metadata_snapshots) <> 0 THEN
     RAISE EXCEPTION 'refused metadata snapshots should not have been stored';
   END IF;
-END $;
+END $$;
