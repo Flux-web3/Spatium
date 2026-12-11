@@ -98,4 +98,16 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='vie.funding_rates'::regclass AND tgname='funding_rates_rights_gate' AND NOT tgisinternal) THEN
     RAISE EXCEPTION 'funding rates rights gate is missing';
   END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='vie_engine') THEN
+    IF NOT has_table_privilege('vie_engine','vie.funding_series','SELECT') OR
+       NOT has_table_privilege('vie_engine','vie.funding_rates','SELECT') OR
+       NOT has_table_privilege('vie_engine','vie.funding_rate_conflicts','SELECT') THEN
+      RAISE EXCEPTION 'research engine lacks read-only funding evidence access';
+    END IF;
+    IF has_table_privilege('vie_engine','vie.funding_rates','INSERT') OR
+       has_table_privilege('vie_engine','vie.funding_rates','UPDATE') OR
+       has_table_privilege('vie_engine','vie.funding_rates','DELETE') THEN
+      RAISE EXCEPTION 'research engine can mutate funding source data';
+    END IF;
+  END IF;
 END $$;
