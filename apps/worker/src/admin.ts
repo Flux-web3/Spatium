@@ -883,7 +883,10 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     }
     case "research:report": {
       const runKey = required(flags, "run-key");
-      const run = await db.query("SELECT run_key, run_kind, window_label, window_start, window_end, config_hash, manifest_hash, cost_model, funding_status, summary FROM vie.research_runs WHERE run_key = $1", [runKey]);
+      const run = await db.query("SELECT run_key, run_kind, window_label, window_start, window_end, config_hash, manifest_hash, cost_model, funding_status,
+              manifest->'fundingEvidence' AS funding_evidence,
+              manifest->>'fundingUnavailableReason' AS funding_unavailable_reason,
+              summary FROM vie.research_runs WHERE run_key = $1", [runKey]);
       print({ run: run.rows[0] ?? null, ledgerTotals: await new ResearchRepository(db).ledgerTotals(runKey), label: "RESEARCH BACKTEST — SIMULATED, NOT VALIDATED" });
       return;
     }
