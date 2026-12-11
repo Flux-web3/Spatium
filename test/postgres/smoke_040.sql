@@ -1,3 +1,4 @@
+BEGIN;
 DO $$
 DECLARE
   wrong_entitlement UUID;
@@ -66,3 +67,4 @@ BEGIN
     RAISE EXCEPTION 'refused metadata snapshots should not have been stored';
   END IF;
 END $$;
+ROLLBACK;
