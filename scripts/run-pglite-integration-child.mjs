@@ -47,6 +47,15 @@ async function preflightMigrations() {
 
 await preflightMigrations();
 
+function finishAndStop(testExitCode) {
+  const code = testExitCode === 0 ? 0 : 1;
+  process.stdout.write("PGLITE_TEST_RESULT=" + code + "\\n", () => {
+    // pglite-server --run shuts its socket server down when the child exits non-zero.
+    // The outer launcher reads the result marker and restores the real test exit code.
+    process.exit(1);
+  });
+}
+
 async function probeSessionAdvisoryLocks() {
   const firstDb = new Database({ connectionString: databaseUrl, sslMode: "disable", maxConnections: 1 });
   const secondDb = new Database({ connectionString: databaseUrl, sslMode: "disable", maxConnections: 1 });
@@ -87,7 +96,7 @@ const advisoryLocksSupported = await probeSessionAdvisoryLocks();
 
 if (process.argv.includes("--migration-preflight-only")) {
   console.log("PGlite migration-only smoke passed; integration suite was not started.");
-  process.exit(0);
+  finishAndStop(0);
 }
 
 const directory = resolve(ROOT, "test/integration");
@@ -143,13 +152,13 @@ const child = spawn(process.execPath, [
 
 child.once("error", error => {
   console.error("Failed to start PostgreSQL integration test runner:", error);
-  process.exitCode = 1;
+  finishAndStop(1);
 });
 child.once("close", (code, signal) => {
   if (signal !== null) {
     console.error("PostgreSQL integration runner terminated by signal " + signal + ".");
-    process.exitCode = 1;
+    finishAndStop(1);
   } else {
-    process.exitCode = code ?? 1;
+    finishAndStop(code ?? 1);
   }
 });
