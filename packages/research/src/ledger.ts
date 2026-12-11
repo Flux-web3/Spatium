@@ -127,8 +127,9 @@ function fundingBetween(funding: FundingSource, fromMs: number, toMs: number, qu
   let cost = "0";
   for (const rate of funding.rates) {
     if (rate.fundingTimeMs <= fromMs || rate.fundingTimeMs > toMs) continue;
-    const price = priceAt(rate.fundingTimeMs);
+    const price = rate.markPrice ?? priceAt(rate.fundingTimeMs);
     if (price === null) return { cost: null, flag: "funding_mark_price_unavailable_not_applied" };
+    if (decCmp(price, "0") <= 0) return { cost: null, flag: "funding_mark_price_invalid_not_applied" };
     cost = decAdd(cost, decMul(decMul(rate.rate, quantityAt(rate.fundingTimeMs)), price));
   }
   return { cost, flag: null };
