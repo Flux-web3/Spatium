@@ -8,7 +8,7 @@ CREATE TABLE vie.funding_instrument_metadata_snapshots (
   symbol TEXT NOT NULL CHECK (symbol ~ '^[A-Z0-9]{2,30}$'),
   funding_interval_minutes INTEGER NOT NULL CHECK (funding_interval_minutes BETWEEN 1 AND 1440),
   launch_time_ms BIGINT NOT NULL CHECK (launch_time_ms >= 0),
-  source_endpoint TEXT NOT NULL,
+  source_endpoint TEXT NOT NULL CHECK (source_endpoint = 'https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=' || symbol),
   payload_sha256 TEXT NOT NULL CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
   entitlement_id UUID NOT NULL REFERENCES vie.provider_entitlements(entitlement_id),
   fetched_at TIMESTAMPTZ NOT NULL,
@@ -28,6 +28,9 @@ BEGIN
    WHERE entitlement_id = NEW.entitlement_id;
   IF entitlement_provider IS DISTINCT FROM 'bybit' THEN
     RAISE EXCEPTION 'Funding interval metadata requires a Bybit entitlement' USING ERRCODE = '23514';
+  END IF;
+  IF NEW.fetched_at > now() THEN
+    RAISE EXCEPTION 'Funding interval metadata cannot be future-dated' USING ERRCODE = '23514';
   END IF;
   refusal := vie.entitlement_refusal(
     NEW.entitlement_id, NEW.venue, NEW.product_type, 'instrument_metadata',
