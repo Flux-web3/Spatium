@@ -79,5 +79,5 @@ test("Binance USD-M funding client uses the public fapi endpoint and bounded 1,0
   ]);
   await client.fetchPage("BTCUSDT", START, END, 1_000);
   assert.equal(calls.length, 2);
-  assert.throws(() => client.fetchPage("BTCUSDT", START, END, 1_001), /1\\.\\.1000/);
+  assert.throws(() => client.fetchPage("BTCUSDT", START, END, 1_001), /1\.\.1000/);
 });
