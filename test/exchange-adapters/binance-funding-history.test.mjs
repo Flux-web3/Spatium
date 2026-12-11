@@ -23,6 +23,7 @@ test("Binance USD-M funding parser preserves ascending regular settlements and p
     [START + 16 * 60 * 60_000, "-0.00005"],
     [END, "0.000025"]
   ]);
+  assert.deepEqual(page.rates.map(rate => rate.markPrice), ["90000", "90100", "90200"]);
   assert.match(page.pageHash, /^[0-9a-f]{64}$/u);
   assert.equal(page.fetchedAtMs, NOW);
   assert.equal(page.startTimeMs, START);
