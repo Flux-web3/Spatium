@@ -17,13 +17,22 @@ CREATE INDEX funding_series_entitlement_idx ON vie.funding_series(entitlement_id
 
 CREATE FUNCTION vie.enforce_funding_series_rights() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE refusal TEXT; entitlement_provider TEXT;
+DECLARE refusal TEXT; entitlement_provider TEXT; latest_entitlement UUID;
 BEGIN
   IF NEW.entitlement_id IS NOT NULL THEN
     SELECT provider INTO entitlement_provider FROM vie.provider_entitlements WHERE entitlement_id = NEW.entitlement_id;
     IF entitlement_provider IS NULL THEN RAISE EXCEPTION 'Unknown funding entitlement %', NEW.entitlement_id USING ERRCODE = '23514'; END IF;
     IF entitlement_provider <> NEW.provider THEN
       RAISE EXCEPTION 'Funding provider mismatch: series % vs entitlement %', NEW.provider, entitlement_provider USING ERRCODE = '23514';
+    END IF;
+    SELECT entitlement_id INTO latest_entitlement
+      FROM vie.provider_entitlements
+     WHERE provider = NEW.provider AND venue = NEW.venue AND product_type = NEW.product_type
+       AND dataset = 'funding_history' AND access_channel = 'public_rest'
+       AND purpose = NEW.purpose AND territory_code = vie.current_territory()
+     ORDER BY created_at DESC, entitlement_id DESC LIMIT 1;
+    IF latest_entitlement IS DISTINCT FROM NEW.entitlement_id THEN
+      RAISE EXCEPTION 'Funding-series entitlement is not the latest exact-scope entitlement' USING ERRCODE = '23514';
     END IF;
     refusal := vie.entitlement_refusal(NEW.entitlement_id, NEW.venue, NEW.product_type, 'funding_history', 'public_rest', NEW.purpose, now());
     IF refusal IS NOT NULL THEN RAISE EXCEPTION 'Funding-series entitlement refused: %', refusal USING ERRCODE = '23514'; END IF;
@@ -80,10 +89,19 @@ CREATE TABLE vie.funding_rate_conflicts (
 
 CREATE FUNCTION vie.enforce_funding_rate_write_rights() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE s RECORD; refusal TEXT;
+DECLARE s RECORD; refusal TEXT; latest_entitlement UUID;
 BEGIN
   SELECT * INTO s FROM vie.funding_series WHERE series_id = NEW.series_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'Unknown funding series %', NEW.series_id USING ERRCODE = '23503'; END IF;
+  SELECT entitlement_id INTO latest_entitlement
+    FROM vie.provider_entitlements
+   WHERE provider = s.provider AND venue = s.venue AND product_type = s.product_type
+     AND dataset = 'funding_history' AND access_channel = 'public_rest'
+     AND purpose = s.purpose AND territory_code = vie.current_territory()
+   ORDER BY created_at DESC, entitlement_id DESC LIMIT 1;
+  IF latest_entitlement IS DISTINCT FROM s.entitlement_id THEN
+    RAISE EXCEPTION 'Funding-rate write refused: series entitlement is not the latest exact-scope entitlement' USING ERRCODE = '23514';
+  END IF;
   refusal := vie.entitlement_refusal(s.entitlement_id, s.venue, s.product_type, 'funding_history', 'public_rest', s.purpose, now());
   IF refusal IS NOT NULL THEN RAISE EXCEPTION 'Funding-rate write refused for series %: %', s.series_id, refusal USING ERRCODE = '23514'; END IF;
   RETURN NEW;
