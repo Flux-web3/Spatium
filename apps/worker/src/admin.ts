@@ -18,7 +18,7 @@ import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
 import { CandleRepository, FundingRepository, QualificationRepository, RightsRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
-import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
+import { ForwardS05Runner, MAX_BYBIT_FUNDING_METADATA_AGE_MS, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
 import { QUALIFICATION_USAGE, runQualificationCommand, s05RealDataGate } from "./qualification-cli.js";
 import { OPERATIONS_USAGE, runOperationsCommand } from "./operations-cli.js";
@@ -507,7 +507,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       }
       const fromDate = required(flags, "from"), untilDate = required(flags, "until");
       const validDate = (value: string): boolean => {
-        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) return false;
         const parsed = Date.parse(value + "T00:00:00.000Z");
         return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
       };
@@ -519,21 +519,42 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       if (!Number.isSafeInteger(maxPages) || maxPages < 1 || maxPages > 2000) throw new Error("--max-pages must be 1..2000.");
       const fromMs = Date.parse(fromDate + "T00:00:00.000Z");
       const untilMs = Date.parse(untilDate + "T23:59:59.999Z");
-      const refusal = await new RightsRepository(db).refusal(series.entitlementId, {
+      const rights = new RightsRepository(db);
+      const fundingRefusal = await rights.refusal(series.entitlementId, {
         venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
         channel: "public_rest", purpose: "private_historical_research"
       }, now);
-      if (refusal !== null) throw new Error("Bybit funding backfill refused before provider contact: " + refusal + ".");
+      if (fundingRefusal !== null) throw new Error("Bybit funding backfill refused before provider contact: " + fundingRefusal + ".");
+      const metadataEntitlement = await rights.latestScopedEntitlement({
+        provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+        channel: "public_rest", purpose: "private_historical_research"
+      }, now);
+      if (metadataEntitlement === null) throw new Error("Bybit funding backfill refused before provider contact: instrument_metadata_entitlement_missing.");
+      if (metadataEntitlement.refusal !== null) throw new Error("Bybit funding backfill refused before provider contact: instrument_metadata_rights_refused:" + metadataEntitlement.refusal + ".");
+      const metadata = await fundingRepo.latestBybitIntervalMetadata(series.symbol);
+      if (metadata === null) throw new Error("Bybit funding backfill refused before provider contact: funding_interval_metadata_missing.");
+      if (!metadata.sourceEndpoint.startsWith("https://api.bybit.com/v5/market/instruments-info?category=linear") ||
+          metadata.fetchedAtMs > now || now - metadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS) {
+        throw new Error("Bybit funding backfill refused before provider contact: funding_interval_metadata_unverified_or_stale.");
+      }
+      if (metadata.fundingIntervalMinutes === null || metadata.fundingIntervalMinutes < 1 || metadata.fundingIntervalMinutes > 1440 ||
+          (metadata.launchTimeMs !== null && metadata.launchTimeMs > fromMs)) {
+        throw new Error("Bybit funding backfill refused before provider contact: funding_interval_or_listing_metadata_invalid_for_window.");
+      }
+      const intervalMs = metadata.fundingIntervalMinutes * 60_000;
+      const lowerBoundaryMs = Math.max(0, fromMs - intervalMs);
+      const upperBoundaryMs = untilMs + intervalMs;
+      if (!Number.isSafeInteger(upperBoundaryMs)) throw new Error("Funding window boundary overflow.");
       const client = new BybitFundingHistoryClient();
-      let cursorEnd = untilMs;
+      let cursorEnd = Math.min(upperBoundaryMs, now);
       let inserted = 0, duplicates = 0, conflicts = 0, pageCount = 0;
       let rangeEarliestMs: number | null = null, rangeLatestMs: number | null = null;
       const pages: { endTimeMs: number; pageSha256: string; records: number; earliestMs: number | null; latestMs: number | null; inserted: number; duplicates: number; conflicts: number }[] = [];
-      let reachedFrom = false;
+      let reachedFromBoundary = false;
       for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
         const page = await client.fetchPage(series.symbol, cursorEnd, pageLimit);
         pageCount += 1;
-        const selected = page.rates.filter(rate => rate.fundingTimeMs >= fromMs && rate.fundingTimeMs <= untilMs);
+        const selected = page.rates.filter(rate => rate.fundingTimeMs >= lowerBoundaryMs && rate.fundingTimeMs <= upperBoundaryMs);
         const sourceRef = "bybit-funding-history:" + series.symbol + ":endTime=" + cursorEnd + ":sha256=" + page.pageHash;
         const result = await fundingRepo.insertRates(series, selected, sourceRef, page.pageHash);
         inserted += result.inserted; duplicates += result.identicalDuplicates; conflicts += result.conflicts;
@@ -546,20 +567,32 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         pages.push({ endTimeMs: cursorEnd, pageSha256: page.pageHash, records: page.rates.length, earliestMs: earliest, latestMs: latest,
           inserted: result.inserted, duplicates: result.identicalDuplicates, conflicts: result.conflicts });
         if (result.conflicts > 0) throw new Error("Funding history contains conflicting re-delivered rates; conflicting rows were preserved and the backfill is incomplete.");
-        if (earliest === null) throw new Error("Bybit returned an empty funding page before the requested --from timestamp.");
-        if (earliest <= fromMs) { reachedFrom = true; break; }
+        if (earliest === null) throw new Error("Bybit returned an empty funding page before the leading boundary was reached.");
+        if (earliest <= lowerBoundaryMs) { reachedFromBoundary = true; break; }
         const nextEnd = earliest - 1;
         if (nextEnd >= cursorEnd) throw new Error("Funding pagination made no progress; stopping without claiming coverage.");
         cursorEnd = nextEnd;
       }
-      if (!reachedFrom) throw new Error("Bybit funding backfill hit --max-pages before reaching --from; persisted pages are retained, but coverage is incomplete.");
+      if (!reachedFromBoundary) throw new Error("Bybit funding backfill hit --max-pages before reaching the pre-window boundary; persisted pages are retained, but coverage is incomplete.");
+      if (rangeEarliestMs === null || rangeEarliestMs > fromMs) {
+        throw new Error("Bybit funding history did not include an observation at or before --from; persisted pages are retained, but coverage is incomplete.");
+      }
+      if (rangeLatestMs === null || rangeLatestMs < untilMs) {
+        throw new Error("Bybit funding history did not include an observation at or after --until; persisted pages are retained, but coverage is incomplete.");
+      }
       const status = await fundingRepo.status(series.seriesId);
-      print({ provider: series.provider, venue: series.venue, symbol: series.symbol, requestedFrom: fromDate, requestedUntil: untilDate,
+      print({
+        provider: series.provider, venue: series.venue, symbol: series.symbol,
+        requestedFrom: fromDate, requestedUntil: untilDate,
+        boundaryRequirement: { intervalMinutes: metadata.fundingIntervalMinutes, earliestRequiredAtOrBefore: new Date(fromMs).toISOString(),
+          latestRequiredAtOrAfter: new Date(untilMs).toISOString() },
         pages: pageCount, inserted, duplicates, conflicts,
-        requestedRangeCoverage: { startBoundaryReached: reachedFrom, earliestObservedFundingTimeMs: rangeEarliestMs, latestObservedFundingTimeMs: rangeLatestMs },
+        observedBoundaryCoverage: { earliestFundingTimeMs: rangeEarliestMs, latestFundingTimeMs: rangeLatestMs },
         storedSeriesCoverage: status,
-        caveat: "Reaching the requested start boundary does not alone prove every settlement is present. Compare observed intervals, instrument fundingInterval metadata, latest observed timestamp and any historical interval changes before using rates in a backtest.",
-        pageReports: pages });
+        qualification: "Acquisition boundary checks passed; cadence continuity, full sequence completeness and conflict-free status are re-checked by the historical research gate.",
+        metadataEntitlementId: metadataEntitlement.entitlementId,
+        pageReports: pages
+      });
       return;
     }
     case "funding:status": {
