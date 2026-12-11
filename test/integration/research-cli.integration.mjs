@@ -86,7 +86,7 @@ test("Binance USD-M funding is available only with approved B10 scope, full boun
   const paddedEnd = Math.min(untilMs + 7 * DAY, now);
   const rateRows = [];
   for (let at = paddedStart; at <= paddedEnd; at += intervalMs) {
-    rateRows.push({ fundingTimeMs: at, rate: "0.0001" });
+    rateRows.push({ fundingTimeMs: at, rate: "0.0001", markPrice: "90000.00" });
   }
   const pageHash = "7".repeat(64);
   const sourceRef = "binance-funding-history:BTCUSDT:startTime=" + paddedStart +
@@ -97,6 +97,7 @@ test("Binance USD-M funding is available only with approved B10 scope, full boun
   assert.equal(qualified.funding.status, "available");
   assert.equal(qualified.qualification.status, "available");
   assert.equal(qualified.qualification.intervalMinutes, 480);
+  assert.equal(qualified.qualification.markPriceCount, 0);
   assert.equal(qualified.qualification.fundingEntitlementId, entitlementId);
   assert.equal(qualified.qualification.metadataEntitlementId, null, "Binance funding must not depend on Bybit's Y11 metadata scope");
   assert.ok(qualified.qualification.rateSha256);
@@ -104,6 +105,8 @@ test("Binance USD-M funding is available only with approved B10 scope, full boun
   assert.equal(qualified.funding.evidence.entitlementId, entitlementId);
   assert.equal(qualified.funding.evidence.metadataEntitlementId, null);
   assert.equal(qualified.funding.evidence.rateCount, rateRows.length);
+  assert.equal(qualified.funding.evidence.markPriceCount, rateRows.length);
+  assert.equal(qualified.funding.rates[0].markPrice, "90000");
   assert.equal(qualified.funding.evidence.metadataSnapshotId, null);
 
   const reports = await runPersistedBacktest(db, {
