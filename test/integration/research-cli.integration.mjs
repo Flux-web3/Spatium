@@ -128,7 +128,12 @@ test("Bybit funding is available to historical replay only with both rights scop
   assert.equal(persisted.funding_status, "available");
   assert.equal(persisted.evidence.seriesId, fundingSeries.seriesId);
   assert.equal(persisted.evidence.metadataEntitlementId, metadataEntitlement);
+  assert.equal(persisted.evidence.metadataSnapshotId, btcMetadata.snapshotId);
+  assert.equal(persisted.evidence.metadataPayloadSha256, btcMetadata.payloadSha256);
   assert.equal(persisted.evidence.rateSha256, qualified.funding.evidence.rateSha256);
+  assert.equal(reports[0].fundingQualification.fundingEntitlementId, fundingEntitlement);
+  assert.equal(reports[0].fundingQualification.metadataEntitlementId, metadataEntitlement);
+  assert.equal(reports[0].fundingQualification.metadataPayloadSha256, btcMetadata.payloadSha256);
 
   const gapSeries = await fundingRepo.ensureSeries({
     venue: "bybit", symbol: "ETHUSDT", provider: "bybit",
