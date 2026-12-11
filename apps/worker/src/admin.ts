@@ -548,11 +548,15 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const fromMs = Date.parse(fromDate + "T00:00:00.000Z");
       const untilMs = Date.parse(untilDate + "T23:59:59.999Z");
       const rights = new RightsRepository(db);
-      const fundingRefusal = await rights.refusal(series.entitlementId, {
-        venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
+      const fundingEntitlement = await rights.latestScopedEntitlement({
+        provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
         channel: "public_rest", purpose: "private_historical_research"
       }, now);
-      if (fundingRefusal !== null) throw new Error("Bybit funding backfill refused before provider contact: " + fundingRefusal + ".");
+      if (fundingEntitlement === null) throw new Error("Bybit funding backfill refused before provider contact: funding_history_entitlement_missing.");
+      if (fundingEntitlement.refusal !== null) throw new Error("Bybit funding backfill refused before provider contact: " + fundingEntitlement.refusal + ".");
+      if (fundingEntitlement.entitlementId !== series.entitlementId) {
+        throw new Error("Bybit funding backfill refused before provider contact: funding_history_entitlement_is_not_latest_scoped_record.");
+      }
       const metadataEntitlement = await rights.latestScopedEntitlement({
         provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
         channel: "public_rest", purpose: "private_historical_research"
