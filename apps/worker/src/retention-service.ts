@@ -40,7 +40,8 @@ export const DATA_CLASSES: readonly DataClassDefinition[] = [
     tables: [
       { table: "funding_series", timeColumn: "created_at", key: "series_id", deletable: false },
       { table: "funding_rates", timeColumn: "funding_time", key: "series_id, funding_time", deletable: false },
-      { table: "funding_rate_conflicts", timeColumn: "observed_at", key: "conflict_id", deletable: false }
+      { table: "funding_rate_conflicts", timeColumn: "observed_at", key: "conflict_id", deletable: false },
+      { table: "funding_instrument_metadata_snapshots", timeColumn: "fetched_at", key: "snapshot_id", deletable: false }
     ] },
   { dataClass: "live_forward_candles", category: "source_derived", protected: false, note: "Forward-collected OHLCV.",
     tables: [{ table: "market_candles", timeColumn: "open_time", key: "series_id, open_time", deletable: false, filter: "series_id IN (SELECT series_id FROM vie.candle_series WHERE purpose = 'private_forward_research')" }] },
@@ -143,6 +144,8 @@ export async function planRetention(db: Database, policyId: string, version: str
          SELECT entitlement_id, purpose FROM vie.candle_series WHERE source_kind <> 'fixture'
          UNION ALL
          SELECT entitlement_id, purpose FROM vie.funding_series
+         UNION ALL
+         SELECT entitlement_id, 'private_historical_research'::text AS purpose FROM vie.funding_instrument_metadata_snapshots
        ) s LEFT JOIN vie.entitlement_register e ON e.entitlement_id = s.entitlement_id
       GROUP BY 1, 2, 3, 4, 5 ORDER BY 1`
   )).rows;
