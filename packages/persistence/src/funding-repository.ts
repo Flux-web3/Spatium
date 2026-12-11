@@ -70,7 +70,7 @@ function decimal(value: string): string {
 }
 
 function positiveMarkPrice(value: string): string {
-  if (!/^(?:0|[1-9]\d*)(?:\.\\d+)?$/u.test(value)) {
+  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(value)) {
     throw new TypeError("Funding mark price must be a plain non-negative decimal.");
   }
   const [whole = "0", fraction = ""] = value.split(".");
