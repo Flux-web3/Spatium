@@ -11,6 +11,18 @@ export const ENGINE_RETRY_AFTER_MS = 60 * 60_000;
 /** A run still marked running after this long was cut off (restart or sleep); the engine closes it at its next start. */
 export const ENGINE_STALE_RUN_MS = 30 * 60_000;
 
+/** Parse the final structured result from an S05 or VIE-001 child process. */
+export function parseEngineChildResult(tail: string): unknown {
+  const accepted = new Set(["engine_result", "engine_crashed", "baseline_engine_result", "baseline_engine_crashed"]);
+  for (const line of tail.split("\\n").reverse()) {
+    try {
+      const parsed = JSON.parse(line) as { event?: unknown };
+      if (typeof parsed.event === "string" && accepted.has(parsed.event)) return parsed;
+    } catch { /* ignore non-JSON diagnostic lines */ }
+  }
+  return null;
+}
+
 export interface EngineStatus {
   readonly due: boolean;
   readonly lastRunStatus: string | null;
@@ -105,9 +117,7 @@ export class EngineRunner {
       child.on("exit", (code, signal) => {
         clearTimeout(timer);
         this.baselineChild = null;
-        const line = tail.split("\n").reverse().find(l => l.includes("baseline_engine_result") || l.includes("baseline_engine_crashed")) ?? null;
-        let result: unknown = null;
-        try { result = line === null ? null : JSON.parse(line); } catch { result = null; }
+        const result = parseEngineChildResult(tail);
         this.log("baseline_engine_exited", { code, signal, durationMs: this.now() - startedAt, result });
         resolve();
       });
@@ -129,9 +139,7 @@ export class EngineRunner {
       child.on("exit", (code, signal) => {
         clearTimeout(timer);
         this.child = null;
-        const line = tail.split("\n").reverse().find(l => l.includes("baseline_engine_result") || l.includes("baseline_engine_crashed")) ?? null;
-        let result: unknown = null;
-        try { result = line === null ? null : JSON.parse(line); } catch { result = null; }
+        const result = parseEngineChildResult(tail);
         this.log("engine_exited", { code, signal, durationMs: this.now() - startedAt, result });
         resolve();
       });
