@@ -75,3 +75,6 @@ export { BybitTradeArchiveClient, parseBybitTradeArchiveCsv } from "./bybit-trad
 export type { BybitTradeArchiveOptions, BybitTradeArchiveReport } from "./bybit-trade-archive.js";
 export { BybitFundingHistoryClient, parseBybitFundingHistory } from "./bybit-funding-history.js";
 export type { BybitFundingRate, BybitFundingPage, BybitFundingHistoryClientOptions } from "./bybit-funding-history.js";
+
+export { BinanceFundingHistoryClient, parseBinanceFundingHistory } from "./binance-funding-history.js";
+export type { BinanceFundingRate, BinanceFundingPage, BinanceFundingHistoryClientOptions } from "./binance-funding-history.js";
