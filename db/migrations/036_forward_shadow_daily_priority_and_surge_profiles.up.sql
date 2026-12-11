@@ -4,15 +4,15 @@
 BEGIN;
 ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_profile_valid;
 ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_named_profile_bounds;
-UPDATE vie.scan_surge_rules SET baseline_lookback_minutes=720,min_baseline_samples=24,label='5m vs rolling 2–12h',
+UPDATE vie.scan_surge_rules SET baseline_lookback_minutes=720,min_baseline_samples=116,label='5m vs rolling 2–12h',
  enabled=false,updated_at=now(),updated_by='migration_036' WHERE rule_id='surge_5m_6h';
-UPDATE vie.scan_surge_rules SET baseline_lookback_days=3,min_baseline_samples=1,label='30m vs same UTC slot over 1–3d',
+UPDATE vie.scan_surge_rules SET baseline_lookback_days=3,min_baseline_samples=3,label='30m vs same UTC slot over 1–3d',
  updated_at=now(),updated_by='migration_036' WHERE rule_id='surge_30m_3d';
 UPDATE vie.scan_surge_rules SET baseline_lookback_days=3,min_baseline_samples=1,label='1h vs same UTC hour over 1–3d',
  updated_at=now(),updated_by='migration_036' WHERE rule_id='surge_1h_1_3d';
-UPDATE vie.scan_surge_rules SET baseline_lookback_days=14,min_baseline_samples=4,label='4h vs same UTC 4h slot over 4–14d',
+UPDATE vie.scan_surge_rules SET baseline_lookback_days=14,min_baseline_samples=14,label='4h vs same UTC 4h slot over 4–14d',
  updated_at=now(),updated_by='migration_036' WHERE rule_id='surge_4h_2w';
-UPDATE vie.scan_surge_rules SET baseline_lookback_days=90,min_baseline_samples=7,label='1d vs rolling 7–90d',
+UPDATE vie.scan_surge_rules SET baseline_lookback_days=90,min_baseline_samples=68,label='1d vs rolling 7–90d',
  updated_at=now(),updated_by='migration_036' WHERE rule_id='surge_1d_4w';
 
 ALTER TABLE vie.scan_surge_rules ADD CONSTRAINT scan_surge_rules_profile_valid CHECK (
