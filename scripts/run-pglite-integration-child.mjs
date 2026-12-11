@@ -49,7 +49,7 @@ await preflightMigrations();
 
 function finishAndStop(testExitCode) {
   const code = testExitCode === 0 ? 0 : 1;
-  process.stdout.write("PGLITE_TEST_RESULT=" + code + "\\n", () => {
+  process.stdout.write("PGLITE_TEST_RESULT=" + code + String.fromCharCode(10), () => {
     // pglite-server --run shuts its socket server down when the child exits non-zero.
     // The outer launcher reads the result marker and restores the real test exit code.
     process.exit(1);
