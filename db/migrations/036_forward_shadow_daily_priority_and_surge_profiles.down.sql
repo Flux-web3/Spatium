@@ -119,4 +119,3 @@ BEGIN
 END;
 $function$;
 DELETE FROM vie.schema_migrations WHERE version='036_forward_shadow_daily_priority_and_surge_profiles';
-COMMIT;
