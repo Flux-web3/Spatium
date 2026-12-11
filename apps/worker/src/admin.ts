@@ -561,8 +561,10 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       if (metadataEntitlement.refusal !== null) throw new Error("Bybit funding backfill refused before provider contact: instrument_metadata_rights_refused:" + metadataEntitlement.refusal + ".");
       const metadata = await fundingRepo.latestBybitIntervalMetadata(series.symbol);
       if (metadata === null) throw new Error("Bybit funding backfill refused before provider contact: funding_interval_metadata_missing.");
-      if (!metadata.sourceEndpoint.startsWith("https://api.bybit.com/v5/market/instruments-info?category=linear") ||
-          metadata.fetchedAtMs > now || now - metadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS) {
+      if (!metadata.sourceEndpoint.startsWith("https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=" + series.symbol) ||
+          metadata.entitlementId !== metadataEntitlement.entitlementId || !/^[0-9a-f]{64}$/u.test(metadata.payloadSha256) ||
+          metadata.fetchedAtMs > now || now - metadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS ||
+          series.sourceEndpoint !== "https://api.bybit.com/v5/market/funding/history") {
         throw new Error("Bybit funding backfill refused before provider contact: funding_interval_metadata_unverified_or_stale.");
       }
       if (metadata.fundingIntervalMinutes === null || metadata.fundingIntervalMinutes < 1 || metadata.fundingIntervalMinutes > 1440 ||
