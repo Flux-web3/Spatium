@@ -27,7 +27,7 @@ export { retryAfterMilliseconds } from "./public-json-http-client.js";
 export { PublicRestError } from "./public-rest-error.js";
 export type { PublicRestErrorKind } from "./public-rest-error.js";
 export { PublicInstrumentMetadataClient } from "./public-instrument-metadata-client.js";
-export type { PublicInstrumentMetadataClientOptions } from "./public-instrument-metadata-client.js";
+export type { PublicInstrumentMetadataClientOptions, BybitLinearInstrumentMetadataSnapshot } from "./public-instrument-metadata-client.js";
 
 export {
   PublicTradeHistoryClient,
