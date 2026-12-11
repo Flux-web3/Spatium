@@ -1,4 +1,7 @@
-DO $$
+DO $
+DECLARE
+  wrong_entitlement UUID;
+  refused TEXT;
 BEGIN
   IF to_regclass('vie.funding_instrument_metadata_snapshots') IS NULL THEN
     RAISE EXCEPTION 'funding-specific metadata snapshot table is missing';
