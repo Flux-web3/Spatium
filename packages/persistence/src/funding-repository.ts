@@ -179,7 +179,7 @@ export class FundingRepository {
     return {
       rates: rows.rows.map(row => ({
         fundingTimeMs: row.funding_time.getTime(), rate: decimal(row.rate),
-        markPrice: row.mark_price === null ? null : positiveMarkPrice(row.mark_price)
+        ...(row.mark_price === null ? {} : { markPrice: positiveMarkPrice(row.mark_price) })
       })),
       pageSha256s: [...new Set(rows.rows.map(row => row.page_sha256))].sort(),
       sourceRefs: [...new Set(rows.rows.map(row => row.source_ref))].sort(),
@@ -257,7 +257,7 @@ export class FundingRepository {
     );
     return rows.rows.map(row => ({
       fundingTimeMs: row.funding_time.getTime(), rate: decimal(row.rate),
-      markPrice: row.mark_price === null ? null : positiveMarkPrice(row.mark_price)
+      ...(row.mark_price === null ? {} : { markPrice: positiveMarkPrice(row.mark_price) })
     }));
   }
 
