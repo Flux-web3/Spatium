@@ -4,7 +4,7 @@ import { generateArtifacts } from "./generate-research-artifacts.mjs";
 const file = "research/s05/fixture-experiment-results.v1.json";
 const generated = JSON.stringify(generateArtifacts()[file], null, 2) + "\n";
 const encoded = Buffer.from(generated, "utf8").toString("base64");
-const chunkSize = 2_500;
+const chunkSize = 1_400;
 const chunks = Math.ceil(encoded.length / chunkSize);
 console.log("S05_FIXTURE_META " + JSON.stringify({
   file,
