@@ -97,7 +97,7 @@ test("Binance USD-M funding is available only with approved B10 scope, full boun
   assert.equal(qualified.funding.status, "available");
   assert.equal(qualified.qualification.status, "available");
   assert.equal(qualified.qualification.intervalMinutes, 480);
-  assert.equal(qualified.qualification.markPriceCount, 0);
+  assert.equal(qualified.qualification.markPriceCount, rateRows.length);
   assert.equal(qualified.qualification.fundingEntitlementId, entitlementId);
   assert.equal(qualified.qualification.metadataEntitlementId, null, "Binance funding must not depend on Bybit's Y11 metadata scope");
   assert.ok(qualified.qualification.rateSha256);
