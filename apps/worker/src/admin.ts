@@ -628,8 +628,10 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
             afterFetchFundingEntitlement.entitlementId !== fundingEntitlement.entitlementId ||
             afterFetchMetadataEntitlement === null || afterFetchMetadataEntitlement.refusal !== null ||
             afterFetchMetadataEntitlement.entitlementId !== metadataEntitlement.entitlementId ||
-            afterFetchMetadata?.snapshotId !== metadata.snapshotId ||
-            afterFetchMetadata.entitlementId !== metadataEntitlement.entitlementId) {
+            afterFetchMetadata === null || afterFetchMetadata.snapshotId !== metadata.snapshotId ||
+            afterFetchMetadata.entitlementId !== metadataEntitlement.entitlementId ||
+            afterFetchMetadata.fetchedAtMs > afterFetchNow ||
+            afterFetchNow - afterFetchMetadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS) {
           throw new Error("Bybit funding backfill refused after provider response: an exact-scope entitlement or metadata snapshot changed during the request; this page was not persisted.");
         }
         pageCount += 1;
