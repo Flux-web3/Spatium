@@ -319,6 +319,18 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   assert.notEqual(refusedBybitFunding.status, 0);
   assert.match(refusedBybitFunding.stderr, /refused before provider contact: no_entitlement/);
 
+  // Even after funding history itself is approved, the separate instrument-metadata scope must block provider contact.
+  const fundingApproved = await approvedEntitlement(db, {
+    provider: "bybit", venue: "bybit", product: "linear_perpetual",
+    dataset: "funding_history", channel: "public_rest",
+    purpose: "private_historical_research", terms: "cli-funding-approved"
+  });
+  await new FundingRepository(db).attachEntitlement(bybitFundingSeries.seriesId, fundingApproved);
+  const refusedMetadataBackfill = raw("funding:bybit:backfill", "--series-id", bybitFundingSeries.seriesId,
+    "--from", "2026-01-01", "--until", "2026-01-02");
+  assert.notEqual(refusedMetadataBackfill.status, 0);
+  assert.match(refusedMetadataBackfill.stderr, /instrument_metadata_rights_refused/);
+
   // Authenticated CDD API backfill must validate the exact archive entitlement
   // before reading a secret or opening a provider connection.
   const cddApiSeries = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "ETHUSDT", "--timeframe", "1d",
