@@ -75,9 +75,6 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   funding:binance:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 1000] [--max-pages 5000]
   funding:bybit:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 200] [--max-pages 200]
   funding:status --series-id <id>
-  funding:entitle --series-id <id> --entitlement-id <id>
-  funding:bybit:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 200] [--max-pages 200]
-  funding:status --series-id <id>
   candles:cdd:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 2000]
   candles:status [--series-id <id>]
   baseline:compute --series-id <id> --at <iso> [--persist true]
@@ -547,7 +544,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       }
       const fromDate = required(flags, "from"), untilDate = required(flags, "until");
       const validDate = (value: string): boolean => {
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) return false;
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
         const parsed = Date.parse(value + "T00:00:00.000Z");
         return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
       };
