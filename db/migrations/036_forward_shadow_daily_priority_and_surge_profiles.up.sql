@@ -147,4 +147,3 @@ BEGIN
 END;
 $function$;
 INSERT INTO vie.schema_migrations(version) VALUES ('036_forward_shadow_daily_priority_and_surge_profiles');
-COMMIT;
