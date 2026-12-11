@@ -43,9 +43,13 @@ test("funding history persistence is idempotent across NUMERIC scale and preserv
   const first = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.0001" }], "fixture:first", "a".repeat(64));
   const duplicate = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.000100000000000000000000000000" }], "fixture:duplicate", "b".repeat(64));
   const conflict = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "-0.0001" }], "fixture:conflict", "c".repeat(64));
+  const conflictAgain = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "-0.0001" }], "fixture:conflict", "c".repeat(64));
   assert.deepEqual(first, { inserted: 1, identicalDuplicates: 0, conflicts: 0 });
   assert.deepEqual(duplicate, { inserted: 0, identicalDuplicates: 1, conflicts: 0 });
   assert.deepEqual(conflict, { inserted: 0, identicalDuplicates: 0, conflicts: 1 });
+  assert.deepEqual(conflictAgain, { inserted: 0, identicalDuplicates: 0, conflicts: 1 });
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.funding_rate_conflicts")).rows[0].n, 1,
+    "re-importing the same conflicting page must not duplicate conflict evidence");
   const rates = await repo.listRates(series.seriesId);
   assert.deepEqual(rates, [{ fundingTimeMs: T0, rate: "0.0001" }]);
   const status = await repo.status(series.seriesId);
