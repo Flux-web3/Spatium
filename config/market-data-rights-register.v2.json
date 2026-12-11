@@ -648,15 +648,21 @@
       "legalEntity": "to be confirmed from the applicable terms",
       "geographicRestrictions": null,
       "attributionObligations": "not assessed",
-      "clarificationRequired": null,
+      "clarificationRequired": "INQ-BINANCE-API-001: confirm storage, retention, internal historical backtesting, derived metrics, display and commercial software use of public USDⓈ-M fundingRate responses, and clarify the current rateType=Special treatment. A successful unauthenticated request is not permission.",
       "evidence": {
         "location": "config/market-data-rights-register.v2.json",
         "documentHash": null
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Not implemented. Perpetual net results stay unavailable (fail closed) without a qualified funding source.",
-      "restrictions": [],
+      "implementation": "Public Binance USDⓈ-M funding-rate history adapter, 1,000-row ascending startTime pagination and rights-gated `funding:binance:backfill` command implemented. Default request spacing is 3.1 seconds (conservative for the stricter 100 requests/5-minute IP limit). Historical replay requires the latest exact B10 funding_history/public_rest/private_historical_research entitlement, complete observations on both sides of the requested interval, a single gap-free interval inferred from actual timestamps (no hardcoded 8h), no stored conflicts, and all source-page hashes/references. API rows with rateType=Special are rejected; only regular rates are supported until special-rate accounting is specified. B10 remains pending_terms_review; no provider request or funding data import has been made.",
+      "restrictions": [
+        "No provider call or persisted rate is permitted until the latest exact-scope B10 entitlement is approved for the current operating territory.",
+        "Forward research, signal issuance, third-party display and redistribution are not inferred from historical-backtesting permission.",
+        "The adapter rejects rateType=Special rather than blending additional settlement rows into regular funding.",
+        "The rate interval is inferred from the actual observed timestamps and all adjacent intervals must match. A gap or interval change keeps funding unavailable.",
+        "The margin-tier endpoint is separate and restricted; qualifying funding alone does not qualify Binance perpetual portfolios or liquidation modelling."
+      ],
       "sourceId": "B10-binance-usdm-funding-history",
       "provider": "binance",
       "venue": "binance",
@@ -672,20 +678,22 @@
         "binance-api-terms",
         "binance-usdm-market-data-docs"
       ],
-      "intendedPurposes": [],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
       "permissionState": "pending_terms_review",
       "permissions": {
-        "storage": "not_assessed",
-        "retention": "not_assessed",
-        "historicalBacktesting": "not_assessed",
-        "forwardResearch": "not_assessed",
-        "internalSignal": "not_assessed",
-        "derivedData": "not_assessed",
-        "internalDisplay": "not_assessed",
-        "thirdPartyDisplay": "not_assessed",
-        "redistribution": "not_assessed",
-        "commercialUse": "not_assessed",
-        "serviceMonitoring": "not_assessed"
+        "storage": "pending_terms_review",
+        "retention": "pending_terms_review",
+        "historicalBacktesting": "pending_terms_review",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "not_permitted",
+        "derivedData": "pending_terms_review",
+        "internalDisplay": "not_permitted",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "pending_terms_review",
+        "serviceMonitoring": "not_permitted"
       },
       "inquiry": "INQ-BINANCE-API-001"
     },
