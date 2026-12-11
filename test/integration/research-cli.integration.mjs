@@ -58,6 +58,89 @@ test("funding history persistence is idempotent across NUMERIC scale and preserv
   assert.equal(status.cadenceUniform, null, "one timestamp is insufficient to infer cadence");
 });
 
+test("Binance USD-M funding is available only with approved B10 scope, full boundaries and uniform observed cadence", async () => {
+  await fresh();
+  const entitlementId = await approvedEntitlement(db, {
+    provider: "binance", venue: "binance", product: "linear_perpetual",
+    dataset: "funding_history", channel: "public_rest",
+    purpose: "private_historical_research", terms: "binance-funding-research-input-v1"
+  });
+  const fundingRepo = new FundingRepository(db);
+  const fundingSeries = await fundingRepo.ensureSeries({
+    venue: "binance", symbol: "BTCUSDT", provider: "binance",
+    sourceEndpoint: "https://fapi.binance.com/fapi/v1/fundingRate"
+  });
+  await fundingRepo.attachEntitlement(fundingSeries.seriesId, entitlementId);
+
+  const perpKey = series({ venue: "binance", productType: "linear_perpetual", symbol: "BTCUSDT" });
+  const candleRepo = new CandleRepository(db);
+  const candleSeries = await candleRepo.ensureSeries(perpKey, "fixture", "fixture", null);
+  const perpCandles = candlesFromCloses(closes, { seriesKey: perpKey });
+  await candleRepo.insertCandles(candleSeries, perpCandles, "fixture:binance-linear", perpCandles.at(-1).closeTimeMs);
+
+  const now = Date.now();
+  const fromMs = T0 + 370 * DAY;
+  const untilMs = perpCandles.at(-1).closeTimeMs;
+  const intervalMs = 8 * 60 * 60_000;
+  const paddedStart = fromMs - 7 * DAY;
+  const paddedEnd = Math.min(untilMs + 7 * DAY, now);
+  const rateRows = [];
+  for (let at = paddedStart; at <= paddedEnd; at += intervalMs) {
+    rateRows.push({ fundingTimeMs: at, rate: "0.0001" });
+  }
+  const pageHash = "7".repeat(64);
+  const sourceRef = "binance-funding-history:BTCUSDT:startTime=" + paddedStart +
+    ":endTime=" + paddedEnd + ":sha256=" + pageHash;
+  await fundingRepo.insertRates(fundingSeries, rateRows, sourceRef, pageHash);
+
+  const qualified = await qualifyFundingForResearch(db, candleSeries, fromMs, untilMs, now);
+  assert.equal(qualified.funding.status, "available");
+  assert.equal(qualified.qualification.status, "available");
+  assert.equal(qualified.qualification.intervalMinutes, 480);
+  assert.equal(qualified.qualification.fundingEntitlementId, entitlementId);
+  assert.equal(qualified.qualification.metadataEntitlementId, null, "Binance funding must not depend on Bybit's Y11 metadata scope");
+  assert.ok(qualified.qualification.rateSha256);
+  if (qualified.funding.status !== "available") throw new Error("Binance funding should qualify with the complete fixture history.");
+  assert.equal(qualified.funding.evidence.entitlementId, entitlementId);
+  assert.equal(qualified.funding.evidence.metadataEntitlementId, null);
+  assert.equal(qualified.funding.evidence.rateCount, rateRows.length);
+  assert.equal(qualified.funding.evidence.metadataSnapshotId, null);
+
+  const reports = await runPersistedBacktest(db, {
+    series: candleSeries, config: defaultS05Config("1d"), costs: COSTS, fill: FILL,
+    fromMs, toMs: untilMs, split: null, runKeyPrefix: "it-binance-funded-backtest"
+  });
+  assert.equal(reports[0].fundingQualification.status, "available");
+  const persisted = (await db.query(
+    `SELECT funding_status, manifest->'fundingEvidence' AS evidence
+       FROM vie.research_runs WHERE run_key LIKE 'it-binance-funded-backtest:full_period:%'`
+  )).rows[0];
+  assert.equal(persisted.funding_status, "available");
+  assert.equal(persisted.evidence.entitlementId, entitlementId);
+  assert.equal(persisted.evidence.metadataEntitlementId, null);
+  assert.equal(persisted.evidence.rateSha256, qualified.funding.evidence.rateSha256);
+
+  const gapEntitlement = await approvedEntitlement(db, {
+    provider: "binance", venue: "binance", product: "linear_perpetual",
+    dataset: "funding_history", channel: "public_rest",
+    purpose: "private_historical_research", terms: "binance-funding-gap-test-v1"
+  });
+  const gapSeries = await fundingRepo.ensureSeries({
+    venue: "binance", symbol: "ETHUSDT", provider: "binance",
+    sourceEndpoint: "https://fapi.binance.com/fapi/v1/fundingRate"
+  });
+  await fundingRepo.attachEntitlement(gapSeries.seriesId, gapEntitlement);
+  const gapRows = rateRows.filter((_, index) => index !== 20);
+  const gapHash = "8".repeat(64);
+  const gapRef = "binance-funding-history:ETHUSDT:startTime=" + paddedStart +
+    ":endTime=" + paddedEnd + ":sha256=" + gapHash;
+  await fundingRepo.insertRates(gapSeries, gapRows, gapRef, gapHash);
+  const gapCandles = await candleRepo.ensureSeries(series({ venue: "binance", productType: "linear_perpetual", symbol: "ETHUSDT" }), "fixture", "fixture", null);
+  const gap = await qualifyFundingForResearch(db, gapCandles, fromMs, untilMs, now);
+  assert.equal(gap.funding.status, "unavailable");
+  assert.match(gap.qualification.reason, /funding_history_cadence_gap/);
+});
+
 test("Bybit funding is available to historical replay only with both rights scopes, fresh metadata and gap-free boundary coverage", async () => {
   await fresh();
   const fundingEntitlement = await approvedEntitlement(db, {
