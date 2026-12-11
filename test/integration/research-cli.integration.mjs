@@ -110,6 +110,8 @@ test("Bybit funding is available to historical replay only with both rights scop
   assert.equal(qualified.funding.evidence.entitlementId, fundingEntitlement);
   assert.equal(qualified.funding.evidence.metadataEntitlementId, metadataEntitlement);
   assert.equal(qualified.funding.evidence.metadataSnapshotId, btcMetadata.snapshotId);
+  assert.equal(qualified.funding.evidence.metadataSourceEndpoint, btcMetadata.sourceEndpoint);
+  assert.equal(qualified.funding.evidence.metadataPayloadSha256, btcMetadata.payloadSha256);
   assert.equal(qualified.funding.evidence.rateCount, rateRows.length);
 
   const reports = await runPersistedBacktest(db, {
