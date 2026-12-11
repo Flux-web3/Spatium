@@ -4,7 +4,7 @@ DECLARE
   valid_entitlement UUID;
   newer_pending_entitlement UUID;
   wrong_entitlement UUID;
-  snapshot_id UUID;
+  v_snapshot_id UUID;
   refusal TEXT;
 BEGIN
   IF to_regclass('vie.funding_instrument_metadata_snapshots') IS NULL THEN
@@ -36,14 +36,14 @@ BEGIN
     'BTCUSDT',480,1585094400000,
     'https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=BTCUSDT',
     repeat('a',64),valid_entitlement,now()
-  ) RETURNING snapshot_id INTO snapshot_id;
+  ) RETURNING snapshot_id INTO v_snapshot_id;
 
-  IF (SELECT COUNT(*) FROM vie.funding_instrument_metadata_snapshots WHERE snapshot_id=snapshot_id) <> 1 THEN
+  IF (SELECT COUNT(*) FROM vie.funding_instrument_metadata_snapshots WHERE snapshot_id=v_snapshot_id) <> 1 THEN
     RAISE EXCEPTION 'approved Bybit metadata snapshot was not persisted';
   END IF;
 
   BEGIN
-    UPDATE vie.funding_instrument_metadata_snapshots SET funding_interval_minutes=60 WHERE snapshot_id=snapshot_id;
+    UPDATE vie.funding_instrument_metadata_snapshots SET funding_interval_minutes=60 WHERE snapshot_id=v_snapshot_id;
     RAISE EXCEPTION 'EXPECTED_FAILURE_NOT_RAISED';
   EXCEPTION WHEN SQLSTATE '55000' THEN
     NULL;
