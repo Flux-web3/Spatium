@@ -89,6 +89,7 @@ test("migration 045 restores documented scanner baseline horizons and custom-rul
     "'surge_1d_4w' OR baseline_lookback_days BETWEEN 30 AND 180"
   ]) assert.ok(up.includes(expected), "migration 045 up is missing: " + expected);
 
+  assert.ok(up.includes("migration_045_rollback"), "migration 045 can be safely reapplied after its guarded rollback");
   assert.ok(down.includes("Cannot roll back migration 045 after an owner changed a built-in surge profile"));
   assert.ok(down.includes("DELETE FROM vie.schema_migrations WHERE version='045_restore_documented_surge_profile_ranges'"));
 });
