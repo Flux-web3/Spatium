@@ -15,7 +15,7 @@ export type RightsStatus = "unknown" | "pending" | "pending_terms_review" | "pen
   | "approved" | "restricted" | "rejected" | "suspended" | "expired" | "revoked";
 export type AccessChannel = "public_rest" | "public_websocket" | "public_websocket_and_rest" | "archive_download";
 export type Purpose = "private_historical_research" | "private_forward_research" | "internal_derivation" | "internal_display" | "third_party_display" | "commercial_use";
-export type Dataset = "klines" | "ticker_24h" | "trades" | "risk_limits" | "funding_history" | "fee_schedule";
+export type Dataset = "klines" | "ticker_24h" | "trades" | "risk_limits" | "funding_history" | "fee_schedule" | "instrument_metadata";
 export type CollectionMode = "historical" | "forward";
 
 export const PERMISSION_KEYS = [
@@ -155,6 +155,26 @@ export class RightsRepository {
       "SELECT vie.entitlement_refusal($1, $2, $3, $4, $5, $6, $7) AS r",
       [entitlementId, scope.venue, scope.productType, scope.dataset, scope.channel, scope.purpose, new Date(atMs)]
     )).rows[0]?.r ?? "unknown";
+  }
+
+  /**
+   * Selects the newest exact-scope entitlement for the current operating
+   * territory and evaluates it with the database's full refusal rules.
+   * Older approved rows must not override a newer pending/revoked record.
+   */
+  public async latestScopedEntitlement(scope: {
+    provider: string; venue: Venue; productType: ProductType; dataset: Dataset;
+    channel: AccessChannel; purpose: Purpose;
+  }, atMs: number): Promise<{ entitlementId: string; refusal: string | null } | null> {
+    const row = (await this.db.query<{ entitlement_id: string }>(
+      `SELECT entitlement_id FROM vie.provider_entitlements
+       WHERE provider = $1 AND venue = $2 AND product_type = $3 AND dataset = $4
+         AND access_channel = $5 AND purpose = $6 AND territory_code = vie.current_territory()
+       ORDER BY created_at DESC, entitlement_id DESC LIMIT 1`,
+      [scope.provider, scope.venue, scope.productType, scope.dataset, scope.channel, scope.purpose]
+    )).rows[0];
+    if (row === undefined) return null;
+    return { entitlementId: row.entitlement_id, refusal: await this.refusal(row.entitlement_id, scope, atMs) };
   }
 
   /** Why a candle series may not be collected in this mode right now (NULL = permitted). */

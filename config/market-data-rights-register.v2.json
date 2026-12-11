@@ -1,7 +1,7 @@
 {
   "registerVersion": "spatium-rights-register-v2",
   "product": "SPATIUM (VIE engine) — crypto Spot and linear perpetuals only",
-  "preparedAt": "2026-12-01",
+  "preparedAt": "2026-12-10",
   "preparedBy": "engineering (draft for owner review; not legal advice)",
   "intendedUseAssumption": {
     "description": "Public equal-Free SPATIUM test release: public registration; crypto Spot and linear-perpetual market overview; active/history SHADOW-SIMULATED signals; analytics and Telegram alerts. Owner operational-risk decision (migration 017) includes Binance and Bybit public REST 24-hour ticker metadata solely for internal top-30 market-universe derivation, plus Spot/linear-perpetual kline collection and derived third-party display. Provider statuses remain pending and permission fields not_assessed; this is not provider consent or approval. No raw market-data resale, paid signals, private exchange accounts or order execution.",
@@ -158,6 +158,47 @@
         "maintenanceMargin",
         "maxLeverage",
         "mmDeduction"
+      ]
+    },
+    {
+      "documentId": "cryptodatadownload-terms-of-use",
+      "title": "CryptoDataDownload Terms of Use",
+      "version": "2023-09-20",
+      "lastUpdated": "2023-09-20",
+      "url": "https://www.cryptodatadownload.com/terms-of-use/",
+      "retrievedAt": "2026-12-10",
+      "status": "retrieved"
+    },
+    {
+      "documentId": "cryptodatadownload-binance-data-page",
+      "title": "CryptoDataDownload Binance Data Catalogue",
+      "version": "retrieved-2026-12-10",
+      "lastUpdated": "2026-12-10",
+      "url": "https://www.cryptodatadownload.com/data/binance/",
+      "retrievedAt": "2026-12-10",
+      "status": "retrieved"
+    },
+    {
+      "documentId": "cryptodatadownload-api-data-catalog",
+      "title": "CryptoDataDownload API Data Catalog",
+      "version": "generated-2026-06-12",
+      "lastUpdated": "2026-06-12",
+      "url": "https://api.cryptodatadownload.com/static/catalog/CDD_Data_Catalog.html",
+      "retrievedAt": "2026-12-10",
+      "status": "retrieved"
+    },
+    {
+      "documentId": "cryptodatadownload-api-plan-license",
+      "title": "CryptoDataDownload API Pricing and Licence Representation",
+      "version": "retrieved-2026-12-10",
+      "lastUpdated": "2026-12-10",
+      "url": "https://www.cryptodatadownload.com/api/",
+      "retrievedAt": "2026-12-10",
+      "status": "retrieved",
+      "observations": [
+        "Public API pricing page advertises the $79.99/month API plan and describes a 'Personal commercial license'.",
+        "This marketing representation has not yet established that a commercial product/company may use the data in SPATIUM, expose derived signals to users, retain data indefinitely, or rely on CDD having upstream Binance rights.",
+        "The public free-download website terms remain separate and state non-commercial use; do not apply the API plan's marketing claim to website CSV downloads."
       ]
     }
   ],
@@ -607,15 +648,21 @@
       "legalEntity": "to be confirmed from the applicable terms",
       "geographicRestrictions": null,
       "attributionObligations": "not assessed",
-      "clarificationRequired": null,
+      "clarificationRequired": "INQ-BINANCE-API-001: confirm storage, retention, internal historical backtesting, derived metrics, display and commercial software use of public USDⓈ-M fundingRate responses, and clarify the current rateType=Special treatment. A successful unauthenticated request is not permission.",
       "evidence": {
         "location": "config/market-data-rights-register.v2.json",
         "documentHash": null
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Not implemented. Perpetual net results stay unavailable (fail closed) without a qualified funding source.",
-      "restrictions": [],
+      "implementation": "Public Binance USDⓈ-M funding-rate history adapter, 1,000-row ascending startTime pagination and rights-gated `funding:binance:backfill` command implemented. Default request spacing is 3.1 seconds (~97 requests per five minutes), leaving headroom in the documented shared 500/5-minute IP bucket. Historical replay requires the latest exact B10 funding_history/public_rest/private_historical_research entitlement, complete observations on both sides of the requested interval, a single gap-free interval inferred from actual timestamps (no hardcoded 8h), no stored conflicts, exact positive per-settlement markPrice and all source-page hashes/references. API rows with rateType=Special are rejected; only regular rates are supported until special-rate accounting is specified. B10 remains pending_terms_review; no provider request or funding data import has been made.",
+      "restrictions": [
+        "No provider call or persisted rate is permitted until the latest exact-scope B10 entitlement is approved for the current operating territory.",
+        "Forward research, signal issuance, third-party display and redistribution are not inferred from historical-backtesting permission.",
+        "The adapter rejects rateType=Special rather than blending additional settlement rows into regular funding.",
+        "The rate interval is inferred from the actual observed timestamps and all adjacent intervals must match. A gap or interval change keeps funding unavailable.",
+        "The margin-tier endpoint is separate and restricted; qualifying funding alone does not qualify Binance perpetual portfolios or liquidation modelling."
+      ],
       "sourceId": "B10-binance-usdm-funding-history",
       "provider": "binance",
       "venue": "binance",
@@ -631,20 +678,22 @@
         "binance-api-terms",
         "binance-usdm-market-data-docs"
       ],
-      "intendedPurposes": [],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
       "permissionState": "pending_terms_review",
       "permissions": {
-        "storage": "not_assessed",
-        "retention": "not_assessed",
-        "historicalBacktesting": "not_assessed",
-        "forwardResearch": "not_assessed",
-        "internalSignal": "not_assessed",
-        "derivedData": "not_assessed",
-        "internalDisplay": "not_assessed",
-        "thirdPartyDisplay": "not_assessed",
-        "redistribution": "not_assessed",
-        "commercialUse": "not_assessed",
-        "serviceMonitoring": "not_assessed"
+        "storage": "pending_terms_review",
+        "retention": "pending_terms_review",
+        "historicalBacktesting": "pending_terms_review",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "not_permitted",
+        "derivedData": "pending_terms_review",
+        "internalDisplay": "not_permitted",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "pending_terms_review",
+        "serviceMonitoring": "not_permitted"
       },
       "inquiry": "INQ-BINANCE-API-001"
     },
@@ -659,7 +708,7 @@
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Collector implemented. Migration 017 includes Bybit public Spot klines in the owner-authorized collection and public-signal test scope after production migration; provider status remains pending_written_clarification.",
+      "implementation": "Native Bybit V5 Kline history is fetched through the shared historical CandleCollector (`candles:backfill`), max 1,000 rows/page, preserving exchange-native OHLCV. This is the primary Bybit S05 candle route. Per-symbol listing date and continuous coverage still require qualification; no provider request has been performed in this build.",
       "restrictions": [
         "Owner instruction explicitly includes public Bybit Spot SHADOW/SIMULATED signals and derived volume alerts for every registrant under migration 017; do not disable this scoped source merely because written clarification is outstanding.",
         "Bybit API Terms clauses 6.6, 6.7 and 6.9 remain unresolved owner-supplied excerpts; this operational risk decision does not amend those terms, confer provider consent, or mark any permission permitted.",
@@ -713,7 +762,7 @@
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Collector implemented. Migration 017 includes Bybit public linear-perpetual klines in the owner-authorized collection and public-signal test scope after production migration; provider status remains pending_written_clarification.",
+      "implementation": "Native Bybit V5 Kline history is fetched through the shared historical CandleCollector (`candles:backfill`), max 1,000 rows/page, preserving exchange-native OHLCV. This is the primary Bybit S05 candle route. Per-symbol listing date and continuous coverage still require qualification; no provider request has been performed in this build.",
       "restrictions": [
         "Owner instruction explicitly includes public Bybit linear-perpetual SHADOW/SIMULATED signals and derived volume alerts for every registrant under migration 017; do not disable this scoped source merely because written clarification is outstanding.",
         "Bybit API Terms clauses 6.6, 6.7 and 6.9 remain unresolved owner-supplied excerpts; this operational risk decision does not amend those terms, confer provider consent, or mark any permission permitted.",
@@ -915,7 +964,7 @@
       },
       "reviewer": null,
       "reviewDue": null,
-      "implementation": "Not implemented.",
+      "implementation": "Funding-history client, append-only funding-series/rate/conflict storage and rights-gated 200-row endTime pagination implemented. Historical research now requires both the funding_history/public_rest/private_historical_research entitlement and the separate instrument_metadata/public_rest/private_historical_research entitlement used to validate fundingInterval/launchTime. The research runner requires fresh metadata (≤7 days), listing time no later than the window, leading/trailing settlements, a gap-free constant interval matching current metadata, no conflicts, and page provenance. No provider request or import has occurred.",
       "restrictions": [
         "As Y1."
       ],
@@ -934,7 +983,9 @@
         "bybit-terms-of-service",
         "bybit-v5-api-docs"
       ],
-      "intendedPurposes": [],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
       "permissionState": "pending_written_clarification",
       "permissions": {
         "storage": "pending_written_clarification",
@@ -947,6 +998,57 @@
         "thirdPartyDisplay": "pending_written_clarification",
         "redistribution": "pending_written_clarification",
         "commercialUse": "pending_written_clarification",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "Bybit (terms entity to be confirmed)",
+      "geographicRestrictions": "Not established; a location-specific denial must remain a hard stop.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001; separately confirm use and retention of instrument metadata (including launchTime and fundingInterval) for internal historical-research qualification, with no public display or redistribution.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Parser persists Bybit launchTimeMs and current fundingIntervalMinutes. Historical funding backfills and replay qualification require the latest exact-scope instrument_metadata/public_rest/private_historical_research entitlement for the current operating territory. The current interval is not a historical interval schedule; any observed cadence change/missing settlement keeps funding unavailable. No provider request in this build.",
+      "restrictions": [
+        "Metadata is an auxiliary qualification input; it is not funding history and cannot replace the funding_history entitlement.",
+        "Funding cadence exposed by current instrument metadata does not prove the full historical funding-interval schedule.",
+        "No third-party display, redistribution or commercial use is authorized by public endpoint availability."
+      ],
+      "sourceId": "Y11-bybit-linear-instrument-metadata",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "dataset": "instrument_metadata",
+      "dataType": "Current Bybit linear instrument metadata (including launchTime and fundingInterval in minutes)",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.bybit.com/v5/market/instruments-info?category=linear&symbol={SYMBOL}"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs"
+      ],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "not_permitted",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "not_permitted",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "not_permitted",
         "serviceMonitoring": "not_permitted"
       },
       "inquiry": "INQ-BYBIT-API-001"
@@ -1149,6 +1251,220 @@
         "redistribution": "not_assessed",
         "commercialUse": "not_assessed",
         "serviceMonitoring": "not_assessed"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "CryptoDataDownload.com (publisher; upstream exchange data rights remain separately unverified)",
+      "geographicRestrictions": "CryptoDataDownload terms select North Carolina law; applicability to SPATIUM operating and user territories requires review.",
+      "attributionObligations": "The Binance data catalogue labels free CSVs CC BY-NC-SA 4.0. Confirm attribution/share-alike requirements and upstream exchange rights in writing before any permitted use.",
+      "clarificationRequired": "INQ-CDD-001: obtain written confirmation that the $79.99/month 'Personal commercial license' applies to a commercial software product/company and internal historical backtesting; clarify use of derived research/signals (including third-party display if later desired), storage/retention and any attribution/share-alike conditions; confirm CDD's authority/licence chain for underlying Binance Spot/UM data; confirm access to UM endpoint and whether the Premium catalogue data is included in the intended subscription tier. Distinguish API subscription rights from free website CSV terms.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json#documents/cryptodatadownload-terms-of-use",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Legacy CSV importer and authenticated read-only API backfill are implemented for Binance Spot and USDⓈ-M UM. API requires CDD_API_TOKEN in the operator environment, sends it only as Authorization: Token, pages backwards by enddate, and hashes each raw response. API and CSV use the same source-specific archive_download entitlement gate. Parser/build capability is not rights approval.",
+      "restrictions": [
+        "Published CryptoDataDownload terms state that the data is for non-commercial use; current terms do not authorize commercial SPATIUM use.",
+        "CryptoDataDownload disclaims responsibility for third-party content and does not establish that upstream exchanges have granted commercial rights.",
+        "Historical-only import. No forward collection, customer-facing publication, third-party display or raw-data redistribution."
+      ],
+      "provider": "cryptodatadownload",
+      "venue": "binance",
+      "dataset": "klines",
+      "accessChannel": "archive_download",
+      "endpoints": [
+        "https://www.cryptodatadownload.com/data/binance/"
+      ],
+      "termsDocuments": [
+        "cryptodatadownload-terms-of-use",
+        "cryptodatadownload-binance-data-page",
+        "cryptodatadownload-api-data-catalog",
+        "cryptodatadownload-api-plan-license"
+      ],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "not_permitted",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "not_permitted",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "pending_written_clarification",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-CDD-001",
+      "sourceId": "CDD1-cryptodatadownload-binance-spot-klines",
+      "productType": "spot",
+      "dataType": "Historical Binance Spot OHLCV CSV bars",
+      "accessReview": "CDD API endpoints are available under the API plan at the API hostname and use Authorization: Token. The plan page advertises $79.99/month and a 'Personal commercial license'. This phrase is not yet evidence of permission for use by a commercial software product/company such as SPATIUM, user-facing derivative signal output, storage/retention, or a sublicense of underlying Binance data. Free website CSV downloads remain governed by the public non-commercial website terms. Spot daily catalogue lists 1,104 symbols (Public) and UM daily lists 776 (Premium) in the 2026-06-12 catalogue; catalogue counts/dates are not proof of per-symbol coverage or specific subscription entitlements.",
+      "coverageReview": "CDD API offers Binance Spot and USDⓈ-M UM OHLCV endpoints with symbol, interval, enddate and limit parameters; API JSON uses unix (milliseconds), date, symbol, OHLC, volume (base), volume_from (quote) and tradecount. Data is newest-first. S05 only needs 1d initially; no Bybit OHLCV counterpart has been qualified.",
+      "apiRateLimits": "General API: 60 requests/minute burst, 10,000/day; 1-minute OHLCV: 100/hour; maximum 2,000 data rows per response. Client enforces 1 request/second for normal intervals and 36 seconds for 1m."
+    },
+    {
+      "legalEntity": "CryptoDataDownload.com (publisher; upstream exchange data rights remain separately unverified)",
+      "geographicRestrictions": "CryptoDataDownload terms select North Carolina law; applicability to SPATIUM operating and user territories requires review.",
+      "attributionObligations": "The Binance data catalogue labels free CSVs CC BY-NC-SA 4.0. Confirm attribution/share-alike requirements and upstream exchange rights in writing before any permitted use.",
+      "clarificationRequired": "INQ-CDD-001: obtain written confirmation that the $79.99/month 'Personal commercial license' applies to a commercial software product/company and internal historical backtesting; clarify use of derived research/signals (including third-party display if later desired), storage/retention and any attribution/share-alike conditions; confirm CDD's authority/licence chain for underlying Binance Spot/UM data; confirm access to UM endpoint and whether the Premium catalogue data is included in the intended subscription tier. Distinguish API subscription rights from free website CSV terms.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json#documents/cryptodatadownload-terms-of-use",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Legacy CSV importer and authenticated read-only API backfill are implemented for Binance Spot and USDⓈ-M UM. API requires CDD_API_TOKEN in the operator environment, sends it only as Authorization: Token, pages backwards by enddate, and hashes each raw response. API and CSV use the same source-specific archive_download entitlement gate. Parser/build capability is not rights approval.",
+      "restrictions": [
+        "Published CryptoDataDownload terms state that the data is for non-commercial use; current terms do not authorize commercial SPATIUM use.",
+        "CryptoDataDownload disclaims responsibility for third-party content and does not establish that upstream exchanges have granted commercial rights.",
+        "Historical-only import. No forward collection, customer-facing publication, third-party display or raw-data redistribution."
+      ],
+      "provider": "cryptodatadownload",
+      "venue": "binance",
+      "dataset": "klines",
+      "accessChannel": "archive_download",
+      "endpoints": [
+        "https://www.cryptodatadownload.com/data/binance/"
+      ],
+      "termsDocuments": [
+        "cryptodatadownload-terms-of-use",
+        "cryptodatadownload-binance-data-page",
+        "cryptodatadownload-api-data-catalog",
+        "cryptodatadownload-api-plan-license"
+      ],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "not_permitted",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "not_permitted",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "pending_written_clarification",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-CDD-001",
+      "sourceId": "CDD2-cryptodatadownload-binance-usdm-klines",
+      "productType": "linear_perpetual",
+      "dataType": "Historical Binance USDⓈ-M (UM) USDT perpetual OHLCV CSV bars; COIN-M excluded",
+      "accessReview": "CDD API endpoints are available under the API plan at the API hostname and use Authorization: Token. The plan page advertises $79.99/month and a 'Personal commercial license'. This phrase is not yet evidence of permission for use by a commercial software product/company such as SPATIUM, user-facing derivative signal output, storage/retention, or a sublicense of underlying Binance data. Free website CSV downloads remain governed by the public non-commercial website terms. Spot daily catalogue lists 1,104 symbols (Public) and UM daily lists 776 (Premium) in the 2026-06-12 catalogue; catalogue counts/dates are not proof of per-symbol coverage or specific subscription entitlements.",
+      "coverageReview": "CDD API offers Binance Spot and USDⓈ-M UM OHLCV endpoints with symbol, interval, enddate and limit parameters; API JSON uses unix (milliseconds), date, symbol, OHLC, volume (base), volume_from (quote) and tradecount. Data is newest-first. S05 only needs 1d initially; no Bybit OHLCV counterpart has been qualified.",
+      "apiRateLimits": "General API: 60 requests/minute burst, 10,000/day; 1-minute OHLCV: 100/hour; maximum 2,000 data rows per response. Client enforces 1 request/second for normal intervals and 36 seconds for 1m."
+    },
+    {
+      "legalEntity": "Bybit Exchange (archive publisher; applicable data terms not yet clarified)",
+      "geographicRestrictions": "Not established; any regional HTTP refusals are honoured and no location/proxy circumvention is used.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001; separately confirm archive_download access, historical storage, internal derived candle reconstruction, retention, and whether public trade archive content carries the same API terms or separate download terms.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Streaming gzip CSV downloader, Spot/linear schema parsers, exact-decimal OHLCV aggregation, archive SHA-256 provenance, ambiguous timestamp handling and per-write database rights checks implemented. No archive fetched or persisted.",
+      "restrictions": [
+        "Separate Spot and linear archives and local_import series; never blend with native klines or Binance data.",
+        "Spot timestamps have millisecond precision; when different prices share the same timestamp, the affected candle is omitted and reported as ambiguous.",
+        "Linear timestamps carry fractional seconds; size/homeNotional are reconciled and foreignNotional is retained as quote turnover.",
+        "Trade-derived candles are independent reconstruction data, not a replacement for exchange-native Klines; reconcile before research use.",
+        "Requires a provider-specific approved trades/archive_download/private_historical_research entitlement before any request and at every candle insert."
+      ],
+      "sourceId": "Y9-bybit-spot-publictrade-archive",
+      "provider": "bybit-public-trades",
+      "venue": "bybit",
+      "productType": "spot",
+      "dataset": "trades",
+      "dataType": "Daily compressed historical public Spot trade CSV archives; millisecond timestamps; base quantity; optional RPI field.",
+      "accessChannel": "archive_download",
+      "endpoints": [
+        "https://public.bybit.com/spot/{SYMBOL}/{SYMBOL}_{YYYY-MM-DD}.csv.gz"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-public-data-archive-terms-to-be-confirmed"
+      ],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "not_permitted",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
+      "legalEntity": "Bybit Exchange (archive publisher; applicable data terms not yet clarified)",
+      "geographicRestrictions": "Not established; any regional HTTP refusals are honoured and no location/proxy circumvention is used.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001; separately confirm archive_download access, historical storage, internal derived candle reconstruction, retention, and whether public trade archive content carries the same API terms or separate download terms.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Streaming gzip CSV downloader, Spot/linear schema parsers, exact-decimal OHLCV aggregation, archive SHA-256 provenance, ambiguous timestamp handling and per-write database rights checks implemented. No archive fetched or persisted.",
+      "restrictions": [
+        "Separate Spot and linear archives and local_import series; never blend with native klines or Binance data.",
+        "Trade-derived candles are independent reconstruction data, not a replacement for exchange-native Klines; reconcile before research use.",
+        "Requires a provider-specific approved trades/archive_download/private_historical_research entitlement before any request and at every candle insert."
+      ],
+      "sourceId": "Y10-bybit-linear-publictrade-archive",
+      "provider": "bybit-public-trades",
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "dataset": "trades",
+      "dataType": "Daily compressed historical USDT linear perpetual trade CSV archives; fractional-second timestamps; base and quote notionals; optional RPI field.",
+      "accessChannel": "archive_download",
+      "endpoints": [
+        "https://public.bybit.com/trading/{SYMBOL}/{SYMBOL}{YYYY-MM-DD}.csv.gz"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-public-data-archive-terms-to-be-confirmed"
+      ],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "pending_written_clarification",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "pending_written_clarification",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "not_permitted",
+        "serviceMonitoring": "not_permitted"
       },
       "inquiry": "INQ-BYBIT-API-001"
     }

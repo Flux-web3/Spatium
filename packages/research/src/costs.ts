@@ -88,6 +88,8 @@ export interface FundingRate {
   readonly fundingTimeMs: number;
   /** Positive: longs pay shorts. Exact decimal fraction of notional. */
   readonly rate: string;
+  /** Exchange mark price at settlement, when supplied by the provider. */
+  readonly markPrice?: string | null;
 }
 
 /**
@@ -95,10 +97,32 @@ export interface FundingRate {
  * rights-cleared funding history is "unavailable": funding is then NOT
  * applied (never invented as zero) and results are flagged.
  */
+export interface FundingEvidence {
+  readonly seriesId: string;
+  readonly entitlementId: string;
+  readonly metadataEntitlementId: string | null;
+  readonly intervalMinutes: number;
+  readonly metadataSnapshotId: string | null;
+  readonly metadataFetchedAtMs: number | null;
+  readonly metadataSourceEndpoint: string | null;
+  readonly metadataPayloadSha256: string | null;
+  readonly rateCount: number;
+  readonly markPriceCount: number;
+  readonly rateSha256: string;
+  readonly pageSha256s: readonly string[];
+  readonly sourceRefs: readonly string[];
+}
+
 export type FundingSource =
   | { readonly status: "not_applicable" }
   | { readonly status: "unavailable"; readonly reason: string }
-  | { readonly status: "available"; readonly coverageStartMs: number; readonly coverageEndMs: number; readonly rates: readonly FundingRate[] };
+  | {
+      readonly status: "available";
+      readonly coverageStartMs: number;
+      readonly coverageEndMs: number;
+      readonly rates: readonly FundingRate[];
+      readonly evidence: FundingEvidence;
+    };
 
 export function fundingSourceFor(productType: ProductType, source: FundingSource): FundingSource {
   if (productType === "spot") {

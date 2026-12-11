@@ -132,16 +132,40 @@ docker cp db/migrations/028_orderbook_response_time_and_retry.down.sql "${CONTAI
 docker cp test/postgres/smoke_028.sql "${CONTAINER_NAME}:/tmp/smoke_028.sql"
 docker cp db/migrations/036_forward_shadow_daily_priority_and_surge_profiles.up.sql "${CONTAINER_NAME}:/tmp/036_forward_shadow_daily_priority_and_surge_profiles.up.sql"
 docker cp db/migrations/036_forward_shadow_daily_priority_and_surge_profiles.down.sql "${CONTAINER_NAME}:/tmp/036_forward_shadow_daily_priority_and_surge_profiles.down.sql"
-docker cp test/postgres/smoke_036.sql "${CONTAINER_NAME}:/tmp/smoke_036.sql"
 docker cp test/postgres/smoke_036_down.sql "${CONTAINER_NAME}:/tmp/smoke_036_down.sql"
 docker cp db/migrations/037_intraday_same_slot_sample_completeness.up.sql "${CONTAINER_NAME}:/tmp/037_intraday_same_slot_sample_completeness.up.sql"
 docker cp db/migrations/037_intraday_same_slot_sample_completeness.down.sql "${CONTAINER_NAME}:/tmp/037_intraday_same_slot_sample_completeness.down.sql"
-docker cp test/postgres/smoke_037.sql "${CONTAINER_NAME}:/tmp/smoke_037.sql"
 docker cp test/postgres/smoke_037_down.sql "${CONTAINER_NAME}:/tmp/smoke_037_down.sql"
 docker cp db/migrations/038_forward_shadow_daily_backfill_throughput.up.sql "${CONTAINER_NAME}:/tmp/038_forward_shadow_daily_backfill_throughput.up.sql"
 docker cp db/migrations/038_forward_shadow_daily_backfill_throughput.down.sql "${CONTAINER_NAME}:/tmp/038_forward_shadow_daily_backfill_throughput.down.sql"
-docker cp test/postgres/smoke_038.sql "${CONTAINER_NAME}:/tmp/smoke_038.sql"
 docker cp test/postgres/smoke_038_down.sql "${CONTAINER_NAME}:/tmp/smoke_038_down.sql"
+
+for f in \
+  029_bounded_orderbook_clock_skew \
+  030_orderbook_retry_budget \
+  031_live_5m_baseline_series \
+  032_baseline_engine_table_grants \
+  033_bybit_rate_limit_adaptation \
+  034_dynamic_liquidity_reassessment \
+  035_liquidity_refresh_payload_clock_age \
+  039_provider_scoped_local_import_series \
+  040_bybit_trade_archive_rights \
+  041_funding_history_store \
+  042_bybit_funding_metadata_rights \
+  043_funding_instrument_metadata_snapshots \
+  044_funding_mark_price; do
+  docker cp "db/migrations/${f}.up.sql" "${CONTAINER_NAME}:/tmp/${f}.up.sql"
+  docker cp "db/migrations/${f}.down.sql" "${CONTAINER_NAME}:/tmp/${f}.down.sql"
+done
+for n in 029 030 031 032 033 034 035 036 037 038 039 040 041; do
+  docker cp "test/postgres/smoke_${n}.sql" "${CONTAINER_NAME}:/tmp/smoke_${n}.sql"
+done
+docker cp test/postgres/smoke_039_down.sql "${CONTAINER_NAME}:/tmp/smoke_039_down.sql"
+docker cp test/postgres/smoke_040_down.sql "${CONTAINER_NAME}:/tmp/smoke_040_down.sql"
+docker cp test/postgres/smoke_041_down.sql "${CONTAINER_NAME}:/tmp/smoke_041_down.sql"
+docker cp test/postgres/smoke_042_down.sql "${CONTAINER_NAME}:/tmp/smoke_042_down.sql"
+docker cp test/postgres/smoke_043_down.sql "${CONTAINER_NAME}:/tmp/smoke_043_down.sql"
+docker cp test/postgres/smoke_044_down.sql "${CONTAINER_NAME}:/tmp/smoke_044_down.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
 
@@ -255,29 +279,137 @@ run_psql "migration 028 response timestamp and retry smoke" "/tmp/smoke_028.sql"
 run_psql "migration 028 down (with data)" "/tmp/028_orderbook_response_time_and_retry.down.sql"
 run_psql "migration 028 re-apply" "/tmp/028_orderbook_response_time_and_retry.up.sql"
 run_psql "migration 028 re-apply smoke" "/tmp/smoke_028.sql"
+
+run_psql "migration 029 bounded orderbook clock skew" "/tmp/029_bounded_orderbook_clock_skew.up.sql"
+run_psql "migration 029 smoke" "/tmp/smoke_029.sql"
+run_psql "migration 029 down (with data)" "/tmp/029_bounded_orderbook_clock_skew.down.sql"
+run_psql "migration 029 re-apply" "/tmp/029_bounded_orderbook_clock_skew.up.sql"
+run_psql "migration 029 re-apply smoke" "/tmp/smoke_029.sql"
+
+run_psql "migration 030 orderbook retry budget" "/tmp/030_orderbook_retry_budget.up.sql"
+run_psql "migration 030 smoke" "/tmp/smoke_030.sql"
+run_psql "migration 030 down (with data)" "/tmp/030_orderbook_retry_budget.down.sql"
+run_psql "migration 030 re-apply" "/tmp/030_orderbook_retry_budget.up.sql"
+run_psql "migration 030 re-apply smoke" "/tmp/smoke_030.sql"
+
+run_psql "migration 031 live 5m baseline series" "/tmp/031_live_5m_baseline_series.up.sql"
+run_psql "migration 031 smoke" "/tmp/smoke_031.sql"
+run_psql "migration 031 down (with data)" "/tmp/031_live_5m_baseline_series.down.sql"
+run_psql "migration 031 re-apply" "/tmp/031_live_5m_baseline_series.up.sql"
+run_psql "migration 031 re-apply smoke" "/tmp/smoke_031.sql"
+
+run_psql "migration 032 baseline engine grants" "/tmp/032_baseline_engine_table_grants.up.sql"
+run_psql "migration 032 smoke" "/tmp/smoke_032.sql"
+run_psql "migration 032 down (with data)" "/tmp/032_baseline_engine_table_grants.down.sql"
+run_psql "migration 032 re-apply" "/tmp/032_baseline_engine_table_grants.up.sql"
+run_psql "migration 032 re-apply smoke" "/tmp/smoke_032.sql"
+
+run_psql "migration 033 Bybit rate-limit adaptation" "/tmp/033_bybit_rate_limit_adaptation.up.sql"
+run_psql "migration 033 smoke" "/tmp/smoke_033.sql"
+run_psql "migration 033 down (with data)" "/tmp/033_bybit_rate_limit_adaptation.down.sql"
+run_psql "migration 033 re-apply" "/tmp/033_bybit_rate_limit_adaptation.up.sql"
+run_psql "migration 033 re-apply smoke" "/tmp/smoke_033.sql"
+
+run_psql "migration 034 dynamic liquidity reassessment" "/tmp/034_dynamic_liquidity_reassessment.up.sql"
+run_psql "migration 034 smoke" "/tmp/smoke_034.sql"
+run_psql "migration 034 down (with data)" "/tmp/034_dynamic_liquidity_reassessment.down.sql"
+run_psql "migration 034 re-apply" "/tmp/034_dynamic_liquidity_reassessment.up.sql"
+run_psql "migration 034 re-apply smoke" "/tmp/smoke_034.sql"
+
+run_psql "migration 035 liquidity refresh payload clock age" "/tmp/035_liquidity_refresh_payload_clock_age.up.sql"
+run_psql "migration 035 smoke" "/tmp/smoke_035.sql"
+run_psql "migration 035 down (with data)" "/tmp/035_liquidity_refresh_payload_clock_age.down.sql"
+run_psql "migration 035 re-apply" "/tmp/035_liquidity_refresh_payload_clock_age.up.sql"
+run_psql "migration 035 re-apply smoke" "/tmp/smoke_035.sql"
+
 run_psql "migration 036 daily-priority scanner and surge profiles" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.up.sql"
 run_psql "migration 036 profile/admin/scheduler smoke" "/tmp/smoke_036.sql"
 run_psql "migration 036 down (with data)" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.down.sql"
 run_psql "migration 036 rollback smoke" "/tmp/smoke_036_down.sql"
 run_psql "migration 036 re-apply" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.up.sql"
 run_psql "migration 036 re-apply smoke" "/tmp/smoke_036.sql"
+
 run_psql "migration 037 intraday sample completeness" "/tmp/037_intraday_same_slot_sample_completeness.up.sql"
 run_psql "migration 037 sample completeness smoke" "/tmp/smoke_037.sql"
 run_psql "migration 037 down" "/tmp/037_intraday_same_slot_sample_completeness.down.sql"
 run_psql "migration 037 rollback smoke" "/tmp/smoke_037_down.sql"
 run_psql "migration 037 re-apply" "/tmp/037_intraday_same_slot_sample_completeness.up.sql"
 run_psql "migration 037 re-apply smoke" "/tmp/smoke_037.sql"
+
 run_psql "migration 038 daily backfill throughput" "/tmp/038_forward_shadow_daily_backfill_throughput.up.sql"
 run_psql "migration 038 throughput/rate-cap smoke" "/tmp/smoke_038.sql"
 run_psql "migration 038 down" "/tmp/038_forward_shadow_daily_backfill_throughput.down.sql"
 run_psql "migration 038 rollback smoke" "/tmp/smoke_038_down.sql"
 run_psql "migration 038 re-apply" "/tmp/038_forward_shadow_daily_backfill_throughput.up.sql"
 run_psql "migration 038 re-apply smoke" "/tmp/smoke_038.sql"
+
+run_psql "migration 039 provider-scoped local import series" "/tmp/039_provider_scoped_local_import_series.up.sql"
+run_psql "migration 039 provider-scoped series smoke" "/tmp/smoke_039.sql"
+run_psql "migration 039 down (with data)" "/tmp/039_provider_scoped_local_import_series.down.sql"
+run_psql "migration 039 rollback smoke" "/tmp/smoke_039_down.sql"
+run_psql "migration 039 re-apply" "/tmp/039_provider_scoped_local_import_series.up.sql"
+run_psql "migration 039 re-apply smoke" "/tmp/smoke_039.sql"
+
+run_psql "migration 040 Bybit trade archive rights" "/tmp/040_bybit_trade_archive_rights.up.sql"
+run_psql "migration 040 rights smoke" "/tmp/smoke_040.sql"
+run_psql "migration 040 down (with data)" "/tmp/040_bybit_trade_archive_rights.down.sql"
+run_psql "migration 040 rollback smoke" "/tmp/smoke_040_down.sql"
+run_psql "migration 040 re-apply" "/tmp/040_bybit_trade_archive_rights.up.sql"
+run_psql "migration 040 re-apply smoke" "/tmp/smoke_040.sql"
+
+run_psql "migration 041 funding history store" "/tmp/041_funding_history_store.up.sql"
+run_psql "migration 041 rights and immutability smoke" "/tmp/smoke_041.sql"
+run_psql "migration 041 down (with data)" "/tmp/041_funding_history_store.down.sql"
+run_psql "migration 041 rollback smoke" "/tmp/smoke_041_down.sql"
+run_psql "migration 041 re-apply" "/tmp/041_funding_history_store.up.sql"
+run_psql "migration 041 re-apply smoke" "/tmp/smoke_041.sql"
+
+run_psql "migration 042 instrument metadata rights scope" "/tmp/042_bybit_funding_metadata_rights.up.sql"
+run_psql "migration 042 rights scope smoke" "/tmp/smoke_042.sql"
+run_psql "migration 042 down" "/tmp/042_bybit_funding_metadata_rights.down.sql"
+run_psql "migration 042 rollback smoke" "/tmp/smoke_042_down.sql"
+run_psql "migration 042 re-apply" "/tmp/042_bybit_funding_metadata_rights.up.sql"
+run_psql "migration 042 re-apply smoke" "/tmp/smoke_042.sql"
+
+run_psql "migration 043 funding-specific metadata snapshot table" "/tmp/043_funding_instrument_metadata_snapshots.up.sql"
+run_psql "migration 043 metadata rights and append-only smoke" "/tmp/smoke_043.sql"
+run_psql "migration 043 down" "/tmp/043_funding_instrument_metadata_snapshots.down.sql"
+run_psql "migration 043 rollback smoke" "/tmp/smoke_043_down.sql"
+run_psql "migration 043 re-apply" "/tmp/043_funding_instrument_metadata_snapshots.up.sql"
+run_psql "migration 043 re-apply smoke" "/tmp/smoke_043.sql"
+
+run_psql "migration 044 funding mark price" "/tmp/044_funding_mark_price.up.sql"
+run_psql "migration 044 mark-price and conflict smoke" "/tmp/smoke_044.sql"
+run_psql "migration 044 down" "/tmp/044_funding_mark_price.down.sql"
+run_psql "migration 044 rollback smoke" "/tmp/smoke_044_down.sql"
+run_psql "migration 044 re-apply" "/tmp/044_funding_mark_price.up.sql"
+run_psql "migration 044 re-apply smoke" "/tmp/smoke_044.sql"
+
+run_psql "migration 044 down (final)" "/tmp/044_funding_mark_price.down.sql"
+run_psql "migration 044 final rollback smoke" "/tmp/smoke_044_down.sql"
+run_psql "migration 043 down (final)" "/tmp/043_funding_instrument_metadata_snapshots.down.sql"
+run_psql "migration 043 final rollback smoke" "/tmp/smoke_043_down.sql"
+run_psql "migration 042 down (final)" "/tmp/042_bybit_funding_metadata_rights.down.sql"
+run_psql "migration 042 final rollback smoke" "/tmp/smoke_042_down.sql"
+run_psql "migration 041 down (final)" "/tmp/041_funding_history_store.down.sql"
+run_psql "migration 041 final rollback smoke" "/tmp/smoke_041_down.sql"
+run_psql "migration 040 down (final)" "/tmp/040_bybit_trade_archive_rights.down.sql"
+run_psql "migration 040 final rollback smoke" "/tmp/smoke_040_down.sql"
+run_psql "migration 039 down (final)" "/tmp/039_provider_scoped_local_import_series.down.sql"
+run_psql "migration 039 final rollback smoke" "/tmp/smoke_039_down.sql"
 run_psql "migration 038 down (final)" "/tmp/038_forward_shadow_daily_backfill_throughput.down.sql"
 run_psql "migration 038 final rollback smoke" "/tmp/smoke_038_down.sql"
 run_psql "migration 037 down (final)" "/tmp/037_intraday_same_slot_sample_completeness.down.sql"
 run_psql "migration 037 final rollback smoke" "/tmp/smoke_037_down.sql"
 run_psql "migration 036 down (final)" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.down.sql"
+run_psql "migration 036 final rollback smoke" "/tmp/smoke_036_down.sql"
+run_psql "migration 035 down (final)" "/tmp/035_liquidity_refresh_payload_clock_age.down.sql"
+run_psql "migration 034 down (final)" "/tmp/034_dynamic_liquidity_reassessment.down.sql"
+run_psql "migration 033 down (final)" "/tmp/033_bybit_rate_limit_adaptation.down.sql"
+run_psql "migration 032 down (final)" "/tmp/032_baseline_engine_table_grants.down.sql"
+run_psql "migration 031 down (final)" "/tmp/031_live_5m_baseline_series.down.sql"
+run_psql "migration 030 down (final)" "/tmp/030_orderbook_retry_budget.down.sql"
+run_psql "migration 029 down (final)" "/tmp/029_bounded_orderbook_clock_skew.down.sql"
 run_psql "migration 028 down (final)" "/tmp/028_orderbook_response_time_and_retry.down.sql"
 run_psql "migration 027 down (final)" "/tmp/027_liquidity_qualification_activation_boundary.down.sql"
 run_psql "migration 026 down (final)" "/tmp/026_liquidity_qualification_engine.down.sql"
@@ -328,4 +460,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: migration sequence 001–028, up/down/reapply, and rollback safety fixtures completed successfully."
+echo "PostgreSQL migration smoke test passed: migration sequence 001–044, up/down/reapply, rights, append-only and rollback safety fixtures completed successfully."
