@@ -163,11 +163,11 @@
       "commercialRights": "Not established. Source Y11 remains pending_written_clarification and must be separately approved for internal historical research before its interval is used.",
       "exchangeSpecific": true,
       "s05Fit": "Auxiliary validation input only, not a price/funding substitute. Funding interval freshness and continuity are checked in the research gate; any interval mismatch or missing metadata keeps perpetual net funding unavailable.",
-      "status": "parser_implemented_rights_pending",
+      "status": "dedicated_snapshot_store_implemented_rights_pending",
       "evidence": [
         "https://bybit-exchange.github.io/docs/v5/market/instrument"
       ],
-      "technicalImplementation": "The Bybit metadata parser stores launchTimeMs and fundingIntervalMinutes in append-only candidate snapshots. Historical research requires a separate instrument_metadata/public_rest/private_historical_research entitlement in addition to the funding_history entitlement. No provider request in this build."
+      "technicalImplementation": "The Bybit metadata parser retains launchTimeMs and fundingIntervalMinutes. The rights-gated `funding:metadata:fetch` command obtains the latest exact Y11 entitlement before contacting Bybit, hashes the JSON-serialized response payload, and stores an append-only row in `vie.funding_instrument_metadata_snapshots` with the exact entitlement ID and source URL. Generic mapping metadata snapshots are not accepted for funding research. No provider request in this build."
     }
   ],
   "decision": "Binance Vision is the free technical primary for Binance historical OHLCV. Bybit native V5 Klines are the free technical primary for Bybit native candles, with existing checkpointed collector; Bybit trade archives are a separately stored reconciliation dataset, never blended with native candles. Bybit Spot inception predates the frozen S05 2021-01-06 history requirement and is insufficient even if full inception history is acquired; Bybit linear may be eligible by depth but each BTC/ETH/SOL series needs actual gap/coverage qualification. Bybit funding history is a required separate input before any perpetual performance result. CDD remains optional fallback. All Bybit rights statuses remain pending_written_clarification. No Bybit data has been requested or imported. S05 protocol is unchanged.",
