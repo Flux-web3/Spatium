@@ -60,6 +60,7 @@ export interface FundingQualificationReport {
   readonly coverageStart: string | null;
   readonly coverageEnd: string | null;
   readonly observationCount: number;
+  readonly markPriceCount: number;
   readonly observedIntervals: number;
   readonly conflicts: number;
   readonly rateSha256: string | null;
@@ -83,7 +84,7 @@ function unavailableFunding(reason: string, fundingSeriesId: string | null = nul
       intervalMinutes, metadataSnapshotId,
       metadataFetchedAt: metadataFetchedAtMs === null ? null : new Date(metadataFetchedAtMs).toISOString(),
       metadataSourceEndpoint: null, metadataPayloadSha256: null,
-      coverageStart: null, coverageEnd: null, observationCount,
+      coverageStart: null, coverageEnd: null, observationCount, markPriceCount: 0,
       observedIntervals: Math.max(0, observationCount - 1), conflicts, rateSha256: null, pageHashes, sourceRefs: []
     }
   };
@@ -217,7 +218,8 @@ async function qualifyBinanceFundingForResearch(
       metadataSourceEndpoint: null, metadataPayloadSha256: null,
       coverageStart: new Date(rates[0]!.fundingTimeMs).toISOString(),
       coverageEnd: new Date(rates.at(-1)!.fundingTimeMs).toISOString(),
-      observationCount: rates.length, observedIntervals: rates.length - 1, conflicts: 0,
+      observationCount: rates.length, markPriceCount: rates.filter(rate => rate.markPrice !== null && rate.markPrice !== undefined).length,
+      observedIntervals: rates.length - 1, conflicts: 0,
       rateSha256, pageHashes: history.pageSha256s, sourceRefs: history.sourceRefs
     }
   };
@@ -235,7 +237,7 @@ export async function qualifyFundingForResearch(
       status: "not_applicable", reason: null, fundingSeriesId: null, fundingEntitlementId: null,
       metadataEntitlementId: null, intervalMinutes: null, metadataSnapshotId: null, metadataFetchedAt: null,
       metadataSourceEndpoint: null, metadataPayloadSha256: null, coverageStart: null, coverageEnd: null,
-      observationCount: 0, observedIntervals: 0, conflicts: 0, rateSha256: null, pageHashes: [], sourceRefs: []
+      observationCount: 0, markPriceCount: 0, observedIntervals: 0, conflicts: 0, rateSha256: null, pageHashes: [], sourceRefs: []
     } };
   }
   if (series.key.productType !== "linear_perpetual") {
@@ -359,6 +361,7 @@ export async function qualifyFundingForResearch(
     metadataSourceEndpoint: metadata.sourceEndpoint,
     metadataPayloadSha256: metadata.payloadSha256,
     rateCount: rates.length,
+    markPriceCount: rates.filter(rate => rate.markPrice !== null && rate.markPrice !== undefined).length,
     rateSha256,
     pageSha256s: history.pageSha256s,
     sourceRefs: history.sourceRefs
