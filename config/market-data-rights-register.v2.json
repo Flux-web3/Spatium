@@ -993,6 +993,57 @@
       "inquiry": "INQ-BYBIT-API-001"
     },
     {
+      "legalEntity": "Bybit (terms entity to be confirmed)",
+      "geographicRestrictions": "Not established; a location-specific denial must remain a hard stop.",
+      "attributionObligations": "not assessed",
+      "clarificationRequired": "INQ-BYBIT-API-001; separately confirm use and retention of instrument metadata (including launchTime and fundingInterval) for internal historical-research qualification, with no public display or redistribution.",
+      "evidence": {
+        "location": "config/market-data-rights-register.v2.json",
+        "documentHash": null
+      },
+      "reviewer": null,
+      "reviewDue": null,
+      "implementation": "Existing Bybit instrument metadata parser retains launchTime and current fundingIntervalMinutes in append-only metadata snapshots. Historical funding backtests must separately preflight this instrument_metadata/public_rest/private_historical_research scope before using the interval as qualification evidence. No provider request made in this build.",
+      "restrictions": [
+        "Metadata is an auxiliary qualification input; it is not funding history and cannot replace the funding_history entitlement.",
+        "Funding cadence exposed by current instrument metadata does not prove the full historical funding-interval schedule.",
+        "No third-party display, redistribution or commercial use is authorized by public endpoint availability."
+      ],
+      "sourceId": "Y11-bybit-linear-instrument-metadata",
+      "provider": "bybit",
+      "venue": "bybit",
+      "productType": "linear_perpetual",
+      "dataset": "instrument_metadata",
+      "dataType": "Current Bybit linear instrument metadata (including launchTime and fundingInterval in minutes)",
+      "accessChannel": "public_rest",
+      "endpoints": [
+        "GET https://api.bybit.com/v5/market/instruments-info?category=linear&symbol={SYMBOL}"
+      ],
+      "termsDocuments": [
+        "bybit-api-terms",
+        "bybit-terms-of-service",
+        "bybit-v5-api-docs"
+      ],
+      "intendedPurposes": [
+        "private_historical_research"
+      ],
+      "permissionState": "pending_written_clarification",
+      "permissions": {
+        "storage": "pending_written_clarification",
+        "retention": "pending_written_clarification",
+        "historicalBacktesting": "pending_written_clarification",
+        "forwardResearch": "not_permitted",
+        "internalSignal": "not_permitted",
+        "derivedData": "pending_written_clarification",
+        "internalDisplay": "not_permitted",
+        "thirdPartyDisplay": "not_permitted",
+        "redistribution": "not_permitted",
+        "commercialUse": "not_permitted",
+        "serviceMonitoring": "not_permitted"
+      },
+      "inquiry": "INQ-BYBIT-API-001"
+    },
+    {
       "legalEntity": "to be confirmed from the applicable terms",
       "geographicRestrictions": "Unknown until the Binance Terms of Use/API terms are read; HTTP 451/403 regional refusals are honoured and never circumvented.",
       "attributionObligations": "not assessed",
