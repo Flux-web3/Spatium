@@ -74,7 +74,8 @@ CREATE TABLE vie.funding_rate_conflicts (
   source_ref TEXT NOT NULL,
   page_sha256 TEXT NOT NULL CHECK (page_sha256 ~ '^[0-9a-f]{64}$'),
   observed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CHECK (existing_rate <> observed_rate)
+  CHECK (existing_rate <> observed_rate),
+  CONSTRAINT funding_rate_conflict_identity UNIQUE (series_id, funding_time, existing_rate, observed_rate, page_sha256)
 );
 
 CREATE FUNCTION vie.enforce_funding_rate_write_rights() RETURNS trigger
