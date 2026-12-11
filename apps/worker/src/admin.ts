@@ -586,6 +586,31 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const pages: { endTimeMs: number; pageSha256: string; records: number; earliestMs: number | null; latestMs: number | null; inserted: number; duplicates: number; conflicts: number }[] = [];
       let reachedFromBoundary = false;
       for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
+        // Re-evaluate both exact scopes before every provider request. A newer
+        // pending/revoked row must stop pagination before the next request.
+        const pageNow = Date.now();
+        const currentFundingEntitlement = await rights.latestScopedEntitlement({
+          provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, pageNow);
+        if (currentFundingEntitlement === null || currentFundingEntitlement.refusal !== null ||
+            currentFundingEntitlement.entitlementId !== fundingEntitlement.entitlementId) {
+          throw new Error("Bybit funding backfill stopped before page " + (pageNo + 1) + ": funding_history entitlement changed or is no longer permitted.");
+        }
+        const currentMetadataEntitlement = await rights.latestScopedEntitlement({
+          provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, pageNow);
+        if (currentMetadataEntitlement === null || currentMetadataEntitlement.refusal !== null ||
+            currentMetadataEntitlement.entitlementId !== metadataEntitlement.entitlementId) {
+          throw new Error("Bybit funding backfill stopped before page " + (pageNo + 1) + ": instrument_metadata entitlement changed or is no longer permitted.");
+        }
+        const currentMetadata = await fundingRepo.latestBybitIntervalMetadata(series.symbol);
+        if (currentMetadata === null || currentMetadata.snapshotId !== metadata.snapshotId ||
+            currentMetadata.entitlementId !== currentMetadataEntitlement.entitlementId ||
+            currentMetadata.fetchedAtMs > pageNow || pageNow - currentMetadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS) {
+          throw new Error("Bybit funding backfill stopped before page " + (pageNo + 1) + ": the exact metadata snapshot changed or became stale.");
+        }
         const page = await client.fetchPage(series.symbol, cursorEnd, pageLimit);
         pageCount += 1;
         const selected = page.rates.filter(rate => rate.fundingTimeMs >= lowerBoundaryMs && rate.fundingTimeMs <= upperBoundaryMs);
