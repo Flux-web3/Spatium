@@ -1,7 +1,7 @@
 BEGIN;
 DO $$
 DECLARE
-  entitlement_id UUID;
+  v_entitlement_id UUID;
   funding_series UUID;
   n INTEGER;
 BEGIN
@@ -22,10 +22,10 @@ BEGIN
     'binance','binance','linear_perpetual','funding_history','public_rest','private_historical_research',
     vie.current_territory(),'smoke-041-funding-mark-price-v1','approved',
     'smoke://funding-mark-price',now(),'migration-smoke','fixture terms',now(),now()+interval '30 days','permitted','permitted'
-  ) RETURNING entitlement_id INTO entitlement_id;
+  ) RETURNING entitlement_id INTO v_entitlement_id;
 
   INSERT INTO vie.funding_series(venue,product_type,symbol,provider,source_endpoint,entitlement_id)
-  VALUES ('binance','linear_perpetual','BTCUSDT','binance','https://fapi.binance.com/fapi/v1/fundingRate',entitlement_id)
+  VALUES ('binance','linear_perpetual','BTCUSDT','binance','https://fapi.binance.com/fapi/v1/fundingRate',v_entitlement_id)
   RETURNING series_id INTO funding_series;
 
   INSERT INTO vie.funding_rates(series_id,funding_time,rate,mark_price,source_ref,page_sha256)
