@@ -219,6 +219,8 @@ export async function qualifyFundingForResearch(
     intervalMinutes,
     metadataSnapshotId: metadata.snapshotId,
     metadataFetchedAtMs: metadata.fetchedAtMs,
+    metadataSourceEndpoint: metadata.sourceEndpoint,
+    metadataPayloadSha256: metadata.payloadSha256,
     rateCount: rates.length,
     rateSha256,
     pageSha256s: history.pageSha256s,
