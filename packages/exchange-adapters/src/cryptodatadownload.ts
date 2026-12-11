@@ -132,8 +132,8 @@ export function parseCryptoDataDownloadCsv(textContent: string, series: CandleSe
   const highIndex = column("High", ["high"])!;
   const lowIndex = column("Low", ["low"])!;
   const closeIndex = column("Close", ["close"])!;
-  const baseVolumeIndex = column("Volume (Crypto)", ["volumecrypto", "volumebase", ...(assets.base ? ["volume" + assets.base] : [])])!;
-  const quoteVolumeIndex = column("Volume Base Ccy", ["volumebaseccy", "volumebasecurrency", "dollarvolume", ...(assets.quote ? ["volume" + assets.quote] : [])])!;
+  const baseVolumeIndex = column("Volume (Crypto)", ["volumecrypto", "volumebase", ...(assets.base ? ["volume" + assets.base.toLowerCase()] : [])])!;
+  const quoteVolumeIndex = column("Volume Base Ccy", ["volumebaseccy", "volumebasecurrency", "dollarvolume", ...(assets.quote ? ["volume" + assets.quote.toLowerCase()] : [])])!;
   const tradeCountIndex = column("Trade Count", ["tradecount", "numbertrades", "trades", "count"], false);
   const targetSymbol = normalizedSymbol(series.symbol);
   const rows: { openTimeMs: number | null; candle: Candle | null; reason: string | null }[] = [];
