@@ -1,0 +1,4 @@
+DROP TRIGGER IF EXISTS funding_instrument_metadata_append_only ON vie.funding_instrument_metadata_snapshots;
+DROP TRIGGER IF EXISTS funding_instrument_metadata_rights_gate ON vie.funding_instrument_metadata_snapshots;
+DROP FUNCTION IF EXISTS vie.enforce_funding_instrument_metadata_rights();
+DROP TABLE IF EXISTS vie.funding_instrument_metadata_snapshots;
