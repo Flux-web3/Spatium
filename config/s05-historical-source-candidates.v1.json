@@ -154,6 +154,20 @@
         "https://bybit-exchange.github.io/docs/v5/market/instrument"
       ],
       "technicalImplementation": "BybitFundingHistoryClient with max 200 rows and endTime-only paging; funding_series/funding_rates/funding_rate_conflicts persistence; signed decimal normalization; SHA-256 of JSON-serialized page payloads (not raw response bytes); observed-interval frequency distribution; append-only and per-write funding-history rights gates; `funding:bybit:backfill`. No provider requests or data imports made. Cadence report alone does not prove complete coverage."
+    },
+    {
+      "id": "bybit-instrument-metadata",
+      "provider": "Bybit",
+      "access": "Public V5 instruments-info endpoint, linear category; current metadata includes fundingInterval in minutes and launchTime in milliseconds.",
+      "coverage": "Current instrument metadata snapshot only. Historical funding interval changes are not returned by the current instruments-info response and must not be inferred.",
+      "commercialRights": "Not established. Source Y11 remains pending_written_clarification and must be separately approved for internal historical research before its interval is used.",
+      "exchangeSpecific": true,
+      "s05Fit": "Auxiliary validation input only, not a price/funding substitute. Funding interval freshness and continuity are checked in the research gate; any interval mismatch or missing metadata keeps perpetual net funding unavailable.",
+      "status": "parser_implemented_rights_pending",
+      "evidence": [
+        "https://bybit-exchange.github.io/docs/v5/market/instrument"
+      ],
+      "technicalImplementation": "The Bybit metadata parser stores launchTimeMs and fundingIntervalMinutes in append-only candidate snapshots. Historical research requires a separate instrument_metadata/public_rest/private_historical_research entitlement in addition to the funding_history entitlement. No provider request in this build."
     }
   ],
   "decision": "Binance Vision is the free technical primary for Binance historical OHLCV. Bybit native V5 Klines are the free technical primary for Bybit native candles, with existing checkpointed collector; Bybit trade archives are a separately stored reconciliation dataset, never blended with native candles. Bybit Spot inception predates the frozen S05 2021-01-06 history requirement and is insufficient even if full inception history is acquired; Bybit linear may be eligible by depth but each BTC/ETH/SOL series needs actual gap/coverage qualification. Bybit funding history is a required separate input before any perpetual performance result. CDD remains optional fallback. All Bybit rights statuses remain pending_written_clarification. No Bybit data has been requested or imported. S05 protocol is unchanged.",
