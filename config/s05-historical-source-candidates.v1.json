@@ -168,9 +168,24 @@
         "https://bybit-exchange.github.io/docs/v5/market/instrument"
       ],
       "technicalImplementation": "The Bybit metadata parser retains launchTimeMs and fundingIntervalMinutes. The rights-gated `funding:metadata:fetch` command obtains the latest exact Y11 entitlement before contacting Bybit, hashes the JSON-serialized response payload, and stores an append-only row in `vie.funding_instrument_metadata_snapshots` with the exact entitlement ID and source URL. Generic mapping metadata snapshots are not accepted for funding research. No provider request in this build."
+    },
+    {
+      "id": "binance-usdm-funding-history",
+      "provider": "Binance",
+      "access": "Public unauthenticated USDⓈ-M `GET /fapi/v1/fundingRate`; no API key or signature is used by the adapter. Up to 1,000 settlements per response, ascending, paged with startTime plus endTime.",
+      "coverage": "Historical regular funding rates from USDⓈ-M contract history. Current interval can change and must be inferred from the actual fundingTime sequence; SPATIUM does not assume every symbol pays every eight hours. `rateType=Special` is returned by the newer API but intentionally rejected.",
+      "commercialRights": "Not established. B10 remains pending_terms_review. Owner/provider clarification is needed for storage, retention, historical backtesting, derived output and commercial software use. Public endpoint access is not a licence.",
+      "exchangeSpecific": true,
+      "s05Fit": "Required cost input for USDⓈ-M perpetual replay. The research gate requires the exact approved B10 scope, observations before/after the requested window, at least three timestamps, one exact adjacent interval with no gaps or conflicts, and all page hashes/source references. Funding availability alone does not clear margin tiers or liquidation semantics.",
+      "status": "adapter_and_rights_gated_backfill_implemented_rights_pending",
+      "evidence": [
+        "https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-History",
+        "https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Info"
+      ],
+      "technicalImplementation": "`BinanceFundingHistoryClient` and `parseBinanceFundingHistory`; 1,000-row ascending startTime/endTime paging, 3.1-second request spacing, JSON-payload SHA-256 provenance, exact signed decimal rates and Special-rate rejection. `funding:binance:backfill` requires latest exact B10 rights before each request and after each response; research infers actual interval and rejects missing boundaries, gaps, conflicts and missing page provenance. No endpoint request or data import has occurred."
     }
   ],
-  "decision": "Binance Vision is the free technical primary for Binance historical OHLCV. Bybit native V5 Klines are the free technical primary for Bybit native candles, with existing checkpointed collector; Bybit trade archives are a separately stored reconciliation dataset, never blended with native candles. Bybit Spot inception predates the frozen S05 2021-01-06 history requirement and is insufficient even if full inception history is acquired; Bybit linear may be eligible by depth but each BTC/ETH/SOL series needs actual gap/coverage qualification. Bybit funding history is a required separate input before any perpetual performance result. CDD remains optional fallback. All Bybit rights statuses remain pending_written_clarification. No Bybit data has been requested or imported. S05 protocol is unchanged.",
+  "decision": "Binance Vision is the free technical primary for Binance historical OHLCV. Bybit native V5 Klines are the free technical primary for Bybit native candles, with existing checkpointed collector; Bybit trade archives are a separately stored reconciliation dataset, never blended with native candles. Bybit Spot inception predates the frozen S05 2021-01-06 history requirement and is insufficient even if full inception history is acquired; Bybit linear may be eligible by depth but each BTC/ETH/SOL series needs actual gap/coverage qualification. Bybit funding history is a required separate input before any perpetual performance result. CDD remains optional fallback. All Bybit rights statuses remain pending_written_clarification. No Bybit data has been requested or imported. S05 protocol is unchanged. Binance USDⓈ-M funding has a free public API implementation (B10) but is not available for use until its exact historical funding rights are approved. It never receives Bybit's separate metadata requirement; cadence is derived from actual Binance funding timestamps.",
   "guardrails": [
     "A public URL or successful HTTP response is not a data licence.",
     "No synthetic, interpolated, cross-venue, or global-aggregate candles may be relabelled as exchange data.",
