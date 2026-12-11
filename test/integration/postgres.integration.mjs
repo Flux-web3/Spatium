@@ -413,7 +413,12 @@ test("database unavailability is surfaced and never reported as persisted", asyn
   await broken.close();
 });
 
-test("only one worker can hold the ingestion lease; it is released on stop", async () => {
+test("only one worker can hold the ingestion lease; it is released on stop", {
+  skip: process.env.VIE_TEST_DATABASE_KIND === "pglite" &&
+    process.env.VIE_TEST_PGLITE_ADVISORY_LOCKS !== "supported"
+    ? "PGlite does not isolate session advisory locks across independent pg clients; native PostgreSQL integration validates this lease contract."
+    : false
+}, async () => {
   const other = new Database({ connectionString: url, sslMode: "disable", maxConnections: 2 });
   const first = new IngestionLease(db);
   const second = new IngestionLease(other);
