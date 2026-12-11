@@ -124,13 +124,15 @@ export async function qualifyFundingForResearch(
   }, nowMs);
   if (fundingRefusal !== null) return unavailableFunding("funding_history_rights_refused:" + fundingRefusal, fundingSeries.seriesId);
 
-  const metadataRefusal = await rights.refusal(fundingSeries.entitlementId, {
-    venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+  const metadataEntitlement = await rights.latestScopedEntitlement({
+    provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
     channel: "public_rest", purpose: "private_historical_research"
   }, nowMs);
-  if (metadataRefusal === null) {
-    // A funding entitlement must never be reused to authorize instrument metadata.
-    return unavailableFunding("instrument_metadata_rights_refused:separate_metadata_entitlement_required", fundingSeries.seriesId);
+  if (metadataEntitlement === null) {
+    return unavailableFunding("instrument_metadata_entitlement_missing", fundingSeries.seriesId);
+  }
+  if (metadataEntitlement.refusal !== null) {
+    return unavailableFunding("instrument_metadata_rights_refused:" + metadataEntitlement.refusal, fundingSeries.seriesId);
   }
 
   const metadata = await repository.latestBybitIntervalMetadata(series.key.symbol);
@@ -198,6 +200,7 @@ export async function qualifyFundingForResearch(
   const evidence = {
     seriesId: fundingSeries.seriesId,
     entitlementId: fundingSeries.entitlementId,
+    metadataEntitlementId: metadataEntitlement.entitlementId,
     intervalMinutes,
     metadataSnapshotId: metadata.snapshotId,
     metadataFetchedAtMs: metadata.fetchedAtMs,
