@@ -518,7 +518,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         sourceEndpoint: snapshot.sourceEndpoint,
         payloadSha256: snapshot.payloadSha256,
         entitlementId: metadataEntitlement.entitlementId,
-        fetchedAtMs: now
+        fetchedAtMs: Date.now()
       });
       print({ status: "metadata_snapshot_persisted", metadataEntitlementId: metadataEntitlement.entitlementId, snapshot: persisted,
         caveat: "The current funding interval does not establish that the interval remained unchanged through all historical dates. Historical replay still verifies all observed funding timestamps and fails closed on gaps or interval mismatch." });
