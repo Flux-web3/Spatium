@@ -46,6 +46,12 @@ test("Binance USD-M funding parser rejects special rates, wrong symbols, invalid
   assert.throws(() => parseBinanceFundingHistory([
     { ...rows[0], fundingRate: "1e-4" }
   ], "BTCUSDT", START, END, NOW), /plain signed decimal/);
+  assert.throws(() => parseBinanceFundingHistory([
+    { ...rows[0], markPrice: "0" }
+  ], "BTCUSDT", START, END, NOW), /markPrice must be positive/);
+  assert.throws(() => parseBinanceFundingHistory([
+    { ...rows[0], markPrice: "1e3" }
+  ], "BTCUSDT", START, END, NOW), /plain non-negative decimal/);
 });
 
 test("Binance USD-M funding parser de-duplicates identical timestamp rows and refuses conflicting rates", () => {
