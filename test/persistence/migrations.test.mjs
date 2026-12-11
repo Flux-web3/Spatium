@@ -93,3 +93,18 @@ test("migration 045 restores documented scanner baseline horizons and custom-rul
   assert.ok(down.includes("Cannot roll back migration 045 after an owner changed a built-in surge profile"));
   assert.ok(down.includes("DELETE FROM vie.schema_migrations WHERE version='045_restore_documented_surge_profile_ranges'"));
 });
+
+test("migration 046 aligns scanner daily-series upsert with provider-scoped identity", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { resolve } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+  const up = await readFile(resolve(root, "db/migrations/046_provider_scoped_scanner_series_upsert.up.sql"), "utf8");
+  const down = await readFile(resolve(root, "db/migrations/046_provider_scoped_scanner_series_upsert.down.sql"), "utf8");
+
+  assert.ok(up.includes("candle_series_identity"));
+  assert.ok(up.includes("ON CONFLICT (venue, product_type, symbol, timeframe, source_kind, purpose, provider)"));
+  assert.ok(up.includes("provider equals venue"));
+  assert.ok(down.includes("ON CONFLICT (venue, product_type, symbol, timeframe, source_kind, purpose)"));
+  assert.ok(down.includes("DELETE FROM vie.schema_migrations WHERE version='046_provider_scoped_scanner_series_upsert'"));
+});
