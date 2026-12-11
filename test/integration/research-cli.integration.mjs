@@ -105,8 +105,11 @@ test("Bybit funding is available to historical replay only with both rights scop
   assert.equal(qualified.qualification.intervalMinutes, 480);
   assert.ok(qualified.funding.status === "available" && qualified.funding.rates.length >= 3);
   if (qualified.funding.status !== "available") throw new Error("Funding source should be available for this test.");
+  assert.equal(btcMetadata.entitlementId, metadataEntitlement);
+  assert.equal(btcMetadata.payloadSha256, "d".repeat(64));
   assert.equal(qualified.funding.evidence.entitlementId, fundingEntitlement);
   assert.equal(qualified.funding.evidence.metadataEntitlementId, metadataEntitlement);
+  assert.equal(qualified.funding.evidence.metadataSnapshotId, btcMetadata.snapshotId);
   assert.equal(qualified.funding.evidence.rateCount, rateRows.length);
 
   const reports = await runPersistedBacktest(db, {
@@ -322,6 +325,9 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
     "--from", "2026-01-01", "--until", "2026-01-02");
   assert.notEqual(refusedMetadataBackfill.status, 0);
   assert.match(refusedMetadataBackfill.stderr, /instrument_metadata_rights_refused/);
+  const refusedMetadataFetch = raw("funding:metadata:fetch", "--symbol", "BTCUSDT");
+  assert.notEqual(refusedMetadataFetch.status, 0);
+  assert.match(refusedMetadataFetch.stderr, /instrument_metadata_entitlement_missing|no_entitlement|rights/);
 
   // Authenticated CDD API backfill must validate the exact archive entitlement
   // before reading a secret or opening a provider connection.
