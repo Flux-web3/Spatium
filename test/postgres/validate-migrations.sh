@@ -143,11 +143,12 @@ for f in \
   037_bybit_trade_archive_rights \
   038_funding_history_store \
   039_bybit_funding_metadata_rights \
-  040_funding_instrument_metadata_snapshots; do
+  040_funding_instrument_metadata_snapshots \
+  041_funding_mark_price; do
   docker cp "db/migrations/${f}.up.sql" "${CONTAINER_NAME}:/tmp/${f}.up.sql"
   docker cp "db/migrations/${f}.down.sql" "${CONTAINER_NAME}:/tmp/${f}.down.sql"
 done
-for n in 029 030 031 032 033 034 035 036 037 038 039 040; do
+for n in 029 030 031 032 033 034 035 036 037 038 039 040 041; do
   docker cp "test/postgres/smoke_${n}.sql" "${CONTAINER_NAME}:/tmp/smoke_${n}.sql"
 done
 docker cp test/postgres/smoke_036_down.sql "${CONTAINER_NAME}:/tmp/smoke_036_down.sql"
@@ -155,6 +156,7 @@ docker cp test/postgres/smoke_037_down.sql "${CONTAINER_NAME}:/tmp/smoke_037_dow
 docker cp test/postgres/smoke_038_down.sql "${CONTAINER_NAME}:/tmp/smoke_038_down.sql"
 docker cp test/postgres/smoke_039_down.sql "${CONTAINER_NAME}:/tmp/smoke_039_down.sql"
 docker cp test/postgres/smoke_040_down.sql "${CONTAINER_NAME}:/tmp/smoke_040_down.sql"
+docker cp test/postgres/smoke_041_down.sql "${CONTAINER_NAME}:/tmp/smoke_041_down.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
 
@@ -346,6 +348,15 @@ run_psql "migration 040 rollback smoke" "/tmp/smoke_040_down.sql"
 run_psql "migration 040 re-apply" "/tmp/040_funding_instrument_metadata_snapshots.up.sql"
 run_psql "migration 040 re-apply smoke" "/tmp/smoke_040.sql"
 
+run_psql "migration 041 funding mark price" "/tmp/041_funding_mark_price.up.sql"
+run_psql "migration 041 mark-price and conflict smoke" "/tmp/smoke_041.sql"
+run_psql "migration 041 down" "/tmp/041_funding_mark_price.down.sql"
+run_psql "migration 041 rollback smoke" "/tmp/smoke_041_down.sql"
+run_psql "migration 041 re-apply" "/tmp/041_funding_mark_price.up.sql"
+run_psql "migration 041 re-apply smoke" "/tmp/smoke_041.sql"
+
+run_psql "migration 041 down (final)" "/tmp/041_funding_mark_price.down.sql"
+run_psql "migration 041 final rollback smoke" "/tmp/smoke_041_down.sql"
 run_psql "migration 040 down (final)" "/tmp/040_funding_instrument_metadata_snapshots.down.sql"
 run_psql "migration 040 final rollback smoke" "/tmp/smoke_040_down.sql"
 run_psql "migration 039 down (final)" "/tmp/039_bybit_funding_metadata_rights.down.sql"
@@ -413,4 +424,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: migration sequence 001–040, up/down/reapply, rights, append-only and rollback safety fixtures completed successfully."
+echo "PostgreSQL migration smoke test passed: migration sequence 001–041, up/down/reapply, rights, append-only and rollback safety fixtures completed successfully."
