@@ -430,6 +430,15 @@ export interface BacktestReport {
  * persisted run with its own manifest. Results are research evidence only and
  * carry the cost-model label; a positive result is not validation.
  */
+async function assertFundingEvidenceUnchanged(
+  db: Database, series: CandleSeriesRecord, fromMs: number, untilMs: number, expected: QualifiedFundingInput
+): Promise<void> {
+  const current = await qualifyFundingForResearch(db, series, fromMs, untilMs);
+  if (hashObject(current.funding) !== hashObject(expected.funding)) {
+    throw new Error("Funding rights, interval metadata, rate history or page provenance changed during the research run; the replay was not persisted. Re-qualify the source and rerun.");
+  }
+}
+
 export async function runPersistedBacktest(db: Database, request: BacktestRequest): Promise<readonly BacktestReport[]> {
   const repo = new CandleRepository(db);
   const research = new ResearchRepository(db);
@@ -445,6 +454,7 @@ export async function runPersistedBacktest(db: Database, request: BacktestReques
     const runKey = request.runKeyPrefix + ":" + window.label + ":" + s05ConfigHash(request.config).slice(0, 16);
     const result = runS05Replay({ runId: runKey, candles, config: request.config, costs: request.costs, fill: request.fill, funding: fundingInput.funding, window });
     const summary = summarizeTrades(result.trades, window.startMs, window.endMs);
+    await assertFundingEvidenceUnchanged(db, request.series, request.fromMs, request.toMs, fundingInput);
     const persisted = await research.persistReplay({ result, series: request.series, runKind: "backtest", codeVersion: CODE_VERSION, summary });
     reports.push({
       runKey,
@@ -530,6 +540,7 @@ export async function runPersistedWalkForward(db: Database, request: WalkForward
     let testSummary: MetricsSummary | null = null;
     if (fold.test !== null) {
       testSummary = summarizeTrades(fold.test.trades, fold.fold.test.startMs, fold.fold.test.endMs);
+      await assertFundingEvidenceUnchanged(db, request.series, request.fromMs, request.toMs, fundingInput);
       persisted = (await research.persistReplay({ result: fold.test, series: request.series, runKind: "walk_forward_test", codeVersion: CODE_VERSION, summary: testSummary })).status;
     }
     out.push({
