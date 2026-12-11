@@ -612,6 +612,26 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
           throw new Error("Bybit funding backfill stopped before page " + (pageNo + 1) + ": the exact metadata snapshot changed or became stale.");
         }
         const page = await client.fetchPage(series.symbol, cursorEnd, pageLimit);
+        // Do not persist a response if either scope was superseded/revoked
+        // while the network request was in flight.
+        const afterFetchNow = Date.now();
+        const afterFetchFundingEntitlement = await rights.latestScopedEntitlement({
+          provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, afterFetchNow);
+        const afterFetchMetadataEntitlement = await rights.latestScopedEntitlement({
+          provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, afterFetchNow);
+        const afterFetchMetadata = await fundingRepo.latestBybitIntervalMetadata(series.symbol);
+        if (afterFetchFundingEntitlement === null || afterFetchFundingEntitlement.refusal !== null ||
+            afterFetchFundingEntitlement.entitlementId !== fundingEntitlement.entitlementId ||
+            afterFetchMetadataEntitlement === null || afterFetchMetadataEntitlement.refusal !== null ||
+            afterFetchMetadataEntitlement.entitlementId !== metadataEntitlement.entitlementId ||
+            afterFetchMetadata?.snapshotId !== metadata.snapshotId ||
+            afterFetchMetadata.entitlementId !== metadataEntitlement.entitlementId) {
+          throw new Error("Bybit funding backfill refused after provider response: an exact-scope entitlement or metadata snapshot changed during the request; this page was not persisted.");
+        }
         pageCount += 1;
         const selected = page.rates.filter(rate => rate.fundingTimeMs >= lowerBoundaryMs && rate.fundingTimeMs <= upperBoundaryMs);
         const sourceRef = "bybit-funding-history:" + series.symbol + ":endTime=" + cursorEnd + ":sha256=" + page.pageHash;
