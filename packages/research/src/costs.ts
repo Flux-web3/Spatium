@@ -98,6 +98,7 @@ export interface FundingRate {
 export interface FundingEvidence {
   readonly seriesId: string;
   readonly entitlementId: string;
+  readonly metadataEntitlementId: string;
   readonly intervalMinutes: number;
   readonly metadataSnapshotId: string;
   readonly metadataFetchedAtMs: number;
