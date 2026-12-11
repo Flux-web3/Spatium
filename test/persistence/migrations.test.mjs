@@ -69,3 +69,26 @@ test("migration 042 retains every pre-existing provider entitlement dataset in b
   assert.deepEqual(allowedValues(up), [...established, "instrument_metadata"]);
   assert.deepEqual(allowedValues(down), established);
 });
+
+test("migration 045 restores documented scanner baseline horizons and custom-rule bounds", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { resolve } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+  const up = await readFile(resolve(root, "db/migrations/045_restore_documented_surge_profile_ranges.up.sql"), "utf8");
+  const down = await readFile(resolve(root, "db/migrations/045_restore_documented_surge_profile_ranges.down.sql"), "utf8");
+
+  for (const expected of [
+    "baseline_lookback_days BETWEEN 7 AND 14",
+    "baseline_lookback_days BETWEEN 14 AND 30",
+    "baseline_lookback_days BETWEEN 30 AND 180",
+    "p_baseline_days NOT BETWEEN 7 AND 30",
+    "'surge_30m_3d' OR baseline_lookback_days BETWEEN 7 AND 14",
+    "'surge_1h_1_3d' OR baseline_lookback_days BETWEEN 7 AND 14",
+    "'surge_4h_2w' OR baseline_lookback_days BETWEEN 14 AND 30",
+    "'surge_1d_4w' OR baseline_lookback_days BETWEEN 30 AND 180"
+  ]) assert.ok(up.includes(expected), "migration 045 up is missing: " + expected);
+
+  assert.ok(down.includes("Cannot roll back migration 045 after an owner changed a built-in surge profile"));
+  assert.ok(down.includes("DELETE FROM vie.schema_migrations WHERE version='045_restore_documented_surge_profile_ranges'"));
+});
