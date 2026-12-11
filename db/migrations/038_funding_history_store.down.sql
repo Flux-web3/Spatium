@@ -1,3 +1,9 @@
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_engine') THEN
+    REVOKE SELECT ON vie.funding_series, vie.funding_rates, vie.funding_rate_conflicts FROM vie_engine;
+  END IF;
+END $$;
 DROP TRIGGER IF EXISTS funding_rate_conflicts_append_only ON vie.funding_rate_conflicts;
 DROP TRIGGER IF EXISTS funding_rate_conflicts_rights_gate ON vie.funding_rate_conflicts;
 DROP TRIGGER IF EXISTS funding_rates_append_only ON vie.funding_rates;
