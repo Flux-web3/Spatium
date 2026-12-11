@@ -322,3 +322,11 @@ See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).
 - The insert trigger checks the Bybit provider and current `instrument_metadata · public_rest · private_historical_research` rights at write time; source URL is constrained to the selected symbol. Generic mapping metadata snapshots cannot be used as funding-cadence evidence.
 - Historical funding backfills/replays require the snapshot entitlement ID to match the latest exact-scope Y11 entitlement for the current operating territory. Snapshot age is capped at seven days. The current interval is not evidence of every historical interval change.
 - Migration 040 is append-only and included in retention governance as non-deletable source evidence.
+
+
+## Migration 041: exchange settlement mark price in funding history
+
+- `vie.funding_rates.mark_price` stores the positive exchange mark price associated with a funding settlement when the provider supplies it (Binance USDⓈ-M does).
+- Funding-rate idempotency now compares both the signed funding rate and mark price. A changed mark price at an otherwise identical timestamp is conflict evidence, not a duplicate.
+- `vie.funding_rate_conflicts` stores both existing and observed mark prices; its unique key treats NULL mark prices as equal so retries remain idempotent for Bybit rows that do not supply one.
+- The research ledger uses the provider's settlement mark price when present. Only a provider that does not supply a mark price may fall back to the candle-price approximation; the report remains marked as approximate.
