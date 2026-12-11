@@ -112,3 +112,13 @@ CREATE TRIGGER funding_rates_rights_gate BEFORE INSERT ON vie.funding_rates FOR 
 CREATE TRIGGER funding_rates_append_only BEFORE UPDATE OR DELETE ON vie.funding_rates FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
 CREATE TRIGGER funding_rate_conflicts_rights_gate BEFORE INSERT ON vie.funding_rate_conflicts FOR EACH ROW EXECUTE FUNCTION vie.enforce_funding_rate_write_rights();
 CREATE TRIGGER funding_rate_conflicts_append_only BEFORE UPDATE OR DELETE ON vie.funding_rate_conflicts FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+
+
+-- The research engine reads the qualified funding inputs, but it cannot collect,
+-- alter or delete source funding data or provider rights.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_engine') THEN
+    GRANT SELECT ON vie.funding_series, vie.funding_rates, vie.funding_rate_conflicts TO vie_engine;
+  END IF;
+END $$;
