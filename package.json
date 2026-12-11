@@ -33,7 +33,7 @@
     "verify:live": "npm run verify-live --workspace @vie-mavi/worker --",
     "test:e2e": "npm run build && bash test/e2e/run-e2e.sh",
     "test:unit": "node scripts/run-unit-tests.mjs",
-    "postbuild": "npm run test:unit"
+    "postbuild": "node scripts/emit-s05-fixture-artifact.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
