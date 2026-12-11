@@ -21,6 +21,7 @@ const args = [
 console.log("Starting isolated in-memory PostgreSQL-compatible test server.");
 console.log("Pinned packages: " + packages.join(", "));
 console.log("No production or Supabase connection is used.");
+console.log("PGlite suite selection: " + (process.env.PGLITE_SUITES || "all 13 Docker-independent suites") + ".");
 const child = spawn(npx, args, { cwd: process.cwd(), stdio: "inherit" });
 
 child.once("error", error => {
