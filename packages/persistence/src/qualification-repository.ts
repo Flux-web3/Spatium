@@ -15,7 +15,7 @@ export type RightsStatus = "unknown" | "pending" | "pending_terms_review" | "pen
   | "approved" | "restricted" | "rejected" | "suspended" | "expired" | "revoked";
 export type AccessChannel = "public_rest" | "public_websocket" | "public_websocket_and_rest" | "archive_download";
 export type Purpose = "private_historical_research" | "private_forward_research" | "internal_derivation" | "internal_display" | "third_party_display" | "commercial_use";
-export type Dataset = "klines" | "ticker_24h" | "trades" | "risk_limits" | "funding_history" | "fee_schedule";
+export type Dataset = "klines" | "ticker_24h" | "trades" | "risk_limits" | "funding_history" | "fee_schedule" | "instrument_metadata";
 export type CollectionMode = "historical" | "forward";
 
 export const PERMISSION_KEYS = [
