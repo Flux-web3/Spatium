@@ -34,4 +34,4 @@ export type { MappingSeriesInfo } from "./aggregate-reader.js";
 export { scramSha256Verifier, ensureProductLoginRole, ensureEngineLoginRole } from "./login-role.js";
 
 export { FundingRepository } from "./funding-repository.js";
-export type { FundingSeriesRecord, FundingRateInput, FundingInsertResult, FundingSeriesStatus } from "./funding-repository.js";
+export type { FundingSeriesRecord, FundingRateInput, FundingInsertResult, FundingSeriesStatus, FundingHistoryWindow, BybitFundingIntervalMetadata } from "./funding-repository.js";
