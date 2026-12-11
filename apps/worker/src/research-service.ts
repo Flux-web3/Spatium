@@ -115,6 +115,9 @@ export async function qualifyFundingForResearch(
   const fundingSeries = await repository.findSeries("bybit", series.key.symbol);
   if (fundingSeries === null) return unavailableFunding("funding_series_not_registered");
   if (fundingSeries.entitlementId === null) return unavailableFunding("funding_entitlement_missing", fundingSeries.seriesId);
+  if (fundingSeries.sourceEndpoint !== "https://api.bybit.com/v5/market/funding/history") {
+    return unavailableFunding("funding_history_source_endpoint_unverified", fundingSeries.seriesId);
+  }
 
   const rights = new RightsRepository(db);
   const fundingRefusal = await rights.refusal(fundingSeries.entitlementId, {
@@ -168,8 +171,14 @@ export async function qualifyFundingForResearch(
     return unavailableFunding("funding_history_insufficient_observations", fundingSeries.seriesId, metadata.snapshotId,
       intervalMinutes, metadata.fetchedAtMs, 0, rates.length, history.pageSha256s);
   }
-  if (history.pageSha256s.length === 0 || history.sourceRefs.length === 0) {
-    return unavailableFunding("funding_history_provenance_missing", fundingSeries.seriesId, metadata.snapshotId,
+  if (history.pageSha256s.length === 0 || history.sourceRefs.length === 0 ||
+      !history.pageSha256s.every(hash => /^[0-9a-f]{64}$/u.test(hash)) ||
+      !history.sourceRefs.every(reference => {
+        const prefix = "bybit-funding-history:" + series.key.symbol + ":endTime=";
+        const suffix = reference.split(":sha256=").at(-1) ?? "";
+        return reference.startsWith(prefix) && /^[0-9a-f]{64}$/u.test(suffix) && history.pageSha256s.includes(suffix);
+      })) {
+    return unavailableFunding("funding_history_provenance_missing_or_source_mismatch", fundingSeries.seriesId, metadata.snapshotId,
       intervalMinutes, metadata.fetchedAtMs, 0, rates.length, history.pageSha256s);
   }
   const first = rates[0]!;
