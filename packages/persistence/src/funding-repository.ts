@@ -149,7 +149,7 @@ export class FundingRepository {
         launch_time_ms::text, entitlement_id, payload_sha256
        FROM vie.funding_instrument_metadata_snapshots
        WHERE venue = 'bybit' AND product_type = 'linear_perpetual' AND symbol = $1
-       ORDER BY fetched_at DESC, snapshot_id DESC LIMIT 1`, [symbol]
+       ORDER BY created_at DESC, fetched_at DESC, snapshot_id DESC LIMIT 1`, [symbol]
     )).rows[0];
     if (row === undefined) return null;
     return {
