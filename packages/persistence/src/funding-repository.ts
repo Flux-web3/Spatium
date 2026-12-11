@@ -183,7 +183,8 @@ export class FundingRepository {
       else {
         await this.db.query(
           `INSERT INTO vie.funding_rate_conflicts (series_id, funding_time, existing_rate, observed_rate, source_ref, page_sha256)
-           VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6)`,
+           VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6)
+           ON CONFLICT (series_id, funding_time, existing_rate, observed_rate, page_sha256) DO NOTHING`,
           [series.seriesId, new Date(item.fundingTimeMs), existing.rate, rate, sourceRef, pageSha256]
         );
         conflicts += 1;
