@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
-import { dec } from "@vie-mavi/domain";
+import { dec, decCmp } from "@vie-mavi/domain";
 import { PublicJsonHttpClient } from "./public-json-http-client.js";
 
 export interface BinanceFundingRate {
   readonly symbol: string;
   readonly fundingTimeMs: number;
   readonly rate: string;
+  /** Actual mark price associated with this funding settlement (public API field). */
+  readonly markPrice: string | null;
 }
 
 export interface BinanceFundingPage {
