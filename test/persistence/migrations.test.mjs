@@ -103,7 +103,9 @@ test("migration 046 aligns scanner daily-series upsert with provider-scoped iden
   const down = await readFile(resolve(root, "db/migrations/046_provider_scoped_scanner_series_upsert.down.sql"), "utf8");
 
   assert.ok(up.includes("candle_series_identity"));
-  assert.ok(up.includes("ON CONFLICT (venue, product_type, symbol, timeframe, source_kind, purpose, provider)"));
+  assert.equal([...up.matchAll(/ON CONFLICT \\(venue, ?product_type, ?symbol, ?timeframe, ?source_kind, ?purpose, ?provider\\)/gu)].length, 2,
+    "daily-series upsert and 5m baseline trigger both target the provider-scoped identity");
+  assert.ok(up.includes("CREATE OR REPLACE FUNCTION vie.scan_ensure_baseline_series()"));
   assert.ok(up.includes("provider equals venue"));
   assert.ok(down.includes("ON CONFLICT (venue, product_type, symbol, timeframe, source_kind, purpose)"));
   assert.ok(down.includes("DELETE FROM vie.schema_migrations WHERE version='046_provider_scoped_scanner_series_upsert'"));
