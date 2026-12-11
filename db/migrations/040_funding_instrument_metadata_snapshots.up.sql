@@ -61,3 +61,12 @@ CREATE TRIGGER funding_instrument_metadata_rights_gate
 CREATE TRIGGER funding_instrument_metadata_append_only
   BEFORE UPDATE OR DELETE ON vie.funding_instrument_metadata_snapshots
   FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+
+
+-- Historical replay reads this evidence; the engine receives no metadata write path.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_engine') THEN
+    GRANT SELECT ON vie.funding_instrument_metadata_snapshots TO vie_engine;
+  END IF;
+END $$;
