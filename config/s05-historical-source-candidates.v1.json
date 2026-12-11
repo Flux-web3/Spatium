@@ -145,7 +145,7 @@
       "provider": "Bybit",
       "access": "Free unauthenticated V5 public market-data endpoint; endTime-only historical paging, max 200 rates/page.",
       "coverage": "Linear perpetual / inverse public funding-history endpoint returns symbol, fundingRate and fundingRateTimestamp. Each symbol can have a different funding interval; interval is surfaced by instrument metadata and must not be assumed constant.",
-      "commercialRights": "Not established. Existing Bybit source rights are pending_written_clarification; funding persistence remains blocked without an approved funding_history/public_rest/private_historical_research entitlement.",
+      "commercialRights": "Not established. Y6 funding_history/public_rest/private_historical_research and Y11 instrument_metadata/public_rest/private_historical_research must be separately approved before any backfill; public API availability is not a licence.",
       "exchangeSpecific": true,
       "s05Fit": "Required cost input for perpetual backtests, not a candle substitute. No backtest consumes these rates until per-symbol funding cadence and full coverage are qualified.",
       "status": "adapter_and_storage_implemented_rights_pending",
@@ -153,7 +153,7 @@
         "https://bybit-exchange.github.io/docs/v5/market/history-fund-rate",
         "https://bybit-exchange.github.io/docs/v5/market/instrument"
       ],
-      "technicalImplementation": "BybitFundingHistoryClient with max 200 rows and endTime-only paging; funding_series/funding_rates/funding_rate_conflicts persistence; signed decimal normalization; SHA-256 of JSON-serialized page payloads (not raw response bytes); observed-interval frequency distribution; append-only and per-write funding-history rights gates; `funding:bybit:backfill`. No provider requests or data imports made. Cadence report alone does not prove complete coverage."
+      "technicalImplementation": "BybitFundingHistoryClient with max 200 rows and endTime-only paging; funding_series/funding_rates/funding_rate_conflicts persistence; signed decimal normalization; JSON-payload SHA-256 provenance. Historical backfills require separate approved Y6 funding_history and Y11 instrument_metadata rights before provider contact, plus a fresh listing/interval snapshot; research re-checks complete leading/trailing boundary rates, exact uniform observed interval, no conflicts and page provenance. No provider request or data import."
     },
     {
       "id": "bybit-instrument-metadata",
