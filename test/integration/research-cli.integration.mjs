@@ -84,17 +84,11 @@ test("Bybit funding is available to historical replay only with both rights scop
   const perpCandles = candlesFromCloses(closes, { seriesKey: perpKey });
   await candleRepo.insertCandles(candleSeries, perpCandles, "fixture:linear", perpCandles.at(-1).closeTimeMs);
 
-  await db.query(
-    `INSERT INTO vie.instrument_metadata_snapshots
-       (venue, product_type, venue_instrument_id, fingerprint, candidate, exchange_status, is_trading, source_endpoint, fetched_at)
-     VALUES ('bybit', 'linear_perpetual', 'BTCUSDT', $1, $2::jsonb, 'Trading', true,
-       'https://api.bybit.com/v5/market/instruments-info?category=linear', $3)`,
-    ["d".repeat(64), JSON.stringify({
-      venue: "bybit", productType: "linear_perpetual", venueInstrumentId: "BTCUSDT",
-      canonicalInstrumentId: "BTC/USDT", fundingIntervalMinutes: 480,
-      launchTimeMs: T0 - 100 * DAY
-    }), new Date(now)]
-  );
+  const btcMetadata = await fundingRepo.persistBybitMetadataSnapshot({
+    symbol: "BTCUSDT", fundingIntervalMinutes: 480, launchTimeMs: T0 - 100 * DAY,
+    sourceEndpoint: "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=BTCUSDT",
+    payloadSha256: "d".repeat(64), entitlementId: metadataEntitlement, fetchedAtMs: now
+  });
 
   const fromMs = T0 + 370 * DAY;
   const untilMs = perpCandles.at(-1).closeTimeMs;
@@ -134,17 +128,11 @@ test("Bybit funding is available to historical replay only with both rights scop
     sourceEndpoint: "https://api.bybit.com/v5/market/funding/history"
   });
   await fundingRepo.attachEntitlement(gapSeries.seriesId, fundingEntitlement);
-  await db.query(
-    `INSERT INTO vie.instrument_metadata_snapshots
-       (venue, product_type, venue_instrument_id, fingerprint, candidate, exchange_status, is_trading, source_endpoint, fetched_at)
-     VALUES ('bybit', 'linear_perpetual', 'ETHUSDT', $1, $2::jsonb, 'Trading', true,
-       'https://api.bybit.com/v5/market/instruments-info?category=linear', $3)`,
-    ["f".repeat(64), JSON.stringify({
-      venue: "bybit", productType: "linear_perpetual", venueInstrumentId: "ETHUSDT",
-      canonicalInstrumentId: "ETH/USDT", fundingIntervalMinutes: 480,
-      launchTimeMs: T0 - 100 * DAY
-    }), new Date(now)]
-  );
+  await fundingRepo.persistBybitMetadataSnapshot({
+    symbol: "ETHUSDT", fundingIntervalMinutes: 480, launchTimeMs: T0 - 100 * DAY,
+    sourceEndpoint: "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=ETHUSDT",
+    payloadSha256: "f".repeat(64), entitlementId: metadataEntitlement, fetchedAtMs: now
+  });
   const gapRows = rateRows.filter((_, index) => index !== 5);
   await fundingRepo.insertRates(gapSeries, gapRows, "fixture:bybit-funding-gap", "9".repeat(64));
   const gapCandles = await candleRepo.ensureSeries(series({ venue: "bybit", productType: "linear_perpetual", symbol: "ETHUSDT" }), "fixture", "fixture", null);
