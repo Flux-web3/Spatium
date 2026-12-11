@@ -314,3 +314,11 @@ See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).
 - Bybit historical funding backfill and replay must preflight both exact scopes for the current operating territory. The current instrument metadata snapshot must come from the Bybit linear instruments-info endpoint and be no more than seven days old.
 - Funding interval qualification consumes the stored `fundingIntervalMinutes` and `launchTimeMs` candidate fields. It does not infer historical interval history from current metadata.
 - Migration 039 down refuses while `instrument_metadata` entitlement records exist; rights evidence must not be silently deleted to make a downgrade succeed.
+
+
+## Migration 040: entitlement-bound funding interval metadata
+
+- `vie.funding_instrument_metadata_snapshots` stores one append-only Bybit linear symbol snapshot with the current `fundingInterval` in minutes, `launchTime` in milliseconds, exact instruments-info URL, SHA-256 of the JSON-serialized response payload, fetch timestamp and Y11 entitlement ID.
+- The insert trigger checks the Bybit provider and current `instrument_metadata · public_rest · private_historical_research` rights at write time; source URL is constrained to the selected symbol. Generic mapping metadata snapshots cannot be used as funding-cadence evidence.
+- Historical funding backfills/replays require the snapshot entitlement ID to match the latest exact-scope Y11 entitlement for the current operating territory. Snapshot age is capped at seven days. The current interval is not evidence of every historical interval change.
+- Migration 040 is append-only and included in retention governance as non-deletable source evidence.
