@@ -154,6 +154,39 @@ test("Bybit funding is available to historical replay only with both rights scop
   const noMetadata = await qualifyFundingForResearch(db, noMetadataCandles, fromMs, untilMs, now);
   assert.equal(noMetadata.funding.status, "unavailable");
   assert.equal(noMetadata.qualification.reason, "funding_interval_metadata_missing");
+
+  // A newer pending Y11 record supersedes an older approved metadata entitlement.
+  const staleMetadataSeries = await fundingRepo.ensureSeries({
+    venue: "bybit", symbol: "XRPUSDT", provider: "bybit",
+    sourceEndpoint: "https://api.bybit.com/v5/market/funding/history"
+  });
+  await fundingRepo.attachEntitlement(staleMetadataSeries.seriesId, fundingEntitlement);
+  await fundingRepo.persistBybitMetadataSnapshot({
+    symbol: "XRPUSDT", fundingIntervalMinutes: 480, launchTimeMs: T0 - 100 * DAY,
+    sourceEndpoint: "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=XRPUSDT",
+    payloadSha256: "8".repeat(64), entitlementId: metadataEntitlement, fetchedAtMs: now
+  });
+  await db.query(
+    `INSERT INTO vie.provider_entitlements
+      (provider,venue,product_type,dataset,access_channel,purpose,territory_code,terms_version,rights_status)
+     VALUES ('bybit','bybit','linear_perpetual','instrument_metadata','public_rest','private_historical_research',
+       vie.current_territory(),'newer-pending-metadata-entitlement','pending_written_clarification')`
+  );
+  const staleMetadataCandles = await candleRepo.ensureSeries(series({ venue: "bybit", productType: "linear_perpetual", symbol: "XRPUSDT" }), "fixture", "fixture", null);
+  const staleMetadata = await qualifyFundingForResearch(db, staleMetadataCandles, fromMs, untilMs, now);
+  assert.equal(staleMetadata.funding.status, "unavailable");
+  assert.match(staleMetadata.qualification.reason, /instrument_metadata_rights_refused/);
+
+  // Likewise, a newer pending Y6 record supersedes the entitlement already attached to BTCUSDT.
+  await db.query(
+    `INSERT INTO vie.provider_entitlements
+      (provider,venue,product_type,dataset,access_channel,purpose,territory_code,terms_version,rights_status)
+     VALUES ('bybit','bybit','linear_perpetual','funding_history','public_rest','private_historical_research',
+       vie.current_territory(),'newer-pending-funding-entitlement','pending_written_clarification')`
+  );
+  const staleFunding = await qualifyFundingForResearch(db, candleSeries, fromMs, untilMs, now);
+  assert.equal(staleFunding.funding.status, "unavailable");
+  assert.match(staleFunding.qualification.reason, /funding_history_rights_refused/);
 });
 test("persisted chronological split and walk-forward runs keep segments separate", async () => {
   await fresh();
