@@ -95,10 +95,28 @@ export interface FundingRate {
  * rights-cleared funding history is "unavailable": funding is then NOT
  * applied (never invented as zero) and results are flagged.
  */
+export interface FundingEvidence {
+  readonly seriesId: string;
+  readonly entitlementId: string;
+  readonly intervalMinutes: number;
+  readonly metadataSnapshotId: string;
+  readonly metadataFetchedAtMs: number;
+  readonly rateCount: number;
+  readonly rateSha256: string;
+  readonly pageSha256s: readonly string[];
+  readonly sourceRefs: readonly string[];
+}
+
 export type FundingSource =
   | { readonly status: "not_applicable" }
   | { readonly status: "unavailable"; readonly reason: string }
-  | { readonly status: "available"; readonly coverageStartMs: number; readonly coverageEndMs: number; readonly rates: readonly FundingRate[] };
+  | {
+      readonly status: "available";
+      readonly coverageStartMs: number;
+      readonly coverageEndMs: number;
+      readonly rates: readonly FundingRate[];
+      readonly evidence: FundingEvidence;
+    };
 
 export function fundingSourceFor(productType: ProductType, source: FundingSource): FundingSource {
   if (productType === "spot") {
