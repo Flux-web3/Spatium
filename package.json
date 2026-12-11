@@ -33,7 +33,7 @@
     "verify:live": "npm run verify-live --workspace @vie-mavi/worker --",
     "test:e2e": "npm run build && bash test/e2e/run-e2e.sh",
     "test:unit": "node scripts/run-unit-tests.mjs",
-    "postbuild": "node --test test/persistence/migrations.test.mjs && PGLITE_SUITES=admin-web npm run test:integration:pglite",
+    "postbuild": "node --test test/persistence/migrations.test.mjs && PGLITE_SUITES=postgres npm run test:integration:pglite",
     "test:integration:pglite": "node scripts/run-pglite-integration.mjs"
   },
   "devDependencies": {
