@@ -96,6 +96,122 @@ function unavailableFunding(reason: string, fundingSeriesId: string | null = nul
  * provenance. This verifies consistency with the latest interval; it cannot
  * prove that Bybit never changed the interval historically.
  */
+async function qualifyBinanceFundingForResearch(
+  db: Database,
+  series: CandleSeriesRecord,
+  fromMs: number,
+  untilMs: number,
+  nowMs: number
+): Promise<QualifiedFundingInput> {
+  const repository = new FundingRepository(db);
+  const fundingSeries = await repository.findSeries("binance", series.key.symbol);
+  if (fundingSeries === null) return unavailableFunding("funding_series_not_registered");
+  if (fundingSeries.entitlementId === null) return unavailableFunding("funding_entitlement_missing", fundingSeries.seriesId);
+  if (fundingSeries.sourceEndpoint !== "https://fapi.binance.com/fapi/v1/fundingRate") {
+    return unavailableFunding("funding_history_source_endpoint_unverified", fundingSeries.seriesId);
+  }
+
+  const rights = new RightsRepository(db);
+  const entitlement = await rights.latestScopedEntitlement({
+    provider: "binance", venue: "binance", productType: "linear_perpetual",
+    dataset: "funding_history", channel: "public_rest", purpose: "private_historical_research"
+  }, nowMs);
+  if (entitlement === null) return unavailableFunding("funding_history_entitlement_missing", fundingSeries.seriesId);
+  if (entitlement.refusal !== null) {
+    return unavailableFunding("funding_history_rights_refused:" + entitlement.refusal, fundingSeries.seriesId);
+  }
+  if (entitlement.entitlementId !== fundingSeries.entitlementId) {
+    return unavailableFunding("funding_history_entitlement_is_not_latest_scoped_record", fundingSeries.seriesId);
+  }
+
+  // Binance's fundingInfo endpoint only lists symbols whose current interval
+  // or rate cap/floor has been adjusted; it does not establish historical
+  // interval continuity. Infer the observed cadence from the actual history.
+  // A seven-day pad finds a real settlement on each side without assuming
+  // the commonly seen 8-hour schedule.
+  const paddedFromMs = Math.max(0, fromMs - 7 * DAY_MS);
+  const paddedUntilMs = untilMs + 7 * DAY_MS;
+  if (!Number.isSafeInteger(paddedUntilMs)) throw new RangeError("Binance funding qualification boundary overflow.");
+  const history = await repository.loadWindow(fundingSeries.seriesId, paddedFromMs, paddedUntilMs);
+  if (history.conflicts > 0) {
+    return unavailableFunding("funding_history_conflicts_present", fundingSeries.seriesId, null, null,
+      null, history.conflicts, history.rates.length, history.pageSha256s);
+  }
+  if (history.pageSha256s.length === 0 || history.sourceRefs.length === 0 ||
+      !history.pageSha256s.every(hash => /^[0-9a-f]{64}$/u.test(hash)) ||
+      !history.sourceRefs.every(reference => {
+        const prefix = "binance-funding-history:" + series.key.symbol + ":startTime=";
+        const suffix = reference.split(":sha256=").at(-1) ?? "";
+        return reference.startsWith(prefix) && reference.includes(":endTime=") &&
+          /^[0-9a-f]{64}$/u.test(suffix) && history.pageSha256s.includes(suffix);
+      })) {
+    return unavailableFunding("funding_history_provenance_missing_or_source_mismatch", fundingSeries.seriesId,
+      null, null, null, 0, history.rates.length, history.pageSha256s);
+  }
+
+  const leadingIndex = history.rates.findLastIndex(rate => rate.fundingTimeMs <= fromMs);
+  const trailingIndex = history.rates.findIndex(rate => rate.fundingTimeMs >= untilMs);
+  if (leadingIndex < 0) {
+    return unavailableFunding("funding_history_leading_boundary_missing", fundingSeries.seriesId,
+      null, null, null, 0, history.rates.length, history.pageSha256s);
+  }
+  if (trailingIndex < 0 || trailingIndex < leadingIndex) {
+    return unavailableFunding("funding_history_trailing_boundary_missing", fundingSeries.seriesId,
+      null, null, null, 0, history.rates.length, history.pageSha256s);
+  }
+  const rates = history.rates.slice(leadingIndex, trailingIndex + 1);
+  if (rates.length < 3) {
+    return unavailableFunding("funding_history_insufficient_observations", fundingSeries.seriesId,
+      null, null, null, 0, rates.length, history.pageSha256s);
+  }
+  const intervalMs = rates[1]!.fundingTimeMs - rates[0]!.fundingTimeMs;
+  if (!Number.isSafeInteger(intervalMs) || intervalMs <= 0 || intervalMs % 60_000 !== 0 || intervalMs > 7 * DAY_MS) {
+    return unavailableFunding("funding_history_observed_interval_invalid", fundingSeries.seriesId,
+      null, null, null, 0, rates.length, history.pageSha256s);
+  }
+  for (let i = 1; i < rates.length; i += 1) {
+    const delta = rates[i]!.fundingTimeMs - rates[i - 1]!.fundingTimeMs;
+    if (delta !== intervalMs) {
+      const kind = delta > intervalMs ? "gap" : "unexpected_interval";
+      return unavailableFunding("funding_history_cadence_" + kind + "_at_" + rates[i]!.fundingTimeMs,
+        fundingSeries.seriesId, null, intervalMs / 60_000, null, 0, rates.length, history.pageSha256s);
+    }
+  }
+  const intervalMinutes = intervalMs / 60_000;
+  const rateSha256 = hashObject({
+    seriesId: fundingSeries.seriesId, intervalMinutes, rates,
+    pageSha256s: history.pageSha256s, sourceRefs: history.sourceRefs
+  });
+  const evidence = {
+    seriesId: fundingSeries.seriesId,
+    entitlementId: fundingSeries.entitlementId,
+    metadataEntitlementId: null,
+    intervalMinutes,
+    metadataSnapshotId: null,
+    metadataFetchedAtMs: null,
+    metadataSourceEndpoint: null,
+    metadataPayloadSha256: null,
+    rateCount: rates.length,
+    rateSha256,
+    pageSha256s: history.pageSha256s,
+    sourceRefs: history.sourceRefs
+  };
+  return {
+    funding: { status: "available", coverageStartMs: rates[0]!.fundingTimeMs, coverageEndMs: rates.at(-1)!.fundingTimeMs,
+      rates, evidence },
+    qualification: {
+      status: "available", reason: null, fundingSeriesId: fundingSeries.seriesId,
+      fundingEntitlementId: fundingSeries.entitlementId, metadataEntitlementId: null,
+      intervalMinutes, metadataSnapshotId: null, metadataFetchedAt: null,
+      metadataSourceEndpoint: null, metadataPayloadSha256: null,
+      coverageStart: new Date(rates[0]!.fundingTimeMs).toISOString(),
+      coverageEnd: new Date(rates.at(-1)!.fundingTimeMs).toISOString(),
+      observationCount: rates.length, observedIntervals: rates.length - 1, conflicts: 0,
+      rateSha256, pageHashes: history.pageSha256s, sourceRefs: history.sourceRefs
+    }
+  };
+}
+
 export async function qualifyFundingForResearch(
   db: Database,
   series: CandleSeriesRecord,
@@ -118,6 +234,7 @@ export async function qualifyFundingForResearch(
       !Number.isSafeInteger(nowMs) || nowMs < 0) {
     throw new RangeError("Funding qualification requires a valid half-open historical time window.");
   }
+  if (series.key.venue === "binance") return qualifyBinanceFundingForResearch(db, series, fromMs, untilMs, nowMs);
   if (series.key.venue !== "bybit") return unavailableFunding("funding_provider_not_implemented:" + series.key.venue);
 
   const repository = new FundingRepository(db);
