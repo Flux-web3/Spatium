@@ -53,6 +53,12 @@ BEGIN
     INSERT INTO vie.funding_rate_conflicts(series_id,funding_time,existing_rate,observed_rate,source_ref,page_sha256)
     VALUES (funding_series,'2026-01-01 00:00:00+00',0.0001,0.0002,'smoke://conflict',repeat('b',64));
   END IF;
+  INSERT INTO vie.funding_rate_conflicts(series_id,funding_time,existing_rate,observed_rate,source_ref,page_sha256)
+  VALUES (funding_series,'2026-01-01 00:00:00+00',0.0001,0.0002,'smoke://conflict',repeat('b',64))
+  ON CONFLICT (series_id,funding_time,existing_rate,observed_rate,page_sha256) DO NOTHING;
+  IF (SELECT COUNT(*) FROM vie.funding_rate_conflicts WHERE series_id=funding_series) <> 1 THEN
+    RAISE EXCEPTION 'repeated conflict page created duplicate evidence rows';
+  END IF;
   BEGIN
     UPDATE vie.funding_rate_conflicts SET observed_rate=0.0003
      WHERE series_id=funding_series AND funding_time='2026-01-01 00:00:00+00' AND observed_rate=0.0002;
