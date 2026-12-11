@@ -15,6 +15,42 @@ BEGIN
 END;
 $preflight$;
 
+-- Restore the pre-046 trigger function; migration 039 down restores its six-column identity.
+CREATE OR REPLACE FUNCTION vie.scan_ensure_baseline_series() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+DECLARE
+  daily vie.candle_series;
+  entitlement UUID;
+  endpoint TEXT;
+  sid UUID;
+BEGIN
+  IF NOT NEW.active OR NEW.series_5m_id IS NOT NULL OR NEW.series_1d_id IS NULL THEN RETURN NEW; END IF;
+  SELECT * INTO daily FROM vie.candle_series WHERE series_id=NEW.series_1d_id;
+  IF NOT FOUND THEN RETURN NEW; END IF;
+  entitlement:=vie.scan_entitlement(NEW.venue,NEW.product_type,'private_forward_research');
+  IF entitlement IS NULL THEN RETURN NEW; END IF;
+  endpoint:=CASE NEW.venue || ':' || NEW.product_type
+    WHEN 'binance:spot' THEN 'https://api.binance.com/api/v3/klines'
+    WHEN 'binance:linear_perpetual' THEN 'https://fapi.binance.com/fapi/v1/klines'
+    WHEN 'bybit:spot' THEN 'https://api.bybit.com/v5/market/kline'
+    WHEN 'bybit:linear_perpetual' THEN 'https://api.bybit.com/v5/market/kline'
+  END;
+  INSERT INTO vie.candle_series (
+    venue,product_type,symbol,timeframe,source_kind,provider,source_endpoint,entitlement_id,
+    purpose,collection_enabled,forward_evaluation_enabled
+  ) VALUES (
+    NEW.venue,NEW.product_type,NEW.symbol,'5m','exchange_rest',daily.provider,endpoint,entitlement,
+    'private_forward_research',true,false
+  ) ON CONFLICT (venue,product_type,symbol,timeframe,source_kind,purpose) DO NOTHING;
+  SELECT series_id INTO sid FROM vie.candle_series
+   WHERE venue=NEW.venue AND product_type=NEW.product_type AND symbol=NEW.symbol
+     AND timeframe='5m' AND source_kind='exchange_rest' AND purpose='private_forward_research';
+  UPDATE vie.scan_markets SET series_5m_id=sid WHERE market_id=NEW.market_id AND series_5m_id IS NULL;
+  RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION vie.scan_ensure_baseline_series() FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION vie.scan_apply_tickers(p_venue TEXT, p_product TEXT, p_payload JSONB, p_at TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
