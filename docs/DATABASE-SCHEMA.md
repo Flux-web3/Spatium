@@ -330,3 +330,12 @@ See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).
 - Funding-rate idempotency now compares both the signed funding rate and mark price. A changed mark price at an otherwise identical timestamp is conflict evidence, not a duplicate.
 - `vie.funding_rate_conflicts` stores both existing and observed mark prices; its unique key treats NULL mark prices as equal so retries remain idempotent for Bybit rows that do not supply one.
 - The research ledger uses the provider's settlement mark price when present. Only a provider that does not supply a mark price may fall back to the candle-price approximation; the report remains marked as approximate.
+
+
+## Migration 041: exchange settlement mark price
+
+- `vie.funding_rates.mark_price` retains the positive source mark price associated with each funding settlement; it is nullable for Bybit because its funding-history response does not supply one.
+- Binance funding qualification requires every selected settlement to have a positive `markPrice`. The replay ledger uses it directly; the candle-price fallback remains for sources that do not provide settlement mark price and is approximate.
+- Idempotency compares both `rate` and `mark_price`. A re-delivery that changes only mark price creates immutable conflict evidence containing both old/new rates and mark prices.
+- The expanded conflict identity uses `UNIQUE NULLS NOT DISTINCT` so repeated Bybit conflicts with NULL mark-price fields remain idempotent.
+- The migration down script refuses while mark-price values have been stored to prevent evidence loss.
