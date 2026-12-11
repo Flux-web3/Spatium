@@ -59,7 +59,7 @@
       "registerSource": "B10-binance-usdm-funding-history",
       "status": "pending_terms_review",
       "endpoint": "GET https://fapi.binance.com/fapi/v1/fundingRate (public)",
-      "currentTreatment": "Adapter/backfill is implemented but B10 remains pending_terms_review. Research still returns funding unavailable until the latest exact funding_history/public_rest/private_historical_research entitlement is approved and boundary/cadence/conflict/provenance checks pass. rateType=Special is rejected. Funding alone does not clear restricted margin/liquidation inputs."
+      "currentTreatment": "Adapter/backfill is implemented but B10 remains pending_terms_review. Research still returns funding unavailable until the latest exact funding_history/public_rest/private_historical_research entitlement is approved and boundary/cadence/conflict/provenance checks pass. rateType=Special is rejected. Funding alone does not clear restricted margin/liquidation inputs. Binance settlement markPrice is retained and used for funding PnL; absent mark prices block qualification. rateType=Special remains unsupported."
     },
     {
       "item": "funding_history",
