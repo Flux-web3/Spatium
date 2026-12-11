@@ -47,6 +47,11 @@ async function preflightMigrations() {
 
 await preflightMigrations();
 
+if (process.argv.includes("--migration-preflight-only")) {
+  console.log("PGlite migration-only smoke passed; integration suite was not started.");
+  process.exit(0);
+}
+
 const directory = resolve(ROOT, "test/integration");
 const entries = await readdir(directory, { withFileTypes: true });
 const files = entries
