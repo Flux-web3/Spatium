@@ -377,7 +377,8 @@ export async function qualifyFundingForResearch(
       intervalMinutes, metadataSnapshotId: metadata.snapshotId, metadataFetchedAt: new Date(metadata.fetchedAtMs).toISOString(),
       metadataSourceEndpoint: metadata.sourceEndpoint, metadataPayloadSha256: metadata.payloadSha256,
       coverageStart: new Date(first.fundingTimeMs).toISOString(), coverageEnd: new Date(last.fundingTimeMs).toISOString(),
-      observationCount: rates.length, observedIntervals: rates.length - 1, conflicts: 0,
+      observationCount: rates.length, markPriceCount: rates.filter(rate => rate.markPrice !== null && rate.markPrice !== undefined).length,
+      observedIntervals: rates.length - 1, conflicts: 0,
       rateSha256, pageHashes: history.pageSha256s, sourceRefs: history.sourceRefs
     }
   };
