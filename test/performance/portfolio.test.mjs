@@ -21,7 +21,10 @@ const decisionOf = (result, id) => result.candidates.find(c => c.signalId === id
 const perpKey = seriesKeyString(seriesFor("BTCUSDT", "linear_perpetual"));
 const fundingAvailable = (rate = "0.0001") => new Map([[perpKey, {
   status: "available", coverageStartMs: BASE, coverageEndMs: BASE + 60 * D,
-  rates: Array.from({ length: 60 }, (_, i) => ({ fundingTimeMs: BASE + i * D + 8 * 3_600_000, rate }))
+  rates: Array.from({ length: 60 }, (_, i) => ({ fundingTimeMs: BASE + i * D + 8 * 3_600_000, rate })),
+  evidence: { seriesId: "fixture-funding-series", entitlementId: "fixture-entitlement", intervalMinutes: 480,
+    metadataSnapshotId: "fixture-metadata", metadataFetchedAtMs: BASE, rateCount: 60,
+    rateSha256: "a".repeat(64), pageSha256s: ["b".repeat(64)], sourceRefs: ["fixture:funding"] }
 }]]);
 
 /** Exact accounting identity at every ledger row: start + realizedNet = cash + reserved + spot cost basis + open fees + open funding. */
