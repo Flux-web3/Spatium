@@ -8,7 +8,6 @@ import {
 import {
   CandleRepository,
   FundingRepository,
-  QualificationRepository,
   RightsRepository,
   ResearchRepository,
   SignalLifecycleRepository,
@@ -224,6 +223,12 @@ export async function qualifyFundingForResearch(
   };
 }
 
+function forwardFundingFor(series: CandleSeriesRecord): FundingSource {
+  return series.key.productType === "spot"
+    ? { status: "not_applicable" }
+    : { status: "unavailable", reason: "historical_funding_entitlement_does_not_authorize_forward_research" };
+}
+
 export function seriesLabel(series: CandleSeriesRecord): string {
   const k = series.key;
   return k.venue + ":" + k.productType + ":" + k.symbol + ":" + k.timeframe + ":" + series.sourceKind;
@@ -303,7 +308,7 @@ export class ForwardS05Runner {
         config,
         costs: this.options.costs,
         fill: this.options.fill,
-        funding: fundingFor(series),
+        funding: forwardFundingFor(series),
         window: { startMs: this.options.forwardStartMs, endMs: last.closeTimeMs, label: "forward_shadow" },
         allowPendingFinalSignal: true
       });
@@ -399,6 +404,7 @@ export interface BacktestReport {
   readonly summary: MetricsSummary;
   readonly diagnostics: unknown;
   readonly manifestHash: string;
+  readonly fundingQualification: FundingQualificationReport;
 }
 
 /**
@@ -415,10 +421,11 @@ export async function runPersistedBacktest(db: Database, request: BacktestReques
   const windows = request.split === null
     ? [{ startMs: request.fromMs, endMs: request.toMs, label: "full_period" }]
     : Object.values(chronologicalSplit(request.fromMs, request.toMs, request.split.trainFraction, request.split.validationFraction, tf));
+  const fundingInput = await qualifyFundingForResearch(db, request.series, request.fromMs, request.toMs);
   const reports: BacktestReport[] = [];
   for (const window of windows) {
     const runKey = request.runKeyPrefix + ":" + window.label + ":" + s05ConfigHash(request.config).slice(0, 16);
-    const result = runS05Replay({ runId: runKey, candles, config: request.config, costs: request.costs, fill: request.fill, funding: fundingFor(request.series), window });
+    const result = runS05Replay({ runId: runKey, candles, config: request.config, costs: request.costs, fill: request.fill, funding: fundingInput.funding, window });
     const summary = summarizeTrades(result.trades, window.startMs, window.endMs);
     const persisted = await research.persistReplay({ result, series: request.series, runKind: "backtest", codeVersion: CODE_VERSION, summary });
     reports.push({
@@ -427,7 +434,8 @@ export async function runPersistedBacktest(db: Database, request: BacktestReques
       status: persisted.status,
       summary,
       diagnostics: result.diagnostics,
-      manifestHash: result.manifest.manifestHash
+      manifestHash: result.manifest.manifestHash,
+      fundingQualification: fundingInput.qualification
     });
   }
   return reports;
@@ -493,9 +501,10 @@ export async function runPersistedWalkForward(db: Database, request: WalkForward
   const candles = await repo.loadCandles(request.series, undefined, request.toMs);
   const folds = rollingFolds(request.fromMs, request.toMs, request.trainMs, request.testMs);
   if (folds.length === 0) throw new Error("Period too short for one train+test fold.");
+  const fundingInput = await qualifyFundingForResearch(db, request.series, request.fromMs, request.toMs);
   const result = runWalkForward({
     runId: request.runKeyPrefix, candles, grid: request.grid, folds, costs: request.costs, fill: request.fill,
-    funding: fundingFor(request.series), objective: "net_expectancy", minimumTrainingTrades: request.minimumTrainingTrades
+    funding: fundingInput.funding, objective: "net_expectancy", minimumTrainingTrades: request.minimumTrainingTrades
   });
   const out = [];
   for (const fold of result.folds) {
@@ -515,5 +524,7 @@ export async function runPersistedWalkForward(db: Database, request: WalkForward
       persisted
     });
   }
-  return { gridHash: result.gridHash, objective: result.objective, folds: out, label: "RESEARCH WALK-FORWARD — SIMULATED, NOT VALIDATED" };
+  return { gridHash: result.gridHash, objective: result.objective, folds: out,
+    fundingQualification: fundingInput.qualification,
+    label: "RESEARCH WALK-FORWARD — SIMULATED, NOT VALIDATED" };
 }
