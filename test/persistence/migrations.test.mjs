@@ -48,3 +48,20 @@ test("backup schema validation rejects uninitialised schemas", async () => {
   const result = await validateSchema(db, files, { allowPending: true });
   assert.deepEqual(result, { status: "invalid", problems: ["schema_not_initialised"] });
 });
+
+test("migration 042 retains every pre-existing provider entitlement dataset in both directions", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { resolve } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+  const up = await readFile(resolve(root, "db/migrations/042_bybit_funding_metadata_rights.up.sql"), "utf8");
+  const down = await readFile(resolve(root, "db/migrations/042_bybit_funding_metadata_rights.down.sql"), "utf8");
+  const allowedValues = sql => {
+    const matches = [...sql.matchAll(/dataset IN \\(([^)]+)\\)/gu)];
+    assert.ok(matches.length > 0, "dataset check constraint is present");
+    return [...matches.at(-1)[1].matchAll(/'([^']+)'/gu)].map(match => match[1]);
+  };
+  const established = ["klines", "trades", "risk_limits", "funding_history", "fee_schedule", "ticker_24h", "orderbook"];
+  assert.deepEqual(allowedValues(up), [...established, "instrument_metadata"]);
+  assert.deepEqual(allowedValues(down), established);
+});
