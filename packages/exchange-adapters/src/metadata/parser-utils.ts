@@ -60,7 +60,7 @@ export function metadataOptionalSafeInteger(venue: Venue, record: MetadataRecord
   const value = record[key];
   if (value === undefined || value === null || value === "") return null;
   const parsed = typeof value === "number" ? value :
-    typeof value === "string" && /^\\d+$/u.test(value) ? Number(value) : NaN;
+    typeof value === "string" && /^\d+$/u.test(value) ? Number(value) : NaN;
   if (!Number.isSafeInteger(parsed) || parsed < 0) {
     throw new InstrumentMetadataError(venue, field, "Expected a non-negative safe integer.");
   }
