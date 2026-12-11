@@ -462,6 +462,13 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   assert.notEqual(refusedMetadataFetch.status, 0);
   assert.match(refusedMetadataFetch.stderr, /instrument_metadata_entitlement_missing|no_entitlement|rights/);
 
+  // Binance USD-M funding must refuse before network contact without a latest B10 entitlement.
+  const binanceFundingSeries = cli("funding:series", "--venue", "binance", "--symbol", "BTCUSDT");
+  const refusedBinanceFunding = raw("funding:binance:backfill", "--series-id", binanceFundingSeries.seriesId,
+    "--from", "2026-01-01", "--until", "2026-01-02");
+  assert.notEqual(refusedBinanceFunding.status, 0);
+  assert.match(refusedBinanceFunding.stderr, /funding_history_entitlement_missing/);
+
   // Authenticated CDD API backfill must validate the exact archive entitlement
   // before reading a secret or opening a provider connection.
   const cddApiSeries = cli("candles:series", "--venue", "binance", "--product", "spot", "--symbol", "ETHUSDT", "--timeframe", "1d",
