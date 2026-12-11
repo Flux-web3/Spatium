@@ -8,7 +8,7 @@ UPDATE vie.scan_surge_rules SET baseline_lookback_minutes=720,min_baseline_sampl
  enabled=false,updated_at=now(),updated_by='migration_036' WHERE rule_id='surge_5m_6h';
 UPDATE vie.scan_surge_rules SET baseline_lookback_days=3,min_baseline_samples=3,label='30m vs same UTC slot over 1–3d',
  updated_at=now(),updated_by='migration_036' WHERE rule_id='surge_30m_3d';
-UPDATE vie.scan_surge_rules SET baseline_lookback_days=3,min_baseline_samples=3,label='1h vs same UTC hour over 1–3d',
+UPDATE vie.scan_surge_rules SET baseline_lookback_days=3,min_baseline_samples=1,label='1h vs same UTC hour over 1–3d',
  updated_at=now(),updated_by='migration_036' WHERE rule_id='surge_1h_1_3d';
 UPDATE vie.scan_surge_rules SET baseline_lookback_days=14,min_baseline_samples=14,label='4h vs same UTC 4h slot over 4–14d',
  updated_at=now(),updated_by='migration_036' WHERE rule_id='surge_4h_2w';
