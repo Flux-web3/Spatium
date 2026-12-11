@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
-import { BinanceVisionArchiveClient, BybitFundingHistoryClient, BybitTradeArchiveClient, PublicInstrumentMetadataClient, CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
+import { BinanceVisionArchiveClient, BinanceFundingHistoryClient, BybitFundingHistoryClient, BybitTradeArchiveClient, PublicInstrumentMetadataClient, CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
 import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
 import { CandleRepository, FundingRepository, QualificationRepository, RightsRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
@@ -70,7 +70,11 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   candles:disable --series-id <id>
   candles:import --series-id <id> --file <archive.csv> [--format binance|cryptodatadownload] [--market spot|um]
   funding:metadata:fetch --symbol BTCUSDT             Fetch Bybit interval metadata (requires separate Y11 approval)
-  funding:series --venue bybit --symbol BTCUSDT
+  funding:series --venue <binance|bybit> --symbol BTCUSDT
+  funding:entitle --series-id <id> --entitlement-id <id>
+  funding:binance:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 1000] [--max-pages 5000]
+  funding:bybit:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 200] [--max-pages 200]
+  funding:status --series-id <id>
   funding:entitle --series-id <id> --entitlement-id <id>
   funding:bybit:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 200] [--max-pages 200]
   funding:status --series-id <id>
@@ -495,9 +499,11 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     case "funding:series": {
       const venue = venueOf(required(flags, "venue"));
       const symbol = required(flags, "symbol");
-      if (venue !== "bybit") throw new Error("Only Bybit funding-series acquisition is implemented in this build.");
+      if (venue !== "bybit" && venue !== "binance") throw new Error("Funding history is implemented only for Bybit linear and Binance USDⓈ-M perpetuals.");
       const provider = venue;
-      const endpoint = "https://api.bybit.com/v5/market/funding/history";
+      const endpoint = venue === "bybit"
+        ? "https://api.bybit.com/v5/market/funding/history"
+        : "https://fapi.binance.com/fapi/v1/fundingRate";
       print(await new FundingRepository(db).ensureSeries({ venue, symbol, provider, sourceEndpoint: endpoint }));
       return;
     }
@@ -532,6 +538,121 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     case "funding:entitle":
       print(await new FundingRepository(db).attachEntitlement(required(flags, "series-id"), required(flags, "entitlement-id")));
       return;
+    case "funding:binance:backfill": {
+      const fundingRepo = new FundingRepository(db);
+      const series = await fundingRepo.getSeries(required(flags, "series-id"));
+      if (series.venue !== "binance" || series.provider !== "binance" || series.productType !== "linear_perpetual" ||
+          series.sourceEndpoint !== "https://fapi.binance.com/fapi/v1/fundingRate") {
+        throw new Error("Binance funding backfill supports Binance USDⓈ-M linear perpetual series only.");
+      }
+      const fromDate = required(flags, "from"), untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      if (untilDate >= new Date(now).toISOString().slice(0, 10)) throw new Error("--until must be a completed UTC date; the current UTC day is still in progress.");
+      const pageLimit = Number(flags.get("page-limit") ?? "1000");
+      const maxPages = Number(flags.get("max-pages") ?? "5000");
+      if (!Number.isSafeInteger(pageLimit) || pageLimit < 1 || pageLimit > 1_000) throw new Error("--page-limit must be 1..1000.");
+      if (!Number.isSafeInteger(maxPages) || maxPages < 1 || maxPages > 5_000) throw new Error("--max-pages must be 1..5000.");
+      const fromMs = Date.parse(fromDate + "T00:00:00.000Z");
+      const untilMs = Date.parse(untilDate + "T23:59:59.999Z");
+      const paddingMs = 7 * 86_400_000;
+      const paddedFromMs = Math.max(0, fromMs - paddingMs);
+      const paddedUntilMs = Math.min(untilMs + paddingMs, now);
+      const rights = new RightsRepository(db);
+      const fundingEntitlement = await rights.latestScopedEntitlement({
+        provider: "binance", venue: "binance", productType: "linear_perpetual", dataset: "funding_history",
+        channel: "public_rest", purpose: "private_historical_research"
+      }, now);
+      if (fundingEntitlement === null) throw new Error("Binance funding backfill refused before provider contact: funding_history_entitlement_missing.");
+      if (fundingEntitlement.refusal !== null) throw new Error("Binance funding backfill refused before provider contact: " + fundingEntitlement.refusal + ".");
+      if (fundingEntitlement.entitlementId !== series.entitlementId) {
+        throw new Error("Binance funding backfill refused before provider contact: funding_history_entitlement_is_not_latest_scoped_record.");
+      }
+
+      const client = new BinanceFundingHistoryClient();
+      let cursorStart = paddedFromMs;
+      let inserted = 0, duplicates = 0, conflicts = 0, pageCount = 0;
+      let rangeEarliestMs: number | null = null, rangeLatestMs: number | null = null;
+      let reachedWindowEnd = false;
+      const pages: { startTimeMs: number; endTimeMs: number; pageSha256: string; records: number; earliestMs: number | null; latestMs: number | null; inserted: number; duplicates: number; conflicts: number }[] = [];
+
+      for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
+        const pageNow = Date.now();
+        const currentEntitlement = await rights.latestScopedEntitlement({
+          provider: "binance", venue: "binance", productType: "linear_perpetual", dataset: "funding_history",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, pageNow);
+        if (currentEntitlement === null || currentEntitlement.refusal !== null ||
+            currentEntitlement.entitlementId !== fundingEntitlement.entitlementId) {
+          throw new Error("Binance funding backfill stopped before page " + (pageNo + 1) + ": funding_history entitlement changed or is no longer permitted.");
+        }
+
+        const page = await client.fetchPage(series.symbol, cursorStart, paddedUntilMs, pageLimit);
+        const afterFetchNow = Date.now();
+        const afterFetchEntitlement = await rights.latestScopedEntitlement({
+          provider: "binance", venue: "binance", productType: "linear_perpetual", dataset: "funding_history",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, afterFetchNow);
+        if (afterFetchEntitlement === null || afterFetchEntitlement.refusal !== null ||
+            afterFetchEntitlement.entitlementId !== fundingEntitlement.entitlementId) {
+          throw new Error("Binance funding backfill refused after provider response: the exact-scope entitlement changed during the request; this page was not persisted.");
+        }
+
+        pageCount += 1;
+        if (page.rates.length === 0) {
+          reachedWindowEnd = true;
+          break;
+        }
+        const sourceRef = "binance-funding-history:" + series.symbol + ":startTime=" + cursorStart +
+          ":endTime=" + paddedUntilMs + ":sha256=" + page.pageHash;
+        const result = await fundingRepo.insertRates(series, page.rates, sourceRef, page.pageHash);
+        inserted += result.inserted; duplicates += result.identicalDuplicates; conflicts += result.conflicts;
+        for (const rate of page.rates) {
+          if (rangeEarliestMs === null || rate.fundingTimeMs < rangeEarliestMs) rangeEarliestMs = rate.fundingTimeMs;
+          if (rangeLatestMs === null || rate.fundingTimeMs > rangeLatestMs) rangeLatestMs = rate.fundingTimeMs;
+        }
+        pages.push({
+          startTimeMs: cursorStart, endTimeMs: paddedUntilMs, pageSha256: page.pageHash, records: page.rates.length,
+          earliestMs: page.rates[0]!.fundingTimeMs, latestMs: page.rates.at(-1)!.fundingTimeMs,
+          inserted: result.inserted, duplicates: result.identicalDuplicates, conflicts: result.conflicts
+        });
+        if (result.conflicts > 0) throw new Error("Binance funding history contains conflicting re-delivered rates; conflict evidence was retained and the backfill is incomplete.");
+        const last = page.rates.at(-1)!.fundingTimeMs;
+        if (last >= paddedUntilMs || page.rates.length < pageLimit) {
+          reachedWindowEnd = true;
+          break;
+        }
+        const nextStart = last + 1;
+        if (!Number.isSafeInteger(nextStart) || nextStart <= cursorStart) {
+          throw new Error("Binance funding pagination made no progress; stopping without claiming coverage.");
+        }
+        cursorStart = nextStart;
+      }
+
+      if (!reachedWindowEnd) throw new Error("Binance funding backfill hit --max-pages before exhausting the padded window; persisted pages are retained, but coverage is incomplete.");
+      if (rangeEarliestMs === null || rangeEarliestMs > fromMs) {
+        throw new Error("Binance funding history did not include an observation at or before --from; persisted pages are retained, but coverage is incomplete.");
+      }
+      if (rangeLatestMs === null || rangeLatestMs < untilMs) {
+        throw new Error("Binance funding history did not include an observation at or after --until; persisted pages are retained, but coverage is incomplete.");
+      }
+      const status = await fundingRepo.status(series.seriesId);
+      print({
+        provider: series.provider, venue: series.venue, symbol: series.symbol,
+        requestedFrom: fromDate, requestedUntil: untilDate,
+        paddedBoundary: { from: new Date(paddedFromMs).toISOString(), until: new Date(paddedUntilMs).toISOString() },
+        pages: pageCount, inserted, duplicates, conflicts,
+        observedBoundaryCoverage: { earliestFundingTimeMs: rangeEarliestMs, latestFundingTimeMs: rangeLatestMs },
+        storedSeriesCoverage: status,
+        qualification: "Acquisition boundary checks passed. Historical research infers the exact settlement cadence from observed timestamps and refuses any gaps, changes, conflicts or missing page provenance. Binance Special rateType rows are refused by the parser.",
+        pageReports: pages
+      });
+      return;
+    }
     case "funding:bybit:backfill": {
       const fundingRepo = new FundingRepository(db);
       const series = await fundingRepo.getSeries(required(flags, "series-id"));
