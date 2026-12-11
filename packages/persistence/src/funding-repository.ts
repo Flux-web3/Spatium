@@ -30,8 +30,10 @@ export interface BybitFundingIntervalMetadata {
   readonly snapshotId: string;
   readonly fetchedAtMs: number;
   readonly sourceEndpoint: string;
-  readonly fundingIntervalMinutes: number | null;
-  readonly launchTimeMs: number | null;
+  readonly fundingIntervalMinutes: number;
+  readonly launchTimeMs: number;
+  readonly entitlementId: string;
+  readonly payloadSha256: string;
 }
 export interface FundingSeriesStatus {
   readonly rows: number;
@@ -92,26 +94,68 @@ export class FundingRepository {
     return row === undefined ? null : toSeries(row);
   }
 
-  /** Latest persisted official Bybit instrument snapshot for the linear symbol. */
+  /** Persist a Bybit metadata snapshot against the exact current Y11 entitlement used for the request. */
+  public async persistBybitMetadataSnapshot(input: {
+    symbol: string;
+    fundingIntervalMinutes: number;
+    launchTimeMs: number;
+    sourceEndpoint: string;
+    payloadSha256: string;
+    entitlementId: string;
+    fetchedAtMs: number;
+  }): Promise<BybitFundingIntervalMetadata> {
+    if (!/^[A-Z0-9]{2,30}$/u.test(input.symbol)) throw new RangeError("Invalid Bybit linear symbol.");
+    if (!Number.isSafeInteger(input.fundingIntervalMinutes) || input.fundingIntervalMinutes < 1 || input.fundingIntervalMinutes > 1440) {
+      throw new RangeError("Funding interval must be 1..1440 minutes.");
+    }
+    if (!Number.isSafeInteger(input.launchTimeMs) || input.launchTimeMs < 0) throw new RangeError("Invalid Bybit instrument launch timestamp.");
+    if (!/^https:\/\/api\.bybit\.com\/v5\/market\/instruments-info\?category=linear&symbol=[A-Z0-9]{2,30}$/u.test(input.sourceEndpoint) ||
+        !input.sourceEndpoint.endsWith("symbol=" + input.symbol)) throw new Error("Funding metadata endpoint must be the exact public Bybit linear instruments-info URL for this symbol.");
+    if (!/^[0-9a-f]{64}$/u.test(input.payloadSha256)) throw new TypeError("Metadata payload SHA-256 must be lowercase hex.");
+    if (!Number.isSafeInteger(input.fetchedAtMs) || input.fetchedAtMs < 0 || input.fetchedAtMs > Date.now()) {
+      throw new RangeError("Metadata fetchedAtMs must be a non-future safe timestamp.");
+    }
+    const entitlement = (await this.db.query<{ provider: string }>(
+      "SELECT provider FROM vie.provider_entitlements WHERE entitlement_id = $1", [input.entitlementId]
+    )).rows[0];
+    if (entitlement?.provider !== "bybit") throw new Error("Metadata snapshot requires a Bybit entitlement.");
+
+    const row = (await this.db.query<{ snapshot_id: string; fetched_at: Date; source_endpoint: string;
+      funding_interval_minutes: number; launch_time_ms: string; entitlement_id: string; payload_sha256: string; }>(
+      `INSERT INTO vie.funding_instrument_metadata_snapshots
+        (venue, product_type, symbol, funding_interval_minutes, launch_time_ms, source_endpoint,
+         payload_sha256, entitlement_id, fetched_at)
+       VALUES ('bybit','linear_perpetual',$1,$2,$3,$4,$5,$6,$7)
+       RETURNING snapshot_id, fetched_at, source_endpoint, funding_interval_minutes, launch_time_ms::text, entitlement_id, payload_sha256`,
+      [input.symbol, input.fundingIntervalMinutes, String(input.launchTimeMs), input.sourceEndpoint,
+       input.payloadSha256, input.entitlementId, new Date(input.fetchedAtMs)]
+    )).rows[0];
+    if (row === undefined) throw new Error("Funding metadata snapshot insert did not return a row.");
+    return {
+      snapshotId: row.snapshot_id, fetchedAtMs: row.fetched_at.getTime(), sourceEndpoint: row.source_endpoint,
+      fundingIntervalMinutes: row.funding_interval_minutes, launchTimeMs: Number(row.launch_time_ms),
+      entitlementId: row.entitlement_id, payloadSha256: row.payload_sha256
+    };
+  }
+
+  /** Latest append-only funding-specific Bybit metadata snapshot for the linear symbol. */
   public async latestBybitIntervalMetadata(symbol: string): Promise<BybitFundingIntervalMetadata | null> {
     const row = (await this.db.query<{
       snapshot_id: string; fetched_at: Date; source_endpoint: string;
-      funding_interval: string | null; launch_time: string | null;
+      funding_interval_minutes: number; launch_time_ms: string;
+      entitlement_id: string; payload_sha256: string;
     }>(
-      `SELECT snapshot_id, fetched_at, source_endpoint,
-        candidate->>'fundingIntervalMinutes' AS funding_interval,
-        candidate->>'launchTimeMs' AS launch_time
-       FROM vie.instrument_metadata_snapshots
-       WHERE venue = 'bybit' AND product_type = 'linear_perpetual' AND venue_instrument_id = $1
+      `SELECT snapshot_id, fetched_at, source_endpoint, funding_interval_minutes,
+        launch_time_ms::text, entitlement_id, payload_sha256
+       FROM vie.funding_instrument_metadata_snapshots
+       WHERE venue = 'bybit' AND product_type = 'linear_perpetual' AND symbol = $1
        ORDER BY fetched_at DESC, snapshot_id DESC LIMIT 1`, [symbol]
     )).rows[0];
     if (row === undefined) return null;
-    const interval = row.funding_interval === null ? null : Number(row.funding_interval);
-    const launchTime = row.launch_time === null ? null : Number(row.launch_time);
     return {
       snapshotId: row.snapshot_id, fetchedAtMs: row.fetched_at.getTime(), sourceEndpoint: row.source_endpoint,
-      fundingIntervalMinutes: interval !== null && Number.isSafeInteger(interval) ? interval : null,
-      launchTimeMs: launchTime !== null && Number.isSafeInteger(launchTime) ? launchTime : null
+      fundingIntervalMinutes: row.funding_interval_minutes, launchTimeMs: Number(row.launch_time_ms),
+      entitlementId: row.entitlement_id, payloadSha256: row.payload_sha256
     };
   }
 
