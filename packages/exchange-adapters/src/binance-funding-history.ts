@@ -74,10 +74,18 @@ export function parseBinanceFundingHistory(
     if (typeof row.fundingRate !== "string" || !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(row.fundingRate)) {
       throw new TypeError("Binance fundingRate must be a plain signed decimal string.");
     }
-    const item = { symbol, fundingTimeMs, rate: dec(row.fundingRate) };
+    let markPrice: string | null = null;
+    if (row.markPrice !== undefined && row.markPrice !== null) {
+      if (typeof row.markPrice !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/u.test(row.markPrice)) {
+        throw new TypeError("Binance markPrice must be a plain non-negative decimal string.");
+      }
+      markPrice = dec(row.markPrice);
+      if (decCmp(markPrice, "0") <= 0) throw new RangeError("Binance funding markPrice must be positive.");
+    }
+    const item = { symbol, fundingTimeMs, rate: dec(row.fundingRate), markPrice };
     const existing = byTime.get(fundingTimeMs);
-    if (existing !== undefined && existing.rate !== item.rate) {
-      throw new Error("Conflicting Binance funding rates at timestamp " + fundingTimeMs + ".");
+    if (existing !== undefined && (existing.rate !== item.rate || existing.markPrice !== item.markPrice)) {
+      throw new Error("Conflicting Binance funding rate or settlement mark price at timestamp " + fundingTimeMs + ".");
     }
     byTime.set(fundingTimeMs, item);
   }
