@@ -190,7 +190,7 @@ test("[29–38] retention: versioned policy, rights-aware plan, dry-run, holds, 
   assert.ok(draftPlan.classes.every(c => c.blockers.includes("no_approved_period")));
   const fundingClass = draftPlan.classes.find(c => c.dataClass === "funding_history");
   assert.ok(fundingClass, "funding history is represented in retention governance");
-  assert.deepEqual(fundingClass.tables.map(t => t.table).sort(), ["funding_rate_conflicts", "funding_rates", "funding_series"]);
+  assert.deepEqual(fundingClass.tables.map(t => t.table).sort(), ["funding_instrument_metadata_snapshots", "funding_rate_conflicts", "funding_rates", "funding_series"]);
   assert.ok(fundingClass.tables.every(t => !t.deletable), "funding source data and its series identity are never deleted by retention engine v1");
 
   // A source with unknown retention permission blocks source-derived classes and is flagged.
