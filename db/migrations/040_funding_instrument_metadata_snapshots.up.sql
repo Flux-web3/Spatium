@@ -1,0 +1,47 @@
+-- Migration 040: funding interval metadata snapshots bound to the exact Y11 entitlement used at fetch time.
+-- Generic instrument_metadata_snapshots remain mapping/discovery evidence and are not sufficient
+-- to authorize their reuse as historical funding-cadence evidence.
+CREATE TABLE vie.funding_instrument_metadata_snapshots (
+  snapshot_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  venue TEXT NOT NULL DEFAULT 'bybit' CHECK (venue = 'bybit'),
+  product_type TEXT NOT NULL DEFAULT 'linear_perpetual' CHECK (product_type = 'linear_perpetual'),
+  symbol TEXT NOT NULL CHECK (symbol ~ '^[A-Z0-9]{2,30}$'),
+  funding_interval_minutes INTEGER NOT NULL CHECK (funding_interval_minutes BETWEEN 1 AND 1440),
+  launch_time_ms BIGINT NOT NULL CHECK (launch_time_ms >= 0),
+  source_endpoint TEXT NOT NULL,
+  payload_sha256 TEXT NOT NULL CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
+  entitlement_id UUID NOT NULL REFERENCES vie.provider_entitlements(entitlement_id),
+  fetched_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX funding_instrument_metadata_latest_idx
+  ON vie.funding_instrument_metadata_snapshots(symbol, fetched_at DESC, snapshot_id DESC);
+
+CREATE FUNCTION vie.enforce_funding_instrument_metadata_rights() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  refusal TEXT;
+  entitlement_provider TEXT;
+BEGIN
+  SELECT provider INTO entitlement_provider
+    FROM vie.provider_entitlements
+   WHERE entitlement_id = NEW.entitlement_id;
+  IF entitlement_provider IS DISTINCT FROM 'bybit' THEN
+    RAISE EXCEPTION 'Funding interval metadata requires a Bybit entitlement' USING ERRCODE = '23514';
+  END IF;
+  refusal := vie.entitlement_refusal(
+    NEW.entitlement_id, NEW.venue, NEW.product_type, 'instrument_metadata',
+    'public_rest', 'private_historical_research', now()
+  );
+  IF refusal IS NOT NULL THEN
+    RAISE EXCEPTION 'Bybit funding metadata write refused: %', refusal USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER funding_instrument_metadata_rights_gate
+  BEFORE INSERT ON vie.funding_instrument_metadata_snapshots
+  FOR EACH ROW EXECUTE FUNCTION vie.enforce_funding_instrument_metadata_rights();
+CREATE TRIGGER funding_instrument_metadata_append_only
+  BEFORE UPDATE OR DELETE ON vie.funding_instrument_metadata_snapshots
+  FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
