@@ -149,8 +149,14 @@ async function qualifyBinanceFundingForResearch(
       null, null, null, 0, history.rates.length, history.pageSha256s);
   }
 
-  const leadingIndex = history.rates.findLastIndex(rate => rate.fundingTimeMs <= fromMs);
-  const trailingIndex = history.rates.findIndex(rate => rate.fundingTimeMs >= untilMs);
+  let leadingIndex = -1;
+  for (let index = 0; index < history.rates.length; index += 1) {
+    if (history.rates[index]!.fundingTimeMs <= fromMs) leadingIndex = index;
+  }
+  let trailingIndex = -1;
+  for (let index = 0; index < history.rates.length; index += 1) {
+    if (history.rates[index]!.fundingTimeMs >= untilMs) { trailingIndex = index; break; }
+  }
   if (leadingIndex < 0) {
     return unavailableFunding("funding_history_leading_boundary_missing", fundingSeries.seriesId,
       null, null, null, 0, history.rates.length, history.pageSha256s);
@@ -160,6 +166,10 @@ async function qualifyBinanceFundingForResearch(
       null, null, null, 0, history.rates.length, history.pageSha256s);
   }
   const rates = history.rates.slice(leadingIndex, trailingIndex + 1);
+  if (rates.some(rate => rate.markPrice === null || rate.markPrice === undefined)) {
+    return unavailableFunding("funding_history_settlement_mark_price_missing", fundingSeries.seriesId,
+      null, null, null, 0, rates.length, history.pageSha256s);
+  }
   if (rates.length < 3) {
     return unavailableFunding("funding_history_insufficient_observations", fundingSeries.seriesId,
       null, null, null, 0, rates.length, history.pageSha256s);
@@ -192,6 +202,7 @@ async function qualifyBinanceFundingForResearch(
     metadataSourceEndpoint: null,
     metadataPayloadSha256: null,
     rateCount: rates.length,
+    markPriceCount: rates.filter(rate => rate.markPrice !== null && rate.markPrice !== undefined).length,
     rateSha256,
     pageSha256s: history.pageSha256s,
     sourceRefs: history.sourceRefs
