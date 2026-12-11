@@ -150,7 +150,12 @@ test("spot has no funding; perpetual funding is never fabricated", () => {
   // With funding available, cost is applied from the series' own rates.
   const rates = perpCandles.map(c => ({ fundingTimeMs: c.openTimeMs + 8 * 3_600_000, rate: "0.0001" }));
   const funded = runS05Replay({ runId: "perp", candles: perpCandles, config: defaultS05Config("1d"), costs: COSTS, fill: FILL, window,
-    funding: { status: "available", coverageStartMs: T0, coverageEndMs: T0 + perpCandles.length * DAY, rates } });
+    funding: { status: "available", coverageStartMs: T0, coverageEndMs: T0 + perpCandles.length * DAY, rates,
+      evidence: { seriesId: "candle-fallback-fixture", entitlementId: "fixture-entitlement", metadataEntitlementId: "fixture-metadata",
+        intervalMinutes: 480, metadataSnapshotId: "fixture-metadata", metadataFetchedAtMs: T0,
+        metadataSourceEndpoint: "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=BTCUSDT",
+        metadataPayloadSha256: "c".repeat(64), rateCount: rates.length, markPriceCount: 0,
+        rateSha256: "d".repeat(64), pageSha256s: ["e".repeat(64)], sourceRefs: ["fixture:funding"] } } });
   const fundedTrade = funded.trades.find(t => t.status === "closed");
   assert.ok(Number(fundedTrade.fundingCost) > 0);
   reconcileTrade(fundedTrade);
