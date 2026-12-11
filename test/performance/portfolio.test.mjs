@@ -23,7 +23,7 @@ const fundingAvailable = (rate = "0.0001") => new Map([[perpKey, {
   status: "available", coverageStartMs: BASE, coverageEndMs: BASE + 60 * D,
   rates: Array.from({ length: 60 }, (_, i) => ({ fundingTimeMs: BASE + i * D + 8 * 3_600_000, rate })),
   evidence: { seriesId: "fixture-funding-series", entitlementId: "fixture-entitlement", metadataEntitlementId: "fixture-metadata-entitlement", intervalMinutes: 480,
-    metadataSnapshotId: "fixture-metadata", metadataFetchedAtMs: BASE, metadataSourceEndpoint: "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=BTCUSDT", metadataPayloadSha256: "c".repeat(64), rateCount: 60, markPriceCount: 0,
+    metadataSnapshotId: "fixture-metadata", metadataFetchedAtMs: BASE, metadataSourceEndpoint: "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=BTCUSDT", metadataPayloadSha256: "c".repeat(64), rateCount: 60, markPriceCount: 0, markPriceCount: 0,
     rateSha256: "a".repeat(64), pageSha256s: ["b".repeat(64)], sourceRefs: ["fixture:funding"] }
 }]]);
 
