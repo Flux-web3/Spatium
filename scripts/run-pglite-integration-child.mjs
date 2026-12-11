@@ -47,6 +47,44 @@ async function preflightMigrations() {
 
 await preflightMigrations();
 
+async function probeSessionAdvisoryLocks() {
+  const firstDb = new Database({ connectionString: databaseUrl, sslMode: "disable", maxConnections: 1 });
+  const secondDb = new Database({ connectionString: databaseUrl, sslMode: "disable", maxConnections: 1 });
+  let firstClient;
+  let secondClient;
+  let firstLocked = false;
+  let secondLocked = false;
+  try {
+    firstClient = await firstDb.pool.connect();
+    secondClient = await secondDb.pool.connect();
+    const first = await firstClient.query("SELECT pg_try_advisory_lock($1) AS locked", [4_216_001_199]);
+    firstLocked = first.rows[0]?.locked === true;
+    const second = await secondClient.query("SELECT pg_try_advisory_lock($1) AS locked", [4_216_001_199]);
+    secondLocked = second.rows[0]?.locked === true;
+    const supported = firstLocked && !secondLocked;
+    console.log("PGlite session advisory-lock probe: first=" + firstLocked +
+      ", second=" + secondLocked + ", cross-session-exclusive=" + supported + ".");
+    return supported;
+  } catch (error) {
+    console.log("PGlite session advisory-lock probe unavailable: " +
+      (error instanceof Error ? error.message : String(error)));
+    return false;
+  } finally {
+    if (secondLocked && secondClient !== undefined) {
+      await secondClient.query("SELECT pg_advisory_unlock($1)", [4_216_001_199]).catch(() => undefined);
+    }
+    if (firstLocked && firstClient !== undefined) {
+      await firstClient.query("SELECT pg_advisory_unlock($1)", [4_216_001_199]).catch(() => undefined);
+    }
+    firstClient?.release();
+    secondClient?.release();
+    await firstDb.close();
+    await secondDb.close();
+  }
+}
+
+const advisoryLocksSupported = await probeSessionAdvisoryLocks();
+
 if (process.argv.includes("--migration-preflight-only")) {
   console.log("PGlite migration-only smoke passed; integration suite was not started.");
   process.exit(0);
@@ -54,22 +92,43 @@ if (process.argv.includes("--migration-preflight-only")) {
 
 const directory = resolve(ROOT, "test/integration");
 const entries = await readdir(directory, { withFileTypes: true });
-const files = entries
+const allFiles = entries
   .filter(entry => entry.isFile() && entry.name.endsWith(".integration.mjs"))
   .map(entry => resolve(directory, entry.name))
   .filter(file => !file.endsWith("/backup.integration.mjs"))
   .sort();
 
-if (files.length !== 13) {
-  throw new Error("Expected 13 PGlite-compatible integration suites; found " + files.length + ".");
+if (allFiles.length !== 13) {
+  throw new Error("Expected 13 PGlite-compatible integration suites; found " + allFiles.length + ".");
 }
 
-console.log("PGlite integration validation: " + files.length +
-  " suites; ephemeral local database; Docker-only backup suite excluded.");
+const requestedSuites = (process.env.PGLITE_SUITES ?? "")
+  .split(",")
+  .map(value => value.trim())
+  .filter(Boolean);
+const knownSuites = new Set(allFiles.map(file => file.split("/").at(-1).replace(".integration.mjs", "")));
+for (const suite of requestedSuites) {
+  if (!knownSuites.has(suite)) throw new Error("Unknown PGlite integration suite: " + suite);
+}
+const requested = new Set(requestedSuites);
+const files = requested.size === 0
+  ? allFiles
+  : allFiles.filter(file => requested.has(file.split("/").at(-1).replace(".integration.mjs", "")));
+if (files.length === 0) throw new Error("PGlite integration suite selection is empty.");
+
+console.log("PGlite integration validation: " + files.length + "/" + allFiles.length +
+  " suites; selected=" + (requested.size === 0 ? "all" : [...requested].join(",")) +
+  "; ephemeral local database; Docker-only backup suite excluded.");
+console.log("PGlite session advisory-lock support: " + (advisoryLocksSupported ? "native-like" : "not isolated across sessions") + ".");
 console.log("PGlite database: " + parsedUrl.hostname + ":" + parsedUrl.port + parsedUrl.pathname);
 console.log("Database process restart tests that use VIE_TEST_PG_CONTAINER are not enabled in PGlite mode.");
 
-const env = { ...process.env, VIE_TEST_DATABASE_URL: databaseUrl };
+const env = {
+  ...process.env,
+  VIE_TEST_DATABASE_URL: databaseUrl,
+  VIE_TEST_DATABASE_KIND: "pglite",
+  VIE_TEST_PGLITE_ADVISORY_LOCKS: advisoryLocksSupported ? "supported" : "unsupported"
+};
 delete env.VIE_TEST_PG_CONTAINER;
 const child = spawn(process.execPath, [
   "--test",
