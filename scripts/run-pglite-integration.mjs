@@ -14,7 +14,7 @@ const args = [
   "--port=5432",
   "--max-connections=12",
   "--run",
-  "node scripts/run-pglite-integration-child.mjs --migration-preflight-only",
+  "node scripts/run-pglite-integration-child.mjs",
   "--include-database-url"
 ];
 
