@@ -139,9 +139,10 @@ export async function qualifyFundingForResearch(
 
   const metadata = await repository.latestBybitIntervalMetadata(series.key.symbol);
   if (metadata === null) return unavailableFunding("funding_interval_metadata_missing", fundingSeries.seriesId);
-  if (!metadata.sourceEndpoint.startsWith("https://api.bybit.com/v5/market/instruments-info?category=linear")) {
-    return unavailableFunding("funding_interval_metadata_source_unverified", fundingSeries.seriesId, metadata.snapshotId,
-      metadata.fundingIntervalMinutes, metadata.fetchedAtMs);
+  if (!metadata.sourceEndpoint.startsWith("https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=" + series.key.symbol) ||
+      metadata.entitlementId !== metadataEntitlement.entitlementId || !/^[0-9a-f]{64}$/u.test(metadata.payloadSha256)) {
+    return unavailableFunding("funding_interval_metadata_source_entitlement_or_hash_unverified", fundingSeries.seriesId,
+      metadata.snapshotId, metadata.fundingIntervalMinutes, metadata.fetchedAtMs);
   }
   if (metadata.fetchedAtMs > nowMs || nowMs - metadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS) {
     return unavailableFunding("funding_interval_metadata_stale_or_future", fundingSeries.seriesId, metadata.snapshotId,
