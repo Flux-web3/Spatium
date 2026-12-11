@@ -141,16 +141,18 @@ for f in \
   035_liquidity_refresh_payload_clock_age \
   036_provider_scoped_local_import_series \
   037_bybit_trade_archive_rights \
-  038_funding_history_store; do
+  038_funding_history_store \
+  039_bybit_funding_metadata_rights; do
   docker cp "db/migrations/${f}.up.sql" "${CONTAINER_NAME}:/tmp/${f}.up.sql"
   docker cp "db/migrations/${f}.down.sql" "${CONTAINER_NAME}:/tmp/${f}.down.sql"
 done
-for n in 029 030 031 032 033 034 035 036 037 038; do
+for n in 029 030 031 032 033 034 035 036 037 038 039; do
   docker cp "test/postgres/smoke_${n}.sql" "${CONTAINER_NAME}:/tmp/smoke_${n}.sql"
 done
 docker cp test/postgres/smoke_036_down.sql "${CONTAINER_NAME}:/tmp/smoke_036_down.sql"
 docker cp test/postgres/smoke_037_down.sql "${CONTAINER_NAME}:/tmp/smoke_037_down.sql"
 docker cp test/postgres/smoke_038_down.sql "${CONTAINER_NAME}:/tmp/smoke_038_down.sql"
+docker cp test/postgres/smoke_039_down.sql "${CONTAINER_NAME}:/tmp/smoke_039_down.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
 
@@ -328,6 +330,15 @@ run_psql "migration 038 rollback smoke" "/tmp/smoke_038_down.sql"
 run_psql "migration 038 re-apply" "/tmp/038_funding_history_store.up.sql"
 run_psql "migration 038 re-apply smoke" "/tmp/smoke_038.sql"
 
+run_psql "migration 039 instrument metadata rights scope" "/tmp/039_bybit_funding_metadata_rights.up.sql"
+run_psql "migration 039 rights scope smoke" "/tmp/smoke_039.sql"
+run_psql "migration 039 down" "/tmp/039_bybit_funding_metadata_rights.down.sql"
+run_psql "migration 039 rollback smoke" "/tmp/smoke_039_down.sql"
+run_psql "migration 039 re-apply" "/tmp/039_bybit_funding_metadata_rights.up.sql"
+run_psql "migration 039 re-apply smoke" "/tmp/smoke_039.sql"
+
+run_psql "migration 039 down (final)" "/tmp/039_bybit_funding_metadata_rights.down.sql"
+run_psql "migration 039 final rollback smoke" "/tmp/smoke_039_down.sql"
 run_psql "migration 038 down (final)" "/tmp/038_funding_history_store.down.sql"
 run_psql "migration 038 final rollback smoke" "/tmp/smoke_038_down.sql"
 run_psql "migration 037 down (final)" "/tmp/037_bybit_trade_archive_rights.down.sql"
@@ -391,4 +402,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: migration sequence 001–038, up/down/reapply, rights, append-only and rollback safety fixtures completed successfully."
+echo "PostgreSQL migration smoke test passed: migration sequence 001–039, up/down/reapply, rights, append-only and rollback safety fixtures completed successfully."
