@@ -97,7 +97,9 @@ test("Bybit funding is available to historical replay only with both rights scop
   for (let at = fromMs - intervalMs; at <= untilMs + intervalMs; at += intervalMs) {
     rateRows.push({ fundingTimeMs: at, rate: "0.0001" });
   }
-  await fundingRepo.insertRates(fundingSeries, rateRows, "fixture:bybit-funding", "e".repeat(64));
+  const btcPageHash = "e".repeat(64);
+  const btcSourceRef = "bybit-funding-history:BTCUSDT:endTime=" + (untilMs + intervalMs) + ":sha256=" + btcPageHash;
+  await fundingRepo.insertRates(fundingSeries, rateRows, btcSourceRef, btcPageHash);
 
   const qualified = await qualifyFundingForResearch(db, candleSeries, fromMs, untilMs, now);
   assert.equal(qualified.funding.status, "available");
@@ -139,7 +141,9 @@ test("Bybit funding is available to historical replay only with both rights scop
     payloadSha256: "f".repeat(64), entitlementId: metadataEntitlement, fetchedAtMs: now
   });
   const gapRows = rateRows.filter((_, index) => index !== 5);
-  await fundingRepo.insertRates(gapSeries, gapRows, "fixture:bybit-funding-gap", "9".repeat(64));
+  const gapPageHash = "9".repeat(64);
+  const gapSourceRef = "bybit-funding-history:ETHUSDT:endTime=" + (untilMs + intervalMs) + ":sha256=" + gapPageHash;
+  await fundingRepo.insertRates(gapSeries, gapRows, gapSourceRef, gapPageHash);
   const gapCandles = await candleRepo.ensureSeries(series({ venue: "bybit", productType: "linear_perpetual", symbol: "ETHUSDT" }), "fixture", "fixture", null);
   const gap = await qualifyFundingForResearch(db, gapCandles, fromMs, untilMs, now);
   assert.equal(gap.funding.status, "unavailable");
