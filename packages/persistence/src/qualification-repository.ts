@@ -157,6 +157,26 @@ export class RightsRepository {
     )).rows[0]?.r ?? "unknown";
   }
 
+  /**
+   * Selects the newest exact-scope entitlement for the current operating
+   * territory and evaluates it with the database's full refusal rules.
+   * Older approved rows must not override a newer pending/revoked record.
+   */
+  public async latestScopedEntitlement(scope: {
+    provider: string; venue: Venue; productType: ProductType; dataset: Dataset;
+    channel: AccessChannel; purpose: Purpose;
+  }, atMs: number): Promise<{ entitlementId: string; refusal: string | null } | null> {
+    const row = (await this.db.query<{ entitlement_id: string }>(
+      `SELECT entitlement_id FROM vie.provider_entitlements
+       WHERE provider = $1 AND venue = $2 AND product_type = $3 AND dataset = $4
+         AND access_channel = $5 AND purpose = $6 AND territory_code = vie.current_territory()
+       ORDER BY created_at DESC, entitlement_id DESC LIMIT 1`,
+      [scope.provider, scope.venue, scope.productType, scope.dataset, scope.channel, scope.purpose]
+    )).rows[0];
+    if (row === undefined) return null;
+    return { entitlementId: row.entitlement_id, refusal: await this.refusal(row.entitlement_id, scope, atMs) };
+  }
+
   /** Why a candle series may not be collected in this mode right now (NULL = permitted). */
   public async seriesCollectionRefusal(seriesId: string, mode: CollectionMode, atMs: number): Promise<string | null> {
     const row = (await this.db.query<{ r: string | null }>("SELECT vie.series_collection_refusal($1, $2, $3) AS r", [seriesId, mode, new Date(atMs)])).rows[0];
