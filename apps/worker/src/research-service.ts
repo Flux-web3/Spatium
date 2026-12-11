@@ -120,11 +120,17 @@ export async function qualifyFundingForResearch(
   }
 
   const rights = new RightsRepository(db);
-  const fundingRefusal = await rights.refusal(fundingSeries.entitlementId, {
-    venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
+  const fundingEntitlement = await rights.latestScopedEntitlement({
+    provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
     channel: "public_rest", purpose: "private_historical_research"
   }, nowMs);
-  if (fundingRefusal !== null) return unavailableFunding("funding_history_rights_refused:" + fundingRefusal, fundingSeries.seriesId);
+  if (fundingEntitlement === null) return unavailableFunding("funding_history_entitlement_missing", fundingSeries.seriesId);
+  if (fundingEntitlement.refusal !== null) {
+    return unavailableFunding("funding_history_rights_refused:" + fundingEntitlement.refusal, fundingSeries.seriesId);
+  }
+  if (fundingEntitlement.entitlementId !== fundingSeries.entitlementId) {
+    return unavailableFunding("funding_history_entitlement_is_not_latest_scoped_record", fundingSeries.seriesId);
+  }
 
   const metadataEntitlement = await rights.latestScopedEntitlement({
     provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
