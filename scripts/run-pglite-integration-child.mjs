@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { Database, applyMigrations, loadMigrationFiles } from "../packages/persistence/dist/index.js";
 
 const ROOT = process.cwd();
 const databaseUrl = process.env.DATABASE_URL;
@@ -18,6 +19,33 @@ if (
 ) {
   throw new Error("Refusing integration test URL outside the expected local PGlite socket.");
 }
+
+async function preflightMigrations() {
+  const db = new Database({ connectionString: databaseUrl, sslMode: "disable", maxConnections: 8 });
+  try {
+    const version = await db.query("SELECT version() AS version");
+    console.log("PGlite engine: " + version.rows[0].version);
+    const migrations = await loadMigrationFiles(resolve(ROOT, "db/migrations"));
+    console.log("PGlite migration preflight: applying " + migrations.length + " migrations.");
+    const report = await applyMigrations(db, migrations);
+    const ledger = await db.query("SELECT count(*)::int AS n FROM vie.schema_migrations");
+    console.log("PGlite migration preflight passed: " + report.applied.length +
+      " applied, " + report.alreadyApplied.length + " already applied, ledger " +
+      ledger.rows[0].n + ".");
+  } catch (error) {
+    console.error("PGlite migration preflight failed:");
+    console.error(error instanceof Error ? error.stack : String(error));
+    if (error && typeof error === "object" && "cause" in error && error.cause instanceof Error) {
+      console.error("Database cause: " + error.cause.stack);
+    }
+    process.exitCode = 1;
+    throw error;
+  } finally {
+    await db.close();
+  }
+}
+
+await preflightMigrations();
 
 const directory = resolve(ROOT, "test/integration");
 const entries = await readdir(directory, { withFileTypes: true });
@@ -41,6 +69,7 @@ delete env.VIE_TEST_PG_CONTAINER;
 const child = spawn(process.execPath, [
   "--test",
   "--test-concurrency=1",
+  "--test-reporter=tap",
   ...files
 ], {
   cwd: ROOT,
