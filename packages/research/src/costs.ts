@@ -102,6 +102,8 @@ export interface FundingEvidence {
   readonly intervalMinutes: number;
   readonly metadataSnapshotId: string;
   readonly metadataFetchedAtMs: number;
+  readonly metadataSourceEndpoint: string;
+  readonly metadataPayloadSha256: string;
   readonly rateCount: number;
   readonly rateSha256: string;
   readonly pageSha256s: readonly string[];
