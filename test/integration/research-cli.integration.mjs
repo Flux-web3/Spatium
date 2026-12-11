@@ -26,7 +26,7 @@ async function fresh() {
   await applyMigrations(db, await loadMigrationFiles(path.join(ROOT, "db/migrations")));
 }
 
-test("funding history persistence is idempotent across NUMERIC scale and preserves conflicting evidence", async () => {
+test("funding persistence is idempotent across NUMERIC scale and preserves rate/mark-price conflicts", async () => {
   await fresh();
   const entitlementId = await approvedEntitlement(db, {
     provider: "bybit", venue: "bybit", product: "linear_perpetual",
@@ -40,10 +40,10 @@ test("funding history persistence is idempotent across NUMERIC scale and preserv
   });
   await repo.attachEntitlement(series.seriesId, entitlementId);
   const attached = await repo.getSeries(series.seriesId);
-  const first = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.0001" }], "fixture:first", "a".repeat(64));
-  const duplicate = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.000100000000000000000000000000" }], "fixture:duplicate", "b".repeat(64));
-  const conflict = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "-0.0001" }], "fixture:conflict", "c".repeat(64));
-  const conflictAgain = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "-0.0001" }], "fixture:conflict", "c".repeat(64));
+  const first = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.0001", markPrice: "90000.00" }], "fixture:first", "a".repeat(64));
+  const duplicate = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.000100000000000000000000000000", markPrice: "90000.0000" }], "fixture:duplicate", "b".repeat(64));
+  const conflict = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.0001", markPrice: "90100" }], "fixture:mark-conflict", "c".repeat(64));
+  const conflictAgain = await repo.insertRates(attached, [{ fundingTimeMs: T0, rate: "0.0001", markPrice: "90100.000" }], "fixture:mark-conflict", "c".repeat(64));
   assert.deepEqual(first, { inserted: 1, identicalDuplicates: 0, conflicts: 0 });
   assert.deepEqual(duplicate, { inserted: 0, identicalDuplicates: 1, conflicts: 0 });
   assert.deepEqual(conflict, { inserted: 0, identicalDuplicates: 0, conflicts: 1 });
@@ -51,7 +51,7 @@ test("funding history persistence is idempotent across NUMERIC scale and preserv
   assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.funding_rate_conflicts")).rows[0].n, 1,
     "re-importing the same conflicting page must not duplicate conflict evidence");
   const rates = await repo.listRates(series.seriesId);
-  assert.deepEqual(rates, [{ fundingTimeMs: T0, rate: "0.0001" }]);
+  assert.deepEqual(rates, [{ fundingTimeMs: T0, rate: "0.0001", markPrice: "90000" }]);
   const status = await repo.status(series.seriesId);
   assert.equal(status.rows, 1);
   assert.equal(status.conflicts, 1);
