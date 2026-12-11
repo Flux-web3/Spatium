@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { CandleRepository, FundingRepository, Database, applyMigrations, loadMigrationFiles } from "../../packages/persistence/dist/index.js";
 import { defaultS05Config } from "../../packages/research/dist/index.js";
-import { runPersistedBacktest, runPersistedWalkForward } from "../../apps/worker/dist/research-service.js";
+import { qualifyFundingForResearch, runPersistedBacktest, runPersistedWalkForward } from "../../apps/worker/dist/research-service.js";
 import { COSTS, DAY, FILL, T0, candlesFromCloses, choppyDeclineCloses, series, trendCloses } from "../helpers/candles.mjs";
 
 const url = process.env.VIE_TEST_DATABASE_URL;
@@ -54,6 +54,110 @@ test("funding history persistence is idempotent across NUMERIC scale and preserv
   assert.equal(status.cadenceUniform, null, "one timestamp is insufficient to infer cadence");
 });
 
+test("Bybit funding is available to historical replay only with both rights scopes, fresh metadata and gap-free boundary coverage", async () => {
+  await fresh();
+  const fundingEntitlement = await approvedEntitlement(db, {
+    provider: "bybit", venue: "bybit", product: "linear_perpetual",
+    dataset: "funding_history", channel: "public_rest",
+    purpose: "private_historical_research", terms: "funding-research-input-v1"
+  });
+  const metadataEntitlement = await approvedEntitlement(db, {
+    provider: "bybit", venue: "bybit", product: "linear_perpetual",
+    dataset: "instrument_metadata", channel: "public_rest",
+    purpose: "private_historical_research", terms: "funding-interval-metadata-v1"
+  });
+  const fundingRepo = new FundingRepository(db);
+  const fundingSeries = await fundingRepo.ensureSeries({
+    venue: "bybit", symbol: "BTCUSDT", provider: "bybit",
+    sourceEndpoint: "https://api.bybit.com/v5/market/funding/history"
+  });
+  await fundingRepo.attachEntitlement(fundingSeries.seriesId, fundingEntitlement);
+
+  const now = Date.now();
+  const perpKey = series({ venue: "bybit", productType: "linear_perpetual", symbol: "BTCUSDT" });
+  const candleRepo = new CandleRepository(db);
+  const candleSeries = await candleRepo.ensureSeries(perpKey, "fixture", "fixture", null);
+  const perpCandles = candlesFromCloses(closes, { seriesKey: perpKey });
+  await candleRepo.insertCandles(candleSeries, perpCandles, "fixture:linear", perpCandles.at(-1).closeTimeMs);
+
+  await db.query(
+    `INSERT INTO vie.instrument_metadata_snapshots
+       (venue, product_type, venue_instrument_id, fingerprint, candidate, exchange_status, is_trading, source_endpoint, fetched_at)
+     VALUES ('bybit', 'linear_perpetual', 'BTCUSDT', $1, $2::jsonb, 'Trading', true,
+       'https://api.bybit.com/v5/market/instruments-info?category=linear', $3)`,
+    ["d".repeat(64), JSON.stringify({
+      venue: "bybit", productType: "linear_perpetual", venueInstrumentId: "BTCUSDT",
+      canonicalInstrumentId: "BTC/USDT", fundingIntervalMinutes: 480,
+      launchTimeMs: T0 - 100 * DAY
+    }), new Date(now)]
+  );
+
+  const fromMs = T0 + 370 * DAY;
+  const untilMs = perpCandles.at(-1).closeTimeMs;
+  const intervalMs = 8 * 60 * 60_000;
+  const rateRows = [];
+  for (let at = fromMs - intervalMs; at <= untilMs + intervalMs; at += intervalMs) {
+    rateRows.push({ fundingTimeMs: at, rate: "0.0001" });
+  }
+  await fundingRepo.insertRates(fundingSeries, rateRows, "fixture:bybit-funding", "e".repeat(64));
+
+  const qualified = await qualifyFundingForResearch(db, candleSeries, fromMs, untilMs, now);
+  assert.equal(qualified.funding.status, "available");
+  assert.equal(qualified.qualification.status, "available");
+  assert.equal(qualified.qualification.intervalMinutes, 480);
+  assert.ok(qualified.funding.status === "available" && qualified.funding.rates.length >= 3);
+  if (qualified.funding.status !== "available") throw new Error("Funding source should be available for this test.");
+  assert.equal(qualified.funding.evidence.entitlementId, fundingEntitlement);
+  assert.equal(qualified.funding.evidence.metadataEntitlementId, metadataEntitlement);
+  assert.equal(qualified.funding.evidence.rateCount, rateRows.length);
+
+  const reports = await runPersistedBacktest(db, {
+    series: candleSeries, config: defaultS05Config("1d"), costs: COSTS, fill: FILL,
+    fromMs, toMs: untilMs, split: null, runKeyPrefix: "it-funded-backtest"
+  });
+  assert.equal(reports[0].fundingQualification.status, "available");
+  const persisted = (await db.query(
+    `SELECT funding_status, manifest->'fundingEvidence' AS evidence
+       FROM vie.research_runs WHERE run_key LIKE 'it-funded-backtest:full_period:%'`
+  )).rows[0];
+  assert.equal(persisted.funding_status, "available");
+  assert.equal(persisted.evidence.seriesId, fundingSeries.seriesId);
+  assert.equal(persisted.evidence.metadataEntitlementId, metadataEntitlement);
+  assert.equal(persisted.evidence.rateSha256, qualified.funding.evidence.rateSha256);
+
+  const gapSeries = await fundingRepo.ensureSeries({
+    venue: "bybit", symbol: "ETHUSDT", provider: "bybit",
+    sourceEndpoint: "https://api.bybit.com/v5/market/funding/history"
+  });
+  await fundingRepo.attachEntitlement(gapSeries.seriesId, fundingEntitlement);
+  await db.query(
+    `INSERT INTO vie.instrument_metadata_snapshots
+       (venue, product_type, venue_instrument_id, fingerprint, candidate, exchange_status, is_trading, source_endpoint, fetched_at)
+     VALUES ('bybit', 'linear_perpetual', 'ETHUSDT', $1, $2::jsonb, 'Trading', true,
+       'https://api.bybit.com/v5/market/instruments-info?category=linear', $3)`,
+    ["f".repeat(64), JSON.stringify({
+      venue: "bybit", productType: "linear_perpetual", venueInstrumentId: "ETHUSDT",
+      canonicalInstrumentId: "ETH/USDT", fundingIntervalMinutes: 480,
+      launchTimeMs: T0 - 100 * DAY
+    }), new Date(now)]
+  );
+  const gapRows = rateRows.filter((_, index) => index !== 5);
+  await fundingRepo.insertRates(gapSeries, gapRows, "fixture:bybit-funding-gap", "9".repeat(64));
+  const gapCandles = await candleRepo.ensureSeries(series({ venue: "bybit", productType: "linear_perpetual", symbol: "ETHUSDT" }), "fixture", "fixture", null);
+  const gap = await qualifyFundingForResearch(db, gapCandles, fromMs, untilMs, now);
+  assert.equal(gap.funding.status, "unavailable");
+  assert.match(gap.qualification.reason, /funding_history_cadence_gap/);
+
+  const noMetadataSeries = await fundingRepo.ensureSeries({
+    venue: "bybit", symbol: "SOLUSDT", provider: "bybit",
+    sourceEndpoint: "https://api.bybit.com/v5/market/funding/history"
+  });
+  await fundingRepo.attachEntitlement(noMetadataSeries.seriesId, fundingEntitlement);
+  const noMetadataCandles = await candleRepo.ensureSeries(series({ venue: "bybit", productType: "linear_perpetual", symbol: "SOLUSDT" }), "fixture", "fixture", null);
+  const noMetadata = await qualifyFundingForResearch(db, noMetadataCandles, fromMs, untilMs, now);
+  assert.equal(noMetadata.funding.status, "unavailable");
+  assert.equal(noMetadata.qualification.reason, "funding_interval_metadata_missing");
+});
 test("persisted chronological split and walk-forward runs keep segments separate", async () => {
   await fresh();
   const repo = new CandleRepository(db);
