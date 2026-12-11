@@ -23,7 +23,7 @@ export interface BinanceFundingHistoryClientOptions {
   readonly baseUrl?: string;
   readonly now?: () => number;
   readonly sleep?: (milliseconds: number) => Promise<void>;
-  /** Binance applies a stricter IP quota when limit > 200; default pacing stays below 100 calls / 5 minutes. */
+  /** Default pacing is about 97 calls per five minutes, leaving substantial headroom in the shared 500/5-minute IP request-weight bucket. */
   readonly minRequestIntervalMs?: number;
 }
 
@@ -76,7 +76,7 @@ export function parseBinanceFundingHistory(
     }
     let markPrice: string | null = null;
     if (row.markPrice !== undefined && row.markPrice !== null) {
-      if (typeof row.markPrice !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/u.test(row.markPrice)) {
+      if (typeof row.markPrice !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/u.test(row.markPrice)) {
         throw new TypeError("Binance markPrice must be a plain non-negative decimal string.");
       }
       markPrice = dec(row.markPrice);
