@@ -34,11 +34,11 @@ ALTER TABLE vie.scan_surge_rules DROP CONSTRAINT IF EXISTS scan_surge_rules_prof
 -- and clamped only when they fall outside the supported range.
 UPDATE vie.scan_surge_rules
    SET baseline_lookback_days = CASE
-         WHEN updated_by IN ('migration_036','migration_037') THEN 7
+         WHEN updated_by IN ('migration_036','migration_037','migration_045_rollback') THEN 7
          ELSE greatest(7, least(14, baseline_lookback_days))
        END,
        min_baseline_samples = CASE
-         WHEN updated_by IN ('migration_036','migration_037') THEN 7
+         WHEN updated_by IN ('migration_036','migration_037','migration_045_rollback') THEN 7
          ELSE greatest(7, least(14, baseline_lookback_days))
        END,
        label = '30m vs same UTC slot over 7–14d',
@@ -48,11 +48,11 @@ UPDATE vie.scan_surge_rules
 
 UPDATE vie.scan_surge_rules
    SET baseline_lookback_days = CASE
-         WHEN updated_by IN ('migration_036','migration_037') THEN 14
+         WHEN updated_by IN ('migration_036','migration_037','migration_045_rollback') THEN 14
          ELSE greatest(7, least(14, baseline_lookback_days))
        END,
        min_baseline_samples = CASE
-         WHEN updated_by IN ('migration_036','migration_037') THEN 14
+         WHEN updated_by IN ('migration_036','migration_037','migration_045_rollback') THEN 14
          ELSE greatest(7, least(14, baseline_lookback_days))
        END,
        label = '1h vs same UTC hour over 7–14d',
@@ -62,11 +62,11 @@ UPDATE vie.scan_surge_rules
 
 UPDATE vie.scan_surge_rules
    SET baseline_lookback_days = CASE
-         WHEN updated_by = 'migration_036' THEN 30
+         WHEN updated_by IN ('migration_036','migration_045_rollback') THEN 30
          ELSE greatest(14, least(30, baseline_lookback_days))
        END,
        min_baseline_samples = CASE
-         WHEN updated_by = 'migration_036' THEN 30
+         WHEN updated_by IN ('migration_036','migration_045_rollback') THEN 30
          ELSE greatest(14, least(30, baseline_lookback_days))
        END,
        label = '4h vs same UTC 4h slot over 14–30d',
@@ -76,14 +76,14 @@ UPDATE vie.scan_surge_rules
 
 UPDATE vie.scan_surge_rules
    SET baseline_lookback_days = CASE
-         WHEN updated_by = 'migration_036' THEN 90
+         WHEN updated_by IN ('migration_036','migration_045_rollback') THEN 90
          ELSE greatest(30, least(180, baseline_lookback_days))
        END,
        min_baseline_samples = greatest(
          7,
          ceil(
            CASE
-             WHEN updated_by = 'migration_036' THEN 90
+             WHEN updated_by IN ('migration_036','migration_045_rollback') THEN 90
              ELSE greatest(30, least(180, baseline_lookback_days))
            END * 0.75
          )::integer
