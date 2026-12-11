@@ -25,6 +25,8 @@ BEGIN
     IF entitlement_provider <> NEW.provider THEN
       RAISE EXCEPTION 'Funding provider mismatch: series % vs entitlement %', NEW.provider, entitlement_provider USING ERRCODE = '23514';
     END IF;
+    refusal := vie.entitlement_refusal(NEW.entitlement_id, NEW.venue, NEW.product_type, 'funding_history', 'public_rest', NEW.purpose, now());
+    IF refusal IS NOT NULL THEN RAISE EXCEPTION 'Funding-series entitlement refused: %', refusal USING ERRCODE = '23514'; END IF;
     SELECT entitlement_id INTO latest_entitlement
       FROM vie.provider_entitlements
      WHERE provider = NEW.provider AND venue = NEW.venue AND product_type = NEW.product_type
@@ -34,8 +36,6 @@ BEGIN
     IF latest_entitlement IS DISTINCT FROM NEW.entitlement_id THEN
       RAISE EXCEPTION 'Funding-series entitlement is not the latest exact-scope entitlement' USING ERRCODE = '23514';
     END IF;
-    refusal := vie.entitlement_refusal(NEW.entitlement_id, NEW.venue, NEW.product_type, 'funding_history', 'public_rest', NEW.purpose, now());
-    IF refusal IS NOT NULL THEN RAISE EXCEPTION 'Funding-series entitlement refused: %', refusal USING ERRCODE = '23514'; END IF;
   END IF;
   NEW.updated_at := now();
   RETURN NEW;
