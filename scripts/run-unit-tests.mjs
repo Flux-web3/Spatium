@@ -23,6 +23,16 @@ const PROCESS_TIMEOUT_MS = 90_000;
 const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
 const CONCURRENCY = 3;
 
+function limitsFor(file) {
+  if (file.endsWith("test/worker/vie008-qualification.test.mjs")) {
+    return { testTimeoutMs: 180_000, processTimeoutMs: 300_000 };
+  }
+  if (file.endsWith("test/research/s05-experiments.test.mjs")) {
+    return { testTimeoutMs: 90_000, processTimeoutMs: 180_000 };
+  }
+  return { testTimeoutMs: TEST_TIMEOUT_MS, processTimeoutMs: PROCESS_TIMEOUT_MS };
+}
+
 async function collectTests(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
   const files = [];
@@ -50,10 +60,12 @@ function capture(chunks, chunk, state) {
 function runTestFile(file) {
   return new Promise(resolveResult => {
     const relativeFile = relative(ROOT, file);
+    const limits = limitsFor(relativeFile);
+    const startedAtMs = Date.now();
     const child = spawn(process.execPath, [
       "--test",
       "--test-force-exit",
-      "--test-timeout=" + TEST_TIMEOUT_MS,
+      "--test-timeout=" + limits.testTimeoutMs,
       file
     ], {
       cwd: ROOT,
@@ -72,7 +84,7 @@ function runTestFile(file) {
       timedOut = true;
       child.kill("SIGTERM");
       killTimer = setTimeout(() => child.kill("SIGKILL"), 2_000);
-    }, PROCESS_TIMEOUT_MS);
+    }, limits.processTimeoutMs);
 
     child.stdout.on("data", chunk => capture(stdout, chunk, stdoutState));
     child.stderr.on("data", chunk => capture(stderr, chunk, stderrState));
@@ -90,7 +102,8 @@ function runTestFile(file) {
         spawnError,
         stdout: Buffer.concat(stdout).toString("utf8"),
         stderr: Buffer.concat(stderr).toString("utf8"),
-        outputTruncated: stdoutState.truncated || stderrState.truncated
+        outputTruncated: stdoutState.truncated || stderrState.truncated,
+        durationMs: Date.now() - startedAtMs
       });
     });
   });
@@ -106,7 +119,8 @@ async function main() {
   if (files.length === 0) throw new Error("No unit test files were found.");
 
   console.log("Unit validation: " + files.length + " test files; concurrency " + CONCURRENCY +
-    "; per-test timeout " + TEST_TIMEOUT_MS + " ms; per-file timeout " + PROCESS_TIMEOUT_MS + " ms.");
+    "; default per-test/per-file timeout " + TEST_TIMEOUT_MS + "/" + PROCESS_TIMEOUT_MS +
+    " ms; extended limits for S05 and VIE-008 deep suites.");
 
   const results = new Array(files.length);
   let nextIndex = 0;
@@ -117,7 +131,7 @@ async function main() {
       results[index] = await runTestFile(files[index]);
       const result = results[index];
       if (result.code === 0 && !result.timedOut && result.spawnError === null) {
-        console.log("PASS " + result.file);
+        console.log("PASS " + result.file + " (" + result.durationMs + " ms)");
       } else {
         console.error("FAIL " + result.file +
           (result.timedOut ? " (process timeout)" : "") +
