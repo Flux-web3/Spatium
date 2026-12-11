@@ -32,7 +32,7 @@
     "admin": "npm run admin --workspace @vie-mavi/worker --",
     "verify:live": "npm run verify-live --workspace @vie-mavi/worker --",
     "test:e2e": "npm run build && bash test/e2e/run-e2e.sh",
-    "test:unit": "node --test \"test/{domain,exchange-adapters,ingestion,research,features,performance,publication,worker,notifications,persistence,product,miniapp}/**/*.test.mjs\"",
+    "test:unit": "node --test --test-timeout=30000 --test-force-exit \"test/{domain,exchange-adapters,ingestion,research,features,performance,publication,worker,notifications,persistence,product,miniapp}/**/*.test.mjs\"",
     "postbuild": "npm run test:unit"
   },
   "devDependencies": {
