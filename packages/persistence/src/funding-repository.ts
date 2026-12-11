@@ -1,4 +1,4 @@
-import { dec, type Venue } from "@vie-mavi/domain";
+import { dec, decCmp, type Venue } from "@vie-mavi/domain";
 import type { Database } from "./database.js";
 
 export interface FundingSeriesRecord {
@@ -14,6 +14,8 @@ export interface FundingSeriesRecord {
 export interface FundingRateInput {
   readonly fundingTimeMs: number;
   readonly rate: string;
+  /** Exchange settlement mark price, when supplied by the source (e.g. Binance USDⓈ-M). */
+  readonly markPrice?: string | null;
 }
 export interface FundingInsertResult {
   readonly inserted: number;
@@ -164,8 +166,8 @@ export class FundingRepository {
     if (!Number.isSafeInteger(fromMs) || !Number.isSafeInteger(untilMs) || fromMs < 0 || untilMs < fromMs) {
       throw new RangeError("Funding history window must be a valid inclusive millisecond range.");
     }
-    const rows = await this.db.query<{ funding_time: Date; rate: string; source_ref: string; page_sha256: string }>(
-      `SELECT funding_time, rate::text, source_ref, page_sha256 FROM vie.funding_rates
+    const rows = await this.db.query<{ funding_time: Date; rate: string; mark_price: string | null; source_ref: string; page_sha256: string }>(
+      `SELECT funding_time, rate::text, mark_price::text, source_ref, page_sha256 FROM vie.funding_rates
        WHERE series_id = $1 AND funding_time >= $2 AND funding_time <= $3 ORDER BY funding_time ASC`,
       [seriesId, new Date(fromMs), new Date(untilMs)]
     );
@@ -175,7 +177,10 @@ export class FundingRepository {
       [seriesId, new Date(fromMs), new Date(untilMs)]
     )).rows[0];
     return {
-      rates: rows.rows.map(row => ({ fundingTimeMs: row.funding_time.getTime(), rate: decimal(row.rate) })),
+      rates: rows.rows.map(row => ({
+        fundingTimeMs: row.funding_time.getTime(), rate: decimal(row.rate),
+        markPrice: row.mark_price === null ? null : positiveMarkPrice(row.mark_price)
+      })),
       pageSha256s: [...new Set(rows.rows.map(row => row.page_sha256))].sort(),
       sourceRefs: [...new Set(rows.rows.map(row => row.source_ref))].sort(),
       conflicts: Number(conflicts?.n ?? "0")
@@ -205,31 +210,36 @@ export class FundingRepository {
     for (const item of rates) {
       if (!Number.isSafeInteger(item.fundingTimeMs) || item.fundingTimeMs < 0) throw new RangeError("Invalid funding timestamp.");
       const rate = decimal(item.rate);
+      const markPrice = item.markPrice === undefined || item.markPrice === null ? null : positiveMarkPrice(item.markPrice);
+      const fingerprint = JSON.stringify([rate, markPrice]);
       const samePage = seen.get(item.fundingTimeMs);
       if (samePage !== undefined) {
-        if (samePage === rate) { identicalDuplicates += 1; continue; }
-        throw new Error("Funding page contains conflicting rates at " + item.fundingTimeMs + ".");
+        if (samePage === fingerprint) { identicalDuplicates += 1; continue; }
+        throw new Error("Funding page contains conflicting rates or mark prices at " + item.fundingTimeMs + ".");
       }
-      seen.set(item.fundingTimeMs, rate);
+      seen.set(item.fundingTimeMs, fingerprint);
       const result = await this.db.query(
-        `INSERT INTO vie.funding_rates (series_id, funding_time, rate, source_ref, page_sha256)
-         VALUES ($1, $2, $3::numeric, $4, $5)
+        `INSERT INTO vie.funding_rates (series_id, funding_time, rate, mark_price, source_ref, page_sha256)
+         VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6)
          ON CONFLICT (series_id, funding_time) DO NOTHING`,
-        [series.seriesId, new Date(item.fundingTimeMs), rate, sourceRef, pageSha256]
+        [series.seriesId, new Date(item.fundingTimeMs), rate, markPrice, sourceRef, pageSha256]
       );
       if ((result.rowCount ?? 0) === 1) { inserted += 1; continue; }
-      const existing = (await this.db.query<{ rate: string }>(
-        "SELECT rate::text FROM vie.funding_rates WHERE series_id = $1 AND funding_time = $2",
+      const existing = (await this.db.query<{ rate: string; mark_price: string | null }>(
+        "SELECT rate::text, mark_price::text FROM vie.funding_rates WHERE series_id = $1 AND funding_time = $2",
         [series.seriesId, new Date(item.fundingTimeMs)]
       )).rows[0];
       if (existing === undefined) throw new Error("Funding insert conflicted but the existing row could not be read.");
-      if (decimal(existing.rate) === rate) identicalDuplicates += 1;
+      const existingRate = decimal(existing.rate);
+      const existingMarkPrice = existing.mark_price === null ? null : positiveMarkPrice(existing.mark_price);
+      if (existingRate === rate && existingMarkPrice === markPrice) identicalDuplicates += 1;
       else {
         await this.db.query(
-          `INSERT INTO vie.funding_rate_conflicts (series_id, funding_time, existing_rate, observed_rate, source_ref, page_sha256)
-           VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6)
-           ON CONFLICT (series_id, funding_time, existing_rate, observed_rate, page_sha256) DO NOTHING`,
-          [series.seriesId, new Date(item.fundingTimeMs), existing.rate, rate, sourceRef, pageSha256]
+          `INSERT INTO vie.funding_rate_conflicts
+             (series_id, funding_time, existing_rate, observed_rate, existing_mark_price, observed_mark_price, source_ref, page_sha256)
+           VALUES ($1, $2, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7, $8)
+           ON CONFLICT (series_id, funding_time, existing_rate, observed_rate, existing_mark_price, observed_mark_price, page_sha256) DO NOTHING`,
+          [series.seriesId, new Date(item.fundingTimeMs), existingRate, rate, existingMarkPrice, markPrice, sourceRef, pageSha256]
         );
         conflicts += 1;
       }
@@ -242,10 +252,13 @@ export class FundingRepository {
     const params: unknown[] = [seriesId];
     if (fromMs !== undefined) { params.push(new Date(fromMs)); clauses.push("funding_time >= $" + params.length); }
     if (untilMs !== undefined) { params.push(new Date(untilMs)); clauses.push("funding_time <= $" + params.length); }
-    const rows = await this.db.query<{ funding_time: Date; rate: string }>(
-      "SELECT funding_time, rate::text FROM vie.funding_rates WHERE " + clauses.join(" AND ") + " ORDER BY funding_time ASC", params
+    const rows = await this.db.query<{ funding_time: Date; rate: string; mark_price: string | null }>(
+      "SELECT funding_time, rate::text, mark_price::text FROM vie.funding_rates WHERE " + clauses.join(" AND ") + " ORDER BY funding_time ASC", params
     );
-    return rows.rows.map(row => ({ fundingTimeMs: row.funding_time.getTime(), rate: decimal(row.rate) }));
+    return rows.rows.map(row => ({
+      fundingTimeMs: row.funding_time.getTime(), rate: decimal(row.rate),
+      markPrice: row.mark_price === null ? null : positiveMarkPrice(row.mark_price)
+    }));
   }
 
   public async status(seriesId: string): Promise<FundingSeriesStatus> {
