@@ -22,6 +22,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
   refusal TEXT;
   entitlement_provider TEXT;
+  latest_entitlement UUID;
 BEGIN
   SELECT provider INTO entitlement_provider
     FROM vie.provider_entitlements
@@ -34,6 +35,15 @@ BEGIN
   END IF;
   IF NEW.source_endpoint <> 'https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=' || NEW.symbol THEN
     RAISE EXCEPTION 'Funding interval metadata source endpoint does not match its Bybit symbol' USING ERRCODE = '23514';
+  END IF;
+  SELECT entitlement_id INTO latest_entitlement
+    FROM vie.provider_entitlements
+   WHERE provider = 'bybit' AND venue = NEW.venue AND product_type = NEW.product_type
+     AND dataset = 'instrument_metadata' AND access_channel = 'public_rest'
+     AND purpose = 'private_historical_research' AND territory_code = vie.current_territory()
+   ORDER BY created_at DESC, entitlement_id DESC LIMIT 1;
+  IF latest_entitlement IS DISTINCT FROM NEW.entitlement_id THEN
+    RAISE EXCEPTION 'Funding metadata entitlement is not the latest exact-scope entitlement' USING ERRCODE = '23514';
   END IF;
   refusal := vie.entitlement_refusal(
     NEW.entitlement_id, NEW.venue, NEW.product_type, 'instrument_metadata',
