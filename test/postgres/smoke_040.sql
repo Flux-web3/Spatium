@@ -20,6 +20,16 @@ BEGIN
      WHERE tgrelid='vie.funding_instrument_metadata_snapshots'::regclass
        AND tgname='funding_instrument_metadata_append_only' AND NOT tgisinternal
   ) THEN RAISE EXCEPTION 'funding-specific metadata append-only guard is missing'; END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='vie_engine') THEN
+    IF NOT has_table_privilege('vie_engine','vie.funding_instrument_metadata_snapshots','SELECT') THEN
+      RAISE EXCEPTION 'research engine lacks read access to funding metadata evidence';
+    END IF;
+    IF has_table_privilege('vie_engine','vie.funding_instrument_metadata_snapshots','INSERT') OR
+       has_table_privilege('vie_engine','vie.funding_instrument_metadata_snapshots','UPDATE') OR
+       has_table_privilege('vie_engine','vie.funding_instrument_metadata_snapshots','DELETE') THEN
+      RAISE EXCEPTION 'research engine can mutate funding metadata evidence';
+    END IF;
+  END IF;
 
   INSERT INTO vie.provider_entitlements(
     provider,venue,product_type,dataset,access_channel,purpose,territory_code,terms_version,rights_status,
