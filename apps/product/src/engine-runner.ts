@@ -14,7 +14,7 @@ export const ENGINE_STALE_RUN_MS = 30 * 60_000;
 /** Parse the final structured result from an S05 or VIE-001 child process. */
 export function parseEngineChildResult(tail: string): unknown {
   const accepted = new Set(["engine_result", "engine_crashed", "baseline_engine_result", "baseline_engine_crashed"]);
-  for (const line of tail.split("\\n").reverse()) {
+  for (const line of tail.split("\n").reverse()) {
     try {
       const parsed = JSON.parse(line) as { event?: unknown };
       if (typeof parsed.event === "string" && accepted.has(parsed.event)) return parsed;
