@@ -306,3 +306,11 @@ See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).
 - `vie.funding_rate_conflicts`: append-only evidence when a provider redelivers a different rate for an existing funding timestamp.
 - Funding is stored separately from candles and is never represented as zero when unavailable. Symbol-specific cadence and actual coverage must be qualified before strategy backtests consume the rates.
 - Migration 037 distinguishes Bybit trade-archive candle imports (`trades · archive_download`) from Binance/CryptoDataDownload candle archives (`klines · archive_download`).
+
+
+## Migration 039: Bybit funding interval metadata rights
+
+- Adds the separate `instrument_metadata` dataset value to `provider_entitlements`; it is not interchangeable with `funding_history`.
+- Bybit historical funding backfill and replay must preflight both exact scopes for the current operating territory. The current instrument metadata snapshot must come from the Bybit linear instruments-info endpoint and be no more than seven days old.
+- Funding interval qualification consumes the stored `fundingIntervalMinutes` and `launchTimeMs` candidate fields. It does not infer historical interval history from current metadata.
+- Migration 039 down refuses while `instrument_metadata` entitlement records exist; rights evidence must not be silently deleted to make a downgrade succeed.
