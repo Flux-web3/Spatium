@@ -29,13 +29,33 @@ function csvCells(line: string): string[] | null {
   return cells;
 }
 function timestampMs(value: string): number | null {
-  if (value.trim() === "") return null;
-  const n = Number(value.trim());
-  if (!Number.isSafeInteger(n) || n <= 0) return null;
-  if (n >= 1e14) return n % 1000 === 0 ? n / 1000 : null;
-  if (n >= 1e11) return n;
-  if (n >= 1e9) return n * 1000;
-  return null;
+  const raw = value.trim();
+  if (!/^\d+$/u.test(raw)) return null;
+  let epoch: bigint;
+  try { epoch = BigInt(raw); }
+  catch { return null; }
+  if (epoch <= 0n) return null;
+
+  // CDD exports may encode Unix seconds, milliseconds, microseconds or
+  // nanoseconds. Keep the integer exact until unit conversion is complete;
+  // coercing nanoseconds to Number first loses precision beyond 2^53.
+  let milliseconds: bigint;
+  if (epoch >= 100_000_000_000_000_000n) {
+    if (epoch % 1_000_000n !== 0n) return null;
+    milliseconds = epoch / 1_000_000n;
+  } else if (epoch >= 100_000_000_000_000n) {
+    if (epoch % 1_000n !== 0n) return null;
+    milliseconds = epoch / 1_000n;
+  } else if (epoch >= 100_000_000_000n) {
+    milliseconds = epoch;
+  } else if (epoch >= 1_000_000_000n) {
+    milliseconds = epoch * 1_000n;
+  } else {
+    return null;
+  }
+
+  const result = Number(milliseconds);
+  return Number.isSafeInteger(result) ? result : null;
 }
 function utcDateMs(value: string): number | null {
   const raw = value.trim();
