@@ -24,7 +24,6 @@ import { VIE_USAGE, isOfflineVieCommand, runOfflineVieCommand, runVieCommand } f
 import { RELEASE_READINESS_USAGE, isOfflineReadinessCommand, runDatabaseReadiness, runOfflineReadiness } from "./readiness/cli.js";
 import { VIE008_USAGE, isVie008Command, runVie008 } from "./vie008/cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
-import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
 import { CANONICAL_BENCHMARK_POLICY_DRAFT, PERIOD_KINDS, parsePeriod, validateBenchmarkPolicy, type BenchmarkPolicy, type PeriodKind } from "@vie-mavi/performance";
 import {
