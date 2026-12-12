@@ -75,6 +75,6 @@ test("native-vs-derived: rejects cross-venue, cross-product, wrong lineage, dupl
   assert.throws(() => reconcileNativeAndDerivedCandles([nativeFrom(derived[0])], [derived[0], derived[0]]), /chronological and unique/u);
   assert.throws(() => reconcileNativeAndDerivedCandles([{
     ...nativeFrom(derived[0]), series: { ...derived[0].series, timeframe: "1m" }, closeTimeMs: T0 + 60_000
-  }], []), /minimum is 5m/u);
+  }], []), /Trade timeframe must be one of/u);
   assert.throws(() => reconcileNativeAndDerivedCandles([nativeFrom(sourceBar(0))], [sourceBar(0)]), /canonical source/u);
 });

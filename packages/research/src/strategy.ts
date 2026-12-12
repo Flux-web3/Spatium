@@ -1,6 +1,8 @@
 import {
   isCandleTimeframe,
   isTradeTimeframe,
+  ACTIVE_TRADE_TIMEFRAME_POLICY,
+  TRADE_TIMEFRAMES,
   type Candle,
   type CandleTimeframe,
   type TradeTimeframe
@@ -205,7 +207,7 @@ export function validateResearchStrategyTradingConfig<
   const config = validateResearchStrategyConfig(definition, candidate);
   const timeframe = definition.timeframe(config);
   if (!isTradeTimeframe(timeframe)) {
-    throw new RangeError("Trade analysis is restricted to 5m, 10m, 15m, 30m, 45m and 1h.");
+    throw new RangeError("Trade analysis is restricted to " + TRADE_TIMEFRAMES.join(", ") + " (" + ACTIVE_TRADE_TIMEFRAME_POLICY.version + ").");
   }
   if (definition.tradeTimeframes === undefined || !definition.tradeTimeframes.includes(timeframe)) {
     throw new RangeError("This strategy version has not explicitly declared the selected timeframe as trade-eligible.");

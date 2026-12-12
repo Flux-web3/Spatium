@@ -10,7 +10,13 @@ import {
   PRIMARY_DECISION_TIMEFRAME,
   EXECUTION_TIMEFRAME,
   FIVE_MINUTE_MS,
-  TIMEFRAME_MS
+  TIMEFRAME_MS,
+  TRADE_TIMEFRAME_POLICIES,
+  ACTIVE_TRADE_TIMEFRAME_POLICY,
+  TRADE_TIMEFRAME_POLICY_VERSION,
+  tradeTimeframePolicy,
+  assertTradeTimeframePolicyRegistry,
+  exceedsTradeTimeframeCeiling
 } from "../../packages/domain/dist/index.js";
 
 const FIVE = 300_000;
@@ -51,7 +57,7 @@ test("trade timeframe allowlist starts at 5m and ends at 1h", () => {
   }
   for (const timeframe of ["1m", "3m", "2h", "4h", "1d", "1w", "D", "60"]) {
     assert.equal(isTradeTimeframe(timeframe), false);
-    assert.throws(() => assertTradeTimeframe(timeframe), /minimum is 5m/u);
+    assert.throws(() => assertTradeTimeframe(timeframe), /maximum is 1h/u);
   }
 });
 
@@ -162,4 +168,35 @@ test("resampler validates declared 5m coverage bounds and empty-range reporting"
   assert.equal(empty.candles.length, 0);
   assert.equal(empty.incompleteBuckets.length, 1);
   assert.equal(empty.incompleteBuckets[0].missingSourceOpenTimesMs.length, 3);
+});
+
+test("[TF-POL-01] the allowlist is versioned: v2 is active and 1m is a registered but disabled candidate", () => {
+  assert.equal(ACTIVE_TRADE_TIMEFRAME_POLICY.version, "spatium-intraday-trade-timeframes-v2");
+  assert.equal(TRADE_TIMEFRAME_POLICY_VERSION, ACTIVE_TRADE_TIMEFRAME_POLICY.version);
+  assert.equal(TRADE_TIMEFRAME_POLICIES.filter(p => p.status === "active").length, 1);
+  const candidate = tradeTimeframePolicy("spatium-intraday-trade-timeframes-v3-1m-candidate");
+  assert.equal(candidate.status, "pending_owner_decision");
+  assert.equal(candidate.oneMinuteSource, "native_1m_only");
+  // Under the active policy 1m is refused everywhere a trade decision is parsed.
+  assert.equal(isTradeTimeframe("1m"), false);
+  assert.throws(() => assertTradeTimeframe("1m"), /maximum is 1h/u);
+  // The candidate recognises 1m, so enabling it later is a recorded policy switch, not an engine rewrite.
+  assert.equal(isTradeTimeframe("1m", candidate), true);
+  assert.throws(() => tradeTimeframePolicy("unknown"), /Unknown trade timeframe policy/u);
+});
+
+test("[TF-POL-02] no policy version can exceed 1h, derive 1m from 5m, or leave zero/two active versions", () => {
+  const base = { ...ACTIVE_TRADE_TIMEFRAME_POLICY };
+  assert.throws(() => assertTradeTimeframePolicyRegistry([{ ...base, timeframes: [...base.timeframes, "4h"] }]), /slower than 1h/u);
+  assert.throws(() => assertTradeTimeframePolicyRegistry([{ ...base, timeframes: ["1m", ...base.timeframes] }]), /native 1m source/u);
+  assert.throws(() => assertTradeTimeframePolicyRegistry([{ ...base, baseTimeframe: "1m", timeframes: ["1m", ...base.timeframes], oneMinuteSource: "native_1m_only" }]), /canonical base/u);
+  assert.throws(() => assertTradeTimeframePolicyRegistry([base, { ...base, version: "x" }]), /Exactly one/u);
+  assert.throws(() => assertTradeTimeframePolicyRegistry([{ ...base, status: "superseded" }]), /Exactly one/u);
+  assert.equal(exceedsTradeTimeframeCeiling("4h"), true);
+  assert.equal(exceedsTradeTimeframeCeiling("1d"), true);
+  assert.equal(exceedsTradeTimeframeCeiling("1h"), false);
+});
+
+test("[TF-POL-03] 1m can never be a resampling target or source, even under the 1m candidate", () => {
+  assert.throws(() => resampleFiveMinuteCandles(fiveMinuteCandles(12), "1m"), /Trade timeframe must be one of/u);
 });
