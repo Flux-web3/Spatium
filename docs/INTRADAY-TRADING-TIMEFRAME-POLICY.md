@@ -16,7 +16,7 @@ Legacy 4h and 1d candles may remain representable for historical audit, old reco
 
 ## 2. Exchange intervals and candle construction
 
-Binance native kline intervals include 1m, 5m, 15m, 30m and 1h. Bybit V5 native intervals include 1, 5, 15, 30 and 60 minutes. Neither endpoint provides 10m or 45m as native kline intervals. Those intervals must be constructed from complete 1m candles. References: [Binance Spot REST API — kline intervals](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#kline-intervals), [Bybit V5 — Get Kline](https://bybit-exchange.github.io/docs/v5/market/kline).
+Binance native kline intervals include 1m, 5m, 15m, 30m and 1h. Bybit V5 native intervals include 1, 5, 15, 30 and 60 minutes. Neither endpoint provides 10m or 45m as native kline intervals. The exchange adapter explicitly rejects 10m and 45m provider requests before making a network call; it maps Bybit 30m to the native `30` interval. Those intervals must be constructed from complete 1m candles. References: [Binance Spot REST API — kline intervals](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#kline-intervals), [Bybit V5 — Get Kline](https://bybit-exchange.github.io/docs/v5/market/kline).
 
 For consistency, the canonical feature/replay input is one-minute OHLCV partitioned by venue, product type and symbol. All seven permitted bars can be deterministically resampled from that base series. Native 5m/15m/30m/1h bars may be retained as independent quality-control comparators; do not silently mix native and internally derived data within one strategy run.
 
