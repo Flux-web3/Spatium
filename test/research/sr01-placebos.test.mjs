@@ -136,6 +136,45 @@ test("1h candles intersecting an active zone are never eligible no-zone controls
   assert.ok(result.unmatched.some(row => row.episodeId === "real-event-1"));
 });
 
+test("a previously eligible zone stops disqualifying no-zone controls after the registered 4h invalidation", () => {
+  const overrides = new Map([
+    [50, { open: "115", high: "120", low: "90", close: "95" }],
+    [51, { open: "95", high: "100", low: "90", close: "95" }]
+  ]);
+  const context = Array.from({ length: 100 }, (_, index) => {
+    const row = overrides.get(index) ?? {};
+    return {
+      series: fourHourSeries,
+      openTimeMs: T0 + index * FOUR_HOURS,
+      closeTimeMs: T0 + (index + 1) * FOUR_HOURS,
+      open: String(row.open ?? "115"),
+      high: String(row.high ?? "120"),
+      low: String(index === 20 || index === 45 ? "100" : row.low ?? "110"),
+      close: String(row.close ?? "115"),
+      baseVolume: "1000", quoteVolume: "100000", tradeCount: 20,
+      isFinal: true, source: "fixture"
+    };
+  });
+  const zoneResult = buildSr01Zones(context);
+  const support = zoneResult.snapshots.filter(zone => zone.type === "support" && zone.eligible);
+  assert.ok(support.length > 0);
+  const original = support[0];
+  const candidateTime = T0 + 52 * FOUR_HOURS;
+  const eventTime = candidateTime + 7 * DAY;
+  const bars = reaction1h(candidateTime, 7 * 24 + 2).map(bar => ({
+    ...bar,
+    open: "100", high: "102", low: "98", close: "100"
+  }));
+  const result = buildSr01MatchedPlacebos([event(eventTime)], zoneResult, context, bars, {
+    matchingWindowDays: 8,
+    maximumAtrPercentRelativeDifference: "2",
+    minimumSeparationHours: 48
+  });
+  assert.equal(result.matched.length, 1);
+  assert.equal(result.matched[0].candidateOpenTimeMs, candidateTime);
+  assert.ok(result.eligibleNoZoneCandidateCount > 0);
+});
+
 test("non-touch events are reported as unmatched and cannot become placebo outcomes", () => {
   const context = context4h(22 * 6);
   const zoneResult = buildSr01Zones(context);
