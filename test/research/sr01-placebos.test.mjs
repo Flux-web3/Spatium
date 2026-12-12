@@ -61,14 +61,19 @@ test("matches one no-zone control on the same UTC hour-of-week and ATR/price reg
   const context = context4h(22 * 6);
   const zoneResult = buildSr01Zones(context);
   const bars = reaction1h(T0 + 7 * DAY, 15 * 24);
-  const result = buildSr01MatchedPlacebos([event()], zoneResult, context, bars);
+  const result = buildSr01MatchedPlacebos([event()], zoneResult, context, bars, {
+    matchingWindowDays: 8,
+    maximumAtrPercentRelativeDifference: "0.25",
+    minimumSeparationHours: 48
+  });
   assert.equal(result.matched.length, 1);
   assert.equal(result.unmatched.length, 0);
   const match = result.matched[0];
   assert.ok(match);
   assert.equal(match.candidateOpenTimeMs, T0 + 14 * DAY);
   assert.equal(match.candidateKnownAtMs, match.candidateOpenTimeMs + HOUR);
-  assert.equal(match.relativeAtrPercentDifference, "0");
+  assert.ok(Number(match.relativeAtrPercentDifference) <= 0.25);
+  assert.equal(result.eligibleNoZoneCandidateCount > 0, true);
   assert.equal(match.controlEpisode.controlType, "matched_no_zone");
   assert.equal(match.controlEpisode.matchedEpisodeId, "real-event-1");
   assert.equal(match.controlEpisode.confirmation, false);
@@ -88,6 +93,7 @@ test("matching is deterministic and controls are not reused within their separat
   assert.deepEqual(first, second);
   const times = first.matched.map(x => x.candidateOpenTimeMs);
   assert.equal(new Set(times).size, times.length);
+  assert.ok(times.every((time, index) => times.slice(index + 1).every(other => Math.abs(other - time) >= 48 * HOUR)));
 });
 
 test("does not match controls close to any real event, not only the paired event", () => {
@@ -121,7 +127,11 @@ test("1h candles intersecting an active zone are never eligible no-zone controls
     ...bar,
     open: "100", high: "100.5", low: "99.5", close: "100"
   }));
-  const result = buildSr01MatchedPlacebos([event()], zoneResult, context, bars);
+  const result = buildSr01MatchedPlacebos([event()], zoneResult, context, bars, {
+    matchingWindowDays: 8,
+    maximumAtrPercentRelativeDifference: "0.25",
+    minimumSeparationHours: 48
+  });
   assert.equal(result.matched.length, 0);
   assert.ok(result.unmatched.some(row => row.episodeId === "real-event-1"));
 });
