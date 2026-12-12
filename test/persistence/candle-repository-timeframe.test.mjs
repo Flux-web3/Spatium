@@ -14,20 +14,20 @@ function repoWithQueryCounter() {
   return { repository, calls: () => calls };
 }
 
-test("derived-only trade intervals cannot create persisted candle series", async () => {
+test("schema-disallowed trade intervals cannot create persisted candle series", async () => {
   for (const timeframe of ["10m", "30m", "45m"]) {
     const { repository, calls } = repoWithQueryCounter();
     await assert.rejects(
       () => repository.ensureSeries({
         venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe
       }, "exchange_rest", "binance", "https://api.binance.com/api/v3/klines"),
-      /derived trade intervals are in-memory only/u
+      /current schema does not allow this interval/u
     );
     assert.equal(calls(), 0, timeframe + " must be rejected before SQL");
   }
 });
 
-test("derived-only trade intervals cannot be inserted into a persisted candle series", async () => {
+test("schema-disallowed trade intervals cannot be inserted into a persisted candle series", async () => {
   for (const timeframe of ["10m", "30m", "45m"]) {
     const { repository, calls } = repoWithQueryCounter();
     const series = {
@@ -46,7 +46,7 @@ test("derived-only trade intervals cannot be inserted into a persisted candle se
     };
     await assert.rejects(
       () => repository.insertCandles(series, [], "fixture", Date.UTC(2026, 0, 1)),
-      /derived trade intervals are in-memory only/u
+      /current schema does not allow this interval/u
     );
     assert.equal(calls(), 0, timeframe + " must be rejected before SQL");
   }
