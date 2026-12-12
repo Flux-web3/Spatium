@@ -144,3 +144,27 @@ test("resampler validates declared coverage bounds and empty-range reporting", (
   assert.equal(empty.incompleteBuckets.length, 1);
   assert.equal(empty.incompleteBuckets[0].missingMinuteOpenTimesMs.length, 15);
 });
+
+
+test("30m and 1h are deterministically aggregated only from their complete 1m constituents", () => {
+  for (const timeframe of ["30m", "1h"]) {
+    const count = timeframe === "30m" ? 30 : 60;
+    const result = resampleOneMinuteCandles(minuteCandles(count), timeframe);
+    assert.equal(result.candles.length, 1, timeframe);
+    assert.equal(result.incompleteBuckets.length, 0, timeframe);
+    assert.equal(result.candles[0].closeTimeMs - result.candles[0].openTimeMs, TIMEFRAME_MS[timeframe]);
+    assert.equal(result.candles[0].baseVolume, String(count * (count + 1) / 2));
+    assert.equal(result.candles[0].source, "derived:one-minute-ohlcv-resampler-v1");
+  }
+});
+
+test("every trade timeframe is constructible from 1m and incomplete trailing buckets never leak", () => {
+  const counts = { "1m": 1, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "45m": 45, "1h": 60 };
+  for (const [timeframe, count] of Object.entries(counts)) {
+    const result = resampleOneMinuteCandles(minuteCandles(count + 1), timeframe);
+    assert.equal(result.candles.length, 1, timeframe);
+    assert.equal(result.incompleteBuckets.length, 1, timeframe);
+    assert.equal(result.incompleteBuckets[0].observedMinuteCount, 1, timeframe);
+    assert.equal(result.candles[0].openTimeMs, T0, timeframe);
+  }
+});
