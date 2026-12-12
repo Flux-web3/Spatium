@@ -41,9 +41,12 @@ export interface Sr01TouchEpisode {
 }
 
 interface ZoneEpisodeState {
-  readonly revision: number;
+  revision: number;
   armed: boolean;
   lastOutsideClose: string | null;
+  invalidated: boolean;
+  consecutiveInvalidCloses: number;
+  lastProcessed4hIndex: number;
 }
 
 function assertRelatedSeries(context: readonly Candle[], reaction: readonly Candle[]): void {
@@ -89,6 +92,54 @@ function rearmClose(type: "support" | "resistance", close: string, zone: Sr01Zon
   return type === "support"
     ? decCmp(close, decAdd(zone.upper, halfAtr)) >= 0
     : decCmp(close, decSub(zone.lower, halfAtr)) <= 0;
+}
+
+function firstFourHourIndexAfter(context: readonly Candle[], knownAtMs: number): number {
+  let low = 0;
+  let high = context.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((context[middle] as Candle).closeTimeMs <= knownAtMs) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function advanceZoneInvalidation(
+  zone: Sr01ZoneSnapshot,
+  state: ZoneEpisodeState,
+  context: readonly Candle[],
+  pointsByCloseTime: ReadonlyMap<number, Sr01AtrPoint>,
+  throughMs: number
+): void {
+  for (let index = state.lastProcessed4hIndex + 1; index < context.length; index += 1) {
+    const candle = context[index] as Candle;
+    if (candle.closeTimeMs > throughMs) break;
+    if (candle.closeTimeMs <= zone.knownAtMs) {
+      state.lastProcessed4hIndex = index;
+      continue;
+    }
+    const previous = index > 0 ? context[index - 1] as Candle : null;
+    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + FOUR_HOURS_MS) {
+      state.consecutiveInvalidCloses = 0;
+    }
+    const atr = pointsByCloseTime.get(candle.closeTimeMs)?.atr;
+    const violated = zone.type === "support"
+      ? decCmp(candle.close, zone.lower) < 0
+      : decCmp(candle.close, zone.upper) > 0;
+    if (!violated) {
+      state.consecutiveInvalidCloses = 0;
+      state.lastProcessed4hIndex = index;
+      continue;
+    }
+    state.consecutiveInvalidCloses += 1;
+    const oneAtrBreak = atr !== undefined && (zone.type === "support"
+      ? decCmp(candle.close, decSub(zone.lower, atr)) <= 0
+      : decCmp(candle.close, decAdd(zone.upper, atr)) >= 0);
+    if (oneAtrBreak || state.consecutiveInvalidCloses >= 2) state.invalidated = true;
+    state.lastProcessed4hIndex = index;
+    if (state.invalidated) return;
+  }
 }
 
 function makeEpisode(
@@ -185,14 +236,33 @@ export function extractSr01TouchEpisodes(
 
     for (const zone of liveZones) {
       let state = states.get(zone.zoneId);
-      if (state === undefined || state.revision !== zone.revision) {
-        const previouslyOutside = previous !== null && zoneOutsideClose(zone.type, previous.close, zone);
+      if (state === undefined) {
+        const firstIndex = firstFourHourIndexAfter(context4h, zone.knownAtMs);
         state = {
           revision: zone.revision,
-          armed: previouslyOutside,
-          lastOutsideClose: previouslyOutside ? previous.close : null
+          armed: false,
+          lastOutsideClose: null,
+          invalidated: false,
+          consecutiveInvalidCloses: 0,
+          lastProcessed4hIndex: firstIndex - 1
         };
         states.set(zone.zoneId, state);
+      } else if (state.revision !== zone.revision) {
+        state.revision = zone.revision;
+        state.armed = false;
+        state.lastOutsideClose = null;
+        state.consecutiveInvalidCloses = 0;
+        state.lastProcessed4hIndex = firstFourHourIndexAfter(context4h, zone.knownAtMs) - 1;
+      }
+      if (state.invalidated) continue;
+
+      const atrByCloseTime = new Map(atrPoints.map(point => [point.knownAtMs, point]));
+      advanceZoneInvalidation(zone, state, context4h, atrByCloseTime, candle.openTimeMs);
+      if (state.invalidated) continue;
+
+      if (!state.armed && previous !== null && zoneOutsideClose(zone.type, previous.close, zone)) {
+        state.armed = true;
+        state.lastOutsideClose = previous.close;
       }
 
       const overlaps = decCmp(candle.low, zone.upper) <= 0 && decCmp(candle.high, zone.lower) >= 0;
