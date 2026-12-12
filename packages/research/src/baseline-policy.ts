@@ -35,6 +35,8 @@ export const BASELINE_POLICY_SCHEMA = "vie-baseline-policy-v2";
 export const BASELINE_ENGINE_VERSION = "vie-baseline-engine-v2" as const;
 
 export type TimeframeSupport = "supported" | "unsupported_insufficient_sample";
+/** VIE-001's versioned baseline policy has its own timeframe contract. It is not the trade-timeframe allowlist. */
+export type BaselineTimeframe = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
 export type VolumeMeasure = "quote_turnover" | "base_volume";
 export type VolumeProvenance = "candle" | "trade_derived";
 
@@ -56,7 +58,7 @@ export interface BaselinePolicyDocument {
   readonly alignment: "same_utc_slot" | "all_prior_7d";
   readonly timestamps: "utc_epoch_ms_open_time_grid";
   readonly minimumEligibleSamples: number;
-  readonly timeframes: Readonly<Record<CandleTimeframe, TimeframeSupport>>;
+  readonly timeframes: Readonly<Record<BaselineTimeframe, TimeframeSupport>>;
   readonly currentWindow: { readonly partial: "exclude"; readonly maxCurrentAgeMs: number | null };
   readonly missing: "exclude_never_zero";
   readonly maintenance: "exclude_with_reason";
@@ -77,7 +79,7 @@ export class BaselinePolicyError extends Error {
   }
 }
 
-const ALL_TIMEFRAMES: readonly CandleTimeframe[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
+const ALL_TIMEFRAMES: readonly BaselineTimeframe[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
 
 export function validateBaselinePolicy(p: BaselinePolicyDocument): BaselinePolicyDocument {
   if (p.schema !== BASELINE_POLICY_SCHEMA) throw new BaselinePolicyError("Unknown baseline policy schema.");
@@ -344,7 +346,8 @@ export function computeBaselineV2(input: BaselineV2Input): BaselineV2Observation
   const empty = { rawVolume: null, baselineMean: null, sampleCount: 0, candidateCount: candidates.length, sampleOpenTimes: [], excluded: [], relativeVolume: null, robust: null };
 
   if (tf === undefined || tf > DAY_MS || DAY_MS % tf !== 0) return finish({ ...empty, status: "unsupported_timeframe", statusReason: "timeframe_does_not_divide_a_day" });
-  if (policy.timeframes[series.timeframe] !== "supported") {
+  const baselineTimeframe = ALL_TIMEFRAMES.find(timeframe => timeframe === series.timeframe);
+  if (baselineTimeframe === undefined || policy.timeframes[baselineTimeframe] !== "supported") {
     return finish({ ...empty, status: "unsupported_timeframe", statusReason: series.timeframe === "1d"
       ? "seven_calendar_days_give_at_most_7_daily_observations_lookback_is_never_widened"
       : "timeframe_not_supported_by_policy" });
