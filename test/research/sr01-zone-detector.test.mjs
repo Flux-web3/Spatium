@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildSr01Zones, DEFAULT_SR01_ZONE_CONFIG, sr01ZoneConfigHash } from "../../packages/research/dist/index.js";
 import { decMax, decMul } from "../../packages/domain/dist/index.js";
-import { decMax, decMul } from "../../packages/domain/dist/index.js";
 
 const FOUR_HOURS = 4 * 60 * 60 * 1000;
 const T0 = Date.UTC(2024, 0, 1);
