@@ -12,7 +12,6 @@ import {
 import { readFileSync } from "node:fs";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
 import { parseBinanceKlineCsv } from "@vie-mavi/exchange-adapters";
-import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
 import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
