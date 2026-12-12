@@ -51,7 +51,7 @@ test("support first-approach episodes are emitted once and re-arm only after a 0
   const bars = reaction1h([
     { time: start - HOUR, open: "99", high: "101", low: "98", close: "100" },
     { time: start, open: "100", high: "101", low: zone.upper, close: "91" },
-    { time: start + HOUR, open: "91", high: "101", low: "92", close: "100" },
+    { time: start + HOUR, open: "91", high: "101", low: "91", close: "100" },
     { time: start + 2 * HOUR, open: "100", high: "101", low: zone.upper, close: "91" }
   ]);
   const episodes = extractSr01TouchEpisodes(result, fourHour, bars);
@@ -148,5 +148,5 @@ test("mismatched venue/product/symbol and mixed timeframe series are refused", (
   ]).map((bar, index) => index === 1
     ? { ...bar, series: { ...bar.series, venue: "bybit" } }
     : bar);
-  assert.throws(() => extractSr01TouchEpisodes(result, fourHour, badSeries), /same venue/u);
+  assert.throws(() => extractSr01TouchEpisodes(result, fourHour, badSeries), /exactly one 1h series/u);
 });
