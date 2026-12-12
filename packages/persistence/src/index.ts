@@ -32,3 +32,5 @@ export { FeatureRepository, AnomalyRepository, FeatureConflictError } from "./fe
 export { AggregateReader } from "./aggregate-reader.js";
 export type { MappingSeriesInfo } from "./aggregate-reader.js";
 export { scramSha256Verifier, ensureProductLoginRole, ensureEngineLoginRole } from "./login-role.js";
+export { FundamentalsRepository, FundamentalsConflictError, RIGHTS_FLAGS } from "./fundamentals-repository.js";
+export type { SourceRecord, RightsInput, RightsFlag, IngestionRunOutcome, SurgeCandidate, InvestigationOutcome } from "./fundamentals-repository.js";
