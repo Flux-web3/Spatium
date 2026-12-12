@@ -200,3 +200,33 @@ test("the committed policy comparison equals a fresh deterministic regeneration 
   assert.equal(baselinePolicyHash(proposedPolicy), baselinePolicyHash(P));
   assert.equal(committed.policies.find(p => p.id === "proposed").hash, baselinePolicyHash(P));
 });
+
+
+test("new candle intervals do not silently enter the separately versioned VIE-001 baseline policy", () => {
+  for (const [timeframe, step] of [["10m", 600_000], ["30m", 1_800_000], ["45m", 2_700_000]]) {
+    const series = { ...SERIES, timeframe };
+    const observations = indexObservations(Array.from({ length: 12 }, (_, index) => {
+      const openTimeMs = T0 + index * step;
+      return {
+        series,
+        openTimeMs,
+        closeTimeMs: openTimeMs + step,
+        measure: "quote_turnover",
+        provenance: "candle",
+        value: "1000",
+        final: true,
+        flags: []
+      };
+    }));
+    const result = computeBaselineV2({
+      series,
+      observations,
+      historyStartMs: T0,
+      observationOpenTimeMs: T0 + 10 * step,
+      evaluatedAtMs: T0 + 11 * step,
+      policy: P
+    });
+    assert.equal(result.status, "unsupported_timeframe", timeframe);
+    assert.equal(result.statusReason, "timeframe_not_supported_by_policy", timeframe);
+  }
+});

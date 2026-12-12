@@ -5,6 +5,8 @@ import {
   decSum,
   type Candle,
   type CandleTimeframe,
+  TRADE_TIMEFRAMES,
+  type TradeTimeframe,
   type ClassificationStatus,
   type OneMinuteAggregate,
   type ProductType,
@@ -21,7 +23,23 @@ import { hashObject } from "@vie-mavi/research";
  */
 
 export type FeatureTimeframe = Exclude<CandleTimeframe, "1d">;
-export const FEATURE_TIMEFRAMES: readonly FeatureTimeframe[] = ["1m", "5m", "15m", "1h", "4h"];
+/** VIE market-intelligence feature windows; 4h remains available for non-trading analytics. */
+export const FEATURE_TIMEFRAMES: readonly FeatureTimeframe[] = ["1m", "5m", "10m", "15m", "30m", "45m", "1h", "4h"];
+/** Strict subset for features that may be consumed by a trade strategy. */
+export type TradeFeatureTimeframe = TradeTimeframe;
+export const TRADE_FEATURE_TIMEFRAMES: readonly TradeFeatureTimeframe[] = TRADE_TIMEFRAMES;
+
+export function isTradeFeatureTimeframe(value: unknown): value is TradeFeatureTimeframe {
+  return typeof value === "string" && (TRADE_FEATURE_TIMEFRAMES as readonly string[]).includes(value);
+}
+
+/** Rejects non-trade market-intelligence intervals before a feature can enter a strategy. */
+export function assertTradeFeatureTimeframe(value: unknown): TradeFeatureTimeframe {
+  if (!isTradeFeatureTimeframe(value)) {
+    throw new RangeError("Trade features are restricted to " + TRADE_FEATURE_TIMEFRAMES.join(", ") + ".");
+  }
+  return value;
+}
 
 /** Where the data came from. Derived features inherit this; fixture data is never real-market evidence. */
 export type DataClass = "fixture" | "synthetic" | "local_import" | "exchange";

@@ -1,8 +1,15 @@
 import {
   isCandleTimeframe,
+  isTradeTimeframe,
   type Candle,
-  type CandleTimeframe
+  type CandleTimeframe,
+  type TradeTimeframe
 } from "@vie-mavi/domain";
+import {
+  validateMultiTimeframeTradePlan,
+  type MultiTimeframeTradePlan,
+  type ValidatedMultiTimeframeDecisionInput
+} from "./multi-timeframe.js";
 
 export interface StrategyConfigIdentity {
   readonly strategyId: string;
@@ -36,10 +43,19 @@ export interface ResearchStrategyDefinition<
   readonly strategyVersion: string;
   readonly description: string;
   readonly supportedTimeframes: readonly CandleTimeframe[];
+  /**
+   * Explicitly approved trade-analysis timeframes for this strategy version.
+   * Omitted means legacy/read-only/research-only; it cannot pass the trade gate.
+   */
+  readonly tradeTimeframes?: readonly TradeTimeframe[];
+  /** Required for every trade-capable strategy version; primary defaults to 15m. */
+  readonly multiTimeframePlan?: MultiTimeframeTradePlan;
   readonly validateConfig: (candidate: unknown) => TConfig;
   readonly configHash: (config: TConfig) => string;
   readonly timeframe: (config: TConfig) => CandleTimeframe;
   readonly evaluate: (candles: readonly Candle[], config: TConfig) => readonly TEvaluation[];
+  /** Required when a strategy declares context intervals; receives only validated as-of inputs. */
+  readonly evaluateWithContext?: (input: ValidatedMultiTimeframeDecisionInput, config: TConfig) => TEvaluation;
   readonly registration: (config: TConfig) => ResearchStrategyRegistration;
 }
 
@@ -83,6 +99,28 @@ function assertDefinition(definition: AnyResearchStrategy): void {
     }
     seen.add(timeframe);
   }
+  if (definition.tradeTimeframes !== undefined) {
+    const tradeSeen = new Set<TradeTimeframe>();
+    for (const timeframe of definition.tradeTimeframes) {
+      if (!isTradeTimeframe(timeframe)) {
+        throw new RangeError("Trade-enabled strategy timeframes must be within the SPATIUM 5m–1h allowlist.");
+      }
+      if (!definition.supportedTimeframes.includes(timeframe)) {
+        throw new RangeError("Every trade timeframe must also be declared as supported by the strategy.");
+      }
+      if (tradeSeen.has(timeframe)) throw new RangeError("Trade timeframes must be unique.");
+      tradeSeen.add(timeframe);
+    }
+  }
+  if (definition.tradeTimeframes !== undefined) {
+    if (definition.multiTimeframePlan === undefined) {
+      throw new RangeError("Trade-capable strategy versions must declare an explicit multi-timeframe plan.");
+    }
+    validateMultiTimeframeTradePlan(definition.multiTimeframePlan, definition.tradeTimeframes);
+    if (definition.multiTimeframePlan.contextTimeframes.length > 0 && typeof definition.evaluateWithContext !== "function") {
+      throw new RangeError("A strategy declaring context timeframes must implement evaluateWithContext.");
+    }
+  }
   if (
     typeof definition.validateConfig !== "function" ||
     typeof definition.configHash !== "function" ||
@@ -104,7 +142,13 @@ export function defineResearchStrategy<
   assertDefinition(definition);
   return Object.freeze({
     ...definition,
-    supportedTimeframes: Object.freeze([...definition.supportedTimeframes])
+    supportedTimeframes: Object.freeze([...definition.supportedTimeframes]),
+    ...(definition.tradeTimeframes === undefined
+      ? {}
+      : { tradeTimeframes: Object.freeze([...definition.tradeTimeframes]) }),
+    ...(definition.multiTimeframePlan === undefined
+      ? {}
+      : { multiTimeframePlan: validateMultiTimeframeTradePlan(definition.multiTimeframePlan, definition.tradeTimeframes ?? []) })
   });
 }
 
@@ -143,6 +187,35 @@ export function validateResearchStrategyConfig<
   }
   const registration = definition.registration(config);
   validateResearchStrategyRegistration(definition, registration);
+  return config;
+}
+
+
+/**
+ * Strict boundary for any new trade replay, trade signal or execution decision.
+ * Generic validation intentionally remains able to read legacy S05 records.
+ */
+export function validateResearchStrategyTradingConfig<
+  TConfig extends StrategyConfigIdentity,
+  TEvaluation
+>(
+  definition: ResearchStrategyDefinition<TConfig, TEvaluation>,
+  candidate: unknown
+): TConfig {
+  const config = validateResearchStrategyConfig(definition, candidate);
+  const timeframe = definition.timeframe(config);
+  if (!isTradeTimeframe(timeframe)) {
+    throw new RangeError("Trade analysis is restricted to 5m, 10m, 15m, 30m, 45m and 1h.");
+  }
+  if (definition.tradeTimeframes === undefined || !definition.tradeTimeframes.includes(timeframe)) {
+    throw new RangeError("This strategy version has not explicitly declared the selected timeframe as trade-eligible.");
+  }
+  if (definition.multiTimeframePlan === undefined) {
+    throw new RangeError("Trade strategy is missing its multi-timeframe decision/execution plan.");
+  }
+  if (timeframe !== definition.multiTimeframePlan.primaryDecisionTimeframe) {
+    throw new RangeError("Strategy config timeframe must equal the declared primary decision timeframe.");
+  }
   return config;
 }
 

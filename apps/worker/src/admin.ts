@@ -12,13 +12,11 @@ import {
 import { readFileSync } from "node:fs";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
 import { parseBinanceKlineCsv } from "@vie-mavi/exchange-adapters";
-import { HealthRegistry } from "@vie-mavi/ingestion";
-import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
 import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
-import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
+import { computeAndStoreBaseline, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
-import { QUALIFICATION_USAGE, runQualificationCommand, s05RealDataGate } from "./qualification-cli.js";
+import { QUALIFICATION_USAGE, runQualificationCommand } from "./qualification-cli.js";
 import { OPERATIONS_USAGE, runOperationsCommand } from "./operations-cli.js";
 import { BASELINE_USAGE, isOfflineBaselineCommand, runBaselineCommand, runOfflineBaselineCommand } from "./baseline-cli.js";
 import { S05_RESEARCH_USAGE, isOfflineS05Command, runOfflineS05Command, runS05ResearchCommand } from "./s05-research-cli.js";
@@ -26,7 +24,6 @@ import { VIE_USAGE, isOfflineVieCommand, runOfflineVieCommand, runVieCommand } f
 import { RELEASE_READINESS_USAGE, isOfflineReadinessCommand, runDatabaseReadiness, runOfflineReadiness } from "./readiness/cli.js";
 import { VIE008_USAGE, isVie008Command, runVie008 } from "./vie008/cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
-import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
 import { CANONICAL_BENCHMARK_POLICY_DRAFT, PERIOD_KINDS, parsePeriod, validateBenchmarkPolicy, type BenchmarkPolicy, type PeriodKind } from "@vie-mavi/performance";
 import {
@@ -38,8 +35,6 @@ import {
   metadataEndpoint,
   migrationsDirectory,
   refreshMappingMetadata,
-  resolveS05Config,
-  resolveS05ConfigObject
 } from "./services.js";
 
 const USAGE = `VIE operator CLI (read-only exchange access; writes only to the VIE database)
@@ -70,13 +65,13 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   candles:import --series-id <id> --file <binance-kline.csv>      (local_import/fixture series only)
   candles:status [--series-id <id>]
   baseline:compute --series-id <id> --at <iso> [--persist true]
-  research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2] [--protocol <frozen.json> [--final-oos true]]
+  research:s05 (retired; new backtests disabled)
               (--fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--cost-label <text>] | --no-costs true)
-  research:walk-forward --series-id <id> --from <iso> --to <iso> --grid <json-array-of-config-overrides>
+  research:walk-forward (retired; new runs disabled)
               --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--protocol <frozen.json>]
               (real-data series: --protocol is required; windows ending after the protocol's validation end are refused)
   research:report --run-key <key>
-  forward:run [--series-id <id>]
+  forward:run (retired; no S05 forward strategy is deployed)
 
 VIE-004 performance (SHADOW / SIMULATED; nothing is published or scheduled unless run here)
   policy:draft                              Print the canonical benchmark policy draft (owner values null)
@@ -344,65 +339,10 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       return;
     }
     case "research:s05": {
-      const series = await new CandleRepository(db).getSeries(required(flags, "series-id"));
-      const timeframe = series.key.timeframe;
-      if (timeframe !== "1d" && timeframe !== "4h") throw new Error("S05 research runs on 1d (primary) or 4h (research variant) series.");
-      const noCosts = flags.get("no-costs") === "true";
-      const costFlags = ["fee-bps", "half-spread-bps", "slippage-bps"].map(name => flags.get(name));
-      if (!noCosts && costFlags.some(value => value === undefined)) throw new Error("Provide --fee-bps, --half-spread-bps and --slippage-bps, or --no-costs true (gross-only, labelled).");
-      const costs = noCosts ? null : costModelFrom({ feeBpsPerSide: costFlags[0]!, halfSpreadBps: costFlags[1]!, slippageBpsPerSide: costFlags[2]!, label: flags.get("cost-label") ?? "operator-declared assumption" });
-      const split = flags.get("split");
-      const fractions = split === undefined ? null : split.split(",").map(Number);
-      const fromMs = isoMs(required(flags, "from"), "--from");
-      const toMs = isoMs(required(flags, "to"), "--to");
-      const finalOos = flags.get("final-oos") === "true";
-      const protocol = await s05RealDataGate(db, series, { protocolPath: flags.get("protocol"), fromMs, toMs, finalOos, phase: finalOos ? "final_oos" : "validation" });
-      if (protocol !== null && split !== undefined) throw new Error("--split is not used with a frozen protocol: its windows are fixed.");
-      if (protocol !== null && flags.has("config")) throw new Error("Real-data runs use the protocol's configuration, not --config.");
-      if (finalOos) {
-        await new QualificationRepository(db).claimOutOfSample({ protocolHash: protocolHash(protocol!), seriesId: series.seriesId,
-          runKey: "s05:" + series.seriesId + ":final_oos", configHash: s05ConfigHash(protocol!.baseConfig), evaluatedBy: actor });
-      }
-      print(await runPersistedBacktest(db, {
-        series,
-        config: protocol === null ? resolveS05Config(flags.get("config") ?? null, timeframe) : protocol.baseConfig,
-        costs,
-        fill: fillModelFrom(config),
-        fromMs,
-        toMs,
-        split: fractions === null ? null : { trainFraction: fractions[0] ?? NaN, validationFraction: fractions[1] ?? NaN },
-        runKeyPrefix: "s05:" + series.seriesId
-      }));
-      return;
+      throw new Error("S05 is retired. New S05 backtests are disabled; existing runs remain available through research:report.");
     }
     case "research:walk-forward": {
-      const series = await new CandleRepository(db).getSeries(required(flags, "series-id"));
-      const timeframe = series.key.timeframe;
-      if (timeframe !== "1d" && timeframe !== "4h") throw new Error("S05 research runs on 1d or 4h series.");
-      const wfFrom = isoMs(required(flags, "from"), "--from");
-      const wfTo = isoMs(required(flags, "to"), "--to");
-      // Selection never sees the out-of-sample period.
-      const wfProtocol = await s05RealDataGate(db, series, { protocolPath: flags.get("protocol"), fromMs: wfFrom, toMs: wfTo, finalOos: false, phase: "selection" });
-      const overrides = (wfProtocol === null ? JSON.parse(readFileSync(required(flags, "grid"), "utf8")) : wfProtocol.grid) as unknown[];
-      if (!Array.isArray(overrides) || overrides.length === 0) throw new Error("--grid must be a non-empty JSON array.");
-      const base = wfProtocol === null ? resolveS05Config(null, timeframe) : wfProtocol.baseConfig;
-      const grid = overrides.map(override => resolveS05ConfigObject(base, override));
-      const scenario = wfProtocol?.costs.scenarios.find(c => c.label === wfProtocol.selection.costScenario);
-      if (wfProtocol !== null && (flags.has("fee-bps") || flags.has("train-days") || flags.has("grid"))) {
-        throw new Error("With --protocol, the grid, fold lengths and selection cost scenario come from the frozen protocol; do not pass --grid/--train-days/--fee-bps.");
-      }
-      const costs = scenario !== undefined
-        ? costModelFrom({ feeBpsPerSide: scenario.feeBpsPerSide, halfSpreadBps: scenario.halfSpreadBps, slippageBpsPerSide: scenario.slippageBpsPerSide, label: scenario.label + " (" + scenario.basis + ")" })
-        : costModelFrom({ feeBpsPerSide: required(flags, "fee-bps"), halfSpreadBps: required(flags, "half-spread-bps"), slippageBpsPerSide: required(flags, "slippage-bps"), label: flags.get("cost-label") ?? "operator-declared assumption" });
-      print(await runPersistedWalkForward(db, {
-        series, grid, costs: costs!, fill: fillModelFrom(config),
-        fromMs: wfFrom, toMs: wfTo,
-        trainMs: (wfProtocol?.selection.trainDays ?? Number(required(flags, "train-days"))) * 86_400_000,
-        testMs: (wfProtocol?.selection.testDays ?? Number(required(flags, "test-days"))) * 86_400_000,
-        minimumTrainingTrades: wfProtocol?.selection.minimumTrainingTrades ?? Number(flags.get("min-train-trades") ?? "5"),
-        runKeyPrefix: "wf:" + series.seriesId + ":" + Date.now()
-      }));
-      return;
+      throw new Error("S05 is retired. New S05 walk-forward runs are disabled; existing reports remain readable.");
     }
     case "research:report": {
       const runKey = required(flags, "run-key");
@@ -411,22 +351,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       return;
     }
     case "forward:run": {
-      if (config.research.forwardStartMs === null) throw new Error("Set VIE_S05_FORWARD_START to run forward shadow evaluation.");
-      const repo = new CandleRepository(db);
-      const id = flags.get("series-id");
-      const list = id === undefined ? (await repo.listSeries()).filter(series => series.forwardEvaluationEnabled) : [await repo.getSeries(id)];
-      const health = new HealthRegistry(now);
-      const out = [];
-      for (const series of list) {
-        const runner = new ForwardS05Runner(db, {
-          config: resolveS05Config(config.research.s05ConfigPath, series.key.timeframe === "4h" ? "4h" : "1d"),
-          costs: costModelFrom(config.research.costs), fill: fillModelFrom(config), forwardStartMs: config.research.forwardStartMs,
-          freshnessGraceMs: config.research.freshnessGraceMs, now: Date.now, health, logger
-        });
-        out.push({ series: seriesLabel(series), outcome: await runner.runOnce(series) });
-      }
-      print({ results: out, health: health.snapshot(Date.now()).components });
-      return;
+      throw new Error("Forward S05 is retired and cannot be run. No intraday strategy has passed the deployment gate.");
     }
     case "policy:draft":
       print(CANONICAL_BENCHMARK_POLICY_DRAFT);

@@ -27,6 +27,8 @@
     "test": "npm run build && node --test \"test/{domain,exchange-adapters,ingestion,research,features,performance,publication,worker,notifications,persistence,product,miniapp}/**/*.test.mjs\"",
     "test:integration": "npm run build && node --test --test-concurrency=1 \"test/integration/**/*.integration.mjs\"",
     "verify": "npm run typecheck && npm test",
+    "verify:toolchain": "node scripts/check-release-toolchain.mjs",
+    "verify:release": "npm run verify:toolchain && npm run verify && bash test/postgres/validate-migrations.sh && bash test/postgres/run-integration.sh",
     "start": "npm run start --workspace @vie-mavi/worker",
     "migrate": "npm run admin --workspace @vie-mavi/worker -- migrate",
     "admin": "npm run admin --workspace @vie-mavi/worker --",

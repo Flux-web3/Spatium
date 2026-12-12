@@ -7,5 +7,6 @@ import { defineReplayStrategyRuntime } from "./replay-strategy.js";
 export const s05ReplayStrategy = defineReplayStrategyRuntime(
   s05ResearchStrategy,
   (evaluation: S05Evaluation, position: Parameters<typeof decideS05>[2], config: S05Config) =>
-    adaptS05Decision(decideS05(evaluation, config, position), position)
+    adaptS05Decision(decideS05(evaluation, config, position), position),
+  { mode: "legacy_research" }
 );

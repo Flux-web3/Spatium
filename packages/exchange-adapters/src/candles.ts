@@ -21,6 +21,21 @@ import { PublicJsonHttpClient } from "./public-json-http-client.js";
  * and is never returned as a final candle.
  */
 
+/** Exchange-native candle intervals supported by both Binance and Bybit adapters. */
+export type NativeExchangeCandleTimeframe = Exclude<CandleTimeframe, "10m" | "45m">;
+
+export function isNativeExchangeCandleTimeframe(value: CandleTimeframe): value is NativeExchangeCandleTimeframe {
+  return value !== "10m" && value !== "45m";
+}
+
+/** 10m/45m are derived-only for the trading pipeline; 1m retrieval is legacy/archive only. */
+export function assertNativeExchangeCandleTimeframe(value: CandleTimeframe): NativeExchangeCandleTimeframe {
+  if (!isNativeExchangeCandleTimeframe(value)) {
+    throw new RangeError("Exchange does not provide " + value + " klines; derive it from complete 5m candles for trade use.");
+  }
+  return value;
+}
+
 export interface CandlePage {
   readonly closed: readonly Candle[];
   readonly openCandlesSkipped: number;
@@ -30,7 +45,15 @@ export interface CandlePage {
   readonly outOfOrderInResponse: number;
 }
 
-const BYBIT_INTERVAL: Readonly<Record<CandleTimeframe, string>> = { "1m": "1", "5m": "5", "15m": "15", "1h": "60", "4h": "240", "1d": "D" };
+const BYBIT_INTERVAL: Readonly<Record<NativeExchangeCandleTimeframe, string>> = {
+  "1m": "1",
+  "5m": "5",
+  "15m": "15",
+  "30m": "30",
+  "1h": "60",
+  "4h": "240",
+  "1d": "D"
+};
 
 function integer(value: unknown): number | null {
   if (typeof value === "number" && Number.isSafeInteger(value)) return value;
@@ -113,6 +136,7 @@ function build(series: CandleSeriesKey, values: {
 
 export function parseBinanceCandlePage(payload: unknown, series: CandleSeriesKey, fetchedAtMs: number, source: string): CandlePage {
   if (series.venue !== "binance") throw new RangeError("Binance parser requires a Binance series.");
+  assertNativeExchangeCandleTimeframe(series.timeframe);
   if (!Array.isArray(payload)) throw new TypeError("Binance klines response must be an array.");
   const tf = TIMEFRAME_MS[series.timeframe];
   return finalise(payload.map(row => {
@@ -129,6 +153,7 @@ export function parseBinanceCandlePage(payload: unknown, series: CandleSeriesKey
 
 export function parseBybitCandlePage(payload: unknown, series: CandleSeriesKey, fetchedAtMs: number, source: string): CandlePage {
   if (series.venue !== "bybit") throw new RangeError("Bybit parser requires a Bybit series.");
+  assertNativeExchangeCandleTimeframe(series.timeframe);
   const envelope = payload as { retCode?: unknown; result?: { category?: unknown; symbol?: unknown; list?: unknown } };
   if (typeof payload !== "object" || payload === null || envelope.retCode !== 0) throw new TypeError("Bybit kline response returned an error.");
   const category = series.productType === "spot" ? "spot" : "linear";
@@ -170,12 +195,14 @@ export class PublicCandleClient {
   }
 
   public endpointFor(series: CandleSeriesKey): string {
+    assertNativeExchangeCandleTimeframe(series.timeframe);
     if (series.venue === "binance") return series.productType === "spot" ? this.binanceSpot + "/api/v3/klines" : this.binanceUsdM + "/fapi/v1/klines";
     return this.bybit + "/v5/market/kline";
   }
 
   public async fetchPage(series: CandleSeriesKey, startMs: number, limit = CANDLE_PAGE_LIMIT): Promise<CandlePage> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > CANDLE_PAGE_LIMIT) throw new RangeError("limit must be 1..1000.");
+    assertNativeExchangeCandleTimeframe(series.timeframe);
     const tf = TIMEFRAME_MS[series.timeframe];
     if (startMs % tf !== 0) throw new RangeError("startMs must be aligned to the timeframe.");
     const endInclusive = startMs + limit * tf - 1;
@@ -202,6 +229,8 @@ export class PublicCandleClient {
  * the operator is responsible for the archive's licence terms.
  */
 export function parseBinanceKlineCsv(textContent: string, series: CandleSeriesKey, importedAtMs: number, source: string): CandlePage {
+  if (series.venue !== "binance") throw new RangeError("Binance CSV parser requires a Binance series.");
+  assertNativeExchangeCandleTimeframe(series.timeframe);
   const rows = textContent.split(/\r?\n/u).map(line => line.trim()).filter(line => line.length > 0 && !/^open_time/u.test(line));
   const tf = TIMEFRAME_MS[series.timeframe];
   return finalise(rows.map(line => {

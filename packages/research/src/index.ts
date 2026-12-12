@@ -20,3 +20,5 @@ export * from "./replay-decision.js";
 export * from "./s05-decision-adapter.js";
 export * from "./replay-strategy.js";
 export * from "./s05-replay-strategy.js";
+export * from "./multi-timeframe.js";
+export * from "./execution-replay.js";
