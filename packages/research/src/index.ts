@@ -13,3 +13,4 @@ export * from "./baseline-analysis.js";
 export * from "./s05-diagnostics.js";
 export * from "./s05-experiments.js";
 export * from "./liquidity-qualification.js";
+export * from "./sr01-zone-detector.js";
