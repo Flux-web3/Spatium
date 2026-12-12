@@ -60,7 +60,7 @@ export interface Sr01PlaceboMatchResult {
   readonly configHash: string;
   readonly matched: readonly Sr01MatchedPlacebo[];
   readonly unmatched: readonly Sr01UnmatchedPlacebo[];
-  readonly eligibleCandidateCount: number;
+  readonly eligibleNoZoneCandidateCount: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
