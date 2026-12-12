@@ -1,6 +1,6 @@
 import type { EngineSummary } from "./engine-types.js";
 
-const SUMMARY: EngineSummary = Object.freeze({
+const SUMMARY: EngineSummary = {
   status: "not_ready",
   runId: null,
   series: 0,
@@ -15,7 +15,7 @@ const SUMMARY: EngineSummary = Object.freeze({
   newEvents: 0,
   publication: { status: "skipped" },
   reason: "Retired S05 daily-timeframe forward engine disabled; no compliant intraday strategy is approved or deployed."
-});
+};
 
 export function retiredS05EngineSummary(): EngineSummary {
   return SUMMARY;
