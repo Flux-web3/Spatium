@@ -41,12 +41,14 @@ export function defineReplayStrategyRuntime<
     evaluate: (candles: readonly Candle[], config: TConfig): readonly TEvaluation[] => {
       const validated = validateResearchStrategyConfig(definition, config);
       const evaluations = definition.evaluate(candles, validated);
-      let previous = -1;
-      for (const evaluation of evaluations) {
-        if (!Number.isSafeInteger(evaluation.sourceCandleOpenTimeMs) || evaluation.sourceCandleOpenTimeMs < 0 || evaluation.sourceCandleOpenTimeMs <= previous) {
-          throw new RangeError("Replay evaluations must have strictly increasing source-candle timestamps.");
+      if (evaluations.length !== candles.length) {
+        throw new RangeError("Replay strategies must return exactly one evaluation per source candle.");
+      }
+      for (let index = 0; index < evaluations.length; index += 1) {
+        const evaluation = evaluations[index]!;
+        if (!Number.isSafeInteger(evaluation.sourceCandleOpenTimeMs) || evaluation.sourceCandleOpenTimeMs !== candles[index]!.openTimeMs) {
+          throw new RangeError("Each replay evaluation must retain the exact source-candle timestamp at its input index.");
         }
-        previous = evaluation.sourceCandleOpenTimeMs;
       }
       return evaluations;
     },
