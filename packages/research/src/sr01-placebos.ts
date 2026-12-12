@@ -332,6 +332,6 @@ export function buildSr01MatchedPlacebos(
     configHash,
     matched: Object.freeze(finalMatches),
     unmatched: Object.freeze(unmatched),
-    eligibleCandidateCount: candidateNoZone.size
+    eligibleNoZoneCandidateCount: candidateNoZone.size
   });
 }
