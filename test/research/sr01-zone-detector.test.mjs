@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildSr01Zones, DEFAULT_SR01_ZONE_CONFIG, sr01ZoneConfigHash } from "../../packages/research/dist/index.js";
 import { decMax, decMul } from "../../packages/domain/dist/index.js";
+import { decMax, decMul } from "../../packages/domain/dist/index.js";
 
 const FOUR_HOURS = 4 * 60 * 60 * 1000;
 const T0 = Date.UTC(2024, 0, 1);
@@ -67,6 +68,19 @@ test("ATR widths use the confirmation-time Wilder ATR and exact percentage floor
   }
 });
 
+test("ATR widths use the confirmation-time Wilder ATR and exact percentage floor", () => {
+  const result = buildSr01Zones(reversalFixtures());
+  for (const pivot of result.pivots) {
+    const expected = decMax(
+      decMul(pivot.atrAtConfirmation, result.config.atrWidthMultiplier),
+      decMul(pivot.price, result.config.minimumWidthFraction)
+    );
+    assert.equal(pivot.halfWidth, expected);
+    assert.equal(pivot.knownAtMs, pivot.confirmationCandleOpenTimeMs + FOUR_HOURS);
+    assert.equal(Object.isFrozen(pivot), true);
+  }
+});
+
 test("pivot plateaus retain the earliest equal extreme, never the later equal candle", () => {
   const overrides = new Map([[30, { high: "110" }], [31, { high: "110" }]]);
   const result = buildSr01Zones(candles(80, overrides));
@@ -78,6 +92,8 @@ test("point-in-time prefix invariance: future candles cannot change already-know
   const fullCandles = reversalFixtures();
   const full = buildSr01Zones(fullCandles);
   const firstConfirmationClose = T0 + 24 * FOUR_HOURS;
+  const beforeRightConfirmation = buildSr01Zones(fullCandles.slice(0, 23));
+  assert.equal(beforeRightConfirmation.pivots.some(p => p.pivotOpenTimeMs === T0 + 20 * FOUR_HOURS), false);
   const beforeRightConfirmation = buildSr01Zones(fullCandles.slice(0, 23));
   assert.equal(beforeRightConfirmation.pivots.some(p => p.pivotOpenTimeMs === T0 + 20 * FOUR_HOURS), false);
   const prefix = buildSr01Zones(fullCandles.slice(0, 24));
@@ -111,6 +127,7 @@ test("configuration, ordering, timeframe and series identity fail closed", () =>
     /exactly one candle series/u
   );
   assert.throws(() => sr01ZoneConfigHash({ ...DEFAULT_SR01_ZONE_CONFIG, minimumPivotMembers: 1 }), /minimumPivotMembers/u);
+  assert.throws(() => buildSr01Zones(candles(40).map((c, i) => i === 20 ? { ...c, isFinal: false } : c)), /Only final candles/u);
   assert.throws(() => buildSr01Zones(candles(40).map((c, i) => i === 20 ? { ...c, isFinal: false } : c)), /Only final candles/u);
 });
 
