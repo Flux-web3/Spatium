@@ -80,6 +80,15 @@ test("ATR widths use the confirmation-time Wilder ATR and exact percentage floor
   }
 });
 
+test("a zone width never contracts below its newest confirmed member width", () => {
+  const result = buildSr01Zones(reversalFixtures());
+  for (const zone of result.snapshots) {
+    const newest = zone.members[zone.members.length - 1];
+    assert.ok(newest);
+    assert.ok(Number(zone.halfWidth) >= Number(newest.halfWidth));
+  }
+});
+
 test("pivot plateaus retain the earliest equal extreme, never the later equal candle", () => {
   const overrides = new Map([[30, { high: "110" }], [31, { high: "110" }]]);
   const result = buildSr01Zones(candles(80, overrides));
