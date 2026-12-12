@@ -140,3 +140,12 @@ The first replay-engine increment introduces a strategy-neutral decision-intent 
 - `adaptS05Decision` maps all existing S05 decision variants into the shared contract. S05 policy and evaluation code are unchanged.
 
 This increment does not execute fills, create signals, adjust lifecycle events or calculate P&L. The existing S05 replay remains authoritative until the generic chronological engine is extracted and frozen parity is demonstrated. S01/S08 are not wired to replay.
+
+
+## Strategy runtime boundary — build 4
+
+Added `ReplayStrategyRuntime<TConfig, TEvaluation>` as the strategy-facing seam for the generic chronological runner. It composes an immutable versioned strategy definition with a deterministic decision callback. Evaluations must carry strictly increasing source-candle timestamps; decisions receive only the current evaluation, validated config and a constrained position context. Every returned decision is passed through the shared long-only decision validator. This layer does not execute fills, lifecycle events, stops or ledger accounting.
+
+`s05ReplayStrategy` now adapts the existing S05 evaluator and `decideS05` policy to this runtime seam. It does not replace `runS05Replay`; the legacy runner remains authoritative until a subsequent engine extraction is implemented and frozen-fixture parity is demonstrated.
+
+Focused tests were added for strategy identity/config validation, decision provenance and monotonic evaluation timestamps. These tests are authored but remain unexecuted against the full monorepo while Actions quota is exhausted and no compatible local workspace is available.

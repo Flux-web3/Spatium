@@ -18,3 +18,5 @@ export * from "./s05-strategy.js";
 export * from "./evaluation.js";
 export * from "./replay-decision.js";
 export * from "./s05-decision-adapter.js";
+export * from "./replay-strategy.js";
+export * from "./s05-replay-strategy.js";
