@@ -160,3 +160,72 @@ test("stream protocol: URLs, subscribe chunking and inbound classification", () 
     { kind: "subscribe_ack", requestId: "r", success: false, detail: "bad" });
   assert.equal(classifyInboundMessage("bybit_linear", "not json").kind, "unrecognised");
 });
+
+
+test("exchange kline adapters reject derived-only 10m and 45m while supporting native 30m", async () => {
+  const {
+    PublicCandleClient,
+    parseBinanceCandlePage,
+    parseBybitCandlePage,
+    isNativeExchangeCandleTimeframe
+  } = await import("../../packages/exchange-adapters/dist/index.js");
+
+  assert.equal(isNativeExchangeCandleTimeframe("30m"), true);
+  assert.equal(isNativeExchangeCandleTimeframe("10m"), false);
+  assert.equal(isNativeExchangeCandleTimeframe("45m"), false);
+
+  for (const timeframe of ["10m", "45m"]) {
+    assert.throws(
+      () => parseBinanceCandlePage([], {
+        venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe
+      }, Date.now(), "fixture"),
+      /derive it from complete 1m candles/u
+    );
+    assert.throws(
+      () => parseBybitCandlePage({
+        retCode: 0,
+        result: { category: "spot", symbol: "BTCUSDT", list: [] }
+      }, {
+        venue: "bybit", productType: "spot", symbol: "BTCUSDT", timeframe
+      }, Date.now(), "fixture"),
+      /derive it from complete 1m candles/u
+    );
+  }
+
+  const requests = [];
+  const http = new PublicJsonHttpClient({
+    fetchImpl: async url => {
+      requests.push(String(url));
+      return new Response(JSON.stringify({
+        retCode: 0,
+        result: { category: "spot", symbol: "BTCUSDT", list: [] }
+      }));
+    }
+  });
+  const client = new PublicCandleClient({ httpClient: http });
+  await assert.rejects(
+    () => client.fetchPage({
+      venue: "bybit", productType: "spot", symbol: "BTCUSDT", timeframe: "10m"
+    }, Date.UTC(2025, 0, 1)),
+    /derive it from complete 1m candles/u
+  );
+  assert.equal(requests.length, 0, "derived-only intervals must be rejected before any provider request");
+});
+
+test("Bybit maps its native 30-minute interval to the documented provider code", async () => {
+  const urls = [];
+  const http = new PublicJsonHttpClient({
+    fetchImpl: async url => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({
+        retCode: 0,
+        result: { category: "spot", symbol: "BTCUSDT", list: [] }
+      }));
+    }
+  });
+  const client = new PublicCandleClient({ httpClient: http, now: () => Date.UTC(2025, 0, 1) + 60 * 60 * 1000 });
+  await client.fetchPage({
+    venue: "bybit", productType: "spot", symbol: "BTCUSDT", timeframe: "30m"
+  }, Date.UTC(2025, 0, 1), 1);
+  assert.match(urls[0], /interval=30/u);
+});
