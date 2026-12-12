@@ -34,9 +34,9 @@ export const S05_RESEARCH_USAGE = `S05 research readiness (RESEARCH ONLY; SHADOW
 const LABEL = "RESEARCH ONLY — SHADOW / SIMULATED; not validated, not approved";
 
 export function isOfflineS05Command(command: string, flags: Map<string, string>): boolean {
-  return command === "research:s05:plan" ||
-    (command === "research:s05:readiness" && flags.get("offline") === "true") ||
-    (command === "research:s05:run" && flags.has("fixture") && flags.get("persist") !== "true");
+  // Only the read-only readiness view survives retirement. New experiment
+  // plans and fixture/real-data runs are not part of the active product.
+  return command === "research:s05:readiness" && flags.get("offline") === "true";
 }
 
 function protocolFrom(flags: Map<string, string>): S05Protocol {
@@ -58,6 +58,7 @@ function costRegister(): CostRegisterLike {
 export function runOfflineS05Command(command: string, flags: Map<string, string>, h: Pick<CliHelpers, "print">): boolean {
   switch (command) {
     case "research:s05:plan": {
+      throw new Error("S05 is retired. New experiment plans and runs are disabled.");
       const protocol = protocolFrom(flags);
       const matrix = buildS05ExperimentMatrix(protocol);
       h.print({ label: LABEL + " — PLAN ONLY (nothing written)", protocolId: protocol.protocolId, protocolHash: protocolHash(protocol),
@@ -72,6 +73,7 @@ export function runOfflineS05Command(command: string, flags: Map<string, string>
       return true;
     }
     case "research:s05:run": {
+      throw new Error("S05 is retired. New fixture and real-data experiment runs are disabled.");
       if (!flags.has("fixture") || flags.get("persist") === "true") return false;
       h.print(runFixtureExperiment(flags));
       return true;
@@ -97,6 +99,7 @@ export async function runS05ResearchCommand(db: Database, command: string, flags
   const { required, print, actor } = h;
   switch (command) {
     case "research:s05:run": {
+      throw new Error("S05 is retired. New fixture and real-data experiment runs are disabled.");
       const protocol = protocolFrom(flags);
       const matrix = buildS05ExperimentMatrix(protocol);
       const id = required(flags, "experiment");
