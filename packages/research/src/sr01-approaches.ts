@@ -167,6 +167,7 @@ function makeEpisode(
   return Object.freeze({
     episodeId: hashObject(identity),
     zoneId: zone.zoneId,
+    seriesKey: seriesKeyString(candle.series),
     zoneRevision: zone.revision,
     zoneType: zone.type,
     classification,
