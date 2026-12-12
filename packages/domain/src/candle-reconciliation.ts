@@ -1,7 +1,7 @@
 import { decCmp } from "./signed-decimal.js";
 import { CANDLE_RESAMPLER_VERSION } from "./candle-resampling.js";
 import { assertTradeTimeframe, type TradeTimeframe } from "./trading-timeframe.js";
-import { TIMEFRAME_MS, validateCandle, type Candle } from "./candle.js";
+import { validateCandle, type Candle } from "./candle.js";
 
 export type CandleReconciliationField = "open" | "high" | "low" | "close" | "baseVolume" | "quoteVolume" | "tradeCount";
 
