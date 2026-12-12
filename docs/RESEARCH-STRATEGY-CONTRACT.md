@@ -111,7 +111,7 @@ Delivered:
 - `insertStrategyEvaluationRecords(...)` validates the whole batch before writing, requires every `enter` to resolve to a persisted UUID for the same source candle, rejects duplicate candle timestamps, writes in batches of 400 and uses explicit JSONB casts.
 - New strategy records keep legacy S05-specific columns empty/NULL. The original `insertEvaluations(...)` path remains unchanged.
 
-Migration 039 adds the versioned payload columns with a legacy marker/default for existing rows. It does not update historical records or weaken the append-only trigger. The PostgreSQL migration smoke script now exercises the 039 up/down/reapply path.
+Migration 040 adds the versioned payload columns with a legacy marker/default for existing rows. It does not update historical records or weaken the append-only trigger. The PostgreSQL migration smoke script now exercises the 040 up/down/reapply path.
 
 **Important boundary:** this is a strategy-neutral evaluation and persistence layer, not yet a generic chronological replay engine. The current signal lifecycle remains long-only, the worker/backtest command still invokes S05 replay, and no S01/S08 strategy or runtime activation is included. S05 remains intact.
 
