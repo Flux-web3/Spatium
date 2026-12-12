@@ -107,3 +107,40 @@ Acceptance:
 - No gap filling, cross-market pooling, higher-timeframe fallback or same-bar lookahead.
 - Qualified rights-cleared historical 1m data and cost-aware replay exist before any empirical performance conclusion.
 - A strategy remains research-only until independent out-of-sample review passes.
+
+
+## 10. Data acquisition and ingestion plan
+
+### Initial raw-source universe
+
+Acquire one-minute data independently for each of these 24 series:
+
+- Binance Spot: BTCUSDT, ETHUSDT, SOLUSDT.
+- Binance USDⓈ-M linear perpetual: BTCUSDT, ETHUSDT, SOLUSDT.
+- Bybit Spot: BTCUSDT, ETHUSDT, SOLUSDT.
+- Bybit linear perpetual: BTCUSDT, ETHUSDT, SOLUSDT.
+
+Each is a separate time series. Never merge spot with perpetual, or Binance with Bybit. Validate symbol listing/activation and contract metadata before setting the historical start date. Each series begins no earlier than the instrument's own actual availability.
+
+### Official endpoint and page plan
+
+- Binance Spot: `GET /api/v3/klines`, interval `1m`, page limit up to 1,000. Spot kline endpoint has request weight 2. Binance documents chronological kline responses and start/end-time pagination.
+- Binance USDⓈ-M: `GET /fapi/v1/klines`, interval `1m`, maximum limit 1,500. SPATIUM's shared collector currently uses a conservative maximum page size of 1,000.
+- Bybit Spot / linear: `GET /v5/market/kline`, category `spot` or `linear`, interval `1`, start/end timestamps and page limit up to 1,000. Bybit returns results newest-first; the adapter normalizes the bars to chronological order before storage or replay.
+- Bybit mark/index/funding endpoints are separate datasets for perpetual risk and cost modelling; they are not substitutes for contract traded OHLCV.
+
+Official references: [Binance Spot Kline API](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#kline-intervals), [Binance USDⓈ-M Kline API](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Kline-Candlestick-Data), [Bybit V5 Get Kline](https://bybit-exchange.github.io/docs/v5/market/kline), [Binance Public Data archives](https://github.com/binance/binance-public-data).
+
+Binance makes historical Spot and USDⓈ-M kline files available as daily/monthly archives, with checksum files. These are candidate historical sources, not an entitlement determination. Spot archive timestamps from 1 January 2025 are microseconds; the current local CSV parser converts them to milliseconds only when the source value is exactly divisible by 1,000. Preserve original files, checksums, retrieval timestamps and parser version if the archive is eventually approved. Bybit's documented API exposes start/end pagination but does not establish a guaranteed continuous 3–5-year history for every target; actual earliest available rows and gaps must be measured per series.
+
+### Backfill size and operational pacing
+
+A complete 3-year one-minute panel is approximately 1,576,800 bars per series; for 24 series this is about 37.8 million rows. Five years is approximately 2,628,000 bars per series and 63.1 million rows. At a 1,000-row page size this is approximately 37,848 pages for three years or 63,072 pages for five years, before accounting for listing dates and gaps. These are planning estimates only.
+
+The current collector is bounded to 1,000-row pages and 50 pages per invocation, with durable checkpoints, page/content hashes, refusal checks and a shared request pacer. Backfill must resume by checkpoint rather than run unbounded. Implement provider-specific weight/rate budgets and honour `Retry-After` / exchange reset signals. Do not rotate hosts, IPs or keys to evade limits. On HTTP 429/403/418 or access denial, pause and persist the endpoint block; do not hammer the endpoint.
+
+### Forward capture and historical backfill are separate permissions
+
+Historical archive/API retrieval and ongoing forward capture must each be assessed separately by provider, product and purpose. Forward series must be explicitly approved for their intended evaluation purpose and have the corresponding collection/evaluation flags enabled only after that approval is recorded. The current production collector already checks source purpose, collection-enabled state and entitlement refusal on every run; retain those controls.
+
+No 1m provider collection or archive download was started in this build. Rights remain unresolved. The next data gate is written provider-specific approval for historical storage, retention, research/backtesting and derived-data use, plus separate forward-research permission. Once approved, first run a small bounded sample for all four provider/product endpoints; validate units, timestamps, listing boundaries, response order, checksum, missing minutes and symbol metadata; then approve full backfill.
