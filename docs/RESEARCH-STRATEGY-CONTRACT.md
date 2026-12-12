@@ -127,3 +127,16 @@ Migration 039 adds the versioned payload columns with a legacy marker/default fo
 5. Add walk-forward and holdout evaluation on the generic runner, including multiple-testing controls, parameter stability, turnover/cost sensitivity, data-quality exclusions and per-market/per-period breakdowns. A candidate is not promoted by in-sample performance alone.
 6. Keep source entitlement checks mandatory for every imported or remotely fetched candle set. Research code and a successful backtest do not imply the right to store, retain, display or commercially use that data.
 7. Only after S01/S08 use the generic path and S05 historic runs are reproducible from frozen manifests may a separate retirement change remove S05 runtime code. Preserve historical S05 records and manifests.
+
+
+## Generic replay decision contract — build 3
+
+The first replay-engine increment introduces a strategy-neutral decision-intent boundary without moving execution logic yet.
+
+- `ReplayDecision` represents not-ready, blocked, no-entry, enter, hold, partial-exit and exit decisions.
+- Entry decisions declare long direction, source-close reference price, initial stop and reason. The validator rejects non-long direction and a stop not strictly below the reference price.
+- Partial exits are expressed as a fraction of original quantity and must leave a positive remainder.
+- `ReplayPositionContext` contains only current stop, holding-candle count and number of partial levels already taken; strategies must not receive future candles.
+- `adaptS05Decision` maps all existing S05 decision variants into the shared contract. S05 policy and evaluation code are unchanged.
+
+This increment does not execute fills, create signals, adjust lifecycle events or calculate P&L. The existing S05 replay remains authoritative until the generic chronological engine is extracted and frozen parity is demonstrated. S01/S08 are not wired to replay.
