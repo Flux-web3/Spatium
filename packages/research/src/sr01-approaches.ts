@@ -20,6 +20,10 @@ export interface Sr01TouchEpisode {
   readonly episodeId: string;
   readonly zoneId: string;
   readonly seriesKey: string;
+  readonly interactionGroupId?: string;
+  readonly dependenceClusterId?: string;
+  readonly controlType?: "matched_no_zone";
+  readonly matchedEpisodeId?: string;
   readonly zoneRevision: number;
   readonly zoneType: "support" | "resistance";
   readonly classification: Sr01ApproachClassification;
@@ -100,7 +104,7 @@ function firstFourHourIndexAfter(context: readonly Candle[], knownAtMs: number):
   let high = context.length;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if ((context[middle] as Candle).closeTimeMs < knownAtMs) low = middle + 1;
+    if ((context[middle] as Candle).openTimeMs < knownAtMs) low = middle + 1;
     else high = middle;
   }
   return low;
@@ -116,7 +120,7 @@ function advanceZoneInvalidation(
   for (let index = state.lastProcessed4hIndex + 1; index < context.length; index += 1) {
     const candle = context[index] as Candle;
     if (candle.closeTimeMs > throughMs) break;
-    if (candle.closeTimeMs < zone.knownAtMs) {
+    if (candle.openTimeMs < zone.knownAtMs) {
       state.lastProcessed4hIndex = index;
       continue;
     }
@@ -187,6 +191,62 @@ function makeEpisode(
     confirmation,
     confirmationReason
   });
+}
+
+export function annotateSr01EpisodeDependence(
+  input: readonly Sr01TouchEpisode[],
+  maxHorizonHours = 48
+): readonly Sr01TouchEpisode[] {
+  if (!Number.isSafeInteger(maxHorizonHours) || maxHorizonHours < 1 || maxHorizonHours > 168) {
+    throw new RangeError("SR01 dependence horizon must be an integer from 1 to 168 hours.");
+  }
+  const grouped = new Map<string, Sr01TouchEpisode[]>();
+  for (const episode of input) {
+    const group = grouped.get(episode.seriesKey) ?? [];
+    group.push(episode);
+    grouped.set(episode.seriesKey, group);
+  }
+
+  const annotated: Sr01TouchEpisode[] = [];
+  const horizonMs = maxHorizonHours * ONE_HOUR_MS;
+  for (const [seriesKey, episodes] of grouped) {
+    const ordered = [...episodes].sort((a, b) =>
+      a.knownAtMs - b.knownAtMs || a.zoneType.localeCompare(b.zoneType) || a.episodeId.localeCompare(b.episodeId));
+    let clusterStart: number | null = null;
+    let clusterEnd = Number.NEGATIVE_INFINITY;
+    let clusterId = "";
+    for (const episode of ordered) {
+      if (clusterStart === null || episode.knownAtMs >= clusterEnd) {
+        clusterStart = episode.knownAtMs;
+        clusterEnd = episode.knownAtMs + horizonMs;
+        clusterId = hashObject({
+          strategy: "VIE-SR01",
+          dependenceVersion: "overlapping-outcome-window-v1",
+          seriesKey,
+          startAtMs: clusterStart,
+          horizonHours: maxHorizonHours
+        });
+      } else {
+        clusterEnd = Math.max(clusterEnd, episode.knownAtMs + horizonMs);
+      }
+      const interactionGroupId = hashObject({
+        strategy: "VIE-SR01",
+        interactionVersion: "same-candle-zone-interaction-v1",
+        seriesKey,
+        zoneType: episode.zoneType,
+        approachCandleOpenTimeMs: episode.approachCandleOpenTimeMs
+      });
+      annotated.push(Object.freeze({
+        ...episode,
+        interactionGroupId,
+        dependenceClusterId: clusterId
+      }));
+    }
+  }
+
+  annotated.sort((a, b) =>
+    a.knownAtMs - b.knownAtMs || a.seriesKey.localeCompare(b.seriesKey) || a.episodeId.localeCompare(b.episodeId));
+  return Object.freeze(annotated);
 }
 
 /**
@@ -317,6 +377,5 @@ export function extractSr01TouchEpisodes(
     }
   }
 
-  episodes.sort((a, b) => a.knownAtMs - b.knownAtMs || a.zoneId.localeCompare(b.zoneId) || a.episodeId.localeCompare(b.episodeId));
-  return Object.freeze(episodes);
+  return annotateSr01EpisodeDependence(episodes);
 }
