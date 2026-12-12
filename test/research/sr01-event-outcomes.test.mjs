@@ -88,7 +88,7 @@ test("same-bar favourable and adverse barrier hits are explicit and conservative
 
 test("adverse barrier first is recorded without changing later excursion maxima", () => {
   const bars = candles([
-    { open: "100", high: "100.5", low: "98", close: "99" },
+    { open: "100", high: "100.5", low: "97", close: "99" },
     { open: "99", high: "103", low: "98", close: "102" },
     ...sixNeutral.slice(2)
   ]);
