@@ -45,6 +45,7 @@ export interface Sr01MatchedPlacebo {
   readonly candidateOpenTimeMs: number;
   readonly candidateKnownAtMs: number;
   readonly atrPercent: string;
+  readonly atrKnownAtMs: number;
   readonly relativeAtrPercentDifference: string;
   readonly controlEpisode: Sr01TouchEpisode;
 }
@@ -98,18 +99,6 @@ export function validateSr01PlaceboConfig(candidate: unknown): Sr01PlaceboConfig
 function hourOfWeek(timestamp: number): number {
   const date = new Date(timestamp);
   return date.getUTCDay() * 24 + date.getUTCHours();
-}
-
-function latestSnapshotsAt(
-  snapshots: readonly Sr01ZoneSnapshot[],
-  timestamp: number
-): readonly Sr01ZoneSnapshot[] {
-  const latest = new Map<string, Sr01ZoneSnapshot>();
-  for (const snapshot of snapshots) {
-    if (snapshot.knownAtMs > timestamp) break;
-    latest.set(snapshot.zoneId, snapshot);
-  }
-  return [...latest.values()].filter(zone => zone.eligible && zone.expiresAtMs > timestamp);
 }
 
 function candleOverlapsZone(candle: Candle, zones: readonly Sr01ZoneSnapshot[]): boolean {
@@ -175,11 +164,40 @@ export function buildSr01MatchedPlacebos(
   }
 
   const atrPoints = buildSr01AtrSeries(context4h, zones.config.atrPeriod);
-  const atrCursor = { index: -1 };
   const snapshots = [...zones.snapshots].sort((a, b) =>
     a.knownAtMs - b.knownAtMs || a.zoneId.localeCompare(b.zoneId) || a.revision - b.revision);
-  const snapshotCursor = { index: 0 };
+  const candidateFeatures = new Map<number, { atr: string; atrPercent: string; atrKnownAtMs: number }>();
+  const candidateNoZone = new Set<number>();
   const latestZones = new Map<string, Sr01ZoneSnapshot>();
+  let snapshotCursor = 0;
+  let atrCursor = -1;
+
+  // Precompute each 1h candle's point-in-time zone/ATR state exactly once in
+  // chronological order. Every event match then reads this frozen candidate
+  // feature row; no later candidate can move a shared cursor backwards/forwards.
+  for (const candle of reaction1h) {
+    while (snapshotCursor < snapshots.length && snapshots[snapshotCursor]!.knownAtMs <= candle.openTimeMs) {
+      const update = snapshots[snapshotCursor] as Sr01ZoneSnapshot;
+      latestZones.set(update.zoneId, update);
+      snapshotCursor += 1;
+    }
+    while (atrCursor + 1 < atrPoints.length && atrPoints[atrCursor + 1]!.knownAtMs <= candle.openTimeMs) {
+      atrCursor += 1;
+    }
+    const atr = atrPoints[atrCursor];
+    if (atr === undefined || candle.openTimeMs < atr.knownAtMs ||
+        candle.openTimeMs - atr.knownAtMs >= FOUR_HOURS_MS || decCmp(candle.close, "0") <= 0) continue;
+    const activeZones = [...latestZones.values()].filter(zone =>
+      zone.eligible && zone.expiresAtMs > candle.openTimeMs);
+    if (candleOverlapsZone(candle, activeZones)) continue;
+    candidateNoZone.add(candle.openTimeMs);
+    candidateFeatures.set(candle.openTimeMs, {
+      atr: atr.atr,
+      atrPercent: decDiv(atr.atr, candle.close, DIVISION_SCALE, "half_even"),
+      atrKnownAtMs: atr.knownAtMs
+    });
+  }
+
   const minimumDistanceMs = config.minimumSeparationHours * ONE_HOUR_MS;
   const matchingWindowMs = config.matchingWindowDays * DAY_MS;
   const configHash = hashObject({ version: "sr01-matched-no-zone-v1", config });
@@ -203,9 +221,9 @@ export function buildSr01MatchedPlacebos(
     }
     const eventAtrPercent = decDiv(event.atrAtApproach, event.approachClose, DIVISION_SCALE, "half_even");
     const eventHourOfWeek = hourOfWeek(event.approachCandleOpenTimeMs);
-    const candidateRows: { candle: Candle; index: number; atr: string; atrPercent: string; difference: string }[] = [];
+    const candidateRows: { candle: Candle; index: number; atr: string; atrPercent: string; atrKnownAtMs: number; difference: string }[] = [];
     const candidatesExistInWindow = reaction1h.some(candle =>
-      candle.series && Math.abs(candle.openTimeMs - event.approachCandleOpenTimeMs) <= matchingWindowMs &&
+      Math.abs(candle.openTimeMs - event.approachCandleOpenTimeMs) <= matchingWindowMs &&
       hourOfWeek(candle.openTimeMs) === eventHourOfWeek);
 
     for (let index = 0; index < reaction1h.length; index += 1) {
@@ -214,27 +232,14 @@ export function buildSr01MatchedPlacebos(
       if (hourOfWeek(candle.openTimeMs) !== eventHourOfWeek) continue;
       if (withinSeparation(candle.openTimeMs, actualTimes, minimumDistanceMs) ||
           withinSeparation(candle.openTimeMs, selectedControlTimes, minimumDistanceMs)) continue;
+      if (!candidateNoZone.has(candle.openTimeMs)) continue;
       const nextIndex = candleIndexByOpen.get(candle.closeTimeMs);
       if (nextIndex === undefined) continue;
 
-      while (snapshotCursor.index < snapshots.length && snapshots[snapshotCursor.index]!.knownAtMs <= candle.openTimeMs) {
-        const update = snapshots[snapshotCursor.index] as Sr01ZoneSnapshot;
-        latestZones.set(update.zoneId, update);
-        snapshotCursor.index += 1;
-      }
-      const activeZones = [...latestZones.values()]
-        .filter(zone => zone.eligible && zone.expiresAtMs > candle.openTimeMs);
-      if (candleOverlapsZone(candle, activeZones)) continue;
-
-      while (atrCursor.index + 1 < atrPoints.length && atrPoints[atrCursor.index + 1]!.knownAtMs <= candle.openTimeMs) {
-        atrCursor.index += 1;
-      }
-      const atr = atrPoints[atrCursor.index];
-      if (atr === undefined || candle.openTimeMs < atr.knownAtMs ||
-          candle.openTimeMs - atr.knownAtMs >= FOUR_HOURS_MS || decCmp(candle.close, "0") <= 0) continue;
-      const atrPercent = decDiv(atr.atr, candle.close, DIVISION_SCALE, "half_even");
+      const feature = candidateFeatures.get(candle.openTimeMs);
+      if (feature === undefined) continue;
       const relativeDifference = decDiv(
-        decAbs(decSub(atrPercent, eventAtrPercent)),
+        decAbs(decSub(feature.atrPercent, eventAtrPercent)),
         eventAtrPercent,
         DIVISION_SCALE,
         "half_even"
@@ -243,8 +248,9 @@ export function buildSr01MatchedPlacebos(
       candidateRows.push({
         candle,
         index,
-        atr: atr.atr,
-        atrPercent,
+        atr: feature.atr,
+        atrPercent: feature.atrPercent,
+        atrKnownAtMs: feature.atrKnownAtMs,
         difference: relativeDifference
       });
     }
@@ -285,7 +291,7 @@ export function buildSr01MatchedPlacebos(
       classification: "touch",
       approachCandleOpenTimeMs: selected.candle.openTimeMs,
       knownAtMs: selected.candle.closeTimeMs,
-      sourceFourHourAtrKnownAtMs: 0,
+      sourceFourHourAtrKnownAtMs: selected.atrKnownAtMs,
       atrAtApproach: selected.atr,
       zoneCenter: selected.candle.close,
       zoneLower: selected.candle.close,
@@ -307,6 +313,7 @@ export function buildSr01MatchedPlacebos(
       candidateOpenTimeMs: selected.candle.openTimeMs,
       candidateKnownAtMs: selected.candle.closeTimeMs,
       atrPercent: selected.atrPercent,
+      atrKnownAtMs: selected.atrKnownAtMs,
       relativeAtrPercentDifference: selected.difference,
       controlEpisode
     }));
