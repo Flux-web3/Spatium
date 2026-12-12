@@ -206,6 +206,7 @@ export function extractSr01TouchEpisodes(
   if (zones.seriesKey !== contextSeriesKey) throw new RangeError("SR01 zone result does not match the supplied 4h context series.");
 
   const atrPoints = buildSr01AtrSeries(context4h, zones.config.atrPeriod);
+  const atrByCloseTime = new Map(atrPoints.map(point => [point.knownAtMs, point]));
   const atrCursor = { index: -1 };
   const snapshots = [...zones.snapshots].sort((a, b) =>
     a.knownAtMs - b.knownAtMs || a.zoneId.localeCompare(b.zoneId) || a.revision - b.revision);
@@ -256,7 +257,6 @@ export function extractSr01TouchEpisodes(
       }
       if (state.invalidated) continue;
 
-      const atrByCloseTime = new Map(atrPoints.map(point => [point.knownAtMs, point]));
       advanceZoneInvalidation(zone, state, context4h, atrByCloseTime, candle.openTimeMs);
       if (state.invalidated) continue;
 
