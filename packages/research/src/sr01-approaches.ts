@@ -99,7 +99,7 @@ function firstFourHourIndexAfter(context: readonly Candle[], knownAtMs: number):
   let high = context.length;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if ((context[middle] as Candle).closeTimeMs <= knownAtMs) low = middle + 1;
+    if ((context[middle] as Candle).closeTimeMs < knownAtMs) low = middle + 1;
     else high = middle;
   }
   return low;
@@ -115,7 +115,7 @@ function advanceZoneInvalidation(
   for (let index = state.lastProcessed4hIndex + 1; index < context.length; index += 1) {
     const candle = context[index] as Candle;
     if (candle.closeTimeMs > throughMs) break;
-    if (candle.closeTimeMs <= zone.knownAtMs) {
+    if (candle.closeTimeMs < zone.knownAtMs) {
       state.lastProcessed4hIndex = index;
       continue;
     }
@@ -206,7 +206,8 @@ export function extractSr01TouchEpisodes(
   if (zones.seriesKey !== contextSeriesKey) throw new RangeError("SR01 zone result does not match the supplied 4h context series.");
 
   const atrPoints = buildSr01AtrSeries(context4h, zones.config.atrPeriod);
-  const atrByCloseTime = new Map(atrPoints.map(point => [point.knownAtMs, point]));
+  const atrByCloseTime = new Map<number, Sr01AtrPoint>();
+  for (const point of atrPoints) atrByCloseTime.set(point.knownAtMs, point);
   const atrCursor = { index: -1 };
   const snapshots = [...zones.snapshots].sort((a, b) =>
     a.knownAtMs - b.knownAtMs || a.zoneId.localeCompare(b.zoneId) || a.revision - b.revision);
