@@ -12,6 +12,7 @@ import { hashObject } from "./hash.js";
 import { buildSr01AtrSeries, type Sr01AtrPoint, type Sr01ZoneDetectionResult, type Sr01ZoneSnapshot } from "./sr01-zone-detector.js";
 
 const ONE_HOUR_MS = TIMEFRAME_MS["1h"];
+const FOUR_HOURS_MS = TIMEFRAME_MS["4h"];
 
 export type Sr01ApproachClassification = "touch" | "gap_through" | "ambiguous_full_cross";
 
@@ -176,7 +177,7 @@ export function extractSr01TouchEpisodes(
 
     // ATR uses only completed 4h candles whose close time is <= this 1h open.
     const atr = latestAtrAtOrBefore(atrPoints, atrCursor, candle.openTimeMs);
-    if (atr === null) continue;
+    if (atr === null || candle.openTimeMs - atr.knownAtMs < 0 || candle.openTimeMs - atr.knownAtMs >= FOUR_HOURS_MS) continue;
 
     const liveZones = [...latestByZone.values()]
       .filter(zone => zone.eligible && zone.expiresAtMs > candle.openTimeMs)
