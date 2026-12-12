@@ -29,6 +29,8 @@ export interface Sr01EventHorizonOutcome {
   readonly seriesKey: string;
   readonly zoneType: "support" | "resistance";
   readonly classification: Sr01TouchEpisode["classification"];
+  readonly confirmedRejection: boolean;
+  readonly confirmationReason: Sr01TouchEpisode["confirmationReason"];
   readonly horizonHours: 6 | 12 | 24 | 48;
   readonly entryCandleOpenTimeMs: number;
   readonly horizonEndTimeMs: number;
@@ -96,6 +98,8 @@ export function evaluateSr01EventOutcomes(
         seriesKey,
         zoneType: episode.zoneType,
         classification: episode.classification,
+        confirmedRejection: episode.confirmation,
+        confirmationReason: episode.confirmationReason,
         horizonHours,
         entryCandleOpenTimeMs,
         horizonEndTimeMs,
