@@ -218,6 +218,13 @@ export function extractSr01TouchEpisodes(
   for (let index = 0; index < reaction1h.length; index += 1) {
     const candle = reaction1h[index] as Candle;
     const previous = index > 0 ? reaction1h[index - 1] as Candle : null;
+    const contiguousReaction = previous !== null && candle.openTimeMs === previous.openTimeMs + ONE_HOUR_MS;
+    if (previous !== null && !contiguousReaction) {
+      for (const state of states.values()) {
+        state.armed = false;
+        state.lastOutsideClose = null;
+      }
+    }
 
     // A 4h zone update may only be consumed if its confirmation was known
     // before the 1h candle opened. Same-close candles therefore cannot leak.
@@ -260,13 +267,13 @@ export function extractSr01TouchEpisodes(
       advanceZoneInvalidation(zone, state, context4h, atrByCloseTime, candle.openTimeMs);
       if (state.invalidated) continue;
 
-      if (!state.armed && previous !== null && zoneOutsideClose(zone.type, previous.close, zone)) {
+      if (!state.armed && contiguousReaction && previous !== null && zoneOutsideClose(zone.type, previous.close, zone)) {
         state.armed = true;
         state.lastOutsideClose = previous.close;
       }
 
       const overlaps = decCmp(candle.low, zone.upper) <= 0 && decCmp(candle.high, zone.lower) >= 0;
-      const gapThrough = previous !== null && (zone.type === "support"
+      const gapThrough = contiguousReaction && previous !== null && (zone.type === "support"
         ? decCmp(previous.close, zone.upper) > 0 && decCmp(candle.open, zone.lower) < 0
         : decCmp(previous.close, zone.lower) < 0 && decCmp(candle.open, zone.upper) > 0);
       const fullCross = overlaps && decCmp(candle.low, zone.lower) <= 0 && decCmp(candle.high, zone.upper) >= 0;
