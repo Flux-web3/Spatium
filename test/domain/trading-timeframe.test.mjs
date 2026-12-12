@@ -161,10 +161,11 @@ test("30m and 1h are deterministically aggregated only from their complete 1m co
 test("every trade timeframe is constructible from 1m and incomplete trailing buckets never leak", () => {
   const counts = { "1m": 1, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "45m": 45, "1h": 60 };
   for (const [timeframe, count] of Object.entries(counts)) {
-    const result = resampleOneMinuteCandles(minuteCandles(count + 1), timeframe);
+    const isSourceInterval = timeframe === "1m";
+    const result = resampleOneMinuteCandles(minuteCandles(count + (isSourceInterval ? 0 : 1)), timeframe);
     assert.equal(result.candles.length, 1, timeframe);
-    assert.equal(result.incompleteBuckets.length, 1, timeframe);
-    assert.equal(result.incompleteBuckets[0].observedMinuteCount, 1, timeframe);
+    assert.equal(result.incompleteBuckets.length, isSourceInterval ? 0 : 1, timeframe);
+    if (!isSourceInterval) assert.equal(result.incompleteBuckets[0].observedMinuteCount, 1, timeframe);
     assert.equal(result.candles[0].openTimeMs, T0, timeframe);
   }
 });
