@@ -29,6 +29,10 @@ export interface Sr01EventHorizonOutcome {
   readonly seriesKey: string;
   readonly zoneType: "support" | "resistance";
   readonly classification: Sr01TouchEpisode["classification"];
+  readonly observationKind: "zone_event" | "matched_no_zone_control";
+  readonly matchedEpisodeId: string | null;
+  readonly interactionGroupId: string;
+  readonly dependenceClusterId: string;
   readonly confirmedRejection: boolean;
   readonly confirmationReason: Sr01TouchEpisode["confirmationReason"];
   readonly horizonHours: 6 | 12 | 24 | 48;
@@ -98,6 +102,10 @@ export function evaluateSr01EventOutcomes(
         seriesKey,
         zoneType: episode.zoneType,
         classification: episode.classification,
+        observationKind: episode.controlType === "matched_no_zone" ? "matched_no_zone_control" : "zone_event",
+        matchedEpisodeId: episode.matchedEpisodeId ?? null,
+        interactionGroupId: episode.interactionGroupId ?? episode.episodeId,
+        dependenceClusterId: episode.dependenceClusterId ?? episode.episodeId,
         confirmedRejection: episode.confirmation,
         confirmationReason: episode.confirmationReason,
         horizonHours,
