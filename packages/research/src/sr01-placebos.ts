@@ -137,6 +137,12 @@ export function buildSr01MatchedPlacebos(
   const reactionKey = seriesKeyString(first1h.series);
   if (zones.seriesKey !== contextKey) throw new RangeError("SR01 placebo zone result and 4h context do not match.");
   if (events.some(event => event.seriesKey !== reactionKey)) throw new RangeError("SR01 placebo events and 1h candles do not match.");
+  if (events.some(event => event.controlType === "matched_no_zone")) {
+    throw new RangeError("SR01 placebo controls cannot be recursively reused as real events.");
+  }
+  if (events.some(event => event.knownAtMs !== event.approachCandleOpenTimeMs + ONE_HOUR_MS)) {
+    throw new RangeError("SR01 placebo event knowledge time must equal its 1h approach-candle close.");
+  }
   if (first4h.series.venue !== first1h.series.venue ||
       first4h.series.productType !== first1h.series.productType ||
       first4h.series.symbol !== first1h.series.symbol) {
