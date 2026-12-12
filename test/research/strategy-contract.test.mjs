@@ -165,3 +165,41 @@ test("strategy definitions reject disallowed timeframe entries in their trade al
     /allowlist/u
   );
 });
+
+
+test("generic replay runtime defaults to the intraday trade gate", async () => {
+  const { defineReplayStrategyRuntime } = await import("../../packages/research/dist/index.js");
+  const runtime = defineReplayStrategyRuntime(
+    s05ResearchStrategy,
+    () => ({ action: "no_entry", reason: "policy test" })
+  );
+
+  assert.equal(runtime.mode, "trade");
+  assert.throws(
+    () => runtime.validateConfig(defaultS05Config("1d")),
+    /restricted to 1m/u
+  );
+  assert.throws(
+    () => runtime.validateConfig(defaultS05Config("4h")),
+    /restricted to 1m/u
+  );
+});
+
+test("retired S05 uses an explicit legacy-only mode for historical compatibility", async () => {
+  const { defineReplayStrategyRuntime } = await import("../../packages/research/dist/index.js");
+  const legacyRuntime = defineReplayStrategyRuntime(
+    s05ResearchStrategy,
+    () => ({ action: "no_entry", reason: "legacy fixture" }),
+    { mode: "legacy_research" }
+  );
+
+  assert.equal(legacyRuntime.mode, "legacy_research");
+  assert.deepEqual(
+    legacyRuntime.validateConfig(defaultS05Config("1d")),
+    defaultS05Config("1d")
+  );
+  assert.deepEqual(
+    legacyRuntime.validateConfig(defaultS05Config("4h")),
+    defaultS05Config("4h")
+  );
+});
