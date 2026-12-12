@@ -65,13 +65,13 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   candles:import --series-id <id> --file <binance-kline.csv>      (local_import/fixture series only)
   candles:status [--series-id <id>]
   baseline:compute --series-id <id> --at <iso> [--persist true]
-  research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2] [--protocol <frozen.json> [--final-oos true]]
+  research:s05 (retired; new backtests disabled)
               (--fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--cost-label <text>] | --no-costs true)
-  research:walk-forward --series-id <id> --from <iso> --to <iso> --grid <json-array-of-config-overrides>
+  research:walk-forward (retired; new runs disabled)
               --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--protocol <frozen.json>]
               (real-data series: --protocol is required; windows ending after the protocol's validation end are refused)
   research:report --run-key <key>
-  forward:run  (retired: S05 forward evaluation is disabled until an intraday strategy is approved)
+  forward:run (retired; no S05 forward strategy is deployed)
 
 VIE-004 performance (SHADOW / SIMULATED; nothing is published or scheduled unless run here)
   policy:draft                              Print the canonical benchmark policy draft (owner values null)
