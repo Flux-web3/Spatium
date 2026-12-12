@@ -675,7 +675,8 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
           AND venue IN ('binance', 'bybit') AND product_type IN ('spot', 'linear_perpetual')`
     );
     assert.equal((await db.query("SELECT count(*)::int AS n FROM vie_app.v_scan_venues WHERE collection_rights")).rows[0].n, 4);
-    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.provider_entitlements WHERE territory_code = 'NG' AND purpose IN ('private_forward_research','third_party_display') AND rights_status <> 'approved'")).rows[0].n, 8);
+    // Pending provider rights cover klines and orderbook separately for both purposes.
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.provider_entitlements WHERE territory_code = 'NG' AND purpose IN ('private_forward_research','third_party_display') AND rights_status <> 'approved'")).rows[0].n, 16);
     assert.equal((await b.post("/admin/scanner/forward/start", { _csrf: csrf, confirm: "START", reason: "owner starts tracking" })).location, "/admin/scanner?m=forward_started");
     const fs = (await db.query("SELECT forward_start_at FROM vie.scan_settings")).rows[0].forward_start_at.getTime();
     assert.equal(fs, (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000);

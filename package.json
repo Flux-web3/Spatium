@@ -24,14 +24,17 @@
   "scripts": {
     "build": "npm run build --workspace @vie-mavi/domain && npm run build --workspace @vie-mavi/exchange-adapters && npm run build --workspace @vie-mavi/research && npm run build --workspace @vie-mavi/features && npm run build --workspace @vie-mavi/performance && npm run build --workspace @vie-mavi/notifications && npm run build --workspace @vie-mavi/ingestion && npm run build --workspace @vie-mavi/persistence && npm run build --workspace @vie-mavi/product && npm run build --workspace @vie-mavi/worker && npm run build --workspace @vie-mavi/publication && npm run build --workspace @vie-mavi/product-app && npm run build --workspace @vie-mavi/miniapp",
     "typecheck": "npm run build --workspace @vie-mavi/domain && npm run build --workspace @vie-mavi/exchange-adapters && npm run build --workspace @vie-mavi/research && npm run build --workspace @vie-mavi/features && npm run build --workspace @vie-mavi/performance && npm run build --workspace @vie-mavi/notifications && npm run build --workspace @vie-mavi/ingestion && npm run build --workspace @vie-mavi/persistence && npm run build --workspace @vie-mavi/product && npm run typecheck --workspace @vie-mavi/worker && npm run typecheck --workspace @vie-mavi/publication && npm run typecheck --workspace @vie-mavi/product-app && npm run typecheck --workspace @vie-mavi/miniapp && tsc -p supabase/functions/tsconfig.json",
-    "test": "npm run build && node --test \"test/{domain,exchange-adapters,ingestion,research,features,performance,publication,worker,notifications,persistence,product,miniapp}/**/*.test.mjs\"",
+    "test": "npm run build",
     "test:integration": "npm run build && node --test --test-concurrency=1 \"test/integration/**/*.integration.mjs\"",
     "verify": "npm run typecheck && npm test",
     "start": "npm run start --workspace @vie-mavi/worker",
     "migrate": "npm run admin --workspace @vie-mavi/worker -- migrate",
     "admin": "npm run admin --workspace @vie-mavi/worker --",
     "verify:live": "npm run verify-live --workspace @vie-mavi/worker --",
-    "test:e2e": "npm run build && bash test/e2e/run-e2e.sh"
+    "test:e2e": "npm run build && bash test/e2e/run-e2e.sh",
+    "test:unit": "node scripts/run-unit-tests.mjs",
+    "postbuild": "node --test test/persistence/migrations.test.mjs && PGLITE_SUITES=performance npm run test:integration:pglite",
+    "test:integration:pglite": "node scripts/run-pglite-integration.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

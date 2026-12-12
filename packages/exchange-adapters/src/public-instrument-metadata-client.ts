@@ -1,7 +1,15 @@
+import { createHash } from "node:crypto";
 import type { InstrumentMetadataCandidate } from "./metadata/types.js";
 import { parseBinanceSpotInstrument, parseBinanceUsdMPerpetualInstrument } from "./binance/instruments.js";
 import { parseBybitInstrument } from "./bybit/instruments.js";
 import { PublicJsonHttpClient } from "./public-json-http-client.js";
+
+export interface BybitLinearInstrumentMetadataSnapshot {
+  readonly candidate: InstrumentMetadataCandidate;
+  readonly sourceEndpoint: string;
+  /** SHA-256 of the JSON-serialized API response payload, not raw HTTP bytes. */
+  readonly payloadSha256: string;
+}
 
 export interface PublicInstrumentMetadataClientOptions {
   readonly httpClient?: PublicJsonHttpClient;
@@ -87,5 +95,23 @@ export class PublicInstrumentMetadataClient {
       { category: "linear", symbol }
     );
     return parseBybitInstrument(payload, "linear", symbol);
+  }
+
+  /** Fetch one Bybit linear instrument and retain a content hash of its response payload. */
+  public async getBybitLinearPerpetualSnapshot(symbol: string): Promise<BybitLinearInstrumentMetadataSnapshot> {
+    if (!/^[A-Z0-9]{2,30}$/u.test(symbol)) throw new RangeError("Invalid Bybit linear instrument symbol.");
+    const payload = await this.http.getJson(
+      this.bybitBaseUrl,
+      "/v5/market/instruments-info",
+      { category: "linear", symbol }
+    );
+    const candidate = parseBybitInstrument(payload, "linear", symbol);
+    if (candidate.launchTimeMs === null || candidate.launchTimeMs === undefined ||
+        candidate.fundingIntervalMinutes === null || candidate.fundingIntervalMinutes === undefined) {
+      throw new Error("Bybit linear instrument response omitted launchTime or fundingInterval.");
+    }
+    const sourceEndpoint = this.bybitBaseUrl + "/v5/market/instruments-info?category=linear&symbol=" + encodeURIComponent(symbol);
+    const payloadSha256 = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    return { candidate, sourceEndpoint, payloadSha256 };
   }
 }

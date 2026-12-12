@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 
 import {
@@ -6,7 +7,8 @@ import {
   InstrumentMetadataError,
   parseBinanceSpotInstrument,
   parseBinanceUsdMPerpetualInstrument,
-  parseBybitInstrument
+  parseBybitInstrument,
+  PublicInstrumentMetadataClient
 } from "../../packages/exchange-adapters/dist/index.js";
 
 function binanceFilters() {
@@ -151,6 +153,8 @@ test("Bybit linear metadata preserves settlement and requires quantity reconcili
         baseCoin: "BTC",
         quoteCoin: "USDT",
         settleCoin: "USDT",
+        launchTime: "1585094400000",
+        fundingInterval: 480,
         ...bybitLinearFilters()
       }]
     }
@@ -164,10 +168,42 @@ test("Bybit linear metadata preserves settlement and requires quantity reconcili
   assert.equal(candidate.quantityUnitAssessment, "cross_check_required");
   assert.equal(candidate.priceTickSize, "0.1");
   assert.equal(candidate.quantityStep, "0.001");
+  assert.equal(candidate.launchTimeMs, Date.UTC(2020, 2, 25));
+  assert.equal(candidate.fundingIntervalMinutes, 480);
 
   const identity = approveInstrumentMapping(candidate, reconciliationEvidence);
   assert.equal(identity.sourceQuantityUnit, "base_asset");
   assert.equal(identity.contractSizeInBaseAsset, null);
+});
+
+test("Bybit metadata snapshot client binds symbol, launch/funding interval and response hash", async () => {
+  const payload = {
+    retCode: 0, retMsg: "OK",
+    result: {
+      category: "linear",
+      list: [{
+        symbol: "BTCUSDT", contractType: "LinearPerpetual", status: "Trading",
+        baseCoin: "BTC", quoteCoin: "USDT", settleCoin: "USDT",
+        launchTime: "1585094400000", fundingInterval: 480,
+        ...bybitLinearFilters()
+      }]
+    }
+  };
+  const calls = [];
+  const client = new PublicInstrumentMetadataClient({
+    bybitBaseUrl: "https://api.bybit.com",
+    httpClient: { getJson: async (...args) => { calls.push(args); return payload; } }
+  });
+  const snapshot = await client.getBybitLinearPerpetualSnapshot("BTCUSDT");
+  assert.equal(snapshot.candidate.venueInstrumentId, "BTCUSDT");
+  assert.equal(snapshot.candidate.launchTimeMs, Date.UTC(2020, 2, 25));
+  assert.equal(snapshot.candidate.fundingIntervalMinutes, 480);
+  assert.equal(snapshot.sourceEndpoint, "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=BTCUSDT");
+  assert.equal(snapshot.payloadSha256, createHash("sha256").update(JSON.stringify(payload)).digest("hex"));
+  assert.deepEqual(calls[0], [
+    "https://api.bybit.com", "/v5/market/instruments-info", { category: "linear", symbol: "BTCUSDT" }
+  ]);
+  await assert.rejects(() => client.getBybitLinearPerpetualSnapshot("bad symbol"), /symbol/i);
 });
 
 test("Bybit Spot metadata uses precision and amount limits, not deprecated quantity fields", () => {
@@ -181,6 +217,7 @@ test("Bybit Spot metadata uses precision and amount limits, not deprecated quant
         status: "Trading",
         baseCoin: "ETH",
         quoteCoin: "USDT",
+        launchTime: "1626307200000",
         ...bybitSpotFilters()
       }]
     }
@@ -196,6 +233,8 @@ test("Bybit Spot metadata uses precision and amount limits, not deprecated quant
   assert.equal(candidate.basePrecision, "0.000001");
   assert.equal(candidate.quotePrecision, "0.0000001");
   assert.equal(candidate.minQuoteOrderAmount, "5");
+  assert.equal(candidate.launchTimeMs, Date.UTC(2021, 6, 15));
+  assert.equal(candidate.fundingIntervalMinutes, null);
 });
 
 test("Bybit rejects category mismatches, inverse contracts and API errors", () => {

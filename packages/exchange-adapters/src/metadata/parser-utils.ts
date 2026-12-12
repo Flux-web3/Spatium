@@ -56,6 +56,17 @@ export function metadataOptionalDecimal(
   return metadataDecimal(venue, record[key], field, true);
 }
 
+export function metadataOptionalSafeInteger(venue: Venue, record: MetadataRecord, key: string, field: string): number | null {
+  const value = record[key];
+  if (value === undefined || value === null || value === "") return null;
+  const parsed = typeof value === "number" ? value :
+    typeof value === "string" && /^\d+$/u.test(value) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new InstrumentMetadataError(venue, field, "Expected a non-negative safe integer.");
+  }
+  return parsed;
+}
+
 export function findExactlyOne(
   venue: Venue,
   records: readonly MetadataRecord[],
@@ -103,6 +114,8 @@ export function toCandidate(input: {
   minQuoteOrderAmount?: NonNegativeDecimalString | null;
   basePrecision?: NonNegativeDecimalString | null;
   quotePrecision?: NonNegativeDecimalString | null;
+  launchTimeMs?: number | null;
+  fundingIntervalMinutes?: number | null;
   quantityUnitAssessment: InstrumentMetadataCandidate["quantityUnitAssessment"];
   quantityUnitEvidence: string;
 }): InstrumentMetadataCandidate {
@@ -117,6 +130,8 @@ export function toCandidate(input: {
     minQuoteOrderAmount: input.minQuoteOrderAmount ?? null,
     basePrecision: input.basePrecision ?? null,
     quotePrecision: input.quotePrecision ?? null,
+    ...(input.launchTimeMs === undefined ? {} : { launchTimeMs: input.launchTimeMs }),
+    ...(input.fundingIntervalMinutes === undefined ? {} : { fundingIntervalMinutes: input.fundingIntervalMinutes }),
     canonicalInstrumentId: input.baseAsset + "/" + input.quoteAsset
   };
 }

@@ -27,7 +27,7 @@ export { retryAfterMilliseconds } from "./public-json-http-client.js";
 export { PublicRestError } from "./public-rest-error.js";
 export type { PublicRestErrorKind } from "./public-rest-error.js";
 export { PublicInstrumentMetadataClient } from "./public-instrument-metadata-client.js";
-export type { PublicInstrumentMetadataClientOptions } from "./public-instrument-metadata-client.js";
+export type { PublicInstrumentMetadataClientOptions, BybitLinearInstrumentMetadataSnapshot } from "./public-instrument-metadata-client.js";
 
 export {
   PublicTradeHistoryClient,
@@ -57,9 +57,24 @@ export type {
   InboundStreamMessage
 } from "./stream/protocols.js";
 export { PublicCandleClient, CANDLE_PAGE_LIMIT, parseBinanceCandlePage, parseBybitCandlePage, parseBinanceKlineCsv } from "./candles.js";
+export { parseCryptoDataDownloadCsv } from "./cryptodatadownload.js";
 export type { CandlePage, CandleClientOptions } from "./candles.js";
 export { parseBybitRiskLimits, RiskLimitPayloadError, BYBIT_RISK_LIMIT_SCHEMA_VERSION } from "./bybit/risk-limit.js";
 export type { BybitRiskTier, BybitRiskLimitSet } from "./bybit/risk-limit.js";
 export { assertPublicMarketDataRequest, PRIVATE_ENDPOINT_PATTERNS } from "./public-endpoint-guard.js";
 export { PublicOrderBookClient, ORDERBOOK_ADAPTER_VERSION } from "./public-orderbook-client.js";
 export type { PublicOrderBookClientOptions, PublicOrderBookSnapshot, PublicOrderBookLevel } from "./public-orderbook-client.js";
+
+export { CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse } from "./cryptodatadownload-api.js";
+export type { CryptoDataDownloadApiClientOptions, CryptoDataDownloadPageRequest, CryptoDataDownloadPageResponse } from "./cryptodatadownload-api.js";
+
+export { BinanceVisionArchiveClient } from "./binance-vision-archive.js";
+export type { BinanceVisionArchive, BinanceVisionArchiveClientOptions } from "./binance-vision-archive.js";
+
+export { BybitTradeArchiveClient, parseBybitTradeArchiveCsv } from "./bybit-trade-archive.js";
+export type { BybitTradeArchiveOptions, BybitTradeArchiveReport } from "./bybit-trade-archive.js";
+export { BybitFundingHistoryClient, parseBybitFundingHistory } from "./bybit-funding-history.js";
+export type { BybitFundingRate, BybitFundingPage, BybitFundingHistoryClientOptions } from "./bybit-funding-history.js";
+
+export { BinanceFundingHistoryClient, parseBinanceFundingHistory } from "./binance-funding-history.js";
+export type { BinanceFundingRate, BinanceFundingPage, BinanceFundingHistoryClientOptions } from "./binance-funding-history.js";

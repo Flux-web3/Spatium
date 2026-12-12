@@ -29,7 +29,7 @@ See [MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md). Summary:
 | B6, B7 (Vision Spot/Futures kline archives) | `owner_acceptance_required` | Vision Dataset Terms v1.0 read; personal non-production backtesting permitted (cl. 4.1); owner must accept |
 | B8 (Vision aggTrades archives) | `owner_acceptance_required`, no purpose requested | later research only; no importer |
 | B9 (Binance `leverageBracket`) | `restricted` | signed USER_DATA; excluded |
-| Y1–Y6 (Bybit klines, trades, risk-limit, funding) | `pending_written_clarification` | API Terms §6.6/6.7/6.9 (owner excerpt); INQ-BYBIT-API-001 |
+| Y1–Y6 (Bybit klines, forward trades, risk-limit, funding) and Y9–Y10 (historical trade archives) | `pending_written_clarification` | API Terms §6.6/6.7/6.9 (owner excerpt); INQ-BYBIT-API-001. Implementation never opens a provider connection without exact rights preflight. |
 
 ## 3. Connectivity qualification
 
@@ -49,7 +49,7 @@ Intended series (each kept separate by venue, product, instrument, timeframe, so
 |---|---|---|---|---|---|
 | Binance | Spot | BTC/ETH/SOLUSDT | 1d (primary), 4h (research) | B1 REST or B6 Vision archive | **refused** (pending rights) |
 | Binance | USDⓈ-M perpetual | BTC/ETH/SOLUSDT | 1d, 4h | B4 REST or B7 Vision archive | **refused** |
-| Bybit | Spot | BTC/ETH/SOLUSDT | 1d, 4h | Y1 | **refused** (written clarification) |
+| Bybit | Spot | BTC/ETH/SOLUSDT | 1d, 4h | Y1 native Klines | **refused** (written clarification); BTC Spot inception is 2021-07-15, after frozen S05 start. |
 | Bybit | linear | BTC/ETH/SOLUSDT | 1d, 4h | Y2 | **refused** |
 
 Instruments are used only after metadata verification through the existing instrument registry (PR #7); the coverage report never infers a canonical instrument from a ticker. **Historical coverage by series: none collected** — first timestamps, available warm-up and train/validation/OOS ranges are unknown until permitted data exists. Instrument inception dates differ (e.g. SOLUSDT listed later than BTCUSDT); `s05:readiness` labels a series insufficient rather than assuming equal history.
@@ -117,3 +117,17 @@ New collection now also requires an established retention basis: an entitlement 
 | 23 | Coverage reports reproducible | unit (byte-identical) + integration (same hash, stored once) |
 | 24 | No API key, signature, secret or private endpoint | static scan unit + guard |
 | 25 | No MAVI or non-crypto scope | static scan unit |
+
+
+## 8. Bybit historical acquisition build (11 December 2026)
+
+- **Native candles are primary.** The existing shared Bybit Kline client/collector uses public V5 `/v5/market/kline` and pages up to 1,000 records. It retains exchange-native Spot/linear OHLCV, with native series kept independent.
+- **Trade archives are secondary.** Y9/Y10 add a streaming gzip archive downloader and deterministic trade-to-candle reconstruction. Spot timestamp precision is milliseconds; the daily numeric trade ID is the ordering key for executions sharing a millisecond. Linear timestamps preserve fractional-second ordering; a different-price same-nanosecond collision is skipped as ambiguous, and size/homeNotional are reconciled. The compressed file receives a locally calculated SHA-256 provenance fingerprint and gzip CRC is checked during decompression; no official archive checksum sidecar is available. These rows live in provider-scoped `local_import` series and are never merged with native Klines.
+- **Funding history is now integrated behind a strict gate.** Backfill/replay require separate Y6 `funding_history` and Y11 `instrument_metadata` public REST entitlements for private historical research. A ≤7-day row in the dedicated `funding_instrument_metadata_snapshots` table, fetched by the rights-gated `funding:metadata:fetch` command under the exact latest Y11 entitlement, supplies listing time and current interval. The row preserves exact endpoint, JSON-payload SHA-256 and entitlement ID; generic mapping cache metadata is not accepted. Before replay, every stored funding timestamp in the requested range and one interval on either side must be continuous at that exact interval, no conflicts may exist, and all pages must retain source references and hashes. Replay manifests fingerprint the funding series, both rights decisions, metadata snapshot ID, endpoint and payload hash, interval, rate values and page provenance. This can detect observed interval changes and missing settlements but cannot prove that a past interval never changed without archived historical metadata. Unavailable or unqualified rates are never zero-filled and perpetual net results remain incomplete.
+- **S05 Spot limitation.** Bybit launched Spot trading on 15 July 2021, later than S05's approximately 6 January 2021 earliest required candle. For BTCUSDT, 15 July 2021 through 31 December 2022 provides 535 daily dates versus 725 required pre-validation warm-up and training dates: a minimum 190-day shortfall, before checking gaps. The frozen protocol is not modified to hide the missing history.
+- **No data acquisition occurred.** These are implementation and source-history assessments only. Y1/Y2/Y6/Y9/Y10/Y11 remain pending written clarification; no Bybit request, archive download, database insert or real-data backtest was performed.
+
+
+## 9. Binance USDⓈ-M funding qualification (11 December 2026)
+
+The B10 source now has a public adapter and rights-gated backfill path, but remains `pending_terms_review`; no request or import has been made. It pages ascending `fundingTime` values through `/fapi/v1/fundingRate` (limit 1,000, 3.1-second local pacing) and records each page's JSON-payload SHA-256. The API `markPrice` associated with each settlement is retained as a positive decimal, and the research gate refuses any selected rate without it; the ledger uses this value directly rather than a candle approximation. The research gate requires the latest exact B10 entitlement, an observed leading and trailing settlement around the requested window, at least three observations, one exact adjacent timestamp interval through the selected boundary set, no gap/interval change/conflict and consistent page provenance. It derives interval from data rather than assuming 8h. The response's `markPrice` at each settlement is retained and used in funding PnL (no candle-price substitution for Binance). Special `rateType` values are rejected. Binance does not use Bybit Y11 interval metadata; it has its own exact B10 scope. B9 margin tiers remain a separate signed endpoint, so qualifying funding does not validate Binance perpetual margin or liquidation performance.

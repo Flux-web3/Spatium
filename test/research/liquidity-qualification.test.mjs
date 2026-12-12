@@ -82,8 +82,8 @@ test("[LQ-04] spot and linear perpetual apply distinct turnover and spread polic
     turnover30mUsdt: "200000",
     orderBook: {
       timestampMs: NOW - 100,
-      bids: [{ price: "99.90", quantity: "500" }],
-      asks: [{ price: "100.10", quantity: "500" }]
+      bids: [{ price: "99.90", quantity: "500" }, { price: "98.90", quantity: "0.01" }],
+      asks: [{ price: "100.10", quantity: "500" }, { price: "101.10", quantity: "0.01" }]
     }
   });
   assert.equal(spot.liquidityTier, "B");

@@ -7,6 +7,8 @@ import {
 } from "@vie-mavi/ingestion";
 import {
   CandleRepository,
+  FundingRepository,
+  RightsRepository,
   ResearchRepository,
   SignalLifecycleRepository,
   ensureS05StrategyVersion,
@@ -27,6 +29,7 @@ import {
   runWalkForward,
   runS05Replay,
   s05ConfigHash,
+  hashObject,
   summarizeTrades,
   validateS05Config,
   type BaselinePolicyDocument,
@@ -40,10 +43,351 @@ import {
 
 export const CODE_VERSION = process.env.VIE_CODE_VERSION ?? "unversioned-local-build";
 
-function fundingFor(series: CandleSeriesRecord): FundingSource {
+const DAY_MS = 86_400_000;
+export const MAX_BYBIT_FUNDING_METADATA_AGE_MS = 7 * DAY_MS;
+
+export interface FundingQualificationReport {
+  readonly status: "not_applicable" | "unavailable" | "available";
+  readonly reason: string | null;
+  readonly fundingSeriesId: string | null;
+  readonly intervalMinutes: number | null;
+  readonly fundingEntitlementId: string | null;
+  readonly metadataEntitlementId: string | null;
+  readonly metadataSnapshotId: string | null;
+  readonly metadataFetchedAt: string | null;
+  readonly metadataSourceEndpoint: string | null;
+  readonly metadataPayloadSha256: string | null;
+  readonly coverageStart: string | null;
+  readonly coverageEnd: string | null;
+  readonly observationCount: number;
+  readonly markPriceCount: number;
+  readonly observedIntervals: number;
+  readonly conflicts: number;
+  readonly rateSha256: string | null;
+  readonly pageHashes: readonly string[];
+  readonly sourceRefs: readonly string[];
+}
+
+export interface QualifiedFundingInput {
+  readonly funding: FundingSource;
+  readonly qualification: FundingQualificationReport;
+}
+
+function unavailableFunding(reason: string, fundingSeriesId: string | null = null,
+  metadataSnapshotId: string | null = null, intervalMinutes: number | null = null,
+  metadataFetchedAtMs: number | null = null, conflicts = 0,
+  observationCount = 0, pageHashes: readonly string[] = []): QualifiedFundingInput {
+  return {
+    funding: { status: "unavailable", reason },
+    qualification: {
+      status: "unavailable", reason, fundingSeriesId, fundingEntitlementId: null, metadataEntitlementId: null,
+      intervalMinutes, metadataSnapshotId,
+      metadataFetchedAt: metadataFetchedAtMs === null ? null : new Date(metadataFetchedAtMs).toISOString(),
+      metadataSourceEndpoint: null, metadataPayloadSha256: null,
+      coverageStart: null, coverageEnd: null, observationCount, markPriceCount: 0,
+      observedIntervals: Math.max(0, observationCount - 1), conflicts, rateSha256: null, pageHashes, sourceRefs: []
+    }
+  };
+}
+
+/**
+ * Funding is made available only after two independent rights preflights,
+ * fresh Bybit interval metadata, a complete boundary-to-boundary observation
+ * sequence at one uniform interval, conflict-free writes and retained page
+ * provenance. This verifies consistency with the latest interval; it cannot
+ * prove that Bybit never changed the interval historically.
+ */
+async function qualifyBinanceFundingForResearch(
+  db: Database,
+  series: CandleSeriesRecord,
+  fromMs: number,
+  untilMs: number,
+  nowMs: number
+): Promise<QualifiedFundingInput> {
+  const repository = new FundingRepository(db);
+  const fundingSeries = await repository.findSeries("binance", series.key.symbol);
+  if (fundingSeries === null) return unavailableFunding("funding_series_not_registered");
+  if (fundingSeries.entitlementId === null) return unavailableFunding("funding_entitlement_missing", fundingSeries.seriesId);
+  if (fundingSeries.sourceEndpoint !== "https://fapi.binance.com/fapi/v1/fundingRate") {
+    return unavailableFunding("funding_history_source_endpoint_unverified", fundingSeries.seriesId);
+  }
+
+  const rights = new RightsRepository(db);
+  const entitlement = await rights.latestScopedEntitlement({
+    provider: "binance", venue: "binance", productType: "linear_perpetual",
+    dataset: "funding_history", channel: "public_rest", purpose: "private_historical_research"
+  }, nowMs);
+  if (entitlement === null) return unavailableFunding("funding_history_entitlement_missing", fundingSeries.seriesId);
+  if (entitlement.refusal !== null) {
+    return unavailableFunding("funding_history_rights_refused:" + entitlement.refusal, fundingSeries.seriesId);
+  }
+  if (entitlement.entitlementId !== fundingSeries.entitlementId) {
+    return unavailableFunding("funding_history_entitlement_is_not_latest_scoped_record", fundingSeries.seriesId);
+  }
+
+  // Binance's fundingInfo endpoint only lists symbols whose current interval
+  // or rate cap/floor has been adjusted; it does not establish historical
+  // interval continuity. Infer the observed cadence from the actual history.
+  // A seven-day pad finds a real settlement on each side without assuming
+  // the commonly seen 8-hour schedule.
+  const paddedFromMs = Math.max(0, fromMs - 7 * DAY_MS);
+  const paddedUntilMs = untilMs + 7 * DAY_MS;
+  if (!Number.isSafeInteger(paddedUntilMs)) throw new RangeError("Binance funding qualification boundary overflow.");
+  const history = await repository.loadWindow(fundingSeries.seriesId, paddedFromMs, paddedUntilMs);
+  if (history.conflicts > 0) {
+    return unavailableFunding("funding_history_conflicts_present", fundingSeries.seriesId, null, null,
+      null, history.conflicts, history.rates.length, history.pageSha256s);
+  }
+  if (history.pageSha256s.length === 0 || history.sourceRefs.length === 0 ||
+      !history.pageSha256s.every(hash => /^[0-9a-f]{64}$/u.test(hash)) ||
+      !history.sourceRefs.every(reference => {
+        const prefix = "binance-funding-history:" + series.key.symbol + ":startTime=";
+        const suffix = reference.split(":sha256=").at(-1) ?? "";
+        return reference.startsWith(prefix) && reference.includes(":endTime=") &&
+          /^[0-9a-f]{64}$/u.test(suffix) && history.pageSha256s.includes(suffix);
+      })) {
+    return unavailableFunding("funding_history_provenance_missing_or_source_mismatch", fundingSeries.seriesId,
+      null, null, null, 0, history.rates.length, history.pageSha256s);
+  }
+
+  let leadingIndex = -1;
+  for (let index = 0; index < history.rates.length; index += 1) {
+    if (history.rates[index]!.fundingTimeMs <= fromMs) leadingIndex = index;
+  }
+  let trailingIndex = -1;
+  for (let index = 0; index < history.rates.length; index += 1) {
+    if (history.rates[index]!.fundingTimeMs >= untilMs) { trailingIndex = index; break; }
+  }
+  if (leadingIndex < 0) {
+    return unavailableFunding("funding_history_leading_boundary_missing", fundingSeries.seriesId,
+      null, null, null, 0, history.rates.length, history.pageSha256s);
+  }
+  if (trailingIndex < 0 || trailingIndex < leadingIndex) {
+    return unavailableFunding("funding_history_trailing_boundary_missing", fundingSeries.seriesId,
+      null, null, null, 0, history.rates.length, history.pageSha256s);
+  }
+  const rates = history.rates.slice(leadingIndex, trailingIndex + 1);
+  if (rates.some(rate => rate.markPrice === null || rate.markPrice === undefined)) {
+    return unavailableFunding("funding_history_settlement_mark_price_missing", fundingSeries.seriesId,
+      null, null, null, 0, rates.length, history.pageSha256s);
+  }
+  if (rates.length < 3) {
+    return unavailableFunding("funding_history_insufficient_observations", fundingSeries.seriesId,
+      null, null, null, 0, rates.length, history.pageSha256s);
+  }
+  const intervalMs = rates[1]!.fundingTimeMs - rates[0]!.fundingTimeMs;
+  if (!Number.isSafeInteger(intervalMs) || intervalMs <= 0 || intervalMs % 60_000 !== 0 || intervalMs > 7 * DAY_MS) {
+    return unavailableFunding("funding_history_observed_interval_invalid", fundingSeries.seriesId,
+      null, null, null, 0, rates.length, history.pageSha256s);
+  }
+  for (let i = 1; i < rates.length; i += 1) {
+    const delta = rates[i]!.fundingTimeMs - rates[i - 1]!.fundingTimeMs;
+    if (delta !== intervalMs) {
+      const kind = delta > intervalMs ? "gap" : "unexpected_interval";
+      return unavailableFunding("funding_history_cadence_" + kind + "_at_" + rates[i]!.fundingTimeMs,
+        fundingSeries.seriesId, null, intervalMs / 60_000, null, 0, rates.length, history.pageSha256s);
+    }
+  }
+  const intervalMinutes = intervalMs / 60_000;
+  const rateSha256 = hashObject({
+    seriesId: fundingSeries.seriesId, intervalMinutes, rates,
+    pageSha256s: history.pageSha256s, sourceRefs: history.sourceRefs
+  });
+  const evidence = {
+    seriesId: fundingSeries.seriesId,
+    entitlementId: fundingSeries.entitlementId,
+    metadataEntitlementId: null,
+    intervalMinutes,
+    metadataSnapshotId: null,
+    metadataFetchedAtMs: null,
+    metadataSourceEndpoint: null,
+    metadataPayloadSha256: null,
+    rateCount: rates.length,
+    markPriceCount: rates.filter(rate => rate.markPrice !== null && rate.markPrice !== undefined).length,
+    rateSha256,
+    pageSha256s: history.pageSha256s,
+    sourceRefs: history.sourceRefs
+  };
+  return {
+    funding: { status: "available", coverageStartMs: rates[0]!.fundingTimeMs, coverageEndMs: rates.at(-1)!.fundingTimeMs,
+      rates, evidence },
+    qualification: {
+      status: "available", reason: null, fundingSeriesId: fundingSeries.seriesId,
+      fundingEntitlementId: fundingSeries.entitlementId, metadataEntitlementId: null,
+      intervalMinutes, metadataSnapshotId: null, metadataFetchedAt: null,
+      metadataSourceEndpoint: null, metadataPayloadSha256: null,
+      coverageStart: new Date(rates[0]!.fundingTimeMs).toISOString(),
+      coverageEnd: new Date(rates.at(-1)!.fundingTimeMs).toISOString(),
+      observationCount: rates.length, markPriceCount: rates.filter(rate => rate.markPrice !== null && rate.markPrice !== undefined).length,
+      observedIntervals: rates.length - 1, conflicts: 0,
+      rateSha256, pageHashes: history.pageSha256s, sourceRefs: history.sourceRefs
+    }
+  };
+}
+
+export async function qualifyFundingForResearch(
+  db: Database,
+  series: CandleSeriesRecord,
+  fromMs: number,
+  untilMs: number,
+  nowMs = Date.now()
+): Promise<QualifiedFundingInput> {
+  if (series.key.productType === "spot") {
+    return { funding: { status: "not_applicable" }, qualification: {
+      status: "not_applicable", reason: null, fundingSeriesId: null, fundingEntitlementId: null,
+      metadataEntitlementId: null, intervalMinutes: null, metadataSnapshotId: null, metadataFetchedAt: null,
+      metadataSourceEndpoint: null, metadataPayloadSha256: null, coverageStart: null, coverageEnd: null,
+      observationCount: 0, markPriceCount: 0, observedIntervals: 0, conflicts: 0, rateSha256: null, pageHashes: [], sourceRefs: []
+    } };
+  }
+  if (series.key.productType !== "linear_perpetual") {
+    return unavailableFunding("funding_product_type_unsupported");
+  }
+  if (!Number.isSafeInteger(fromMs) || !Number.isSafeInteger(untilMs) || fromMs < 0 || untilMs <= fromMs ||
+      !Number.isSafeInteger(nowMs) || nowMs < 0) {
+    throw new RangeError("Funding qualification requires a valid half-open historical time window.");
+  }
+  if (series.key.venue === "binance") return qualifyBinanceFundingForResearch(db, series, fromMs, untilMs, nowMs);
+  if (series.key.venue !== "bybit") return unavailableFunding("funding_provider_not_implemented:" + series.key.venue);
+
+  const repository = new FundingRepository(db);
+  const fundingSeries = await repository.findSeries("bybit", series.key.symbol);
+  if (fundingSeries === null) return unavailableFunding("funding_series_not_registered");
+  if (fundingSeries.entitlementId === null) return unavailableFunding("funding_entitlement_missing", fundingSeries.seriesId);
+  if (fundingSeries.sourceEndpoint !== "https://api.bybit.com/v5/market/funding/history") {
+    return unavailableFunding("funding_history_source_endpoint_unverified", fundingSeries.seriesId);
+  }
+
+  const rights = new RightsRepository(db);
+  const fundingEntitlement = await rights.latestScopedEntitlement({
+    provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
+    channel: "public_rest", purpose: "private_historical_research"
+  }, nowMs);
+  if (fundingEntitlement === null) return unavailableFunding("funding_history_entitlement_missing", fundingSeries.seriesId);
+  if (fundingEntitlement.refusal !== null) {
+    return unavailableFunding("funding_history_rights_refused:" + fundingEntitlement.refusal, fundingSeries.seriesId);
+  }
+  if (fundingEntitlement.entitlementId !== fundingSeries.entitlementId) {
+    return unavailableFunding("funding_history_entitlement_is_not_latest_scoped_record", fundingSeries.seriesId);
+  }
+
+  const metadataEntitlement = await rights.latestScopedEntitlement({
+    provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+    channel: "public_rest", purpose: "private_historical_research"
+  }, nowMs);
+  if (metadataEntitlement === null) {
+    return unavailableFunding("instrument_metadata_entitlement_missing", fundingSeries.seriesId);
+  }
+  if (metadataEntitlement.refusal !== null) {
+    return unavailableFunding("instrument_metadata_rights_refused:" + metadataEntitlement.refusal, fundingSeries.seriesId);
+  }
+
+  const metadata = await repository.latestBybitIntervalMetadata(series.key.symbol);
+  if (metadata === null) return unavailableFunding("funding_interval_metadata_missing", fundingSeries.seriesId);
+  if (!metadata.sourceEndpoint.startsWith("https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=" + series.key.symbol) ||
+      metadata.entitlementId !== metadataEntitlement.entitlementId || !/^[0-9a-f]{64}$/u.test(metadata.payloadSha256)) {
+    return unavailableFunding("funding_interval_metadata_source_entitlement_or_hash_unverified", fundingSeries.seriesId,
+      metadata.snapshotId, metadata.fundingIntervalMinutes, metadata.fetchedAtMs);
+  }
+  if (metadata.fetchedAtMs > nowMs || nowMs - metadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS) {
+    return unavailableFunding("funding_interval_metadata_stale_or_future", fundingSeries.seriesId, metadata.snapshotId,
+      metadata.fundingIntervalMinutes, metadata.fetchedAtMs);
+  }
+  const intervalMinutes = metadata.fundingIntervalMinutes;
+  if (intervalMinutes === null || !Number.isSafeInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 1440) {
+    return unavailableFunding("funding_interval_metadata_invalid", fundingSeries.seriesId, metadata.snapshotId,
+      intervalMinutes, metadata.fetchedAtMs);
+  }
+  if (metadata.launchTimeMs === null || metadata.launchTimeMs > fromMs) {
+    return unavailableFunding("funding_series_starts_after_research_window", fundingSeries.seriesId, metadata.snapshotId,
+      intervalMinutes, metadata.fetchedAtMs);
+  }
+
+  const intervalMs = intervalMinutes * 60_000;
+  const lowerBoundaryMs = Math.max(0, fromMs - intervalMs);
+  const upperBoundaryMs = untilMs + intervalMs;
+  if (!Number.isSafeInteger(upperBoundaryMs)) throw new RangeError("Funding qualification upper boundary overflow.");
+  const history = await repository.loadWindow(fundingSeries.seriesId, lowerBoundaryMs, upperBoundaryMs);
+  const rates = history.rates;
+  if (history.conflicts > 0) {
+    return unavailableFunding("funding_history_conflicts_present", fundingSeries.seriesId, metadata.snapshotId,
+      intervalMinutes, metadata.fetchedAtMs, history.conflicts, rates.length, history.pageSha256s);
+  }
+  if (rates.length < 3) {
+    return unavailableFunding("funding_history_insufficient_observations", fundingSeries.seriesId, metadata.snapshotId,
+      intervalMinutes, metadata.fetchedAtMs, 0, rates.length, history.pageSha256s);
+  }
+  if (history.pageSha256s.length === 0 || history.sourceRefs.length === 0 ||
+      !history.pageSha256s.every(hash => /^[0-9a-f]{64}$/u.test(hash)) ||
+      !history.sourceRefs.every(reference => {
+        const prefix = "bybit-funding-history:" + series.key.symbol + ":endTime=";
+        const suffix = reference.split(":sha256=").at(-1) ?? "";
+        return reference.startsWith(prefix) && /^[0-9a-f]{64}$/u.test(suffix) && history.pageSha256s.includes(suffix);
+      })) {
+    return unavailableFunding("funding_history_provenance_missing_or_source_mismatch", fundingSeries.seriesId, metadata.snapshotId,
+      intervalMinutes, metadata.fetchedAtMs, 0, rates.length, history.pageSha256s);
+  }
+  const first = rates[0]!;
+  const last = rates[rates.length - 1]!;
+  if (first.fundingTimeMs > fromMs) {
+    return unavailableFunding("funding_history_leading_boundary_missing", fundingSeries.seriesId, metadata.snapshotId,
+      intervalMinutes, metadata.fetchedAtMs, 0, rates.length, history.pageSha256s);
+  }
+  if (last.fundingTimeMs < untilMs) {
+    return unavailableFunding("funding_history_trailing_boundary_missing", fundingSeries.seriesId, metadata.snapshotId,
+      intervalMinutes, metadata.fetchedAtMs, 0, rates.length, history.pageSha256s);
+  }
+  for (let i = 1; i < rates.length; i += 1) {
+    const delta = rates[i]!.fundingTimeMs - rates[i - 1]!.fundingTimeMs;
+    if (delta !== intervalMs) {
+      const kind = delta > intervalMs ? "gap" : "unexpected_interval";
+      return unavailableFunding("funding_history_cadence_" + kind + "_at_" + rates[i]!.fundingTimeMs,
+        fundingSeries.seriesId, metadata.snapshotId, intervalMinutes, metadata.fetchedAtMs,
+        0, rates.length, history.pageSha256s);
+    }
+  }
+
+  const rateSha256 = hashObject({
+    seriesId: fundingSeries.seriesId, intervalMinutes, rates,
+    pageSha256s: history.pageSha256s, sourceRefs: history.sourceRefs
+  });
+  const evidence = {
+    seriesId: fundingSeries.seriesId,
+    entitlementId: fundingSeries.entitlementId,
+    metadataEntitlementId: metadataEntitlement.entitlementId,
+    intervalMinutes,
+    metadataSnapshotId: metadata.snapshotId,
+    metadataFetchedAtMs: metadata.fetchedAtMs,
+    metadataSourceEndpoint: metadata.sourceEndpoint,
+    metadataPayloadSha256: metadata.payloadSha256,
+    rateCount: rates.length,
+    markPriceCount: rates.filter(rate => rate.markPrice !== null && rate.markPrice !== undefined).length,
+    rateSha256,
+    pageSha256s: history.pageSha256s,
+    sourceRefs: history.sourceRefs
+  };
+  return {
+    funding: {
+      status: "available", coverageStartMs: first.fundingTimeMs, coverageEndMs: last.fundingTimeMs,
+      rates, evidence
+    },
+    qualification: {
+      status: "available", reason: null, fundingSeriesId: fundingSeries.seriesId,
+      fundingEntitlementId: fundingSeries.entitlementId, metadataEntitlementId: metadata.entitlementId,
+      intervalMinutes, metadataSnapshotId: metadata.snapshotId, metadataFetchedAt: new Date(metadata.fetchedAtMs).toISOString(),
+      metadataSourceEndpoint: metadata.sourceEndpoint, metadataPayloadSha256: metadata.payloadSha256,
+      coverageStart: new Date(first.fundingTimeMs).toISOString(), coverageEnd: new Date(last.fundingTimeMs).toISOString(),
+      observationCount: rates.length, markPriceCount: rates.filter(rate => rate.markPrice !== null && rate.markPrice !== undefined).length,
+      observedIntervals: rates.length - 1, conflicts: 0,
+      rateSha256, pageHashes: history.pageSha256s, sourceRefs: history.sourceRefs
+    }
+  };
+}
+
+function forwardFundingFor(series: CandleSeriesRecord): FundingSource {
   return series.key.productType === "spot"
     ? { status: "not_applicable" }
-    : { status: "unavailable", reason: "no_rights_cleared_funding_history_pipeline" };
+    : { status: "unavailable", reason: "historical_funding_entitlement_does_not_authorize_forward_research" };
 }
 
 export function seriesLabel(series: CandleSeriesRecord): string {
@@ -125,7 +469,7 @@ export class ForwardS05Runner {
         config,
         costs: this.options.costs,
         fill: this.options.fill,
-        funding: fundingFor(series),
+        funding: forwardFundingFor(series),
         window: { startMs: this.options.forwardStartMs, endMs: last.closeTimeMs, label: "forward_shadow" },
         allowPendingFinalSignal: true
       });
@@ -221,6 +565,7 @@ export interface BacktestReport {
   readonly summary: MetricsSummary;
   readonly diagnostics: unknown;
   readonly manifestHash: string;
+  readonly fundingQualification: FundingQualificationReport;
 }
 
 /**
@@ -228,6 +573,15 @@ export interface BacktestReport {
  * persisted run with its own manifest. Results are research evidence only and
  * carry the cost-model label; a positive result is not validation.
  */
+async function assertFundingEvidenceUnchanged(
+  db: Database, series: CandleSeriesRecord, fromMs: number, untilMs: number, expected: QualifiedFundingInput
+): Promise<void> {
+  const current = await qualifyFundingForResearch(db, series, fromMs, untilMs);
+  if (hashObject(current.funding) !== hashObject(expected.funding)) {
+    throw new Error("Funding rights, interval metadata, rate history or page provenance changed during the research run; the replay was not persisted. Re-qualify the source and rerun.");
+  }
+}
+
 export async function runPersistedBacktest(db: Database, request: BacktestRequest): Promise<readonly BacktestReport[]> {
   const repo = new CandleRepository(db);
   const research = new ResearchRepository(db);
@@ -237,11 +591,13 @@ export async function runPersistedBacktest(db: Database, request: BacktestReques
   const windows = request.split === null
     ? [{ startMs: request.fromMs, endMs: request.toMs, label: "full_period" }]
     : Object.values(chronologicalSplit(request.fromMs, request.toMs, request.split.trainFraction, request.split.validationFraction, tf));
+  const fundingInput = await qualifyFundingForResearch(db, request.series, request.fromMs, request.toMs);
   const reports: BacktestReport[] = [];
   for (const window of windows) {
     const runKey = request.runKeyPrefix + ":" + window.label + ":" + s05ConfigHash(request.config).slice(0, 16);
-    const result = runS05Replay({ runId: runKey, candles, config: request.config, costs: request.costs, fill: request.fill, funding: fundingFor(request.series), window });
+    const result = runS05Replay({ runId: runKey, candles, config: request.config, costs: request.costs, fill: request.fill, funding: fundingInput.funding, window });
     const summary = summarizeTrades(result.trades, window.startMs, window.endMs);
+    await assertFundingEvidenceUnchanged(db, request.series, request.fromMs, request.toMs, fundingInput);
     const persisted = await research.persistReplay({ result, series: request.series, runKind: "backtest", codeVersion: CODE_VERSION, summary });
     reports.push({
       runKey,
@@ -249,7 +605,8 @@ export async function runPersistedBacktest(db: Database, request: BacktestReques
       status: persisted.status,
       summary,
       diagnostics: result.diagnostics,
-      manifestHash: result.manifest.manifestHash
+      manifestHash: result.manifest.manifestHash,
+      fundingQualification: fundingInput.qualification
     });
   }
   return reports;
@@ -315,9 +672,10 @@ export async function runPersistedWalkForward(db: Database, request: WalkForward
   const candles = await repo.loadCandles(request.series, undefined, request.toMs);
   const folds = rollingFolds(request.fromMs, request.toMs, request.trainMs, request.testMs);
   if (folds.length === 0) throw new Error("Period too short for one train+test fold.");
+  const fundingInput = await qualifyFundingForResearch(db, request.series, request.fromMs, request.toMs);
   const result = runWalkForward({
     runId: request.runKeyPrefix, candles, grid: request.grid, folds, costs: request.costs, fill: request.fill,
-    funding: fundingFor(request.series), objective: "net_expectancy", minimumTrainingTrades: request.minimumTrainingTrades
+    funding: fundingInput.funding, objective: "net_expectancy", minimumTrainingTrades: request.minimumTrainingTrades
   });
   const out = [];
   for (const fold of result.folds) {
@@ -325,6 +683,7 @@ export async function runPersistedWalkForward(db: Database, request: WalkForward
     let testSummary: MetricsSummary | null = null;
     if (fold.test !== null) {
       testSummary = summarizeTrades(fold.test.trades, fold.fold.test.startMs, fold.fold.test.endMs);
+      await assertFundingEvidenceUnchanged(db, request.series, request.fromMs, request.toMs, fundingInput);
       persisted = (await research.persistReplay({ result: fold.test, series: request.series, runKind: "walk_forward_test", codeVersion: CODE_VERSION, summary: testSummary })).status;
     }
     out.push({
@@ -337,5 +696,7 @@ export async function runPersistedWalkForward(db: Database, request: WalkForward
       persisted
     });
   }
-  return { gridHash: result.gridHash, objective: result.objective, folds: out, label: "RESEARCH WALK-FORWARD — SIMULATED, NOT VALIDATED" };
+  return { gridHash: result.gridHash, objective: result.objective, folds: out,
+    fundingQualification: fundingInput.qualification,
+    label: "RESEARCH WALK-FORWARD — SIMULATED, NOT VALIDATED" };
 }

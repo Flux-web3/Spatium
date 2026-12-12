@@ -1,6 +1,6 @@
 {
   "schema": "spatium-s05-historical-source-candidates-v1",
-  "assessedAt": "2026-12-10",
+  "assessedAt": "2026-12-11",
   "purpose": "S05 daily OHLCV historical coverage for research inside SPATIUM",
   "protocolId": "s05-real-data-v1",
   "requiredCoverage": {
@@ -25,26 +25,31 @@
       "coverage": "spot archives from 2017; USD-M futures archive available by symbol/interval; verify per-symbol files and checksums",
       "commercialRights": "non-commercial only under CC BY-NC-SA 4.0; commercial use requires separate written enterprise licence",
       "exchangeSpecific": true,
-      "s05Fit": "history depth is suitable, but not eligible for SPATIUM product research under currently retrieved terms",
-      "status": "blocked_rights",
+      "s05Fit": "Technical source is suitable for Binance Spot and USDⓈ-M history; downloader now verifies monthly archive SHA-256 and ZIP integrity. Rights review remains separate and the database gate remains closed until an approved provider-specific entitlement is recorded.",
+      "status": "technical_ready_rights_pending",
       "evidence": [
         "https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md",
         "https://github.com/binance/binance-public-data"
-      ]
+      ],
+      "technicalImplementation": "Verified monthly ZIP downloader and rights-gated historical backfill command implemented; no archives downloaded or imported."
     },
     {
       "id": "cryptodatadownload",
       "provider": "CryptoDataDownload",
-      "access": "free CSV downloads",
-      "coverage": "multi-exchange spot/futures OHLCV; per-symbol depth varies; verify files before use",
-      "commercialRights": "non-commercial only; website terms expressly disallow commercial use",
+      "access": "Three access routes are now distinguished: (1) free website CSV downloads, governed by non-commercial website terms; (2) paid API at https://api.cryptodatadownload.com/v1, using Authorization: Token; general rate limits are 60/minute burst and 10,000/day, with 1-minute OHLCV capped at 100/hour; advertised $79.99/month with a 'Personal commercial license'; and (3) structured coverage catalogue. The API catalogue (generated 2026-06-12) lists Binance Spot daily as Public (1,104 symbols) and UM daily as Premium (776 symbols). Exact subscription inclusion and API licence scope remain unconfirmed.",
+      "coverage": "Official API OpenAPI snapshot confirms Binance Spot and UM OHLCV endpoints. JSON rows use unix (milliseconds), date, symbol, open/high/low/close, volume (base), volume_from (quote), tradecount; response rows are newest-first. Parameters include symbol, interval (1d/1h/1m; UM catalogue/docs may also include 4h), enddate, limit and return=JSON. General API limits are 60/minute burst and 10,000/day; 1-minute OHLCV is separately capped at 100/hour. Current importer supports daily/hourly/minute for both products and 4h UM only. Per-symbol coverage/completeness must be verified from actual API pages before S05; catalogue counts are not coverage evidence.",
+      "commercialRights": "CDD API pricing page advertises 'Personal commercial license' with the $79.99/month plan. Its scope for a commercial software product/company, internal backtesting, derived signals, retention and public-facing outputs is not specified by this phrase. The separate free website CSV terms say non-commercial use. CDD's upstream Binance data rights/authority are not established. Written clarification is mandatory before import.",
       "exchangeSpecific": true,
-      "s05Fit": "potential historical depth, but not eligible for SPATIUM product research",
+      "s05Fit": "Optional fallback for Binance Spot and UM if free archives have gaps or inaccessible periods. Does not cover Bybit and is not required for the primary acquisition path.",
       "status": "blocked_rights",
       "evidence": [
-        "https://www.cryptodatadownload.com/data/",
-        "https://www.cryptodatadownload.com/terms-of-use/"
-      ]
+        "https://www.cryptodatadownload.com/api/",
+        "https://www.cryptodatadownload.com/terms-of-use/",
+        "https://api.cryptodatadownload.com/?format=openapi",
+        "https://api.cryptodatadownload.com/static/catalog/CDD_Data_Catalog.html",
+        "https://www.cryptodatadownload.com/data/binance/"
+      ],
+      "technicalImplementation": "implemented"
     },
     {
       "id": "candlefeed-free",
@@ -102,13 +107,110 @@
         "https://www.coingecko.com/learn/coingecko-api-troubleshooting-guide-and-solutions",
         "https://support.coingecko.com/articles/1043089972-what-are-the-differences-between-commercial-and-custom-licenses"
       ]
+    },
+    {
+      "id": "bybit-v5-public-klines",
+      "provider": "Bybit",
+      "access": "Free unauthenticated public V5 market-data REST endpoint; no subscription API key required for public Kline reads.",
+      "coverage": "Spot and linear perpetual Klines are available from each instrument's trading/listing history; 1,000 rows maximum per request. Existing SPATIUM Bybit collector supports 1d and 4h and saves exchange-native volume/turnover fields. Verify exact first candle and every date per instrument.",
+      "commercialRights": "Not established in this assessment. The source is registered as pending_written_clarification; native endpoint access and HTTP success are not provider permission for storage, backtesting, derived signals, public display or commercial use.",
+      "exchangeSpecific": true,
+      "s05Fit": "Primary native Bybit candle source. BTCUSDT Spot first tradable on 2021-07-15, later than frozen S05's approximately 2021-01-06 earliest date. 535 daily dates from launch through 2022-12-31 versus 725 pre-validation warm-up+training candles: a 190-candle shortfall even under complete daily coverage. ETH/SOL listing starts must be verified separately. Bybit linear has technically deeper history, but BTC/ETH/SOL per-symbol coverage must be verified.",
+      "status": "technical_path_ready_rights_pending",
+      "evidence": [
+        "https://bybit-exchange.github.io/docs/v5/market/kline",
+        "https://www.bybit.com/en/help-center/article/Introduction-to-Spot-Trading",
+        "https://bybit-exchange.github.io/docs/v5/market/instrument"
+      ],
+      "technicalImplementation": "Existing PublicCandleClient + CandleCollector supports Bybit V5 Kline historical paging up to 1,000 rows/page, separate Spot/linear series and checkpointed backfill. No requests or imports made in this build."
+    },
+    {
+      "id": "bybit-public-trade-archives",
+      "provider": "Bybit Public Data",
+      "access": "Free public daily gzip CSV archives at public.bybit.com.",
+      "coverage": "BTCUSDT Spot archive files appear from 2022-11-10; BTCUSDT linear trade archive begins 2020-03-25. Per-symbol archive dates/listing histories need verification. Files are daily, CSV.gz.",
+      "commercialRights": "Not established. New source-specific rights register entries Y9/Y10 remain pending_written_clarification. The public archive URL is not evidence of permission to persist or derive candles.",
+      "exchangeSpecific": true,
+      "s05Fit": "Secondary reconciliation route only. Spot archive starts too late for S05; linear archive is deep enough for BTCUSDT technically. Trade-derived candles are not treated as exchange-native klines and require reconciliation; timestamp ambiguity causes candle omission.",
+      "status": "adapter_implemented_rights_pending",
+      "evidence": [
+        "https://public.bybit.com/spot/BTCUSDT/",
+        "https://public.bybit.com/trading/BTCUSDT/",
+        "https://bybit-exchange.github.io/docs/v5/market/recent-trade"
+      ],
+      "technicalImplementation": "Streaming gzip downloader; Spot/linear CSV parsers; exact decimal aggregation; Spot daily sequence-ID ordering for same-millisecond executions; linear same-nanosecond/different-price ambiguity rejection; locally computed SHA-256 of compressed bytes plus gzip CRC integrity (no publisher .CHECKSUM sidecar); invalid-row/adjacent-duplicate/RPI reporting; `candles:bybit-trades:backfill`; dataset=trades/archive_download rights gates. No files downloaded or imported."
+    },
+    {
+      "id": "bybit-funding-history",
+      "provider": "Bybit",
+      "access": "Free unauthenticated V5 public market-data endpoint; endTime-only historical paging, max 200 rates/page.",
+      "coverage": "Linear perpetual / inverse public funding-history endpoint returns symbol, fundingRate and fundingRateTimestamp. Each symbol can have a different funding interval; interval is surfaced by instrument metadata and must not be assumed constant.",
+      "commercialRights": "Not established. Y6 funding_history/public_rest/private_historical_research and Y11 instrument_metadata/public_rest/private_historical_research must be separately approved before any backfill; public API availability is not a licence.",
+      "exchangeSpecific": true,
+      "s05Fit": "Required cost input for perpetual backtests, not a candle substitute. No backtest consumes these rates until per-symbol funding cadence and full coverage are qualified.",
+      "status": "adapter_and_storage_implemented_rights_pending",
+      "evidence": [
+        "https://bybit-exchange.github.io/docs/v5/market/history-fund-rate",
+        "https://bybit-exchange.github.io/docs/v5/market/instrument"
+      ],
+      "technicalImplementation": "BybitFundingHistoryClient with max 200 rows and endTime-only paging; funding_series/funding_rates/funding_rate_conflicts persistence; signed decimal normalization; JSON-payload SHA-256 provenance. Historical backfills require separate approved Y6 funding_history and Y11 instrument_metadata rights before provider contact, plus a fresh listing/interval snapshot; research re-checks complete leading/trailing boundary rates, exact uniform observed interval, no conflicts and page provenance. No provider request or data import."
+    },
+    {
+      "id": "bybit-instrument-metadata",
+      "provider": "Bybit",
+      "access": "Public V5 instruments-info endpoint, linear category; current metadata includes fundingInterval in minutes and launchTime in milliseconds.",
+      "coverage": "Current instrument metadata snapshot only. Historical funding interval changes are not returned by the current instruments-info response and must not be inferred.",
+      "commercialRights": "Not established. Source Y11 remains pending_written_clarification and must be separately approved for internal historical research before its interval is used.",
+      "exchangeSpecific": true,
+      "s05Fit": "Auxiliary validation input only, not a price/funding substitute. Funding interval freshness and continuity are checked in the research gate; any interval mismatch or missing metadata keeps perpetual net funding unavailable.",
+      "status": "dedicated_snapshot_store_implemented_rights_pending",
+      "evidence": [
+        "https://bybit-exchange.github.io/docs/v5/market/instrument"
+      ],
+      "technicalImplementation": "The Bybit metadata parser retains launchTimeMs and fundingIntervalMinutes. The rights-gated `funding:metadata:fetch` command obtains the latest exact Y11 entitlement before contacting Bybit, hashes the JSON-serialized response payload, and stores an append-only row in `vie.funding_instrument_metadata_snapshots` with the exact entitlement ID and source URL. Generic mapping metadata snapshots are not accepted for funding research. No provider request in this build."
+    },
+    {
+      "id": "binance-usdm-funding-history",
+      "provider": "Binance",
+      "access": "Public unauthenticated USDⓈ-M `GET /fapi/v1/fundingRate`; no API key or signature is used by the adapter. Up to 1,000 settlements per response, ascending, paged with startTime plus endTime.",
+      "coverage": "Historical regular funding rates from USDⓈ-M contract history. Current interval can change and must be inferred from the actual fundingTime sequence; SPATIUM does not assume every symbol pays every eight hours. `rateType=Special` is returned by the newer API but intentionally rejected.",
+      "commercialRights": "Not established. B10 remains pending_terms_review. Owner/provider clarification is needed for storage, retention, historical backtesting, derived output and commercial software use. Public endpoint access is not a licence.",
+      "exchangeSpecific": true,
+      "s05Fit": "Required cost input for USDⓈ-M perpetual replay. The research gate requires the exact approved B10 scope, observations before/after the requested window, at least three timestamps, one exact adjacent interval with no gaps or conflicts, and all page hashes/source references. Funding availability alone does not clear margin tiers or liquidation semantics.",
+      "status": "adapter_and_rights_gated_backfill_implemented_rights_pending",
+      "evidence": [
+        "https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-History",
+        "https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Info"
+      ],
+      "technicalImplementation": "`BinanceFundingHistoryClient` and `parseBinanceFundingHistory`; 1,000-row ascending startTime/endTime paging, 3.1-second request spacing (~97 requests per five minutes, below the documented 500/5-minute shared IP bucket), JSON-payload SHA-256 provenance, exact signed decimal rates and Special-rate rejection. `funding:binance:backfill` requires latest exact B10 rights before each request and after each response; research infers actual interval and rejects missing boundaries, gaps, conflicts and missing page provenance. No endpoint request or data import has occurred. Binance `markPrice` associated with each funding fee is parsed, checked positive, stored on `vie.funding_rates.mark_price`, included in idempotency/conflict checks and used directly by the research ledger. Missing Binance mark price blocks research funding qualification; candle fallback remains available only for sources such as Bybit that do not supply settlement mark prices."
     }
   ],
-  "decision": "No free source found that simultaneously provides sufficient 2021–2026 exchange-specific daily OHLCV history and rights suitable for use inside SPATIUM. Do not ingest blocked sources. Continue the existing forward shadow capture; pursue CandleFeed Builder access or written Binance/Bybit rights clarification.",
+  "decision": "Binance Vision is the free technical primary for Binance historical OHLCV. Bybit native V5 Klines are the free technical primary for Bybit native candles, with existing checkpointed collector; Bybit trade archives are a separately stored reconciliation dataset, never blended with native candles. Bybit Spot inception predates the frozen S05 2021-01-06 history requirement and is insufficient even if full inception history is acquired; Bybit linear may be eligible by depth but each BTC/ETH/SOL series needs actual gap/coverage qualification. Bybit funding history is a required separate input before any perpetual performance result. CDD remains optional fallback. All Bybit rights statuses remain pending_written_clarification. No Bybit data has been requested or imported. S05 protocol is unchanged. Binance USDⓈ-M funding has a free public API implementation (B10) but is not available for use until its exact historical funding rights are approved. It never receives Bybit's separate metadata requirement; cadence is derived from actual Binance funding timestamps.",
   "guardrails": [
     "A public URL or successful HTTP response is not a data licence.",
     "No synthetic, interpolated, cross-venue, or global-aggregate candles may be relabelled as exchange data.",
     "Do not modify frozen protocol v1 to fit available history.",
-    "Any imported series must retain source, license/entitlement, venue, product, symbol, timeframe, checksum, coverage report, and immutable snapshot hash."
+    "Any imported series must retain source, license/entitlement, venue, product, symbol, timeframe, checksum, coverage report, and immutable snapshot hash.",
+    "CryptoDataDownload imports must retain the explicit Binance market classification (Spot vs USDⓈ-M UM); COIN-M data is not accepted as linear perpetual.",
+    "Provider-scoped series identity prevents CDD records from colliding or blending with Binance Vision or other archive sources.",
+    "The CDD importer does not bypass the approved archive_download rights gate; the data remains blocked until publisher and upstream rights are resolved.",
+    "Legacy CDD CSVs prepend a URL line before the actual header; parser locates and validates the schema header within the first three non-empty lines and supports legacy unix/Volume BTC/Volume USDT columns.",
+    "CDD Spot free-download access and UM futures API/download access are different; do not assume that a free Spot CSV entitlement covers UM futures.",
+    "Paid API subscription price is not equivalent to commercial data-use permission; require written commercial and upstream exchange rights.",
+    "CDD Binance data alone cannot satisfy the frozen S05 multi-venue matrix; Bybit history remains a separate source requirement.",
+    "Authenticated CDD API calls use CDD_API_TOKEN only in the Authorization: Token header; never put tokens in URLs, CLI arguments, logs or source references.",
+    "API backfill requires an approved provider-matched archive_download entitlement before the first network request; database validates rights again on every candle write.",
+    "CDD's 'Personal commercial license' is not assumed to authorize SPATIUM as a commercial software product; keep all API entitlements pending written scope confirmation.",
+    "Free website CSV downloads remain non-commercial and must not inherit API-plan rights.",
+    "CDD historical data covers Binance only; obtain separate rights-approved Bybit Spot and linear-perpetual history before S05's complete 12-series matrix can be qualified.",
+    "CDD 1-minute OHLCV endpoint is separately limited to 100 requests/hour; the API client enforces at least 36 seconds between 1m requests. Daily/hourly requests remain paced at 1 request/second.",
+    "CDD catalogue lists Bybit perpetual funding history but no Bybit OHLCV endpoint; funding data cannot substitute for daily Spot/perpetual candles in frozen S05.",
+    "Binance Vision monthly ZIP downloads must verify the official SHA-256 CHECKSUM, ZIP central directory, entry CRC, extracted size and CSV encoding before parsing.",
+    "The Binance Vision backfill command checks a provider-specific approved archive_download entitlement before the first network request; PostgreSQL rechecks the entitlement on each write.",
+    "The technical availability of free public archives is not treated as a rights approval; keep the entitlement gate closed until the separate permission review is complete.",
+    "Bybit native Kline data and Bybit trade-archive-derived candles must be stored as different source kinds/providers and never merged.",
+    "Bybit Spot launched after S05's frozen earliest required candle; do not fabricate pre-listing candles or change protocol v1 to force Spot eligibility.",
+    "Funding cadence varies by symbol. Never hardcode an 8-hour interval or mark funding complete from a sparse page; inspect the full timestamp sequence and symbol metadata.",
+    "Funding history is a separate rights scope: dataset funding_history + public_rest + private_historical_research; never reuse klines or trades entitlements."
   ]
 }

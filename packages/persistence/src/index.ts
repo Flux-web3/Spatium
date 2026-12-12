@@ -32,3 +32,6 @@ export { FeatureRepository, AnomalyRepository, FeatureConflictError } from "./fe
 export { AggregateReader } from "./aggregate-reader.js";
 export type { MappingSeriesInfo } from "./aggregate-reader.js";
 export { scramSha256Verifier, ensureProductLoginRole, ensureEngineLoginRole } from "./login-role.js";
+
+export { FundingRepository } from "./funding-repository.js";
+export type { FundingSeriesRecord, FundingRateInput, FundingInsertResult, FundingSeriesStatus, FundingHistoryWindow, BybitFundingIntervalMetadata } from "./funding-repository.js";

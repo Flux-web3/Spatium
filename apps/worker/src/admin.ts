@@ -10,13 +10,15 @@ import {
   type Database
 } from "@vie-mavi/persistence";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { basename } from "node:path";
 import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
-import { parseBinanceKlineCsv } from "@vie-mavi/exchange-adapters";
+import { BinanceVisionArchiveClient, BinanceFundingHistoryClient, BybitFundingHistoryClient, BybitTradeArchiveClient, PublicInstrumentMetadataClient, CryptoDataDownloadApiClient, parseCryptoDataDownloadApiResponse, parseBinanceKlineCsv, parseCryptoDataDownloadCsv, type CandlePage } from "@vie-mavi/exchange-adapters";
 import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
-import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
+import { CandleRepository, FundingRepository, QualificationRepository, RightsRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
-import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
+import { ForwardS05Runner, MAX_BYBIT_FUNDING_METADATA_AGE_MS, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
 import { QUALIFICATION_USAGE, runQualificationCommand, s05RealDataGate } from "./qualification-cli.js";
 import { OPERATIONS_USAGE, runOperationsCommand } from "./operations-cli.js";
@@ -26,7 +28,6 @@ import { VIE_USAGE, isOfflineVieCommand, runOfflineVieCommand, runVieCommand } f
 import { RELEASE_READINESS_USAGE, isOfflineReadinessCommand, runDatabaseReadiness, runOfflineReadiness } from "./readiness/cli.js";
 import { VIE008_USAGE, isVie008Command, runVie008 } from "./vie008/cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
-import { QualificationRepository } from "@vie-mavi/persistence";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
 import { CANONICAL_BENCHMARK_POLICY_DRAFT, PERIOD_KINDS, parsePeriod, validateBenchmarkPolicy, type BenchmarkPolicy, type PeriodKind } from "@vie-mavi/performance";
 import {
@@ -64,10 +65,17 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   aggregates --mapping-id <id> [--limit 10]
 
   Candles / research (public OHLCV only; collection requires an approved klines entitlement):
-  candles:series --venue <v> --product <p> --symbol <SYM> --timeframe <1m|5m|15m|1h|4h|1d> [--source exchange_rest|fixture|local_import] [--purpose historical|forward]
+  candles:series --venue <v> --product <p> --symbol <SYM> --timeframe <1m|5m|15m|1h|4h|1d> [--source exchange_rest|fixture|local_import] [--provider <provider>] [--purpose historical|forward]
   candles:enable --series-id <id> --entitlement-id <id> [--forward true]
   candles:disable --series-id <id>
-  candles:import --series-id <id> --file <binance-kline.csv>      (local_import/fixture series only)
+  candles:import --series-id <id> --file <archive.csv> [--format binance|cryptodatadownload] [--market spot|um]
+  funding:metadata:fetch --symbol BTCUSDT             Fetch Bybit interval metadata (requires separate Y11 approval)
+  funding:series --venue <binance|bybit> --symbol BTCUSDT
+  funding:entitle --series-id <id> --entitlement-id <id>
+  funding:binance:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 1000] [--max-pages 5000]
+  funding:bybit:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 200] [--max-pages 200]
+  funding:status --series-id <id>
+  candles:cdd:backfill --series-id <id> --from <YYYY-MM-DD> --until <YYYY-MM-DD> [--page-limit 2000]
   candles:status [--series-id <id>]
   baseline:compute --series-id <id> --at <iso> [--persist true]
   research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2] [--protocol <frozen.json> [--final-oos true]]
@@ -303,11 +311,21 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       if (!["exchange_rest", "fixture", "local_import"].includes(source)) throw new Error("Invalid --source.");
       const venue = venueOf(required(flags, "venue"));
       const key = { venue, productType: productOf(required(flags, "product")), symbol: required(flags, "symbol"), timeframe: timeframe as CandleTimeframe };
-      const endpoint = source === "exchange_rest" ? createCandleClient(config, createPublicDataClients(config, logger)).endpointFor(key) : null;
+      const provider = flags.get("provider") ?? (source === "exchange_rest" ? venue : source);
+      if (flags.has("provider") && source !== "local_import") throw new Error("--provider is only supported for local_import series.");
+      if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(provider)) throw new Error("--provider must be a lowercase identifier.");
+      if (provider === "cryptodatadownload" && (source !== "local_import" || venue !== "binance" || !["spot", "linear_perpetual"].includes(key.productType))) {
+        throw new Error("CryptoDataDownload import series must be Binance Spot or USDⓈ-M linear_perpetual local_import.");
+      }
+      const endpoint = source === "exchange_rest"
+        ? createCandleClient(config, createPublicDataClients(config, logger)).endpointFor(key)
+        : provider === "cryptodatadownload"
+          ? "https://api.cryptodatadownload.com/v1/data/ohlc/binance/" + (key.productType === "spot" ? "spot/" : "futures/um/")
+          : null;
       const purposeFlag = flags.get("purpose") ?? "historical";
       if (purposeFlag !== "historical" && purposeFlag !== "forward") throw new Error("--purpose must be historical or forward.");
       if (purposeFlag === "forward" && source !== "exchange_rest") throw new Error("Only exchange_rest series can be forward series (archives are historical only).");
-      print(await new CandleRepository(db).ensureSeries(key, source, source === "exchange_rest" ? venue : source, endpoint,
+      print(await new CandleRepository(db).ensureSeries(key, source, provider, endpoint,
         purposeFlag === "forward" ? "private_forward_research" : "private_historical_research"));
       return;
     }
@@ -321,12 +339,589 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const repo = new CandleRepository(db);
       const series = await repo.getSeries(required(flags, "series-id"));
       if (series.sourceKind === "exchange_rest") throw new Error("Imports go to a local_import or fixture series, never into an exchange series.");
-      if (series.key.venue !== "binance") throw new Error("Only Binance kline CSV archives are supported by this importer.");
       const file = required(flags, "file");
-      const page = parseBinanceKlineCsv(readFileSync(file, "utf8"), series.key, now, "file:" + file);
-      const result = await repo.insertCandles(series, page.closed, "file:" + file, now);
-      print({ parsed: page.closed.length, invalid: page.invalid.length, openSkipped: page.openCandlesSkipped, ...result, rejected: result.rejected.length,
-        note: "Operator is responsible for the archive's licence terms (Binance public data: personal non-commercial backtesting)." });
+      const bytes = readFileSync(file);
+      const checksum = createHash("sha256").update(bytes).digest("hex");
+      const format = flags.get("format") ?? (series.provider === "cryptodatadownload" ? "cryptodatadownload" : "binance");
+      let page: CandlePage;
+      let sourceRef: string;
+      let market: string | null = null;
+      if (format === "cryptodatadownload") {
+        if (series.sourceKind !== "local_import" || series.provider !== "cryptodatadownload") {
+          throw new Error("CryptoDataDownload imports require a local_import series created with --provider cryptodatadownload.");
+        }
+        if (series.key.venue !== "binance") throw new Error("CryptoDataDownload importer currently supports Binance Spot and UM only.");
+        market = required(flags, "market");
+        const expectedMarket = series.key.productType === "spot" ? "spot" : "um";
+        if (market !== expectedMarket) throw new Error("--market " + market + " does not match series product " + series.key.productType + " (expected " + expectedMarket + ").");
+        page = parseCryptoDataDownloadCsv(bytes.toString("utf8"), series.key, now,
+          "cryptodatadownload:" + market + ":" + basename(file) + ":" + checksum);
+        sourceRef = "cryptodatadownload:binance:" + market + ":" + basename(file) + ":sha256=" + checksum;
+      } else if (format === "binance") {
+        if (series.provider === "cryptodatadownload") throw new Error("CryptoDataDownload provider series must use --format cryptodatadownload.");
+        if (series.key.venue !== "binance") throw new Error("Binance kline CSV importer requires a Binance series.");
+        page = parseBinanceKlineCsv(bytes.toString("utf8"), series.key, now, "file:" + basename(file) + ":" + checksum);
+        sourceRef = "binance-kline-archive:" + basename(file) + ":sha256=" + checksum;
+      } else {
+        throw new Error("--format must be binance or cryptodatadownload.");
+      }
+      const result = await repo.insertCandles(series, page.closed, sourceRef, now);
+      print({
+        provider: series.provider, format, market, sourceChecksum: checksum,
+        parsed: page.closed.length, invalid: page.invalid.length, openSkipped: page.openCandlesSkipped,
+        ...result, rejected: result.rejected.length,
+        note: series.sourceKind === "local_import"
+          ? "Historical-only import. PostgreSQL verifies an approved archive_download entitlement for this provider, venue, product and purpose; this command never grants data rights."
+          : "Fixture import only; synthetic data remains non-publishable."
+      });
+      return;
+    }
+
+    case "candles:vision:backfill": {
+      const repo = new CandleRepository(db);
+      const series = await repo.getSeries(required(flags, "series-id"));
+      if (series.sourceKind !== "local_import" || series.provider !== "binance-vision") throw new Error("Binance Vision backfill requires a binance-vision local_import series.");
+      if (series.purpose !== "private_historical_research" || series.key.venue !== "binance") throw new Error("Binance Vision archives are restricted to Binance private historical research.");
+      const fromDate = required(flags, "from"), untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      const maxMonths = Number(flags.get("max-months") ?? "120");
+      if (!Number.isSafeInteger(maxMonths) || maxMonths < 1 || maxMonths > 120) throw new Error("--max-months must be an integer from 1 to 120.");
+      const refusal = await new RightsRepository(db).refusal(series.entitlementId, {
+        venue: "binance", productType: series.key.productType, dataset: "klines", channel: "archive_download", purpose: "private_historical_research"
+      }, now);
+      if (refusal !== null) throw new Error("Binance Vision archive backfill refused before provider contact: " + refusal + ".");
+      const client = new BinanceVisionArchiveClient();
+      const from = new Date(fromDate + "T00:00:00.000Z"), until = new Date(untilDate + "T00:00:00.000Z");
+      const reports: { month: string; archiveSha256: string; csvSha256: string; returned: number; inserted: number; duplicates: number; conflicts: number; rejected: number; invalid: number }[] = [];
+      let totalInserted = 0, totalDuplicates = 0, totalConflicts = 0, totalRejected = 0, totalInvalid = 0;
+      let cursor = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1));
+      const monthCount = (until.getUTCFullYear() - from.getUTCFullYear()) * 12 + until.getUTCMonth() - from.getUTCMonth() + 1;
+      if (monthCount > maxMonths) throw new Error("Requested range spans " + monthCount + " months; increase --max-months up to 120.");
+      for (let index = 0; index < monthCount; index += 1) {
+        const year = cursor.getUTCFullYear(), month = cursor.getUTCMonth() + 1;
+        const archive = await client.fetchMonthlyKlines(series.key, year, month);
+        const monthLabel = year + "-" + String(month).padStart(2, "0");
+        const sourceRef = "binance-vision:" + series.key.productType + ":" + series.key.symbol + ":" + series.key.timeframe + ":" + monthLabel +
+          ":archive-sha256=" + archive.archiveSha256 + ":checksum-sha256=" + archive.checksumSha256;
+        const page = parseBinanceKlineCsv(archive.csv, series.key, now, sourceRef);
+        const inRange = page.closed.filter(candle => {
+          const day = new Date(candle.openTimeMs).toISOString().slice(0, 10);
+          return day >= fromDate && day <= untilDate;
+        });
+        if (page.closed.length === 0) throw new Error("Binance Vision archive contained no valid candles for " + monthLabel + ".");
+        const result = await repo.insertCandles(series, inRange, sourceRef, now);
+        totalInserted += result.inserted; totalDuplicates += result.identicalDuplicates; totalConflicts += result.conflicts;
+        totalRejected += result.rejected.length; totalInvalid += page.invalid.length;
+        reports.push({ month: monthLabel, archiveSha256: archive.archiveSha256, csvSha256: createHash("sha256").update(archive.csv).digest("hex"),
+          returned: inRange.length, inserted: result.inserted, duplicates: result.identicalDuplicates, conflicts: result.conflicts,
+          rejected: result.rejected.length, invalid: page.invalid.length });
+        cursor = new Date(Date.UTC(year, month, 1));
+      }
+      print({ provider: series.provider, venue: series.key.venue, productType: series.key.productType, symbol: series.key.symbol,
+        timeframe: series.key.timeframe, requestedFrom: fromDate, requestedUntil: untilDate, months: reports.length,
+        inserted: totalInserted, duplicates: totalDuplicates, conflicts: totalConflicts, rejected: totalRejected, invalid: totalInvalid,
+        archives: reports, note: "Monthly ZIPs and official SHA-256 CHECKSUM files were verified before parsing. PostgreSQL re-checks archive_download entitlement on every write; historical-only import." });
+      return;
+    }
+    case "candles:bybit-trades:backfill": {
+      const candleRepo = new CandleRepository(db);
+      const series = await candleRepo.getSeries(required(flags, "series-id"));
+      if (series.sourceKind !== "local_import" || series.provider !== "bybit-public-trades" ||
+          series.key.venue !== "bybit" || series.purpose !== "private_historical_research") {
+        throw new Error("Bybit trade archive backfill requires a bybit-public-trades Bybit historical local_import series.");
+      }
+      const fromDate = required(flags, "from"), untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      if (untilDate >= new Date(now).toISOString().slice(0, 10)) throw new Error("--until must be a completed UTC date; the current UTC day is still in progress.");
+      const maxDays = Number(flags.get("max-days") ?? "366");
+      if (!Number.isSafeInteger(maxDays) || maxDays < 1 || maxDays > 366) throw new Error("--max-days must be 1..366.");
+      const start = Date.parse(fromDate + "T00:00:00.000Z");
+      const end = Date.parse(untilDate + "T00:00:00.000Z");
+      const days = Math.floor((end - start) / 86_400_000) + 1;
+      if (days > maxDays) throw new Error("Requested interval spans " + days + " days; max-days is capped at 366.");
+      const refusal = await new RightsRepository(db).refusal(series.entitlementId, {
+        venue: "bybit", productType: series.key.productType, dataset: "trades",
+        channel: "archive_download", purpose: "private_historical_research"
+      }, now);
+      if (refusal !== null) throw new Error("Bybit trade archive backfill refused before provider contact: " + refusal + ".");
+      const client = new BybitTradeArchiveClient();
+      const reports: {
+        date: string; archiveSha256: string; trades: number; validTrades: number; adjacentDuplicateRows: number; invalidRows: number;
+        inserted: number; duplicates: number; conflicts: number; rejected: number;
+        ambiguousCandles: number; openCandlesSkipped: number;
+      }[] = [];
+      let inserted = 0, duplicates = 0, conflicts = 0, rejected = 0, invalidRows = 0;
+      let validTrades = 0, totalTrades = 0, adjacentDuplicateRows = 0, ambiguousCandles = 0, openCandlesSkipped = 0;
+      for (let day = 0; day < days; day += 1) {
+        const date = new Date(start + day * 86_400_000).toISOString().slice(0, 10);
+        const archive = await client.fetchDay(series.key, date, now);
+        if (archive.candles.length === 0) {
+          throw new Error("Bybit trade archive " + date + " produced no eligible closed candles; prior days remain imported and this range is incomplete.");
+        }
+        const result = await candleRepo.insertCandles(series, archive.candles, archive.url + ":sha256=" + archive.archiveSha256, now);
+        inserted += result.inserted; duplicates += result.identicalDuplicates; conflicts += result.conflicts;
+        rejected += result.rejected.length; invalidRows += archive.invalidRows;
+        validTrades += archive.validTrades; totalTrades += archive.totalRows; adjacentDuplicateRows += archive.adjacentDuplicateRows;
+        ambiguousCandles += archive.boundaryTimestampAmbiguities; openCandlesSkipped += archive.openCandlesSkipped;
+        reports.push({
+          date, archiveSha256: archive.archiveSha256, trades: archive.totalRows, validTrades: archive.validTrades,
+          adjacentDuplicateRows: archive.adjacentDuplicateRows, invalidRows: archive.invalidRows, inserted: result.inserted, duplicates: result.identicalDuplicates,
+          conflicts: result.conflicts, rejected: result.rejected.length,
+          ambiguousCandles: archive.boundaryTimestampAmbiguities, openCandlesSkipped: archive.openCandlesSkipped
+        });
+        if (archive.invalidRows > 0 || archive.boundaryTimestampAmbiguities > 0 || archive.openCandlesSkipped > 0 || result.conflicts > 0 || result.rejected.length > 0) {
+          throw new Error("Bybit trade archive " + date + " had invalid rows or timestamp-ambiguous candles; partial inserts are retained, but this range is not complete. See day report: " + JSON.stringify(reports.at(-1)));
+        }
+      }
+      print({
+        provider: series.provider, venue: series.key.venue, productType: series.key.productType, symbol: series.key.symbol,
+        timeframe: series.key.timeframe, requestedFrom: fromDate, requestedUntil: untilDate, requestedDays: days,
+        totalTrades, validTrades, adjacentDuplicateRows, invalidRows, inserted, duplicates, conflicts, rejected, ambiguousCandles, openCandlesSkipped,
+        status: "downloaded_and_imported_all_requested_daily_archives",
+        caveat: "Trade-derived candles are independent reconstructions, not exchange-native klines. They are stored in a separate provider-scoped series and must be reconciled before S05 use.",
+        days: reports
+      });
+      return;
+    }
+    case "funding:series": {
+      const venue = venueOf(required(flags, "venue"));
+      const symbol = required(flags, "symbol");
+      if (venue !== "bybit" && venue !== "binance") throw new Error("Funding history is implemented only for Bybit linear and Binance USDⓈ-M perpetuals.");
+      const provider = venue;
+      const endpoint = venue === "bybit"
+        ? "https://api.bybit.com/v5/market/funding/history"
+        : "https://fapi.binance.com/fapi/v1/fundingRate";
+      print(await new FundingRepository(db).ensureSeries({ venue, symbol, provider, sourceEndpoint: endpoint }));
+      return;
+    }
+    case "funding:metadata:fetch": {
+      const symbol = required(flags, "symbol");
+      const metadataEntitlement = await new RightsRepository(db).latestScopedEntitlement({
+        provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+        channel: "public_rest", purpose: "private_historical_research"
+      }, now);
+      if (metadataEntitlement === null) throw new Error("Bybit instrument metadata fetch refused before provider contact: instrument_metadata_entitlement_missing.");
+      if (metadataEntitlement.refusal !== null) throw new Error("Bybit instrument metadata fetch refused before provider contact: " + metadataEntitlement.refusal + ".");
+      const snapshot = await new PublicInstrumentMetadataClient().getBybitLinearPerpetualSnapshot(symbol);
+      if (snapshot.candidate.venue !== "bybit" || snapshot.candidate.productType !== "linear_perpetual" ||
+          snapshot.candidate.venueInstrumentId !== symbol || snapshot.candidate.fundingIntervalMinutes === null ||
+          snapshot.candidate.fundingIntervalMinutes === undefined || snapshot.candidate.launchTimeMs === null ||
+          snapshot.candidate.launchTimeMs === undefined) {
+        throw new Error("Bybit returned incomplete or mismatched linear instrument metadata.");
+      }
+      const persisted = await new FundingRepository(db).persistBybitMetadataSnapshot({
+        symbol,
+        fundingIntervalMinutes: snapshot.candidate.fundingIntervalMinutes,
+        launchTimeMs: snapshot.candidate.launchTimeMs,
+        sourceEndpoint: snapshot.sourceEndpoint,
+        payloadSha256: snapshot.payloadSha256,
+        entitlementId: metadataEntitlement.entitlementId,
+        fetchedAtMs: Date.now()
+      });
+      print({ status: "metadata_snapshot_persisted", metadataEntitlementId: metadataEntitlement.entitlementId, snapshot: persisted,
+        caveat: "The current funding interval does not establish that the interval remained unchanged through all historical dates. Historical replay still verifies all observed funding timestamps and fails closed on gaps or interval mismatch." });
+      return;
+    }
+    case "funding:entitle":
+      print(await new FundingRepository(db).attachEntitlement(required(flags, "series-id"), required(flags, "entitlement-id")));
+      return;
+    case "funding:binance:backfill": {
+      const fundingRepo = new FundingRepository(db);
+      const series = await fundingRepo.getSeries(required(flags, "series-id"));
+      if (series.venue !== "binance" || series.provider !== "binance" || series.productType !== "linear_perpetual" ||
+          series.sourceEndpoint !== "https://fapi.binance.com/fapi/v1/fundingRate") {
+        throw new Error("Binance funding backfill supports Binance USDⓈ-M linear perpetual series only.");
+      }
+      const fromDate = required(flags, "from"), untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      if (untilDate >= new Date(now).toISOString().slice(0, 10)) throw new Error("--until must be a completed UTC date; the current UTC day is still in progress.");
+      const pageLimit = Number(flags.get("page-limit") ?? "1000");
+      const maxPages = Number(flags.get("max-pages") ?? "5000");
+      if (!Number.isSafeInteger(pageLimit) || pageLimit < 1 || pageLimit > 1_000) throw new Error("--page-limit must be 1..1000.");
+      if (!Number.isSafeInteger(maxPages) || maxPages < 1 || maxPages > 5_000) throw new Error("--max-pages must be 1..5000.");
+      const fromMs = Date.parse(fromDate + "T00:00:00.000Z");
+      const untilMs = Date.parse(untilDate + "T23:59:59.999Z");
+      const paddingMs = 7 * 86_400_000;
+      const paddedFromMs = Math.max(0, fromMs - paddingMs);
+      const paddedUntilMs = Math.min(untilMs + paddingMs, now);
+      const rights = new RightsRepository(db);
+      const fundingEntitlement = await rights.latestScopedEntitlement({
+        provider: "binance", venue: "binance", productType: "linear_perpetual", dataset: "funding_history",
+        channel: "public_rest", purpose: "private_historical_research"
+      }, now);
+      if (fundingEntitlement === null) throw new Error("Binance funding backfill refused before provider contact: funding_history_entitlement_missing.");
+      if (fundingEntitlement.refusal !== null) throw new Error("Binance funding backfill refused before provider contact: " + fundingEntitlement.refusal + ".");
+      if (fundingEntitlement.entitlementId !== series.entitlementId) {
+        throw new Error("Binance funding backfill refused before provider contact: funding_history_entitlement_is_not_latest_scoped_record.");
+      }
+
+      const client = new BinanceFundingHistoryClient();
+      let cursorStart = paddedFromMs;
+      let inserted = 0, duplicates = 0, conflicts = 0, pageCount = 0;
+      let rangeEarliestMs: number | null = null, rangeLatestMs: number | null = null;
+      let reachedWindowEnd = false;
+      const pages: { startTimeMs: number; endTimeMs: number; pageSha256: string; records: number; earliestMs: number | null; latestMs: number | null; inserted: number; duplicates: number; conflicts: number }[] = [];
+
+      for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
+        const pageNow = Date.now();
+        const currentEntitlement = await rights.latestScopedEntitlement({
+          provider: "binance", venue: "binance", productType: "linear_perpetual", dataset: "funding_history",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, pageNow);
+        if (currentEntitlement === null || currentEntitlement.refusal !== null ||
+            currentEntitlement.entitlementId !== fundingEntitlement.entitlementId) {
+          throw new Error("Binance funding backfill stopped before page " + (pageNo + 1) + ": funding_history entitlement changed or is no longer permitted.");
+        }
+
+        const page = await client.fetchPage(series.symbol, cursorStart, paddedUntilMs, pageLimit);
+        const afterFetchNow = Date.now();
+        const afterFetchEntitlement = await rights.latestScopedEntitlement({
+          provider: "binance", venue: "binance", productType: "linear_perpetual", dataset: "funding_history",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, afterFetchNow);
+        if (afterFetchEntitlement === null || afterFetchEntitlement.refusal !== null ||
+            afterFetchEntitlement.entitlementId !== fundingEntitlement.entitlementId) {
+          throw new Error("Binance funding backfill refused after provider response: the exact-scope entitlement changed during the request; this page was not persisted.");
+        }
+
+        pageCount += 1;
+        if (page.rates.length === 0) {
+          reachedWindowEnd = true;
+          break;
+        }
+        const sourceRef = "binance-funding-history:" + series.symbol + ":startTime=" + cursorStart +
+          ":endTime=" + paddedUntilMs + ":sha256=" + page.pageHash;
+        const result = await fundingRepo.insertRates(series, page.rates, sourceRef, page.pageHash);
+        inserted += result.inserted; duplicates += result.identicalDuplicates; conflicts += result.conflicts;
+        for (const rate of page.rates) {
+          if (rangeEarliestMs === null || rate.fundingTimeMs < rangeEarliestMs) rangeEarliestMs = rate.fundingTimeMs;
+          if (rangeLatestMs === null || rate.fundingTimeMs > rangeLatestMs) rangeLatestMs = rate.fundingTimeMs;
+        }
+        pages.push({
+          startTimeMs: cursorStart, endTimeMs: paddedUntilMs, pageSha256: page.pageHash, records: page.rates.length,
+          earliestMs: page.rates[0]!.fundingTimeMs, latestMs: page.rates.at(-1)!.fundingTimeMs,
+          inserted: result.inserted, duplicates: result.identicalDuplicates, conflicts: result.conflicts
+        });
+        if (result.conflicts > 0) throw new Error("Binance funding history contains conflicting re-delivered rates; conflict evidence was retained and the backfill is incomplete.");
+        const last = page.rates.at(-1)!.fundingTimeMs;
+        if (last >= paddedUntilMs || page.rates.length < pageLimit) {
+          reachedWindowEnd = true;
+          break;
+        }
+        const nextStart = last + 1;
+        if (!Number.isSafeInteger(nextStart) || nextStart <= cursorStart) {
+          throw new Error("Binance funding pagination made no progress; stopping without claiming coverage.");
+        }
+        cursorStart = nextStart;
+      }
+
+      if (!reachedWindowEnd) throw new Error("Binance funding backfill hit --max-pages before exhausting the padded window; persisted pages are retained, but coverage is incomplete.");
+      if (rangeEarliestMs === null || rangeEarliestMs > fromMs) {
+        throw new Error("Binance funding history did not include an observation at or before --from; persisted pages are retained, but coverage is incomplete.");
+      }
+      if (rangeLatestMs === null || rangeLatestMs < untilMs) {
+        throw new Error("Binance funding history did not include an observation at or after --until; persisted pages are retained, but coverage is incomplete.");
+      }
+      const status = await fundingRepo.status(series.seriesId);
+      print({
+        provider: series.provider, venue: series.venue, symbol: series.symbol,
+        requestedFrom: fromDate, requestedUntil: untilDate,
+        paddedBoundary: { from: new Date(paddedFromMs).toISOString(), until: new Date(paddedUntilMs).toISOString() },
+        pages: pageCount, inserted, duplicates, conflicts,
+        observedBoundaryCoverage: { earliestFundingTimeMs: rangeEarliestMs, latestFundingTimeMs: rangeLatestMs },
+        storedSeriesCoverage: status,
+        qualification: "Acquisition boundary checks passed. Historical research infers the exact settlement cadence from observed timestamps and refuses any gaps, changes, conflicts or missing page provenance. Binance Special rateType rows are refused by the parser.",
+        pageReports: pages
+      });
+      return;
+    }
+    case "funding:bybit:backfill": {
+      const fundingRepo = new FundingRepository(db);
+      const series = await fundingRepo.getSeries(required(flags, "series-id"));
+      if (series.venue !== "bybit" || series.provider !== "bybit" || series.productType !== "linear_perpetual") {
+        throw new Error("Bybit funding backfill currently supports Bybit linear perpetual series only.");
+      }
+      const fromDate = required(flags, "from"), untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      if (untilDate >= new Date(now).toISOString().slice(0, 10)) throw new Error("--until must be a completed UTC date; the current UTC day is still in progress.");
+      const pageLimit = Number(flags.get("page-limit") ?? "200");
+      const maxPages = Number(flags.get("max-pages") ?? "200");
+      if (!Number.isSafeInteger(pageLimit) || pageLimit < 1 || pageLimit > 200) throw new Error("--page-limit must be 1..200.");
+      if (!Number.isSafeInteger(maxPages) || maxPages < 1 || maxPages > 2000) throw new Error("--max-pages must be 1..2000.");
+      const fromMs = Date.parse(fromDate + "T00:00:00.000Z");
+      const untilMs = Date.parse(untilDate + "T23:59:59.999Z");
+      const rights = new RightsRepository(db);
+      const fundingEntitlement = await rights.latestScopedEntitlement({
+        provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
+        channel: "public_rest", purpose: "private_historical_research"
+      }, now);
+      if (fundingEntitlement === null) throw new Error("Bybit funding backfill refused before provider contact: funding_history_entitlement_missing.");
+      if (fundingEntitlement.refusal !== null) throw new Error("Bybit funding backfill refused before provider contact: " + fundingEntitlement.refusal + ".");
+      if (fundingEntitlement.entitlementId !== series.entitlementId) {
+        throw new Error("Bybit funding backfill refused before provider contact: funding_history_entitlement_is_not_latest_scoped_record.");
+      }
+      const metadataEntitlement = await rights.latestScopedEntitlement({
+        provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+        channel: "public_rest", purpose: "private_historical_research"
+      }, now);
+      if (metadataEntitlement === null) throw new Error("Bybit funding backfill refused before provider contact: instrument_metadata_entitlement_missing.");
+      if (metadataEntitlement.refusal !== null) throw new Error("Bybit funding backfill refused before provider contact: instrument_metadata_rights_refused:" + metadataEntitlement.refusal + ".");
+      const metadata = await fundingRepo.latestBybitIntervalMetadata(series.symbol);
+      if (metadata === null) throw new Error("Bybit funding backfill refused before provider contact: funding_interval_metadata_missing.");
+      if (!metadata.sourceEndpoint.startsWith("https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=" + series.symbol) ||
+          metadata.entitlementId !== metadataEntitlement.entitlementId || !/^[0-9a-f]{64}$/u.test(metadata.payloadSha256) ||
+          metadata.fetchedAtMs > now || now - metadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS ||
+          series.sourceEndpoint !== "https://api.bybit.com/v5/market/funding/history") {
+        throw new Error("Bybit funding backfill refused before provider contact: funding_interval_metadata_unverified_or_stale.");
+      }
+      if (metadata.fundingIntervalMinutes === null || metadata.fundingIntervalMinutes < 1 || metadata.fundingIntervalMinutes > 1440 ||
+          (metadata.launchTimeMs === null || metadata.launchTimeMs > fromMs)) {
+        throw new Error("Bybit funding backfill refused before provider contact: funding_interval_or_listing_metadata_invalid_for_window.");
+      }
+      const intervalMs = metadata.fundingIntervalMinutes * 60_000;
+      const lowerBoundaryMs = Math.max(0, fromMs - intervalMs);
+      const upperBoundaryMs = untilMs + intervalMs;
+      if (!Number.isSafeInteger(upperBoundaryMs)) throw new Error("Funding window boundary overflow.");
+      const client = new BybitFundingHistoryClient();
+      let cursorEnd = Math.min(upperBoundaryMs, now);
+      let inserted = 0, duplicates = 0, conflicts = 0, pageCount = 0;
+      let rangeEarliestMs: number | null = null, rangeLatestMs: number | null = null;
+      const pages: { endTimeMs: number; pageSha256: string; records: number; earliestMs: number | null; latestMs: number | null; inserted: number; duplicates: number; conflicts: number }[] = [];
+      let reachedFromBoundary = false;
+      for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
+        // Re-evaluate both exact scopes before every provider request. A newer
+        // pending/revoked row must stop pagination before the next request.
+        const pageNow = Date.now();
+        const currentFundingEntitlement = await rights.latestScopedEntitlement({
+          provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, pageNow);
+        if (currentFundingEntitlement === null || currentFundingEntitlement.refusal !== null ||
+            currentFundingEntitlement.entitlementId !== fundingEntitlement.entitlementId) {
+          throw new Error("Bybit funding backfill stopped before page " + (pageNo + 1) + ": funding_history entitlement changed or is no longer permitted.");
+        }
+        const currentMetadataEntitlement = await rights.latestScopedEntitlement({
+          provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, pageNow);
+        if (currentMetadataEntitlement === null || currentMetadataEntitlement.refusal !== null ||
+            currentMetadataEntitlement.entitlementId !== metadataEntitlement.entitlementId) {
+          throw new Error("Bybit funding backfill stopped before page " + (pageNo + 1) + ": instrument_metadata entitlement changed or is no longer permitted.");
+        }
+        const currentMetadata = await fundingRepo.latestBybitIntervalMetadata(series.symbol);
+        if (currentMetadata === null || currentMetadata.snapshotId !== metadata.snapshotId ||
+            currentMetadata.entitlementId !== currentMetadataEntitlement.entitlementId ||
+            currentMetadata.fetchedAtMs > pageNow || pageNow - currentMetadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS) {
+          throw new Error("Bybit funding backfill stopped before page " + (pageNo + 1) + ": the exact metadata snapshot changed or became stale.");
+        }
+        const page = await client.fetchPage(series.symbol, cursorEnd, pageLimit);
+        // Do not persist a response if either scope was superseded/revoked
+        // while the network request was in flight.
+        const afterFetchNow = Date.now();
+        const afterFetchFundingEntitlement = await rights.latestScopedEntitlement({
+          provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "funding_history",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, afterFetchNow);
+        const afterFetchMetadataEntitlement = await rights.latestScopedEntitlement({
+          provider: "bybit", venue: "bybit", productType: "linear_perpetual", dataset: "instrument_metadata",
+          channel: "public_rest", purpose: "private_historical_research"
+        }, afterFetchNow);
+        const afterFetchMetadata = await fundingRepo.latestBybitIntervalMetadata(series.symbol);
+        if (afterFetchFundingEntitlement === null || afterFetchFundingEntitlement.refusal !== null ||
+            afterFetchFundingEntitlement.entitlementId !== fundingEntitlement.entitlementId ||
+            afterFetchMetadataEntitlement === null || afterFetchMetadataEntitlement.refusal !== null ||
+            afterFetchMetadataEntitlement.entitlementId !== metadataEntitlement.entitlementId ||
+            afterFetchMetadata === null || afterFetchMetadata.snapshotId !== metadata.snapshotId ||
+            afterFetchMetadata.entitlementId !== metadataEntitlement.entitlementId ||
+            afterFetchMetadata.fetchedAtMs > afterFetchNow ||
+            afterFetchNow - afterFetchMetadata.fetchedAtMs > MAX_BYBIT_FUNDING_METADATA_AGE_MS) {
+          throw new Error("Bybit funding backfill refused after provider response: an exact-scope entitlement or metadata snapshot changed during the request; this page was not persisted.");
+        }
+        pageCount += 1;
+        const selected = page.rates.filter(rate => rate.fundingTimeMs >= lowerBoundaryMs && rate.fundingTimeMs <= upperBoundaryMs);
+        const sourceRef = "bybit-funding-history:" + series.symbol + ":endTime=" + cursorEnd + ":sha256=" + page.pageHash;
+        const result = await fundingRepo.insertRates(series, selected, sourceRef, page.pageHash);
+        inserted += result.inserted; duplicates += result.identicalDuplicates; conflicts += result.conflicts;
+        for (const rate of selected) {
+          if (rangeEarliestMs === null || rate.fundingTimeMs < rangeEarliestMs) rangeEarliestMs = rate.fundingTimeMs;
+          if (rangeLatestMs === null || rate.fundingTimeMs > rangeLatestMs) rangeLatestMs = rate.fundingTimeMs;
+        }
+        const earliest = page.rates[0]?.fundingTimeMs ?? null;
+        const latest = page.rates.at(-1)?.fundingTimeMs ?? null;
+        pages.push({ endTimeMs: cursorEnd, pageSha256: page.pageHash, records: page.rates.length, earliestMs: earliest, latestMs: latest,
+          inserted: result.inserted, duplicates: result.identicalDuplicates, conflicts: result.conflicts });
+        if (result.conflicts > 0) throw new Error("Funding history contains conflicting re-delivered rates; conflicting rows were preserved and the backfill is incomplete.");
+        if (earliest === null) throw new Error("Bybit returned an empty funding page before the leading boundary was reached.");
+        if (earliest <= lowerBoundaryMs) { reachedFromBoundary = true; break; }
+        const nextEnd = earliest - 1;
+        if (nextEnd >= cursorEnd) throw new Error("Funding pagination made no progress; stopping without claiming coverage.");
+        cursorEnd = nextEnd;
+      }
+      if (!reachedFromBoundary) throw new Error("Bybit funding backfill hit --max-pages before reaching the pre-window boundary; persisted pages are retained, but coverage is incomplete.");
+      if (rangeEarliestMs === null || rangeEarliestMs > fromMs) {
+        throw new Error("Bybit funding history did not include an observation at or before --from; persisted pages are retained, but coverage is incomplete.");
+      }
+      if (rangeLatestMs === null || rangeLatestMs < untilMs) {
+        throw new Error("Bybit funding history did not include an observation at or after --until; persisted pages are retained, but coverage is incomplete.");
+      }
+      const status = await fundingRepo.status(series.seriesId);
+      print({
+        provider: series.provider, venue: series.venue, symbol: series.symbol,
+        requestedFrom: fromDate, requestedUntil: untilDate,
+        boundaryRequirement: { intervalMinutes: metadata.fundingIntervalMinutes, earliestRequiredAtOrBefore: new Date(fromMs).toISOString(),
+          latestRequiredAtOrAfter: new Date(untilMs).toISOString() },
+        pages: pageCount, inserted, duplicates, conflicts,
+        observedBoundaryCoverage: { earliestFundingTimeMs: rangeEarliestMs, latestFundingTimeMs: rangeLatestMs },
+        storedSeriesCoverage: status,
+        qualification: "Acquisition boundary checks passed; cadence continuity, full sequence completeness and conflict-free status are re-checked by the historical research gate.",
+        metadataEntitlementId: metadataEntitlement.entitlementId,
+        pageReports: pages
+      });
+      return;
+    }
+    case "funding:status": {
+      const fundingRepo = new FundingRepository(db);
+      const series = await fundingRepo.getSeries(required(flags, "series-id"));
+      print({ series, status: await fundingRepo.status(series.seriesId) });
+      return;
+    }
+    case "candles:cdd:backfill": {
+      const repo = new CandleRepository(db);
+      const series = await repo.getSeries(required(flags, "series-id"));
+      if (series.sourceKind !== "local_import" || series.provider !== "cryptodatadownload") {
+        throw new Error("CDD API backfill requires a cryptodatadownload local_import series.");
+      }
+      if (series.purpose !== "private_historical_research") {
+        throw new Error("CDD API backfill is restricted to private_historical_research series.");
+      }
+      const fromDate = required(flags, "from");
+      const untilDate = required(flags, "until");
+      const validDate = (value: string): boolean => {
+        if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+        const parsed = Date.parse(value + "T00:00:00.000Z");
+        return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+      };
+      if (!validDate(fromDate) || !validDate(untilDate) || fromDate > untilDate) {
+        throw new Error("--from and --until must be valid UTC dates (YYYY-MM-DD) with from <= until.");
+      }
+      const pageLimit = Number(flags.get("page-limit") ?? "2000");
+      if (!Number.isSafeInteger(pageLimit) || pageLimit < 1 || pageLimit > 2000) {
+        throw new Error("--page-limit must be an integer from 1 to 2000.");
+      }
+
+      // Check the precise provider/product/dataset/channel/purpose entitlement
+      // before reading credentials or making a provider request.
+      const refusal = await new RightsRepository(db).refusal(series.entitlementId, {
+        venue: series.key.venue,
+        productType: series.key.productType,
+        dataset: "klines",
+        channel: "archive_download",
+        purpose: "private_historical_research"
+      }, now);
+      if (refusal !== null) throw new Error("CDD API backfill refused before provider contact: " + refusal + ".");
+
+      const apiToken = process.env.CDD_API_TOKEN;
+      if (apiToken === undefined || apiToken.trim() === "") {
+        throw new Error("CDD_API_TOKEN is required. Store it as a worker secret; it is never accepted as a CLI argument.");
+      }
+      const client = new CryptoDataDownloadApiClient({ apiToken });
+      const pageReports: {
+        endDate: string; sourceChecksum: string; returned: number; inserted: number;
+        duplicates: number; conflicts: number; rejected: number; invalid: number; openSkipped: number;
+      }[] = [];
+      let cursorEndDate = untilDate;
+      let totalInserted = 0;
+      let totalDuplicates = 0;
+      let totalConflicts = 0;
+      let totalRejected = 0;
+      let totalInvalid = 0;
+      let totalOpenSkipped = 0;
+      let earliestImportedDate = "";
+      let latestImportedDate = "";
+      let reachedFromDate = false;
+
+      for (let pageNo = 0; pageNo < 100; pageNo += 1) {
+        const response = await client.fetchHistoricalCandlesPage(series.key, {
+          endDate: cursorEndDate,
+          limit: pageLimit
+        });
+        const checksum = createHash("sha256").update(response.body).digest("hex");
+        const sourceRef = "cryptodatadownload-api:" + series.key.productType + ":" + series.key.symbol + ":" +
+          series.key.timeframe + ":enddate=" + cursorEndDate + ":sha256=" + checksum;
+        const page = parseCryptoDataDownloadApiResponse(response.body, series.key, now, sourceRef);
+        if (page.closed.length === 0) {
+          throw new Error("CDD API returned no valid closed candles for " + series.key.symbol + " at enddate " + cursorEndDate + ".");
+        }
+        const pageEarliest = new Date(page.closed[0]!.openTimeMs).toISOString().slice(0, 10);
+        const pageLatest = new Date(page.closed[page.closed.length - 1]!.openTimeMs).toISOString().slice(0, 10);
+        if (pageLatest > untilDate) {
+          throw new Error("CDD API returned a candle later than the requested --until date.");
+        }
+        const inRange = page.closed.filter(candle => {
+          const day = new Date(candle.openTimeMs).toISOString().slice(0, 10);
+          return day >= fromDate && day <= untilDate;
+        });
+        const result = await repo.insertCandles(series, inRange, sourceRef, now);
+        totalInserted += result.inserted;
+        totalDuplicates += result.identicalDuplicates;
+        totalConflicts += result.conflicts;
+        totalRejected += result.rejected.length;
+        totalInvalid += page.invalid.length;
+        totalOpenSkipped += page.openCandlesSkipped;
+        if (inRange.length > 0) {
+          const inRangeEarliest = new Date(inRange[0]!.openTimeMs).toISOString().slice(0, 10);
+          const inRangeLatest = new Date(inRange[inRange.length - 1]!.openTimeMs).toISOString().slice(0, 10);
+          if (earliestImportedDate === "" || inRangeEarliest < earliestImportedDate) earliestImportedDate = inRangeEarliest;
+          if (latestImportedDate === "" || inRangeLatest > latestImportedDate) latestImportedDate = inRangeLatest;
+        }
+        pageReports.push({
+          endDate: cursorEndDate, sourceChecksum: checksum, returned: page.closed.length,
+          inserted: result.inserted, duplicates: result.identicalDuplicates,
+          conflicts: result.conflicts, rejected: result.rejected.length,
+          invalid: page.invalid.length, openSkipped: page.openCandlesSkipped
+        });
+        if (pageEarliest <= fromDate) {
+          reachedFromDate = true;
+          break;
+        }
+        const previousDay = new Date(Date.parse(pageEarliest + "T00:00:00.000Z") - 86_400_000).toISOString().slice(0, 10);
+        if (previousDay >= cursorEndDate) throw new Error("CDD API pagination made no date progress; stopping without claiming coverage.");
+        cursorEndDate = previousDay;
+      }
+      if (!reachedFromDate) {
+        throw new Error("CDD API backfill reached its 100-page safety limit before --from; imported partial pages are retained and coverage remains incomplete.");
+      }
+      print({
+        provider: series.provider, source: "authenticated_api", venue: series.key.venue,
+        productType: series.key.productType, symbol: series.key.symbol, timeframe: series.key.timeframe,
+        requestedFrom: fromDate, requestedUntil: untilDate,
+        earliestImportedDate: earliestImportedDate || null, latestImportedDate: latestImportedDate || null,
+        pageCount: pageReports.length,
+        inserted: totalInserted, duplicates: totalDuplicates, conflicts: totalConflicts,
+        rejected: totalRejected, invalid: totalInvalid, openSkipped: totalOpenSkipped,
+        pages: pageReports,
+        note: "API token was sent only in the Authorization header. Each response page has a SHA-256 source reference. PostgreSQL re-checks the approved archive_download entitlement on every write."
+      });
       return;
     }
     case "candles:status": {
@@ -406,7 +1001,10 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
     }
     case "research:report": {
       const runKey = required(flags, "run-key");
-      const run = await db.query("SELECT run_key, run_kind, window_label, window_start, window_end, config_hash, manifest_hash, cost_model, funding_status, summary FROM vie.research_runs WHERE run_key = $1", [runKey]);
+      const run = await db.query(`SELECT run_key, run_kind, window_label, window_start, window_end, config_hash, manifest_hash, cost_model, funding_status,
+              manifest->'fundingEvidence' AS funding_evidence,
+              manifest->>'fundingUnavailableReason' AS funding_unavailable_reason,
+              summary FROM vie.research_runs WHERE run_key = $1`, [runKey]);
       print({ run: run.rows[0] ?? null, ledgerTotals: await new ResearchRepository(db).ledgerTotals(runKey), label: "RESEARCH BACKTEST — SIMULATED, NOT VALIDATED" });
       return;
     }

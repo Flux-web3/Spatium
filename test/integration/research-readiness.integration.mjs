@@ -46,7 +46,9 @@ const count = async (sql, params = []) => Number((await db.query(sql, params)).r
 test("[R1] policy registry: idempotent by hash, one hash per version, invariants enforced by the database", async () => {
   await fresh();
   const repo = new BaselinePolicyRepository(db);
-  const p = proposedBaselinePolicy();
+  // Migration 031 seeds the canonical proposed policy; use an isolated test version
+  // so this case exercises the newly-registered path before the idempotent replay.
+  const p = { ...proposedBaselinePolicy(), version: proposedBaselinePolicy().version + "-integration-test" };
   assert.deepEqual(await repo.registerPolicy(p, "it"), { policyHash: baselinePolicyHash(p), status: "registered" });
   assert.deepEqual(await repo.registerPolicy(p, "it"), { policyHash: baselinePolicyHash(p), status: "already_registered" });
   await assert.rejects(() => repo.registerPolicy({ ...p, minimumEligibleSamples: 6 }, "it"), err => err instanceof BaselineConflictError && err.code === "policy_version_conflict");
@@ -157,7 +159,9 @@ test("[R6] operator CLI: offline commands need no database; DB commands register
   assert.match(JSON.parse(offline.stdout).label, /PLAN ONLY/);
   const pol = cli("baseline:policy", "--register", "true");
   assert.equal(pol.status, 0, pol.err);
-  assert.equal(pol.json.registered.status, "registered");
+  // Migration 031 seeds the canonical proposed policy; the CLI must report the
+  // idempotent already-registered state rather than pretending it inserted a new row.
+  assert.equal(pol.json.registered.status, "already_registered");
   assert.match(pol.json.label, /PROVISIONAL/);
   const from = new Date(T0 + 9 * 86_400_000).toISOString();
   const to = new Date(T0 + 10 * 86_400_000).toISOString();

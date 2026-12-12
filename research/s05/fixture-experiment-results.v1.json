@@ -1648,7 +1648,7 @@
       "reasons": [],
       "evidenceLabel": "fixture_not_evidence",
       "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
-      "resultHash": "8c9cfcd8b418aee7572d89b7adfd31212ed0b76fb3e2686f67987646ab845c21",
+      "resultHash": "c8f50877df56e507aef6cdb446feb4624f30be90a06fad0f42586d89fdab1689",
       "outputs": {
         "window": {
           "start": "2023-01-01T00:00:00.000Z",
@@ -1757,7 +1757,7 @@
             "diagnostics": {
               "candlesInWindow": 359,
               "gapsInWindow": 6,
-              "blockedEntries": 358,
+              "blockedEntries": 359,
               "expiredSignals": 0
             }
           },
@@ -1790,7 +1790,7 @@
             "diagnostics": {
               "candlesInWindow": 359,
               "gapsInWindow": 6,
-              "blockedEntries": 358,
+              "blockedEntries": 359,
               "expiredSignals": 0
             }
           }
@@ -1804,7 +1804,7 @@
       "reasons": [],
       "evidenceLabel": "fixture_not_evidence",
       "dataSnapshotHash": "e0423102ea057466d00a2f997f563fea38b0d27eef4bc2bb0baa8ac21a204cbb",
-      "resultHash": "6ccfd42c0dfecbd26961760724d65f85e3670bed0c7001e0d21e2e7f34133405",
+      "resultHash": "3f6b0f3cc617724618e9c97b2cbd2b7b9922d2dd00138742da9f51fe6a8e003f",
       "outputs": {
         "window": {
           "start": "2023-01-01T00:00:00.000Z",
@@ -1913,7 +1913,7 @@
             "diagnostics": {
               "candlesInWindow": 351,
               "gapsInWindow": 12,
-              "blockedEntries": 350,
+              "blockedEntries": 351,
               "expiredSignals": 0
             }
           },
@@ -1946,7 +1946,7 @@
             "diagnostics": {
               "candlesInWindow": 351,
               "gapsInWindow": 12,
-              "blockedEntries": 350,
+              "blockedEntries": 351,
               "expiredSignals": 0
             }
           }

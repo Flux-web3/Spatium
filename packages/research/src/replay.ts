@@ -11,7 +11,7 @@ import {
   type SignalEvent,
   type SignalLifecycleView
 } from "@vie-mavi/domain";
-import { simulateFill, fundingSourceFor, validateCostModel, type CostModel, type FillModel, type FundingSource } from "./costs.js";
+import { simulateFill, fundingSourceFor, validateCostModel, type CostModel, type FillModel, type FundingEvidence, type FundingSource } from "./costs.js";
 import { candleSnapshot, hashObject, type DataSnapshot } from "./hash.js";
 import { buildSimulatedTrade, reconcileTrade, type SimulatedTrade } from "./ledger.js";
 import { decideS05, evaluateS05, s05ConfigHash, validateS05Config, type S05Config, type S05Decision, type S05Evaluation } from "./s05.js";
@@ -51,6 +51,8 @@ export interface ReplayManifest {
   readonly costModel: CostModel | null;
   readonly fillModel: FillModel;
   readonly fundingStatus: FundingSource["status"];
+  readonly fundingEvidence: FundingEvidence | null;
+  readonly fundingUnavailableReason: string | null;
   readonly allowPendingFinalSignal: boolean;
   readonly window: ReplayWindow;
   readonly manifestHash: string;
@@ -126,6 +128,8 @@ export function runS05Replay(input: ReplayInput): ReplayResult {
     costModel: costs,
     fillModel: input.fill,
     fundingStatus: funding.status,
+    fundingEvidence: funding.status === "available" ? funding.evidence : null,
+    fundingUnavailableReason: funding.status === "unavailable" ? funding.reason : null,
     allowPendingFinalSignal: input.allowPendingFinalSignal === true,
     window: input.window
   };
