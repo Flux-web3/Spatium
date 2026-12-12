@@ -9,6 +9,6 @@ BEGIN
   IF position('{}' IN coalesce(v_payload_default,''))=0 THEN RAISE EXCEPTION 'empty JSON object default missing'; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='vie.strategy_evaluations'::regclass AND conname='strategy_evaluations_payload_version_check') THEN RAISE EXCEPTION 'payload version validation constraint missing'; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='vie.strategy_evaluations'::regclass AND conname='strategy_evaluations_payload_object_check') THEN RAISE EXCEPTION 'payload object validation constraint missing'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='vie.strategy_evaluations'::regclass AND tgname='strategy_evaluations_append_only' AND NOT tgisinternal) THEN RAISE EXCEPTION 'evaluation append-only trigger must remain enabled'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='vie.strategy_evaluations'::regclass AND tgname='strategy_evaluations_append_only' AND NOT tgisinternal AND tgenabled <> 'D') THEN RAISE EXCEPTION 'evaluation append-only trigger must remain enabled'; END IF;
 END;
 $test$;

@@ -192,14 +192,16 @@ export async function insertStrategyEvaluationRecords(
       throw new Error("Generic evaluation batch contains a duplicate source candle timestamp.");
     }
     seen.add(record.sourceCandleOpenTimeMs);
-    const signalUuid = record.decision === "enter"
-      ? uuidBySource.get(record.sourceCandleOpenTimeMs)
-      : null;
-    if (record.decision === "enter" && (typeof signalUuid !== "string" || signalUuid.trim() === "")) {
-      throw new Error("An enter evaluation requires a mapped signal UUID for its source candle.");
-    }
-    if (signalUuid !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(signalUuid)) {
-      throw new TypeError("A mapped signal UUID must be a UUID.");
+    let signalUuid: string | null = null;
+    if (record.decision === "enter") {
+      const mapped = uuidBySource.get(record.sourceCandleOpenTimeMs);
+      if (typeof mapped !== "string" || mapped.trim() === "") {
+        throw new Error("An enter evaluation requires a mapped signal UUID for its source candle.");
+      }
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(mapped)) {
+        throw new TypeError("A mapped signal UUID must be a UUID.");
+      }
+      signalUuid = mapped;
     }
     return [
       context.runKey, context.seriesId, context.strategyId, context.strategyVersion, context.configHash,
