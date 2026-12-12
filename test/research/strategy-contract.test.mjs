@@ -118,3 +118,50 @@ test("S05 evaluation through the contract remains single-series and point-in-tim
     /exactly one series/u
   );
 });
+
+test("trade-capable strategy definitions explicitly declare the approved intraday timeframe set", async () => {
+  const { defineResearchStrategy, validateResearchStrategyTradingConfig } = await import("../../packages/research/dist/index.js");
+  const { TRADE_TIMEFRAMES } = await import("../../packages/domain/dist/index.js");
+  const definition = defineResearchStrategy({
+    ...s05ResearchStrategy,
+    strategyId: "VIE-TF-TEST",
+    strategyVersion: "intraday-v1",
+    supportedTimeframes: [...TRADE_TIMEFRAMES, "4h", "1d"],
+    tradeTimeframes: [...TRADE_TIMEFRAMES],
+    validateConfig: (candidate) => candidate,
+    configHash: () => "a".repeat(64),
+    timeframe: (config) => config.timeframe,
+    registration: () => ({
+      strategyId: "VIE-TF-TEST",
+      strategyVersion: "intraday-v1",
+      description: "Intraday timeframe policy test",
+      ruleSpecification: {},
+      parameterSpecification: {}
+    })
+  });
+  for (const timeframe of TRADE_TIMEFRAMES) {
+    const config = { strategyId: "VIE-TF-TEST", version: "intraday-v1", timeframe };
+    assert.deepEqual(validateResearchStrategyTradingConfig(definition, config), config);
+  }
+  for (const timeframe of ["4h", "1d"]) {
+    const config = { strategyId: "VIE-TF-TEST", version: "intraday-v1", timeframe };
+    assert.throws(() => validateResearchStrategyTradingConfig(definition, config), /restricted to 1m/u);
+  }
+});
+
+test("legacy strategies without a trade allowlist cannot pass the trade-config gate", () => {
+  assert.throws(
+    () => validateResearchStrategyTradingConfig(s05ResearchStrategy, defaultS05Config("1d")),
+    /restricted to 1m/u
+  );
+});
+
+test("strategy definitions reject disallowed timeframe entries in their trade allowlist", () => {
+  assert.throws(
+    () => defineResearchStrategy({
+      ...s05ResearchStrategy,
+      tradeTimeframes: ["1m", "4h"]
+    }),
+    /allowlist/u
+  );
+});
