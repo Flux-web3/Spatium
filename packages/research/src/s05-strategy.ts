@@ -37,21 +37,29 @@ export const s05ResearchStrategy = defineResearchStrategy<S05Config, S05Evaluati
       strategyId: S05_STRATEGY_ID,
       strategyVersion: "s05-v1",
       description: "VIE-S05 daily multi-lookback trend ensemble (research only; not approved)",
-      ruleSpecification: {
-        description: "Multi-lookback Donchian/time-series-momentum ensemble, long-only, research candidate. See docs/RESEARCH-ENGINE.md.",
-        components: "per-lookback channel over prior completed candles; breakout entry; trailing midline/lower-channel exit",
-        score: "fraction of components long (agreement, not probability)",
-        signal: "enter at next candle open when score >= entry threshold; rule exit when score <= exit threshold or max holding",
-        stop: "lowest low/close over stop lookback; trails upward only"
-      },
-      parameterSpecification: {
-        parameterised: true,
-        identifiedBy: "config_hash",
-        researchLookbackFamily: [...(validated.lookbacks.length > 0 ? validated.lookbacks : S05_RESEARCH_LOOKBACKS)]
-      }
+      ruleSpecification: s05RuleSpecification(),
+      parameterSpecification: s05ParameterSpecification()
     };
   }
 });
+
+export function s05RuleSpecification(): Record<string, unknown> {
+  return {
+    description: "Multi-lookback Donchian/time-series-momentum ensemble, long-only, research candidate. See docs/RESEARCH-ENGINE.md.",
+    components: "per-lookback channel over prior completed candles; breakout entry; trailing midline/lower-channel exit",
+    score: "fraction of components long (agreement, not probability)",
+    signal: "enter at next candle open when score >= entry threshold; rule exit when score <= exit threshold or max holding",
+    stop: "lowest low/close over stop lookback; trails upward only"
+  };
+}
+
+export function s05ParameterSpecification(): Record<string, unknown> {
+  return {
+    parameterised: true,
+    identifiedBy: "config_hash",
+    researchLookbackFamily: [...S05_RESEARCH_LOOKBACKS]
+  };
+}
 
 function validateResearchStrategyConfigWithoutRegistration(config: S05Config): S05Config {
   // Avoid recursively calling registration() while still enforcing the same
