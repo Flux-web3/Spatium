@@ -234,7 +234,6 @@ export function annotateSr01EpisodeDependence(
         strategy: "VIE-SR01",
         interactionVersion: "same-candle-zone-interaction-v1",
         seriesKey,
-        zoneType: episode.zoneType,
         approachCandleOpenTimeMs: episode.approachCandleOpenTimeMs
       });
       annotated.push(Object.freeze({
