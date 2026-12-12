@@ -141,6 +141,10 @@ docker cp test/postgres/smoke_037_down.sql "${CONTAINER_NAME}:/tmp/smoke_037_dow
 docker cp db/migrations/038_forward_shadow_daily_backfill_throughput.up.sql "${CONTAINER_NAME}:/tmp/038_forward_shadow_daily_backfill_throughput.up.sql"
 docker cp db/migrations/038_forward_shadow_daily_backfill_throughput.down.sql "${CONTAINER_NAME}:/tmp/038_forward_shadow_daily_backfill_throughput.down.sql"
 docker cp test/postgres/smoke_038.sql "${CONTAINER_NAME}:/tmp/smoke_038.sql"
+docker cp db/migrations/039_volume_profile_baseline_ranges.up.sql "${CONTAINER_NAME}:/tmp/039_volume_profile_baseline_ranges.up.sql"
+docker cp db/migrations/039_volume_profile_baseline_ranges.down.sql "${CONTAINER_NAME}:/tmp/039_volume_profile_baseline_ranges.down.sql"
+docker cp test/postgres/smoke_039.sql "${CONTAINER_NAME}:/tmp/smoke_039.sql"
+docker cp test/postgres/smoke_039_down.sql "${CONTAINER_NAME}:/tmp/smoke_039_down.sql"
 docker cp test/postgres/smoke_038_down.sql "${CONTAINER_NAME}:/tmp/smoke_038_down.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
@@ -273,6 +277,14 @@ run_psql "migration 038 down" "/tmp/038_forward_shadow_daily_backfill_throughput
 run_psql "migration 038 rollback smoke" "/tmp/smoke_038_down.sql"
 run_psql "migration 038 re-apply" "/tmp/038_forward_shadow_daily_backfill_throughput.up.sql"
 run_psql "migration 038 re-apply smoke" "/tmp/smoke_038.sql"
+run_psql "migration 039 volume baseline ranges" "/tmp/039_volume_profile_baseline_ranges.up.sql"
+run_psql "migration 039 profile range smoke" "/tmp/smoke_039.sql"
+run_psql "migration 039 down" "/tmp/039_volume_profile_baseline_ranges.down.sql"
+run_psql "migration 039 rollback smoke" "/tmp/smoke_039_down.sql"
+run_psql "migration 039 re-apply" "/tmp/039_volume_profile_baseline_ranges.up.sql"
+run_psql "migration 039 re-apply smoke" "/tmp/smoke_039.sql"
+run_psql "migration 039 down (final)" "/tmp/039_volume_profile_baseline_ranges.down.sql"
+run_psql "migration 039 final rollback smoke" "/tmp/smoke_039_down.sql"
 run_psql "migration 038 down (final)" "/tmp/038_forward_shadow_daily_backfill_throughput.down.sql"
 run_psql "migration 038 final rollback smoke" "/tmp/smoke_038_down.sql"
 run_psql "migration 037 down (final)" "/tmp/037_intraday_same_slot_sample_completeness.down.sql"
@@ -328,4 +340,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: migration sequence 001–028, up/down/reapply, and rollback safety fixtures completed successfully."
+echo "PostgreSQL migration smoke test passed: migration sequence 001–039, up/down/reapply, and rollback safety fixtures completed successfully."
