@@ -195,6 +195,7 @@ export class PublicCandleClient {
   }
 
   public endpointFor(series: CandleSeriesKey): string {
+    assertNativeExchangeCandleTimeframe(series.timeframe);
     if (series.venue === "binance") return series.productType === "spot" ? this.binanceSpot + "/api/v3/klines" : this.binanceUsdM + "/fapi/v1/klines";
     return this.bybit + "/v5/market/kline";
   }
