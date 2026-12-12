@@ -8,16 +8,17 @@ const T0 = Date.UTC(2024, 0, 1);
 const fourHourSeries = { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "4h" };
 const oneHourSeries = { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "1h" };
 
-function context4h(count, omit = new Set()) {
+function context4h(count, omit = new Set(), overrides = new Map()) {
   const out = [];
   for (let i = 0; i < count; i += 1) {
     if (omit.has(i)) continue;
-    const low = i === 20 || i === 45 ? "90" : "99";
+    const row = overrides.get(i) ?? {};
+    const low = row.low ?? (i === 20 || i === 45 ? "90" : "99");
     out.push({
       series: fourHourSeries,
       openTimeMs: T0 + i * FOUR_HOURS,
       closeTimeMs: T0 + (i + 1) * FOUR_HOURS,
-      open: "100", high: "101", low, close: "100",
+      open: String(row.open ?? "100"), high: String(row.high ?? "101"), low: String(low), close: String(row.close ?? "100"),
       baseVolume: "1000", quoteVolume: "100000", tradeCount: 20,
       isFinal: true, source: "fixture"
     });
@@ -106,6 +107,34 @@ test("stale 4h ATR after a data gap suppresses touch extraction", () => {
   const bars = reaction1h([
     { time: start - HOUR, open: "99", high: "101", low: "98", close: "100" },
     { time: start, open: "100", high: "101", low: zone.upper, close: "91" }
+  ]);
+  assert.deepEqual(extractSr01TouchEpisodes(result, fourHour, bars), []);
+});
+
+
+test("two completed 4h closes beyond the zone invalidate it before the next 1h approach", () => {
+  const overrides = new Map([
+    [49, { low: "89", close: "89.2" }],
+    [50, { low: "89", close: "89.2" }]
+  ]);
+  const fourHour = context4h(90, new Set(), overrides);
+  const result = buildSr01Zones(fourHour);
+  const zone = result.snapshots.find(z => z.type === "support" && z.eligible);
+  assert.ok(zone);
+  const touchTime = zone.knownAtMs + 2 * FOUR_HOURS;
+  const bars = reaction1h([
+    { time: touchTime - HOUR, open: "99", high: "101", low: "98", close: "100" },
+    { time: touchTime, open: "100", high: "101", low: zone.upper, close: "91" }
+  ]);
+  assert.deepEqual(extractSr01TouchEpisodes(result, fourHour, bars), []);
+});
+
+test("a missing 1h candle resets prior-outside state and suppresses an ambiguous re-entry", () => {
+  const { fourHour, result, zone } = testZones();
+  const start = zone.knownAtMs;
+  const bars = reaction1h([
+    { time: start - HOUR, open: "99", high: "101", low: "98", close: "100" },
+    { time: start + HOUR, open: "100", high: "101", low: zone.upper, close: "91" }
   ]);
   assert.deepEqual(extractSr01TouchEpisodes(result, fourHour, bars), []);
 });
