@@ -11,8 +11,8 @@ test("S05 plan and fixture experiment commands are retired; read-only offline re
   assert.equal(isOfflineS05Command("research:s05:plan", new Map()), false);
   assert.equal(isOfflineS05Command("research:s05:run", new Map([["fixture", "cycles"]])), false);
   assert.equal(isOfflineS05Command("research:s05:readiness", new Map([["offline", "true"]])), true);
-  assert.throws(() => runOfflineS05Command("research:s05:plan", new Map(), { print() {} }), /S05 is retired/u);
-  assert.throws(() => runOfflineS05Command("research:s05:run", new Map([["fixture", "cycles"]]), { print() {} }), /S05 is retired/u);
+  assert.equal(runOfflineS05Command("research:s05:plan", new Map(), { print() {} }), false);
+  assert.equal(runOfflineS05Command("research:s05:run", new Map([["fixture", "cycles"]]), { print() {} }), false);
   await assert.rejects(
     () => runS05ResearchCommand({}, "research:s05:run", new Map([["fixture", "cycles"]]), { print() {}, required() {}, isoMs() {}, actor: "test" }),
     /S05 is retired/u
