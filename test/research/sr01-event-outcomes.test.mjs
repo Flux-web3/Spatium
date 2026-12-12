@@ -17,7 +17,7 @@ function episode(overrides = {}) {
     classification: "touch",
     approachCandleOpenTimeMs: T0,
     knownAtMs: T0 + HOUR,
-    sourceFourHourAtrKnownAtMs: T0 + HOUR,
+    sourceContextAtrKnownAtMs: T0 + HOUR,
     atrAtApproach: "2",
     zoneCenter: "90",
     zoneLower: "89.5",
@@ -151,4 +151,30 @@ test("zero ATR, missing entry and wrong series fail closed", () => {
 
   const wrongSeries = bars.map(bar => ({ ...bar, series: { ...bar.series, venue: "bybit" } }));
   assert.throws(() => evaluateSr01EventOutcomes([episode()], wrongSeries, [6]), /different series/u);
+});
+
+test("15m reaction bars scale the hour-denominated horizon to 4 bars per hour", () => {
+  const QUARTER = 15 * 60 * 1000;
+  const quarterSeries = { ...series, timeframe: "15m" };
+  const bars = Array.from({ length: 24 }, (_, i) => ({
+    series: quarterSeries,
+    openTimeMs: T0 + QUARTER + i * QUARTER,
+    closeTimeMs: T0 + QUARTER * (i + 2),
+    open: "100", high: "100.5", low: "99.5", close: "100",
+    baseVolume: "100", quoteVolume: "10000", tradeCount: 10,
+    isFinal: true, source: "fixture"
+  }));
+  const quarterEpisode = episode({
+    seriesKey: "binance:spot:BTCUSDT:15m",
+    knownAtMs: T0 + QUARTER,
+    sourceContextAtrKnownAtMs: T0 + QUARTER
+  });
+  const six = evaluateSr01EventOutcomes([quarterEpisode], bars, [6])[0];
+  assert.equal(six.completeness, "complete");
+  assert.equal(six.observedBars, 24);
+  assert.equal(six.entryPrice, "100");
+  assert.throws(
+    () => evaluateSr01EventOutcomes([episode()], bars.map(bar => ({ ...bar, series: { ...bar.series, timeframe: "4h" } })), [6]),
+    /4h and daily are prohibited/u
+  );
 });

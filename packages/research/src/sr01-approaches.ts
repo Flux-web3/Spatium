@@ -6,13 +6,13 @@ import {
   seriesKeyString,
   TIMEFRAME_MS,
   validateCandle,
-  type Candle
+  type Candle,
+  type TradeTimeframe
 } from "@vie-mavi/domain";
 import { hashObject } from "./hash.js";
-import { buildSr01AtrSeries, type Sr01AtrPoint, type Sr01ZoneDetectionResult, type Sr01ZoneSnapshot } from "./sr01-zone-detector.js";
+import { buildSr01AtrSeries, type Sr01AtrPoint, type Sr01ZoneConfig, type Sr01ZoneDetectionResult, type Sr01ZoneSnapshot } from "./sr01-zone-detector.js";
 
 const ONE_HOUR_MS = TIMEFRAME_MS["1h"];
-const FOUR_HOURS_MS = TIMEFRAME_MS["4h"];
 
 export type Sr01ApproachClassification = "touch" | "gap_through" | "ambiguous_full_cross";
 
@@ -29,7 +29,7 @@ export interface Sr01TouchEpisode {
   readonly classification: Sr01ApproachClassification;
   readonly approachCandleOpenTimeMs: number;
   readonly knownAtMs: number;
-  readonly sourceFourHourAtrKnownAtMs: number;
+  readonly sourceContextAtrKnownAtMs: number;
   readonly atrAtApproach: string;
   readonly zoneCenter: string;
   readonly zoneLower: string;
@@ -52,24 +52,27 @@ interface ZoneEpisodeState {
   lastOutsideClose: string | null;
   invalidated: boolean;
   consecutiveInvalidCloses: number;
-  lastProcessed4hIndex: number;
+  lastProcessedContextIndex: number;
 }
 
-function assertRelatedSeries(context: readonly Candle[], reaction: readonly Candle[]): void {
-  if (context.length === 0 || reaction.length === 0) throw new RangeError("SR01 approach extraction requires both 4h and 1h candles.");
-  const fourHour = context[0] as Candle;
-  const oneHour = reaction[0] as Candle;
-  if (fourHour.series.timeframe !== "4h" || oneHour.series.timeframe !== "1h") {
-    throw new RangeError("SR01 approach extraction requires 4h context and 1h reaction candles.");
+function assertRelatedSeries(context: readonly Candle[], reaction: readonly Candle[], config: Sr01ZoneConfig): void {
+  if (context.length === 0 || reaction.length === 0) {
+    throw new RangeError("SR01 approach extraction requires both " + config.contextTimeframe + " context and " + config.reactionTimeframe + " reaction candles.");
   }
-  if (fourHour.series.venue !== oneHour.series.venue ||
-      fourHour.series.productType !== oneHour.series.productType ||
-      fourHour.series.symbol !== oneHour.series.symbol) {
-    throw new RangeError("SR01 4h and 1h candles must represent the same venue, product and symbol.");
+  const contextCandle = context[0] as Candle;
+  const reactionCandle = reaction[0] as Candle;
+  if (contextCandle.series.timeframe !== config.contextTimeframe || reactionCandle.series.timeframe !== config.reactionTimeframe) {
+    throw new RangeError("SR01 approach extraction requires " + config.contextTimeframe + " context and " + config.reactionTimeframe +
+      " reaction candles; 4h and daily inputs are prohibited.");
+  }
+  if (contextCandle.series.venue !== reactionCandle.series.venue ||
+      contextCandle.series.productType !== reactionCandle.series.productType ||
+      contextCandle.series.symbol !== reactionCandle.series.symbol) {
+    throw new RangeError("SR01 context and reaction candles must represent the same venue, product and symbol.");
   }
 }
 
-function validateSeries(candles: readonly Candle[], timeframe: "1h" | "4h"): void {
+function validateSeries(candles: readonly Candle[], timeframe: TradeTimeframe): void {
   if (candles.length === 0) return;
   const expected = seriesKeyString(candles[0]!.series);
   let previous = -1;
@@ -100,7 +103,7 @@ function rearmClose(type: "support" | "resistance", close: string, zone: Sr01Zon
     : decCmp(close, decSub(zone.lower, halfAtr)) <= 0;
 }
 
-function firstFourHourIndexAfter(context: readonly Candle[], knownAtMs: number): number {
+function firstContextIndexAfter(context: readonly Candle[], knownAtMs: number): number {
   let low = 0;
   let high = context.length;
   while (low < high) {
@@ -116,17 +119,18 @@ function advanceZoneInvalidation(
   state: ZoneEpisodeState,
   context: readonly Candle[],
   pointsByCloseTime: ReadonlyMap<number, Sr01AtrPoint>,
-  throughMs: number
+  throughMs: number,
+  contextStepMs: number
 ): void {
-  for (let index = state.lastProcessed4hIndex + 1; index < context.length; index += 1) {
+  for (let index = state.lastProcessedContextIndex + 1; index < context.length; index += 1) {
     const candle = context[index] as Candle;
     if (candle.closeTimeMs > throughMs) break;
     if (candle.openTimeMs < zone.knownAtMs) {
-      state.lastProcessed4hIndex = index;
+      state.lastProcessedContextIndex = index;
       continue;
     }
     const previous = index > 0 ? context[index - 1] as Candle : null;
-    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + FOUR_HOURS_MS) {
+    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + contextStepMs) {
       state.consecutiveInvalidCloses = 0;
     }
     const atr = pointsByCloseTime.get(candle.closeTimeMs)?.atr;
@@ -135,7 +139,7 @@ function advanceZoneInvalidation(
       : decCmp(candle.close, zone.upper) > 0;
     if (!violated) {
       state.consecutiveInvalidCloses = 0;
-      state.lastProcessed4hIndex = index;
+      state.lastProcessedContextIndex = index;
       continue;
     }
     state.consecutiveInvalidCloses += 1;
@@ -143,7 +147,7 @@ function advanceZoneInvalidation(
       ? decCmp(candle.close, decSub(zone.lower, atr)) <= 0
       : decCmp(candle.close, decAdd(zone.upper, atr)) >= 0);
     if (oneAtrBreak || state.consecutiveInvalidCloses >= 2) state.invalidated = true;
-    state.lastProcessed4hIndex = index;
+    state.lastProcessedContextIndex = index;
     if (state.invalidated) return;
   }
 }
@@ -178,7 +182,7 @@ function makeEpisode(
     classification,
     approachCandleOpenTimeMs: candle.openTimeMs,
     knownAtMs: candle.closeTimeMs,
-    sourceFourHourAtrKnownAtMs: atr.knownAtMs,
+    sourceContextAtrKnownAtMs: atr.knownAtMs,
     atrAtApproach: atr.atr,
     zoneCenter: zone.center,
     zoneLower: zone.lower,
@@ -250,8 +254,8 @@ export function annotateSr01EpisodeDependence(
 }
 
 /**
- * Extract first-approach episodes from 1h bars using only eligible zone snapshots
- * and 4h ATR values known before each 1h candle opens.
+ * Extract first-approach episodes from reaction bars (default 15m) using only eligible
+ * zone snapshots and context ATR values (default 1h) known before each reaction candle opens.
  *
  * This does not calculate post-event excursions, executable fills, fees or trades.
  * A full-cross or gap-through is retained as a non-confirmed event so that it cannot
@@ -259,16 +263,19 @@ export function annotateSr01EpisodeDependence(
  */
 export function extractSr01TouchEpisodes(
   zones: Sr01ZoneDetectionResult,
-  context4h: readonly Candle[],
-  reaction1h: readonly Candle[]
+  context: readonly Candle[],
+  reaction: readonly Candle[]
 ): readonly Sr01TouchEpisode[] {
-  assertRelatedSeries(context4h, reaction1h);
-  validateSeries(context4h, "4h");
-  validateSeries(reaction1h, "1h");
-  const contextSeriesKey = seriesKeyString(context4h[0]!.series);
-  if (zones.seriesKey !== contextSeriesKey) throw new RangeError("SR01 zone result does not match the supplied 4h context series.");
+  const config = zones.config;
+  assertRelatedSeries(context, reaction, config);
+  validateSeries(context, config.contextTimeframe);
+  validateSeries(reaction, config.reactionTimeframe);
+  const contextStepMs = TIMEFRAME_MS[config.contextTimeframe];
+  const reactionStepMs = TIMEFRAME_MS[config.reactionTimeframe];
+  const contextSeriesKey = seriesKeyString(context[0]!.series);
+  if (zones.seriesKey !== contextSeriesKey) throw new RangeError("SR01 zone result does not match the supplied context series.");
 
-  const atrPoints = buildSr01AtrSeries(context4h, zones.config.atrPeriod);
+  const atrPoints = buildSr01AtrSeries(context, config.atrPeriod, config.contextTimeframe);
   const atrByCloseTime = new Map<number, Sr01AtrPoint>();
   for (const point of atrPoints) atrByCloseTime.set(point.knownAtMs, point);
   const atrCursor = { index: -1 };
@@ -279,10 +286,10 @@ export function extractSr01TouchEpisodes(
   const episodes: Sr01TouchEpisode[] = [];
   let snapshotCursor = 0;
 
-  for (let index = 0; index < reaction1h.length; index += 1) {
-    const candle = reaction1h[index] as Candle;
-    const previous = index > 0 ? reaction1h[index - 1] as Candle : null;
-    const contiguousReaction = previous !== null && candle.openTimeMs === previous.openTimeMs + ONE_HOUR_MS;
+  for (let index = 0; index < reaction.length; index += 1) {
+    const candle = reaction[index] as Candle;
+    const previous = index > 0 ? reaction[index - 1] as Candle : null;
+    const contiguousReaction = previous !== null && candle.openTimeMs === previous.openTimeMs + reactionStepMs;
     if (previous !== null && !contiguousReaction) {
       for (const state of states.values()) {
         state.armed = false;
@@ -290,20 +297,20 @@ export function extractSr01TouchEpisodes(
       }
     }
 
-    // Consume every completed 4h zone revision in time order. Before a new
+    // Consume every completed context zone revision in time order. Before a new
     // revision changes the geometry, finish invalidation under the previous
     // revision through the new revision's knowledge time. This also catches
-    // invalidations during missing 1h periods instead of silently skipping them.
+    // invalidations during missing reaction periods instead of silently skipping them.
     while (snapshotCursor < snapshots.length && snapshots[snapshotCursor]!.knownAtMs <= candle.openTimeMs) {
       const update = snapshots[snapshotCursor] as Sr01ZoneSnapshot;
       const existing = states.get(update.zoneId);
       if (existing !== undefined && !existing.invalidated) {
-        advanceZoneInvalidation(existing.zone, existing, context4h, atrByCloseTime, update.knownAtMs);
+        advanceZoneInvalidation(existing.zone, existing, context, atrByCloseTime, update.knownAtMs, contextStepMs);
       }
       latestByZone.set(update.zoneId, update);
       if (update.eligible) {
         if (existing === undefined) {
-          const firstIndex = firstFourHourIndexAfter(context4h, update.knownAtMs);
+          const firstIndex = firstContextIndexAfter(context, update.knownAtMs);
           states.set(update.zoneId, {
             revision: update.revision,
             zone: update,
@@ -311,7 +318,7 @@ export function extractSr01TouchEpisodes(
             lastOutsideClose: null,
             invalidated: false,
             consecutiveInvalidCloses: 0,
-            lastProcessed4hIndex: firstIndex - 1
+            lastProcessedContextIndex: firstIndex - 1
           });
         } else {
           existing.revision = update.revision;
@@ -320,7 +327,7 @@ export function extractSr01TouchEpisodes(
           existing.lastOutsideClose = null;
           if (!existing.invalidated) {
             existing.consecutiveInvalidCloses = 0;
-            existing.lastProcessed4hIndex = firstFourHourIndexAfter(context4h, update.knownAtMs) - 1;
+            existing.lastProcessedContextIndex = firstContextIndexAfter(context, update.knownAtMs) - 1;
           }
         }
       }
@@ -331,19 +338,19 @@ export function extractSr01TouchEpisodes(
       .filter(zone => zone.eligible && zone.expiresAtMs > candle.openTimeMs)
       .sort((a, b) => a.zoneId.localeCompare(b.zoneId));
 
-    // Zone invalidation runs on the 4h series even when the 1h ATR is stale
+    // Zone invalidation runs on the context series even when its ATR is stale
     // or the reaction series has a gap. Those conditions suppress entries,
     // but they must not keep an already-broken zone alive.
     for (const zone of liveZones) {
       const state = states.get(zone.zoneId);
       if (state !== undefined && !state.invalidated) {
-        advanceZoneInvalidation(state.zone, state, context4h, atrByCloseTime, candle.openTimeMs);
+        advanceZoneInvalidation(state.zone, state, context, atrByCloseTime, candle.openTimeMs, contextStepMs);
       }
     }
 
-    // ATR uses only completed 4h candles whose close time is <= this 1h open.
+    // ATR uses only completed context candles whose close time is <= this reaction open.
     const atr = latestAtrAtOrBefore(atrPoints, atrCursor, candle.openTimeMs);
-    if (atr === null || candle.openTimeMs - atr.knownAtMs < 0 || candle.openTimeMs - atr.knownAtMs >= FOUR_HOURS_MS) {
+    if (atr === null || candle.openTimeMs - atr.knownAtMs < 0 || candle.openTimeMs - atr.knownAtMs >= contextStepMs) {
       for (const state of states.values()) {
         state.armed = false;
         state.lastOutsideClose = null;

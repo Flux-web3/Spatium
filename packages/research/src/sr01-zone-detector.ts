@@ -7,19 +7,29 @@ import {
   decMax,
   decMul,
   decSub,
+  isTradeTimeframe,
   seriesKeyString,
   TIMEFRAME_MS,
   validateCandle,
-  type Candle
+  type Candle,
+  type TradeTimeframe
 } from "@vie-mavi/domain";
 import { hashObject } from "./hash.js";
 
-export const SR01_ZONE_DETECTOR_VERSION = "vie-sr01-pivot-zone-v1";
-const FOUR_HOURS_MS = TIMEFRAME_MS["4h"];
+/**
+ * v2 removes the 4h context of v1. Under the binding intraday rule no trade
+ * decision may use 4h, daily or slower candles, so the zone context and the
+ * approach/reaction series are both declared, hashed trade timeframes (<= 1h).
+ */
+export const SR01_ZONE_DETECTOR_VERSION = "vie-sr01-pivot-zone-v2-intraday";
 const DAY_MS = TIMEFRAME_MS["1d"];
 const DIVISION_SCALE = 12;
 
 export interface Sr01ZoneConfig {
+  /** Zone/ATR context series. A trade timeframe; never 4h or slower. */
+  readonly contextTimeframe: TradeTimeframe;
+  /** Approach/reaction series. Strictly faster than, and dividing, the context timeframe. */
+  readonly reactionTimeframe: TradeTimeframe;
   readonly leftStrength: number;
   readonly rightStrength: number;
   readonly atrPeriod: number;
@@ -30,13 +40,15 @@ export interface Sr01ZoneConfig {
 }
 
 export const DEFAULT_SR01_ZONE_CONFIG: Sr01ZoneConfig = Object.freeze({
+  contextTimeframe: "1h",
+  reactionTimeframe: "15m",
   leftStrength: 3,
   rightStrength: 3,
   atrPeriod: 14,
   atrWidthMultiplier: "0.25",
   minimumWidthFraction: "0.001",
   minimumPivotMembers: 2,
-  zoneExpiryDays: 90
+  zoneExpiryDays: 30
 });
 
 export type Sr01ZoneType = "support" | "resistance";
@@ -102,7 +114,7 @@ interface MutableZone {
   revision: number;
   invalidated: boolean;
   consecutiveInvalidCloses: number;
-  lastProcessed4hIndex: number;
+  lastProcessedContextIndex: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -136,6 +148,16 @@ export function validateSr01ZoneConfig(candidate: unknown): Sr01ZoneConfig {
   if (!Number.isSafeInteger(expiryDays) || (expiryDays as number) < 1 || (expiryDays as number) > 3650) {
     throw new RangeError("zoneExpiryDays must be an integer from 1 to 3650.");
   }
+  const contextTimeframe = candidate.contextTimeframe;
+  const reactionTimeframe = candidate.reactionTimeframe;
+  if (!isTradeTimeframe(contextTimeframe) || !isTradeTimeframe(reactionTimeframe)) {
+    throw new RangeError("SR01 context and reaction timeframes must be active trade timeframes (5m–1h); 4h and daily are prohibited.");
+  }
+  const contextMs = TIMEFRAME_MS[contextTimeframe];
+  const reactionMs = TIMEFRAME_MS[reactionTimeframe];
+  if (reactionMs >= contextMs || contextMs % reactionMs !== 0) {
+    throw new RangeError("SR01 reactionTimeframe must be strictly faster than, and divide, contextTimeframe.");
+  }
   if (typeof candidate.atrWidthMultiplier !== "string" || decCmp(candidate.atrWidthMultiplier, "0") <= 0) {
     throw new TypeError("atrWidthMultiplier must be a positive plain decimal string.");
   }
@@ -149,6 +171,8 @@ export function validateSr01ZoneConfig(candidate: unknown): Sr01ZoneConfig {
     throw new RangeError("minimumWidthFraction cannot exceed 0.1.");
   }
   return Object.freeze({
+    contextTimeframe,
+    reactionTimeframe,
     leftStrength: leftStrength as number,
     rightStrength: rightStrength as number,
     atrPeriod: atrPeriod as number,
@@ -181,7 +205,7 @@ function trueRange(candle: Candle, previousClose: string | null): string {
   );
 }
 
-function calculateAtr(candles: readonly Candle[], period: number): AtrState {
+function calculateAtr(candles: readonly Candle[], period: number, stepMs: number): AtrState {
   const atrByIndex: (string | null)[] = Array(candles.length).fill(null) as (string | null)[];
   const segmentStartByIndex: number[] = [];
   let segmentStart = 0;
@@ -192,7 +216,7 @@ function calculateAtr(candles: readonly Candle[], period: number): AtrState {
   for (let index = 0; index < candles.length; index += 1) {
     const candle = candles[index] as Candle;
     const previous = index === 0 ? null : candles[index - 1] as Candle;
-    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + FOUR_HOURS_MS) {
+    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + stepMs) {
       segmentStart = index;
       previousClose = null;
       previousAtr = null;
@@ -229,13 +253,19 @@ export interface Sr01AtrPoint {
   readonly atr: string;
 }
 
-/** Completed-candle Wilder ATR points for one validated 4h series. */
-export function buildSr01AtrSeries(input: readonly Candle[], period = DEFAULT_SR01_ZONE_CONFIG.atrPeriod): readonly Sr01AtrPoint[] {
+/** Completed-candle Wilder ATR points for one validated context series. */
+export function buildSr01AtrSeries(
+  input: readonly Candle[],
+  period = DEFAULT_SR01_ZONE_CONFIG.atrPeriod,
+  timeframe: TradeTimeframe = DEFAULT_SR01_ZONE_CONFIG.contextTimeframe
+): readonly Sr01AtrPoint[] {
   if (!Number.isSafeInteger(period) || period < 2 || period > 200) throw new RangeError("ATR period must be an integer from 2 to 200.");
   if (input.length === 0) return Object.freeze([]);
   const candles = [...input];
   const first = candles[0] as Candle;
-  if (first.series.timeframe !== "4h") throw new RangeError("SR01 ATR context accepts only 4h candles.");
+  if (first.series.timeframe !== timeframe || !isTradeTimeframe(timeframe)) {
+    throw new RangeError("SR01 ATR context accepts only " + timeframe + " candles; 4h and daily are prohibited.");
+  }
   const seriesKey = seriesKeyString(first.series);
   let previousOpen = -1;
   for (const candle of candles) {
@@ -244,7 +274,7 @@ export function buildSr01AtrSeries(input: readonly Candle[], period = DEFAULT_SR
     if (candle.openTimeMs <= previousOpen) throw new RangeError("SR01 ATR candles must be strictly increasing and unique.");
     previousOpen = candle.openTimeMs;
   }
-  const state = calculateAtr(candles, period);
+  const state = calculateAtr(candles, period, TIMEFRAME_MS[timeframe]);
   return Object.freeze(state.atrByIndex.flatMap((atr, index) => atr === null ? [] : [Object.freeze({
     candleOpenTimeMs: (candles[index] as Candle).openTimeMs,
     knownAtMs: (candles[index] as Candle).closeTimeMs,
@@ -319,7 +349,7 @@ function detectPivots(candles: readonly Candle[], config: Sr01ZoneConfig, config
   return pivots.sort((a, b) => a.knownAtMs - b.knownAtMs || a.pivotOpenTimeMs - b.pivotOpenTimeMs || (a.type === b.type ? 0 : a.type === "support" ? -1 : 1));
 }
 
-function firstFourHourIndexAtOrAfter(candles: readonly Candle[], timestamp: number): number {
+function firstContextIndexAtOrAfter(candles: readonly Candle[], timestamp: number): number {
   let low = 0;
   let high = candles.length;
   while (low < high) {
@@ -338,11 +368,12 @@ function advanceMutableZoneInvalidation(
   config: Sr01ZoneConfig
 ): void {
   const currentSnapshot = snapshot(zone, config);
-  for (let index = zone.lastProcessed4hIndex + 1; index < candles.length; index += 1) {
+  const stepMs = TIMEFRAME_MS[config.contextTimeframe];
+  for (let index = zone.lastProcessedContextIndex + 1; index < candles.length; index += 1) {
     const candle = candles[index] as Candle;
     if (candle.closeTimeMs > throughMs) break;
     const previous = index > 0 ? candles[index - 1] as Candle : null;
-    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + FOUR_HOURS_MS) {
+    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + stepMs) {
       zone.consecutiveInvalidCloses = 0;
     }
     const violated = zone.type === "support"
@@ -350,7 +381,7 @@ function advanceMutableZoneInvalidation(
       : decCmp(candle.close, currentSnapshot.upper) > 0;
     if (!violated) {
       zone.consecutiveInvalidCloses = 0;
-      zone.lastProcessed4hIndex = index;
+      zone.lastProcessedContextIndex = index;
       continue;
     }
     zone.consecutiveInvalidCloses += 1;
@@ -359,7 +390,7 @@ function advanceMutableZoneInvalidation(
       ? decCmp(candle.close, decSub(currentSnapshot.lower, candleAtr)) <= 0
       : decCmp(candle.close, decAdd(currentSnapshot.upper, candleAtr)) >= 0);
     if (oneAtrBreak || zone.consecutiveInvalidCloses >= 2) zone.invalidated = true;
-    zone.lastProcessed4hIndex = index;
+    zone.lastProcessedContextIndex = index;
     if (zone.invalidated) return;
   }
 }
@@ -391,11 +422,11 @@ function snapshot(zone: MutableZone, config: Sr01ZoneConfig): Sr01ZoneSnapshot {
 }
 
 /**
- * Point-in-time, deterministic 4h pivot clustering. A pivot is only emitted
+ * Point-in-time, deterministic pivot clustering on the declared context timeframe (default 1h). A pivot is only emitted
  * after its right-confirmation candles have closed. ATR is calculated at that
  * confirmation close; gaps reset ATR warm-up and cannot be crossed by a pivot.
  * Invalidated clusters are retired before later pivots are assigned. The
- * separate 1h approach/re-arm and executable trade lifecycle are handled by
+ * separate reaction-timeframe (default 15m) approach/re-arm and executable trade lifecycle are handled by
  * downstream research modules.
  */
 export function buildSr01Zones(
@@ -407,7 +438,9 @@ export function buildSr01Zones(
   const candles = [...input];
   const series = candles[0]?.series;
   if (series === undefined) throw new RangeError("SR01 zone detection has no series identity.");
-  if (series.timeframe !== "4h") throw new RangeError("SR01 zone detector accepts only 4h context candles.");
+  if (series.timeframe !== config.contextTimeframe) {
+    throw new RangeError("SR01 zone detector accepts only " + config.contextTimeframe + " context candles; 4h and daily are prohibited.");
+  }
   const seriesKey = seriesKeyString(series);
   let previousOpenTimeMs = -1;
   for (const candle of candles) {
@@ -418,7 +451,7 @@ export function buildSr01Zones(
   }
 
   const configHash = sr01ZoneConfigHash(config);
-  const atrState = calculateAtr(candles, config.atrPeriod);
+  const atrState = calculateAtr(candles, config.atrPeriod, TIMEFRAME_MS[config.contextTimeframe]);
   const pivots = detectPivots(candles, config, configHash, atrState);
   const zones: MutableZone[] = [];
   const snapshots: Sr01ZoneSnapshot[] = [];
@@ -465,7 +498,7 @@ export function buildSr01Zones(
         revision: 1,
         invalidated: false,
         consecutiveInvalidCloses: 0,
-        lastProcessed4hIndex: firstFourHourIndexAtOrAfter(candles, pivot.knownAtMs) - 1
+        lastProcessedContextIndex: firstContextIndexAtOrAfter(candles, pivot.knownAtMs) - 1
       };
       zones.push(zone);
       snapshots.push(snapshot(zone, config));
@@ -479,7 +512,7 @@ export function buildSr01Zones(
     selected.lastMemberKnownAtMs = pivot.knownAtMs;
     selected.revision += 1;
     selected.consecutiveInvalidCloses = 0;
-    selected.lastProcessed4hIndex = firstFourHourIndexAtOrAfter(candles, pivot.knownAtMs) - 1;
+    selected.lastProcessedContextIndex = firstContextIndexAtOrAfter(candles, pivot.knownAtMs) - 1;
     snapshots.push(snapshot(selected, config));
   }
 

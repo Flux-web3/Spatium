@@ -21,7 +21,6 @@ import {
 } from "./sr01-zone-detector.js";
 
 const ONE_HOUR_MS = TIMEFRAME_MS["1h"];
-const FOUR_HOURS_MS = TIMEFRAME_MS["4h"];
 const DAY_MS = TIMEFRAME_MS["1d"];
 const DIVISION_SCALE = 12;
 
@@ -97,9 +96,14 @@ export function validateSr01PlaceboConfig(candidate: unknown): Sr01PlaceboConfig
   });
 }
 
-function hourOfWeek(timestamp: number): number {
+/**
+ * Exact UTC slot-of-week (minute resolution). For 1h reaction bars this equals the
+ * former hour-of-week match; for sub-hourly bars it prevents a control drifting to a
+ * different intra-hour slot (e.g. :45 matched to a :00 event).
+ */
+function minuteOfWeek(timestamp: number): number {
   const date = new Date(timestamp);
-  return date.getUTCDay() * 24 + date.getUTCHours();
+  return date.getUTCDay() * 1440 + date.getUTCHours() * 60 + date.getUTCMinutes();
 }
 
 function candleOverlapsZone(candle: Candle, zones: readonly Sr01ZoneSnapshot[]): boolean {
@@ -111,7 +115,7 @@ function withinSeparation(timestamp: number, others: readonly number[], minimumD
   return others.some(other => Math.abs(timestamp - other) < minimumDistanceMs);
 }
 
-function firstFourHourIndexAtOrAfter(context: readonly Candle[], knownAtMs: number): number {
+function firstContextIndexAtOrAfter(context: readonly Candle[], knownAtMs: number): number {
   let low = 0;
   let high = context.length;
   while (low < high) {
@@ -127,21 +131,22 @@ function advancePlaceboZoneInvalidation(
     zone: Sr01ZoneSnapshot;
     invalidated: boolean;
     consecutiveInvalidCloses: number;
-    lastProcessed4hIndex: number;
+    lastProcessedContextIndex: number;
   },
   context: readonly Candle[],
   atrByCloseTime: ReadonlyMap<number, string>,
-  throughMs: number
+  throughMs: number,
+  contextStepMs: number
 ): void {
-  for (let index = state.lastProcessed4hIndex + 1; index < context.length; index += 1) {
+  for (let index = state.lastProcessedContextIndex + 1; index < context.length; index += 1) {
     const candle = context[index] as Candle;
     if (candle.closeTimeMs > throughMs) break;
     if (candle.openTimeMs < state.zone.knownAtMs) {
-      state.lastProcessed4hIndex = index;
+      state.lastProcessedContextIndex = index;
       continue;
     }
     const previous = index > 0 ? context[index - 1] as Candle : null;
-    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + FOUR_HOURS_MS) {
+    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + contextStepMs) {
       state.consecutiveInvalidCloses = 0;
     }
     const atr = atrByCloseTime.get(candle.closeTimeMs);
@@ -150,7 +155,7 @@ function advancePlaceboZoneInvalidation(
       : decCmp(candle.close, state.zone.upper) > 0;
     if (!violated) {
       state.consecutiveInvalidCloses = 0;
-      state.lastProcessed4hIndex = index;
+      state.lastProcessedContextIndex = index;
       continue;
     }
     state.consecutiveInvalidCloses += 1;
@@ -158,14 +163,14 @@ function advancePlaceboZoneInvalidation(
       ? decCmp(candle.close, decSub(state.zone.lower, atr)) <= 0
       : decCmp(candle.close, decAdd(state.zone.upper, atr)) >= 0);
     if (oneAtrBreak || state.consecutiveInvalidCloses >= 2) state.invalidated = true;
-    state.lastProcessed4hIndex = index;
+    state.lastProcessedContextIndex = index;
     if (state.invalidated) return;
   }
 }
 
 /**
  * Retrospective matched no-zone controls. Matching uses only event-time features:
- * same UTC hour-of-week, same market series, ATR/close within a fixed tolerance,
+ * same UTC slot-of-week (minute resolution), same market series, ATR/close within a fixed tolerance,
  * within a finite calendar window, and no active eligible zone intersecting the
  * candidate candle. It never reads post-entry outcomes to choose controls.
  *
@@ -174,55 +179,61 @@ function advancePlaceboZoneInvalidation(
 export function buildSr01MatchedPlacebos(
   events: readonly Sr01TouchEpisode[],
   zones: Sr01ZoneDetectionResult,
-  context4h: readonly Candle[],
-  reaction1h: readonly Candle[],
+  context: readonly Candle[],
+  reaction: readonly Candle[],
   candidateConfig: Sr01PlaceboConfig = DEFAULT_SR01_PLACEBO_CONFIG
 ): Sr01PlaceboMatchResult {
   if (events.length === 0) throw new RangeError("SR01 placebo matching requires at least one real event.");
-  if (context4h.length === 0 || reaction1h.length === 0) throw new RangeError("SR01 placebo matching requires 4h and 1h candles.");
-  const config = validateSr01PlaceboConfig(candidateConfig);
-  const first4h = context4h[0] as Candle;
-  const first1h = reaction1h[0] as Candle;
-  if (first4h.series.timeframe !== "4h" || first1h.series.timeframe !== "1h") {
-    throw new RangeError("SR01 placebo matching requires 4h context and 1h reactions.");
+  const zoneConfig = zones.config;
+  if (context.length === 0 || reaction.length === 0) {
+    throw new RangeError("SR01 placebo matching requires " + zoneConfig.contextTimeframe + " context and " + zoneConfig.reactionTimeframe + " reaction candles.");
   }
-  const contextKey = seriesKeyString(first4h.series);
-  const reactionKey = seriesKeyString(first1h.series);
-  if (zones.seriesKey !== contextKey) throw new RangeError("SR01 placebo zone result and 4h context do not match.");
-  if (events.some(event => event.seriesKey !== reactionKey)) throw new RangeError("SR01 placebo events and 1h candles do not match.");
+  const config = validateSr01PlaceboConfig(candidateConfig);
+  const firstContext = context[0] as Candle;
+  const firstReaction = reaction[0] as Candle;
+  if (firstContext.series.timeframe !== zoneConfig.contextTimeframe || firstReaction.series.timeframe !== zoneConfig.reactionTimeframe) {
+    throw new RangeError("SR01 placebo matching requires " + zoneConfig.contextTimeframe + " context and " +
+      zoneConfig.reactionTimeframe + " reactions; 4h and daily inputs are prohibited.");
+  }
+  const contextStepMs = TIMEFRAME_MS[zoneConfig.contextTimeframe];
+  const reactionStepMs = TIMEFRAME_MS[zoneConfig.reactionTimeframe];
+  const contextKey = seriesKeyString(firstContext.series);
+  const reactionKey = seriesKeyString(firstReaction.series);
+  if (zones.seriesKey !== contextKey) throw new RangeError("SR01 placebo zone result and context series do not match.");
+  if (events.some(event => event.seriesKey !== reactionKey)) throw new RangeError("SR01 placebo events and reaction candles do not match.");
   if (events.some(event => event.controlType === "matched_no_zone")) {
     throw new RangeError("SR01 placebo controls cannot be recursively reused as real events.");
   }
-  if (events.some(event => event.knownAtMs !== event.approachCandleOpenTimeMs + ONE_HOUR_MS)) {
-    throw new RangeError("SR01 placebo event knowledge time must equal its 1h approach-candle close.");
+  if (events.some(event => event.knownAtMs !== event.approachCandleOpenTimeMs + reactionStepMs)) {
+    throw new RangeError("SR01 placebo event knowledge time must equal its reaction approach-candle close.");
   }
-  if (first4h.series.venue !== first1h.series.venue ||
-      first4h.series.productType !== first1h.series.productType ||
-      first4h.series.symbol !== first1h.series.symbol) {
-    throw new RangeError("SR01 placebo 4h/1h context must describe the same market.");
+  if (firstContext.series.venue !== firstReaction.series.venue ||
+      firstContext.series.productType !== firstReaction.series.productType ||
+      firstContext.series.symbol !== firstReaction.series.symbol) {
+    throw new RangeError("SR01 placebo context and reaction series must describe the same market.");
   }
 
-  let previous4hOpen = -1;
-  for (const candle of context4h) {
+  let previousContextOpen = -1;
+  for (const candle of context) {
     validateCandle(candle);
-    if (seriesKeyString(candle.series) !== contextKey || candle.openTimeMs <= previous4hOpen) {
-      throw new RangeError("SR01 placebo 4h candles must be a unique chronological series.");
+    if (seriesKeyString(candle.series) !== contextKey || candle.openTimeMs <= previousContextOpen) {
+      throw new RangeError("SR01 placebo context candles must be a unique chronological series.");
     }
-    previous4hOpen = candle.openTimeMs;
+    previousContextOpen = candle.openTimeMs;
   }
-  let previous1hOpen = -1;
+  let previousReactionOpen = -1;
   const candleIndexByOpen = new Map<number, number>();
-  for (let index = 0; index < reaction1h.length; index += 1) {
-    const candle = reaction1h[index] as Candle;
+  for (let index = 0; index < reaction.length; index += 1) {
+    const candle = reaction[index] as Candle;
     validateCandle(candle);
-    if (seriesKeyString(candle.series) !== reactionKey || candle.openTimeMs <= previous1hOpen) {
-      throw new RangeError("SR01 placebo 1h candles must be a unique chronological series.");
+    if (seriesKeyString(candle.series) !== reactionKey || candle.openTimeMs <= previousReactionOpen) {
+      throw new RangeError("SR01 placebo reaction candles must be a unique chronological series.");
     }
-    previous1hOpen = candle.openTimeMs;
+    previousReactionOpen = candle.openTimeMs;
     candleIndexByOpen.set(candle.openTimeMs, index);
   }
 
-  const atrPoints = buildSr01AtrSeries(context4h, zones.config.atrPeriod);
+  const atrPoints = buildSr01AtrSeries(context, zoneConfig.atrPeriod, zoneConfig.contextTimeframe);
   const snapshots = [...zones.snapshots].sort((a, b) =>
     a.knownAtMs - b.knownAtMs || a.zoneId.localeCompare(b.zoneId) || a.revision - b.revision);
   const candidateFeatures = new Map<number, { atr: string; atrPercent: string; atrKnownAtMs: number }>();
@@ -231,16 +242,16 @@ export function buildSr01MatchedPlacebos(
     zone: Sr01ZoneSnapshot;
     invalidated: boolean;
     consecutiveInvalidCloses: number;
-    lastProcessed4hIndex: number;
+    lastProcessedContextIndex: number;
   }>();
   const atrByCloseTime = new Map(atrPoints.map(point => [point.knownAtMs, point.atr]));
   let snapshotCursor = 0;
   let atrCursor = -1;
 
-  // Precompute each 1h candle's point-in-time zone/ATR state exactly once in
+  // Precompute each reaction candle's point-in-time zone/ATR state exactly once in
   // chronological order. Every event match then reads this frozen candidate
   // feature row; no later candidate can move a shared cursor backwards/forwards.
-  for (const candle of reaction1h) {
+  for (const candle of reaction) {
     // Apply each completed zone revision only after it is known. Before the
     // geometry changes, run the prior revision's invalidation rule through the
     // new revision's knowledge time. Invalidated zones stay invalidated; a
@@ -249,7 +260,7 @@ export function buildSr01MatchedPlacebos(
       const update = snapshots[snapshotCursor] as Sr01ZoneSnapshot;
       const existing = zoneStates.get(update.zoneId);
       if (existing !== undefined && !existing.invalidated) {
-        advancePlaceboZoneInvalidation(existing, context4h, atrByCloseTime, update.knownAtMs);
+        advancePlaceboZoneInvalidation(existing, context, atrByCloseTime, update.knownAtMs, contextStepMs);
       }
       if (update.eligible) {
         if (existing === undefined) {
@@ -257,23 +268,23 @@ export function buildSr01MatchedPlacebos(
             zone: update,
             invalidated: false,
             consecutiveInvalidCloses: 0,
-            lastProcessed4hIndex: firstFourHourIndexAtOrAfter(context4h, update.knownAtMs) - 1
+            lastProcessedContextIndex: firstContextIndexAtOrAfter(context, update.knownAtMs) - 1
           });
         } else {
           existing.zone = update;
           if (!existing.invalidated) {
             existing.consecutiveInvalidCloses = 0;
-            existing.lastProcessed4hIndex = firstFourHourIndexAtOrAfter(context4h, update.knownAtMs) - 1;
+            existing.lastProcessedContextIndex = firstContextIndexAtOrAfter(context, update.knownAtMs) - 1;
           }
         }
       }
       snapshotCursor += 1;
     }
 
-    // Zone invalidation must continue across 1h data gaps and stale-ATR periods.
+    // Zone invalidation must continue across reaction data gaps and stale-ATR periods.
     for (const state of zoneStates.values()) {
       if (!state.invalidated) {
-        advancePlaceboZoneInvalidation(state, context4h, atrByCloseTime, candle.openTimeMs);
+        advancePlaceboZoneInvalidation(state, context, atrByCloseTime, candle.openTimeMs, contextStepMs);
       }
     }
 
@@ -282,7 +293,7 @@ export function buildSr01MatchedPlacebos(
     }
     const atr = atrPoints[atrCursor];
     if (atr === undefined || candle.openTimeMs < atr.knownAtMs ||
-        candle.openTimeMs - atr.knownAtMs >= FOUR_HOURS_MS || decCmp(candle.close, "0") <= 0) continue;
+        candle.openTimeMs - atr.knownAtMs >= contextStepMs || decCmp(candle.close, "0") <= 0) continue;
     const activeZones = [...zoneStates.values()]
       .filter(state => !state.invalidated && state.zone.eligible && state.zone.expiresAtMs > candle.openTimeMs)
       .map(state => state.zone);
@@ -297,7 +308,7 @@ export function buildSr01MatchedPlacebos(
 
   const minimumDistanceMs = config.minimumSeparationHours * ONE_HOUR_MS;
   const matchingWindowMs = config.matchingWindowDays * DAY_MS;
-  const configHash = hashObject({ version: "sr01-matched-no-zone-v1", config });
+  const configHash = hashObject({ version: "sr01-matched-no-zone-v2-slot-of-week", config });
   const actualTimes = events.map(event => event.approachCandleOpenTimeMs);
   const selectedControlTimes: number[] = [];
   const matched: Sr01MatchedPlacebo[] = [];
@@ -310,26 +321,26 @@ export function buildSr01MatchedPlacebos(
       continue;
     }
     const eventCandleIndex = candleIndexByOpen.get(event.approachCandleOpenTimeMs);
-    const eventCandle = eventCandleIndex === undefined ? undefined : reaction1h[eventCandleIndex];
+    const eventCandle = eventCandleIndex === undefined ? undefined : reaction[eventCandleIndex];
     if (eventCandle === undefined || decCmp(event.atrAtApproach, "0") <= 0 || decCmp(event.approachClose, "0") <= 0) {
       unmatched.push({ episodeId: event.episodeId, reason: "no_candidate_in_time_window" });
       continue;
     }
     const eventAtrPercent = decDiv(event.atrAtApproach, event.approachClose, DIVISION_SCALE, "half_even");
-    const eventHourOfWeek = hourOfWeek(event.approachCandleOpenTimeMs);
+    const eventSlotOfWeek = minuteOfWeek(event.approachCandleOpenTimeMs);
     const candidateRows: { candle: Candle; index: number; atr: string; atrPercent: string; atrKnownAtMs: number; difference: string }[] = [];
-    const candidatesExistInWindow = reaction1h.some(candle =>
+    const candidatesExistInWindow = reaction.some(candle =>
       Math.abs(candle.openTimeMs - event.approachCandleOpenTimeMs) <= matchingWindowMs &&
-      hourOfWeek(candle.openTimeMs) === eventHourOfWeek &&
+      minuteOfWeek(candle.openTimeMs) === eventSlotOfWeek &&
       candidateNoZone.has(candle.openTimeMs) &&
       candleIndexByOpen.has(candle.closeTimeMs) &&
       !withinSeparation(candle.openTimeMs, actualTimes, minimumDistanceMs) &&
       !withinSeparation(candle.openTimeMs, selectedControlTimes, minimumDistanceMs));
 
-    for (let index = 0; index < reaction1h.length; index += 1) {
-      const candle = reaction1h[index] as Candle;
+    for (let index = 0; index < reaction.length; index += 1) {
+      const candle = reaction[index] as Candle;
       if (Math.abs(candle.openTimeMs - event.approachCandleOpenTimeMs) > matchingWindowMs) continue;
-      if (hourOfWeek(candle.openTimeMs) !== eventHourOfWeek) continue;
+      if (minuteOfWeek(candle.openTimeMs) !== eventSlotOfWeek) continue;
       if (withinSeparation(candle.openTimeMs, actualTimes, minimumDistanceMs) ||
           withinSeparation(candle.openTimeMs, selectedControlTimes, minimumDistanceMs)) continue;
       if (!candidateNoZone.has(candle.openTimeMs)) continue;
@@ -372,11 +383,11 @@ export function buildSr01MatchedPlacebos(
     selectedControlTimes.push(selected.candle.openTimeMs);
     const previousIndex = selected.index - 1;
     const previousClose = previousIndex >= 0
-      ? (reaction1h[previousIndex] as Candle).close
+      ? (reaction[previousIndex] as Candle).close
       : selected.candle.open;
     const placeboId = hashObject({
       strategy: "VIE-SR01",
-      controlVersion: "matched-no-zone-v1",
+      controlVersion: "matched-no-zone-v2-slot-of-week",
       configHash,
       matchedEpisodeId: event.episodeId,
       seriesKey: reactionKey,
@@ -391,7 +402,7 @@ export function buildSr01MatchedPlacebos(
       classification: "touch",
       approachCandleOpenTimeMs: selected.candle.openTimeMs,
       knownAtMs: selected.candle.closeTimeMs,
-      sourceFourHourAtrKnownAtMs: selected.atrKnownAtMs,
+      sourceContextAtrKnownAtMs: selected.atrKnownAtMs,
       atrAtApproach: selected.atr,
       zoneCenter: selected.candle.close,
       zoneLower: selected.candle.close,

@@ -5,6 +5,7 @@ import {
   decMax,
   decMul,
   decSub,
+  isTradeTimeframe,
   seriesKeyString,
   TIMEFRAME_MS,
   validateCandle,
@@ -56,22 +57,26 @@ export interface Sr01EventHorizonOutcome {
 /**
  * Event-study outcomes, not a trade simulator. Entry reference is the next 1h
  * candle open after the touch candle has completed. Excursions are denominated
- * in the 4h ATR known at the touch time. No fees, slippage, funding or fill
+ * in the context-timeframe ATR known at the touch time. No fees, slippage, funding or fill
  * assumptions are applied here.
  */
 export function evaluateSr01EventOutcomes(
   episodes: readonly Sr01TouchEpisode[],
-  reaction1h: readonly Candle[],
+  reaction: readonly Candle[],
   horizons: readonly (6 | 12 | 24 | 48)[] = [6, 12, 24, 48]
 ): readonly Sr01EventHorizonOutcome[] {
-  if (reaction1h.length === 0) throw new RangeError("SR01 event outcomes require 1h candles.");
-  const first = reaction1h[0] as Candle;
-  if (first.series.timeframe !== "1h") throw new RangeError("SR01 event outcomes accept only 1h candles.");
+  if (reaction.length === 0) throw new RangeError("SR01 event outcomes require reaction candles.");
+  const first = reaction[0] as Candle;
+  if (!isTradeTimeframe(first.series.timeframe)) {
+    throw new RangeError("SR01 event outcomes accept only trade-timeframe (5m–1h) reaction candles; 4h and daily are prohibited.");
+  }
+  // Horizons are evaluation windows in hours, measured on the reaction bars; they are not candle intervals.
+  const stepMs = TIMEFRAME_MS[first.series.timeframe];
   const seriesKey = seriesKeyString(first.series);
   let previousOpen = -1;
   const indexByOpenTime = new Map<number, number>();
-  for (let index = 0; index < reaction1h.length; index += 1) {
-    const candle = reaction1h[index] as Candle;
+  for (let index = 0; index < reaction.length; index += 1) {
+    const candle = reaction[index] as Candle;
     validateCandle(candle);
     if (seriesKeyString(candle.series) !== seriesKey) throw new RangeError("SR01 outcome candles must contain exactly one series.");
     if (candle.openTimeMs <= previousOpen) throw new RangeError("SR01 outcome candles must be strictly increasing and unique.");
@@ -88,7 +93,7 @@ export function evaluateSr01EventOutcomes(
 
   for (const episode of episodes) {
     if (episode.seriesKey !== seriesKey) throw new RangeError("SR01 episode and outcome candles belong to different series.");
-    if (episode.knownAtMs !== episode.approachCandleOpenTimeMs + ONE_HOUR_MS) {
+    if (episode.knownAtMs !== episode.approachCandleOpenTimeMs + stepMs) {
       throw new RangeError("SR01 episode knowledge time must equal the approach candle close.");
     }
     const entryCandleOpenTimeMs = episode.knownAtMs;
@@ -131,7 +136,7 @@ export function evaluateSr01EventOutcomes(
           maxFavourableExcursionAtr: null, maxAdverseExcursionAtr: null,
           barrierFirst: "unknown", conservativeBarrierFirst: "unknown", barrierFirstAtMs: null,
           favourableBarrierPrice: null, adverseBarrierPrice: null,
-          exclusionReason: "next_one_hour_entry_candle_missing"
+          exclusionReason: "next_reaction_entry_candle_missing"
         }));
         continue;
       }
@@ -147,7 +152,7 @@ export function evaluateSr01EventOutcomes(
         continue;
       }
 
-      const entryPrice = (reaction1h[entryIndex] as Candle).open;
+      const entryPrice = (reaction[entryIndex] as Candle).open;
       const favourableBarrierPrice = episode.zoneType === "support"
         ? decAdd(entryPrice, halfAtr)
         : decSub(entryPrice, halfAtr);
@@ -162,10 +167,11 @@ export function evaluateSr01EventOutcomes(
       let observedBars = 0;
       let completeness: Sr01OutcomeCompleteness = "complete";
 
-      for (let offset = 0; offset < horizonHours; offset += 1) {
+      const horizonBars = (horizonHours * ONE_HOUR_MS) / stepMs;
+      for (let offset = 0; offset < horizonBars; offset += 1) {
         const candleIndex = entryIndex + offset;
-        const candle = reaction1h[candleIndex];
-        const expectedOpenTime = entryCandleOpenTimeMs + offset * ONE_HOUR_MS;
+        const candle = reaction[candleIndex];
+        const expectedOpenTime = entryCandleOpenTimeMs + offset * stepMs;
         if (candle === undefined) {
           completeness = "right_censored";
           break;
