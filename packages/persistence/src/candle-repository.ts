@@ -19,15 +19,17 @@ export type CandleSourceKind = "exchange_rest" | "fixture" | "local_import";
 export type SeriesPurpose = "private_historical_research" | "private_forward_research";
 
 /**
- * Persisted candle_series currently supports these explicit intervals. 10m,
- * 30m and 45m are 1m-derived trade bars and remain in-memory until a dedicated
- * lineage-aware schema migration and derived-data permission review exists.
+ * Persisted candle_series currently supports these explicit intervals.
+ * 10m/45m have no native exchange kline endpoint; 30m is native at both
+ * providers but is not allowed by the current production DB constraint.
+ * Strategy bars above 1m are built from canonical 1m data in memory; native
+ * higher-interval bars are independent quality-control comparators only.
  */
 const PERSISTED_CANDLE_TIMEFRAMES = new Set<CandleTimeframe>(["1m", "5m", "15m", "1h", "4h", "1d"]);
 
 function assertPersistableCandleTimeframe(timeframe: CandleTimeframe): void {
   if (!PERSISTED_CANDLE_TIMEFRAMES.has(timeframe)) {
-    throw new RangeError("Cannot persist " + timeframe + " candles: derived trade intervals are in-memory only until schema and data-rights approval.");
+    throw new RangeError("Cannot persist " + timeframe + " candles: the current production schema does not allow this interval; use in-memory 1m-derived trade bars until schema and data-rights approval.");
   }
 }
 
