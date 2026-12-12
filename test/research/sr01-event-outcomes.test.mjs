@@ -72,7 +72,7 @@ test("support event outcome uses next 1h open and measures favourable barrier fi
   assert.equal(six.observedBars, 6);
   assert.equal(six.barrierFirstAtMs, T0 + 2 * HOUR);
   assert.equal(out.find(x => x.horizonHours === 12).completeness, "right_censored");
-  assert.equal(out.find(x => x.horizonHours === 12).barrierFirst, "unknown");
+  assert.equal(out.find(x => x.horizonHours === 12).barrierFirst, "favourable_first");
 });
 
 test("same-bar favourable and adverse barrier hits are explicit and conservative adverse-first", () => {
@@ -140,7 +140,7 @@ test("zero ATR, missing entry and wrong series fail closed", () => {
   assert.equal(zeroAtr.completeness, "excluded");
   assert.equal(zeroAtr.exclusionReason, "non_positive_atr_snapshot");
 
-  const missingEntry = evaluateSr01EventOutcomes([episode({ knownAtMs: T0 + 10 * HOUR })], bars, [6])[0];
+  const missingEntry = evaluateSr01EventOutcomes([episode({ approachCandleOpenTimeMs: T0 + 9 * HOUR, knownAtMs: T0 + 10 * HOUR })], bars, [6])[0];
   assert.equal(missingEntry.completeness, "entry_missing");
 
   const wrongSeries = bars.map(bar => ({ ...bar, series: { ...bar.series, venue: "bybit" } }));
