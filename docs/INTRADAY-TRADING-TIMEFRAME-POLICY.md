@@ -87,7 +87,7 @@ No production rows were changed and no historical market data was downloaded as 
 ## 8. Current strategy impact
 
 - **VIE-SR01:** current draft prototype uses 4h zone detection and 1h approach extraction. The 4h dependency violates this rule. Refactor its context/zone logic to an allowed timeframe (initially 1h where appropriate) and keep the reaction/outcome timeframe configurable only inside the allowlist before any event study or trade use.
-- **S05:** retired by owner instruction. Its historic 1d/4h logic remains an archive/compatibility trail only; do not resume it.
+- **S05:** retired by owner instruction. Its historic 1d/4h logic remains archive/compatibility only. The worker's scheduled engine is now a database-free no-op; the worker research loop no longer invokes S05; and the admin `forward:run` command now refuses execution. Historical S05 research CLI remains for archived analysis only.
 - **S01/S08 and future strategies:** every version must explicitly declare the subset of permitted trade timeframes it uses. No inherited or implicit higher-timeframe filter, fallback or confirmation is allowed.
 
 ## 9. Build plan and acceptance
