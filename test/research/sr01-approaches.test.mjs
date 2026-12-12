@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildSr01Zones, extractSr01TouchEpisodes } from "../../packages/research/dist/index.js";
+import { annotateSr01EpisodeDependence, buildSr01Zones, extractSr01TouchEpisodes } from "../../packages/research/dist/index.js";
 
 const HOUR = 60 * 60 * 1000;
 const FOUR_HOURS = 4 * HOUR;
@@ -148,6 +148,31 @@ test("a shallow excursion outside support does not arm a first approach", () => 
     { time: start, open: "100", high: "101", low: zone.upper, close: "91" }
   ]);
   assert.deepEqual(extractSr01TouchEpisodes(result, fourHour, bars), []);
+});
+
+test("overlapping 48h outcome windows are grouped, same-candle zone hits share one interaction id", () => {
+  const base = {
+    seriesKey: "binance:spot:BTCUSDT:1h",
+    zoneType: "support",
+    classification: "touch",
+    approachCandleOpenTimeMs: T0,
+    knownAtMs: T0 + HOUR,
+    atrAtApproach: "2",
+    confirmation: true,
+    confirmationReason: "support_close_above_midpoint"
+  };
+  const source = [
+    { ...base, episodeId: "zone-a", zoneId: "a" },
+    { ...base, episodeId: "zone-b", zoneId: "b" },
+    { ...base, episodeId: "later", zoneId: "c", approachCandleOpenTimeMs: T0 + 24 * HOUR, knownAtMs: T0 + 25 * HOUR },
+    { ...base, episodeId: "separate", zoneId: "d", approachCandleOpenTimeMs: T0 + 72 * HOUR, knownAtMs: T0 + 73 * HOUR }
+  ];
+  const result = annotateSr01EpisodeDependence(source);
+  assert.equal(result[0].interactionGroupId, result[1].interactionGroupId);
+  assert.equal(result[0].dependenceClusterId, result[1].dependenceClusterId);
+  assert.equal(result[0].dependenceClusterId, result[2].dependenceClusterId);
+  assert.notEqual(result[0].dependenceClusterId, result[3].dependenceClusterId);
+  assert.equal(Object.isFrozen(result[0]), true);
 });
 
 test("mismatched venue/product/symbol and mixed timeframe series are refused", () => {
