@@ -1,4 +1,4 @@
-import { sameSeries, type Candle } from "@vie-mavi/domain";
+import { CANDLE_RESAMPLER_VERSION, sameSeries, type Candle } from "@vie-mavi/domain";
 import type { ResearchStrategyDefinition, StrategyConfigIdentity } from "./strategy.js";
 import {
   validateResearchStrategyConfig,
@@ -74,6 +74,12 @@ export function defineReplayStrategyRuntime<
           }
           if (candles[index]!.openTimeMs <= candles[index - 1]!.openTimeMs) {
             throw new RangeError("Replay input candles must be strictly chronological and unique.");
+          }
+        }
+        if (mode === "trade" && selectedTimeframe !== "1m") {
+          const requiredSource = "derived:" + CANDLE_RESAMPLER_VERSION;
+          if (candles.some(candle => candle.source !== requiredSource)) {
+            throw new RangeError("Trade replay candles above 1m must be derived from complete 1m source candles.");
           }
         }
       }
