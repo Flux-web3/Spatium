@@ -113,6 +113,9 @@ export function resampleFiveMinuteCandles(
     if (candle.series.timeframe !== TRADE_BASE_TIMEFRAME) {
       throw new RangeError("Trade resampling source candles must use the 5m timeframe; 1m and other intervals are prohibited.");
     }
+    if (candle.source.startsWith("derived:")) {
+      throw new RangeError("5m resampling inputs must retain raw canonical source lineage.");
+    }
     if (index > 0 && candle.openTimeMs <= input[index - 1]!.openTimeMs) {
       throw new RangeError("Five-minute source candles must be strictly chronological and unique.");
     }

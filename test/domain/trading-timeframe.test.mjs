@@ -141,6 +141,9 @@ test("resampler rejects 1m/other source intervals, duplicates, out-of-order and 
     series: { ...row.series, timeframe: "1m" },
     closeTimeMs: row.openTimeMs + 60_000
   })), "15m"), /must use the 5m timeframe/u);
+  assert.throws(() => resampleFiveMinuteCandles(source.map(row => ({
+    ...row, source: "derived:legacy"
+  })), "15m"), /raw canonical source lineage/u);
   assert.throws(() => resampleFiveMinuteCandles([source[0], source[0]], "15m"), /strictly chronological/u);
   assert.throws(() => resampleFiveMinuteCandles([source[1], source[0]], "15m"), /strictly chronological/u);
   assert.throws(() => resampleFiveMinuteCandles(source.map((row, index) => index === 2

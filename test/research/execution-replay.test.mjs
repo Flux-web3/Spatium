@@ -87,13 +87,18 @@ test("zero-volume execution window produces no fill; missing costs remain explic
   assert.ok(result.flags.includes("fill-cost-breakdown-unavailable"));
 });
 
-test("execution refuses 1m decision data and pre-aggregated execution candles", () => {
+test("execution refuses 1m decision data, derived 5m decision data and pre-aggregated execution candles", () => {
   const decision = resampleFiveMinuteCandles([bar(T0, 0), bar(T0 + FIVE, 1), bar(T0 + 2 * FIVE, 2)], "15m").candles[0];
   const wrongExecution = { ...bar(T0 + 3 * FIVE, 3), series: { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "15m" }, closeTimeMs: T0 + 6 * FIVE, source: "derived:" + CANDLE_RESAMPLER_VERSION };
   assert.throws(() => simulateIntradayMarketOrder({
     decisionCandle: { ...decision, series: { ...decision.series, timeframe: "1m" }, closeTimeMs: decision.openTimeMs + 60_000 },
     executionCandles: [bar(T0 + 3 * FIVE, 3)], order: order(), latencyMs: 0, costs
   }), /Trade timeframe/u);
+  assert.throws(() => simulateIntradayMarketOrder({
+    decisionCandle: { ...decision, source: "derived:" + CANDLE_RESAMPLER_VERSION },
+    executionCandles: [bar(T0 + 3 * FIVE, 3)],
+    order: order(), latencyMs: 0, costs
+  }), /5m decision candles must retain raw canonical source lineage/u);
   assert.throws(() => simulateIntradayMarketOrder({
     decisionCandle: decision, executionCandles: [wrongExecution],
     order: order(), latencyMs: 0, costs

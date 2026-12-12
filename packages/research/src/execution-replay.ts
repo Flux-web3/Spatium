@@ -83,6 +83,9 @@ export function simulateIntradayMarketOrder(input: {
 }): IntradayExecutionResult {
   const decision = validateCandle(input.decisionCandle);
   assertTradeTimeframe(decision.series.timeframe);
+  if (decision.series.timeframe === "5m" && decision.source.startsWith("derived:")) {
+    throw new RangeError("5m decision candles must retain raw canonical source lineage.");
+  }
   if (decision.series.timeframe !== "5m" && decision.source !== "derived:" + CANDLE_RESAMPLER_VERSION) {
     throw new RangeError("Decision bars above 5m must use the canonical 5m resampler lineage.");
   }
