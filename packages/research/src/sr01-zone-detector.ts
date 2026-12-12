@@ -220,6 +220,35 @@ function calculateAtr(candles: readonly Candle[], period: number): AtrState {
   return { atrByIndex, segmentStartByIndex };
 }
 
+export interface Sr01AtrPoint {
+  readonly candleOpenTimeMs: number;
+  readonly knownAtMs: number;
+  readonly atr: string;
+}
+
+/** Completed-candle Wilder ATR points for one validated 4h series. */
+export function buildSr01AtrSeries(input: readonly Candle[], period = DEFAULT_SR01_ZONE_CONFIG.atrPeriod): readonly Sr01AtrPoint[] {
+  if (!Number.isSafeInteger(period) || period < 2 || period > 200) throw new RangeError("ATR period must be an integer from 2 to 200.");
+  if (input.length === 0) return Object.freeze([]);
+  const candles = [...input];
+  const first = candles[0] as Candle;
+  if (first.series.timeframe !== "4h") throw new RangeError("SR01 ATR context accepts only 4h candles.");
+  const seriesKey = seriesKeyString(first.series);
+  let previousOpen = -1;
+  for (const candle of candles) {
+    validateCandle(candle);
+    if (seriesKeyString(candle.series) !== seriesKey) throw new RangeError("SR01 ATR context must contain exactly one candle series.");
+    if (candle.openTimeMs <= previousOpen) throw new RangeError("SR01 ATR candles must be strictly increasing and unique.");
+    previousOpen = candle.openTimeMs;
+  }
+  const state = calculateAtr(candles, period);
+  return Object.freeze(state.atrByIndex.flatMap((atr, index) => atr === null ? [] : [Object.freeze({
+    candleOpenTimeMs: (candles[index] as Candle).openTimeMs,
+    knownAtMs: (candles[index] as Candle).closeTimeMs,
+    atr
+  })]));
+}
+
 function isPivotHigh(candles: readonly Candle[], index: number, left: number, right: number): boolean {
   const candidate = candles[index] as Candle;
   for (let offset = 1; offset <= left; offset += 1) {
