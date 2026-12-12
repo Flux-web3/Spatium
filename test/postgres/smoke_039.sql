@@ -38,6 +38,34 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_1d_4w' AND baseline_lookback_days=180) THEN
   RAISE EXCEPTION 'built-in lookback controls did not accept documented range boundaries';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM vie.scan_surge_rules WHERE rule_id='surge_5m_6h' AND enabled=false) THEN
+  RAISE EXCEPTION 'the legacy 5m alert profile must remain disabled';
+ END IF;
+ BEGIN
+  PERFORM vie_app.scan_update_surge_rule('surge_30m_3d','{"lookback_days":6}'::jsonb,'smoke_039');
+  RAISE EXCEPTION '30m profile accepted fewer than 7 days';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+  PERFORM vie_app.scan_update_surge_rule('surge_1h_1_3d','{"lookback_days":15}'::jsonb,'smoke_039');
+  RAISE EXCEPTION '1h profile accepted more than 14 days';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+  PERFORM vie_app.scan_update_surge_rule('surge_4h_2w','{"lookback_days":31}'::jsonb,'smoke_039');
+  RAISE EXCEPTION '4h profile accepted more than 30 days';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+  PERFORM vie_app.scan_update_surge_rule('surge_1d_4w','{"lookback_days":29}'::jsonb,'smoke_039');
+  RAISE EXCEPTION 'daily profile accepted fewer than 30 days';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+  PERFORM vie_app.scan_update_surge_rule('surge_1d_4w','{"lookback_days":181}'::jsonb,'smoke_039');
+  RAISE EXCEPTION 'daily profile accepted more than 180 days';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
 END;
 $test$;
 ROLLBACK;
