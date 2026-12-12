@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  createResearchStrategyRegistry,
+  defaultS05Config,
+  defineResearchStrategy,
+  evaluateS05,
+  s05ConfigHash,
+  s05ResearchStrategy,
+  validateResearchStrategyConfig
+} from "../../packages/research/dist/index.js";
+import { DAY, T0, candlesFromCloses, series, trendCloses } from "../helpers/candles.mjs";
+
+test("S05 adapter preserves legacy config hashes and deterministic evaluations", () => {
+  const config = defaultS05Config("1d");
+  const validated = validateResearchStrategyConfig(s05ResearchStrategy, config);
+  const candles = candlesFromCloses(trendCloses(), { seriesKey: series({ timeframe: "1d" }) });
+
+  assert.deepEqual(validated, config);
+  assert.equal(s05ResearchStrategy.strategyId, config.strategyId);
+  assert.equal(s05ResearchStrategy.strategyVersion, config.version);
+  assert.equal(s05ResearchStrategy.timeframe(config), "1d");
+  assert.equal(s05ResearchStrategy.configHash(config), s05ConfigHash(config));
+  assert.deepEqual(s05ResearchStrategy.evaluate(candles, config), evaluateS05(candles, config));
+  assert.deepEqual(s05ResearchStrategy.evaluate(candles, config), s05ResearchStrategy.evaluate(candles, config));
+});
+
+test("S05 registration preserves its historical rule and parameter specifications", () => {
+  const config = defaultS05Config("1d");
+  const registration = s05ResearchStrategy.registration(config);
+
+  assert.equal(registration.strategyId, "VIE-S05");
+  assert.equal(registration.strategyVersion, "s05-v1");
+  assert.match(registration.description, /research only/u);
+  assert.equal(registration.ruleSpecification.score, "fraction of components long (agreement, not probability)");
+  assert.equal(registration.ruleSpecification.components, "per-lookback channel over prior completed candles; breakout entry; trailing midline/lower-channel exit");
+  assert.deepEqual(registration.parameterSpecification.researchLookbackFamily, [5, 10, 20, 30, 60, 90, 150, 250, 360]);
+  assert.equal(registration.parameterSpecification.identifiedBy, "config_hash");
+});
+
+test("strategy contract refuses config identity mismatches before evaluation", () => {
+  const base = defaultS05Config("1d");
+
+  assert.throws(
+    () => validateResearchStrategyConfig(s05ResearchStrategy, { ...base, version: "s05-v2" }),
+    /does not match definition/u
+  );
+  assert.throws(
+    () => validateResearchStrategyConfig(s05ResearchStrategy, { ...base, strategyId: "VIE-S01" }),
+    /strategyId must be VIE-S05/u
+  );
+  assert.throws(
+    () => validateResearchStrategyConfig(s05ResearchStrategy, { ...base, timeframe: "1h" }),
+    /S05 research timeframes/u
+  );
+});
+
+test("registry resolves exact strategy versions and lists entries deterministically", () => {
+  const registry = createResearchStrategyRegistry([s05ResearchStrategy]);
+  const found = registry.get("VIE-S05", "s05-v1");
+
+  assert.equal(found, s05ResearchStrategy);
+  assert.equal(registry.get("VIE-S05", "s05-v2"), undefined);
+  assert.deepEqual(registry.list(), [{
+    strategyId: "VIE-S05",
+    strategyVersion: "s05-v1",
+    description: s05ResearchStrategy.description,
+    supportedTimeframes: ["1d", "4h"]
+  }]);
+  assert.throws(() => registry.register(s05ResearchStrategy), /already registered/u);
+});
+
+test("registry can hold distinct versions without silently overwriting an existing version", () => {
+  const nextVersion = defineResearchStrategy({
+    ...s05ResearchStrategy,
+    strategyVersion: "s05-v2"
+  });
+  const registry = createResearchStrategyRegistry([s05ResearchStrategy, nextVersion]);
+
+  assert.equal(registry.list().length, 2);
+  assert.equal(registry.get("VIE-S05", "s05-v1"), s05ResearchStrategy);
+  assert.equal(registry.get("VIE-S05", "s05-v2"), nextVersion);
+});
+
+test("strategy definitions reject malformed identity and ambiguous timeframes", () => {
+  assert.throws(
+    () => defineResearchStrategy({ ...s05ResearchStrategy, strategyId: "vie s05" }),
+    /uppercase identifier/u
+  );
+  assert.throws(
+    () => defineResearchStrategy({ ...s05ResearchStrategy, supportedTimeframes: ["1d", "1d"] }),
+    /must be unique/u
+  );
+  assert.throws(
+    () => defineResearchStrategy({ ...s05ResearchStrategy, supportedTimeframes: [] }),
+    /at least one/u
+  );
+});
+
+test("S05 evaluation through the contract remains single-series and point-in-time", () => {
+  const config = validateResearchStrategyConfig(s05ResearchStrategy, defaultS05Config("1d"));
+  const candles = candlesFromCloses(trendCloses(), { seriesKey: series({ timeframe: "1d" }) });
+  const full = s05ResearchStrategy.evaluate(candles, config);
+  const cutoff = 430;
+  const prefix = candles.slice(0, cutoff);
+  const partial = s05ResearchStrategy.evaluate(prefix, config);
+
+  assert.deepEqual(partial.at(-1), full[cutoff - 1]);
+  assert.equal(prefix.at(-1).openTimeMs, T0 + (cutoff - 1) * DAY);
+  assert.throws(
+    () => s05ResearchStrategy.evaluate(
+      candles.map((candle, index) => index === 200
+        ? { ...candle, series: series({ venue: "bybit", timeframe: "1d" }) }
+        : candle),
+      config
+    ),
+    /exactly one series/u
+  );
+});
