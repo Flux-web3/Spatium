@@ -66,6 +66,8 @@ test("support event outcome uses next 1h open and measures favourable barrier fi
   const six = out.find(x => x.horizonHours === 6);
   assert.ok(six);
   assert.equal(six.entryPrice, "100");
+  assert.equal(six.confirmedRejection, true);
+  assert.equal(six.confirmationReason, "support_close_above_midpoint");
   assert.equal(six.completeness, "complete");
   assert.equal(six.barrierFirst, "favourable_first");
   assert.equal(six.conservativeBarrierFirst, "favourable_first");
@@ -132,6 +134,7 @@ test("gap-through and ambiguous touch events are excluded from the bounce event 
   assert.equal(outcomes.length, 2);
   assert.ok(outcomes.every(x => x.completeness === "excluded"));
   assert.ok(outcomes.every(x => x.exclusionReason !== null));
+  assert.ok(outcomes.every(x => x.confirmedRejection === true));
 });
 
 test("zero ATR, missing entry and wrong series fail closed", () => {
@@ -139,6 +142,9 @@ test("zero ATR, missing entry and wrong series fail closed", () => {
   const zeroAtr = evaluateSr01EventOutcomes([episode({ atrAtApproach: "0" })], bars, [6])[0];
   assert.equal(zeroAtr.completeness, "excluded");
   assert.equal(zeroAtr.exclusionReason, "non_positive_atr_snapshot");
+  const unconfirmed = evaluateSr01EventOutcomes([episode({ confirmation: false, confirmationReason: "none" })], bars, [6])[0];
+  assert.equal(unconfirmed.confirmedRejection, false);
+  assert.equal(unconfirmed.confirmationReason, "none");
 
   const missingEntry = evaluateSr01EventOutcomes([episode({ approachCandleOpenTimeMs: T0 + 9 * HOUR, knownAtMs: T0 + 10 * HOUR })], bars, [6])[0];
   assert.equal(missingEntry.completeness, "entry_missing");
