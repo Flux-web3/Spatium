@@ -2,13 +2,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { createHash } from "node:crypto";
 
 import {
   DEFAULT_FILL_MODEL, ExperimentError, MIN_TRADES_FOR_INFERENCE, buildS05ExperimentMatrix, buildS05Readiness, deflatedSharpeRatio, degradation, evaluateS05,
   makeManifest, matrixHash, normCdf, normInv, probabilityOfBacktestOverfitting, profitConcentration, protocolHash, protocolWindows, runS05Experiment, runS05Replay,
   s05ConfigHash, s05ProtocolV1, summarizeTrades, syntheticS05Fixture, validateManifest, proposedBaselinePolicy, baselinePolicyHash
 } from "../../packages/research/dist/index.js";
-import { generateArtifacts } from "../../scripts/generate-research-artifacts.mjs";
+import { FROZEN_S05_ARTIFACTS, generateArtifacts } from "../../scripts/generate-research-artifacts.mjs";
 
 const protocol = s05ProtocolV1();
 const matrix = buildS05ExperimentMatrix(protocol);
@@ -204,6 +205,10 @@ test("combined: VIE-001 cannot modify S05 inputs; S05 runs without any baseline;
 test("committed research artifacts equal a fresh deterministic regeneration", () => {
   for (const [file, value] of Object.entries(generateArtifacts())) {
     const committed = readFileSync(new URL("../../" + file, import.meta.url), "utf8");
+    if (Object.hasOwn(FROZEN_S05_ARTIFACTS, file)) {
+      assert.equal(createHash("sha256").update(committed).digest("hex"), FROZEN_S05_ARTIFACTS[file], file + " is a frozen retired-S05 record");
+      continue;
+    }
     assert.equal(committed, JSON.stringify(value, null, 2) + "\n", file);
   }
   const fixtures = JSON.parse(readFileSync(new URL("../../research/s05/fixture-experiment-results.v1.json", import.meta.url), "utf8"));

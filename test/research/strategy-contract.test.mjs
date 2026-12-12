@@ -8,7 +8,8 @@ import {
   evaluateS05,
   s05ConfigHash,
   s05ResearchStrategy,
-  validateResearchStrategyConfig
+  validateResearchStrategyConfig,
+  validateResearchStrategyTradingConfig
 } from "../../packages/research/dist/index.js";
 import { DAY, T0, candlesFromCloses, series, trendCloses } from "../helpers/candles.mjs";
 
@@ -155,6 +156,7 @@ test("trade-capable strategies must declare an explicit multi-timeframe plan", a
     ...s05ResearchStrategy,
     strategyId: "VIE-TF-NO-PLAN",
     strategyVersion: "intraday-v1",
+    supportedTimeframes: [...TRADE_TIMEFRAMES],
     tradeTimeframes: [...TRADE_TIMEFRAMES]
   }), /explicit multi-timeframe plan/u);
 });
@@ -253,7 +255,7 @@ test("intraday replay requires every timeframe above 5m to be built by the versi
     validateConfig: (candidate) => candidate,
     configHash: () => "c".repeat(64),
     timeframe: (config) => config.timeframe,
-    evaluate: (candles) => candles.map((candle) => ({ source: candle.source })),
+    evaluate: (candles) => candles.map((candle) => ({ sourceCandleOpenTimeMs: candle.openTimeMs, source: candle.source })),
     registration: () => ({
       strategyId: "VIE-REPLAY-LINEAGE-TEST",
       strategyVersion: "intraday-v1",

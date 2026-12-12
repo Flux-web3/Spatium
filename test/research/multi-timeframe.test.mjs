@@ -43,14 +43,14 @@ test("plan requires explicit declaration of primary and context timeframes", () 
   }, ["15m"]), /context timeframe must be declared/u);
   assert.throws(() => validateMultiTimeframeTradePlan({
     primaryDecisionTimeframe: "1m", contextTimeframes: [], executionTimeframe: "5m"
-  }, ["1m"]), /minimum is 5m/u);
+  }, ["1m"]), /Trade timeframe must be one of/u);
   assert.throws(() => validateMultiTimeframeTradePlan({
     primaryDecisionTimeframe: "15m", contextTimeframes: [], executionTimeframe: "1m"
   }, ["15m"]), /fixed at 5m/u);
 });
 
 test("15m decision bars and declared 1h context validate without look-ahead", () => {
-  const base = Array.from({ length: 3 }, (_, i) => five(T0, i));
+  const base = Array.from({ length: 3 }, (_, i) => five(T0 + i * FIVE, i));
   const decision = resampleFiveMinuteCandles(base, "15m").candles[0];
   const plan = { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m" };
   const validated = validateMultiTimeframeDecisionInput({
@@ -64,7 +64,7 @@ test("15m decision bars and declared 1h context validate without look-ahead", ()
 });
 
 test("multi-timeframe validator blocks future, stale, gapped, mixed-series and wrong-lineage context", () => {
-  const base = Array.from({ length: 3 }, (_, i) => five(T0, i));
+  const base = Array.from({ length: 3 }, (_, i) => five(T0 + i * FIVE, i));
   const decision = resampleFiveMinuteCandles(base, "15m").candles[0];
   const plan = { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m" };
   const old = hourly(T0 - 2 * 60 * 60 * 1000);
@@ -123,7 +123,7 @@ test("replay runtime binds context evaluation to the registered strategy plan", 
   });
   const runtime = defineReplayStrategyRuntime(baseDefinition, () => ({ action: "no_entry", reason: "context contract" }));
   const decisionCandle = resampleFiveMinuteCandles(
-    Array.from({ length: 3 }, (_, i) => five(T0, i)), "15m"
+    Array.from({ length: 3 }, (_, i) => five(T0 + i * FIVE, i)), "15m"
   ).candles[0];
   const result = runtime.evaluateWithContext({
     decisionCandle,

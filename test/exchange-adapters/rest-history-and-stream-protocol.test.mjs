@@ -178,13 +178,13 @@ test("exchange kline adapters reject derived-only 10m and 45m while supporting n
     const client = new PublicCandleClient();
     assert.throws(
       () => client.endpointFor({ venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe }),
-      /derive it from complete 1m candles/u
+      /derive it from complete 5m candles/u
     );
     assert.throws(
       () => parseBinanceCandlePage([], {
         venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe
       }, Date.now(), "fixture"),
-      /derive it from complete 1m candles/u
+      /derive it from complete 5m candles/u
     );
     assert.throws(
       () => parseBybitCandlePage({
@@ -193,7 +193,7 @@ test("exchange kline adapters reject derived-only 10m and 45m while supporting n
       }, {
         venue: "bybit", productType: "spot", symbol: "BTCUSDT", timeframe
       }, Date.now(), "fixture"),
-      /derive it from complete 1m candles/u
+      /derive it from complete 5m candles/u
     );
   }
 
@@ -212,12 +212,13 @@ test("exchange kline adapters reject derived-only 10m and 45m while supporting n
     () => client.fetchPage({
       venue: "bybit", productType: "spot", symbol: "BTCUSDT", timeframe: "10m"
     }, Date.UTC(2025, 0, 1)),
-    /derive it from complete 1m candles/u
+    /derive it from complete 5m candles/u
   );
   assert.equal(requests.length, 0, "derived-only intervals must be rejected before any provider request");
 });
 
 test("Bybit maps its native 30-minute interval to the documented provider code", async () => {
+  const { PublicCandleClient } = await import("../../packages/exchange-adapters/dist/index.js");
   const urls = [];
   const http = new PublicJsonHttpClient({
     fetchImpl: async url => {

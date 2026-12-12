@@ -13,7 +13,8 @@ export class TradeCandleAcquirer {
     this.collector = collector;
   }
 
-  public collectBaseSeries(
+  // async so a refused interval surfaces as a rejected promise, never a synchronous throw.
+  public async collectBaseSeries(
     series: CollectableSeries,
     range: { readonly fromMs?: number; readonly untilMs?: number; readonly mode?: CollectionMode } = {}
   ): Promise<CollectionReport> {

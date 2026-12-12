@@ -82,7 +82,7 @@ test("zero-volume execution window produces no fill; missing costs remain explic
   });
   assert.equal(result.status, "no_fill");
   assert.equal(result.fills.length, 0);
-  assert.equal(result.netPerformanceAvailable, false);
+  assert.equal(result.fillCostBreakdownAvailable, false);
   assert.equal(result.fees, null);
   assert.ok(result.flags.includes("fill-cost-breakdown-unavailable"));
 });
@@ -95,7 +95,7 @@ test("execution refuses 1m decision data, derived 5m decision data and pre-aggre
     executionCandles: [bar(T0 + 3 * FIVE, 3)], order: order(), latencyMs: 0, costs
   }), /Trade timeframe/u);
   assert.throws(() => simulateIntradayMarketOrder({
-    decisionCandle: { ...decision, source: "derived:" + CANDLE_RESAMPLER_VERSION },
+    decisionCandle: { ...bar(T0 + 2 * FIVE, 2), source: "derived:" + CANDLE_RESAMPLER_VERSION },
     executionCandles: [bar(T0 + 3 * FIVE, 3)],
     order: order(), latencyMs: 0, costs
   }), /5m decision candles must retain raw canonical source lineage/u);

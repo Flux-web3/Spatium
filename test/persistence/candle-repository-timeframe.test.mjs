@@ -21,7 +21,7 @@ test("schema-disallowed trade intervals cannot create persisted candle series", 
       () => repository.ensureSeries({
         venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe
       }, "exchange_rest", "binance", "https://api.binance.com/api/v3/klines"),
-      /current schema does not allow this interval/u
+      /current production schema does not allow this interval/u
     );
     assert.equal(calls(), 0, timeframe + " must be rejected before SQL");
   }
@@ -46,7 +46,7 @@ test("schema-disallowed trade intervals cannot be inserted into a persisted cand
     };
     await assert.rejects(
       () => repository.insertCandles(series, [], "fixture", Date.UTC(2026, 0, 1)),
-      /current schema does not allow this interval/u
+      /current production schema does not allow this interval/u
     );
     assert.equal(calls(), 0, timeframe + " must be rejected before SQL");
   }
