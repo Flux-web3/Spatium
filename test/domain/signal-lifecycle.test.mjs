@@ -148,3 +148,39 @@ test("expiry, invalidation and cancellation are distinct pre-entry terminal stat
   assert.equal(cancelled.state, "cancelled");
   assert.throws(() => applySignalEvent(view, { ...entry, occurredAtMs: T0 + 3 * DAY }), /entry_window_elapsed/);
 });
+
+
+test("new trade signal issuance accepts only the seven intraday intervals and waits for candle close", async () => {
+  const { issueTradeSignal, TRADE_TIMEFRAMES, TIMEFRAME_MS } = await import("../../packages/domain/dist/index.js");
+  const start = Date.UTC(2026, 0, 1);
+  const make = timeframe => ({
+    signalId: "trade-" + timeframe,
+    strategyId: "VIE-TF-TEST",
+    strategyVersion: "intraday-v1",
+    configHash: "a".repeat(64),
+    venue: "binance",
+    productType: "spot",
+    symbol: "BTCUSDT",
+    timeframe,
+    direction: "long",
+    sourceCandleOpenTimeMs: start,
+    issuedAtMs: start + TIMEFRAME_MS[timeframe],
+    entryReferencePrice: "100",
+    initialStopPrice: "99",
+    quantity: "1",
+    entryDeadlineMs: start + TIMEFRAME_MS[timeframe] + 60_000,
+    dataSnapshotRef: "snapshot:" + timeframe
+  });
+  for (const timeframe of TRADE_TIMEFRAMES) {
+    const signal = issueTradeSignal(make(timeframe));
+    assert.equal(signal.issuance.timeframe, timeframe);
+    assert.equal(signal.state, "qualified");
+  }
+  for (const timeframe of ["4h", "1d"]) {
+    assert.throws(() => issueTradeSignal(make(timeframe)), /Trade timeframe must be one of/u);
+  }
+  assert.throws(() => issueTradeSignal({ ...make("5m"), issuedAtMs: start + 5 * 60_000 - 1 }),
+    /only be issued after the selected source candle has fully closed/u);
+  assert.throws(() => issueTradeSignal({ ...make("5m"), sourceCandleOpenTimeMs: start + 1 }),
+    /aligned to the selected permitted timeframe/u);
+});
