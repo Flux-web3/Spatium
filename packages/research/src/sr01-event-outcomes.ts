@@ -124,6 +124,17 @@ export function evaluateSr01EventOutcomes(
         continue;
       }
 
+      if (decCmp(episode.atrAtApproach, "0") <= 0) {
+        outcomes.push(Object.freeze({
+          ...base, entryPrice: null, observedBars: 0, completeness: "excluded",
+          maxFavourableExcursionAtr: null, maxAdverseExcursionAtr: null,
+          barrierFirst: "unknown", conservativeBarrierFirst: "unknown", barrierFirstAtMs: null,
+          favourableBarrierPrice: null, adverseBarrierPrice: null,
+          exclusionReason: "non_positive_atr_snapshot"
+        }));
+        continue;
+      }
+
       const entryPrice = (reaction1h[entryIndex] as Candle).open;
       const favourableBarrierPrice = episode.zoneType === "support"
         ? decAdd(entryPrice, halfAtr)
@@ -181,6 +192,8 @@ export function evaluateSr01EventOutcomes(
           }
         }
       }
+
+      if (completeness !== "complete" && barrierFirst === "neither") barrierFirst = "unknown";
 
       outcomes.push(Object.freeze({
         ...base,
