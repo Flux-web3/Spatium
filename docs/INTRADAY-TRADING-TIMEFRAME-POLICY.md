@@ -94,7 +94,7 @@ No production rows were changed and no historical market data was downloaded as 
 
 1. Add the canonical intraday trade timeframe allowlist while retaining legacy candle types for record compatibility.
 2. Add deterministic one-minute resampling, completeness checks, missing-minute reporting and exact volume aggregation.
-3. Add an explicit trade-config contract: legacy/historical strategy definitions remain readable, but only definitions explicitly declaring allowed trade timeframes can pass the new trade validator.
+3. Add an explicit trade-config contract and make the generic replay runtime default to intraday trade mode. Only definitions explicitly declaring allowed trade timeframes can pass. Legacy S05 can be read only through the explicit legacy-research runtime mode; it is not a trade-capable path.
 4. Extend one-minute collection only after provider-rights review; do not mark entitlement fields approved by inference.
 5. Build multi-timeframe features/replay using only the allowlist; include next-bar fills, trading costs, funding, instrument metadata, walk-forward, holdout, and independent replication.
 6. Refactor SR01 to remove its 4h dependency.
