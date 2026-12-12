@@ -116,3 +116,14 @@ Migration 039 adds the versioned payload columns with a legacy marker/default fo
 **Important boundary:** this is a strategy-neutral evaluation and persistence layer, not yet a generic chronological replay engine. The current signal lifecycle remains long-only, the worker/backtest command still invokes S05 replay, and no S01/S08 strategy or runtime activation is included. S05 remains intact.
 
 **Validation:** source-level tests have been added for schema validation, JSON safety, required signal linkage, duplicate timestamp rejection and batch sizing. The real monorepo/package/PostgreSQL suites still need to run in CI or a local Node 26 + PostgreSQL 17 environment. Do not interpret the new tests or migration smoke fixtures as passed until execution evidence is available.
+
+
+## Remaining implementation sequence after the evaluation-persistence build
+
+1. Define a typed replay-decision contract for the currently supported long-only lifecycle. Keep decision intent separate from the strategy-native feature payload. Explicitly specify entry reference price, initial stop, hold/stop adjustment, exit, partial exit, decision reason, and source-candle provenance.
+2. Extract a strategy-neutral chronological replay runner. It must enforce next-bar fill timing, deterministic signal identity, fees/slippage, gap handling, incomplete-data behaviour, stop/partial-exit accounting, and immutable input/config manifests. No strategy may omit required costs or execution assumptions.
+3. Port S05 behind the new decision/replay interface without changing its strategy rules. Freeze representative replay fixtures and demonstrate exact decision, signal-lifecycle and accounting parity against the existing S05 runner before changing any production caller.
+4. Implement S01 and S08 as independent strategy versions. Start with the approved Spot / long-only pilot scope, separate instrument/venue series, strict point-in-time feature construction and no-lookahead tests. Do not implement short-side assumptions against the existing long-only lifecycle.
+5. Add walk-forward and holdout evaluation on the generic runner, including multiple-testing controls, parameter stability, turnover/cost sensitivity, data-quality exclusions and per-market/per-period breakdowns. A candidate is not promoted by in-sample performance alone.
+6. Keep source entitlement checks mandatory for every imported or remotely fetched candle set. Research code and a successful backtest do not imply the right to store, retain, display or commercially use that data.
+7. Only after S01/S08 use the generic path and S05 historic runs are reproducible from frozen manifests may a separate retirement change remove S05 runtime code. Preserve historical S05 records and manifests.
