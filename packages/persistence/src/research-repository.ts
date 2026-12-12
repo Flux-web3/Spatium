@@ -1,4 +1,4 @@
-import { hashObject, type BaselineObservation, type SimulatedTrade, type ReplayResult, type MetricsSummary, type S05Config } from "@vie-mavi/research";
+import { hashObject, s05ResearchStrategy, s05RuleSpecification as researchS05RuleSpecification, s05ParameterSpecification, validateResearchStrategyConfig, type BaselineObservation, type SimulatedTrade, type ReplayResult, type MetricsSummary, type S05Config, type ResearchStrategyRegistration } from "@vie-mavi/research";
 import type pg from "pg";
 import type { CandleSeriesRecord } from "./candle-repository.js";
 import { fromMs, type Database } from "./database.js";
@@ -28,24 +28,44 @@ export class ResearchRunConflictError extends Error {
 }
 
 export function s05RuleSpecification(): Record<string, unknown> {
-  return {
-    description: "Multi-lookback Donchian/time-series-momentum ensemble, long-only, research candidate. See docs/RESEARCH-ENGINE.md.",
-    components: "per-lookback channel over prior completed candles; breakout entry; trailing midline/lower-channel exit",
-    score: "fraction of components long (agreement, not probability)",
-    signal: "enter at next candle open when score >= entry threshold; rule exit when score <= exit threshold or max holding",
-    stop: "lowest low/close over stop lookback; trails upward only"
-  };
+  return researchS05RuleSpecification();
 }
 
-/** Persist a strategy version (rule logic) and the parameter family; parameters per run are identified by config hash. */
-export async function ensureS05StrategyVersion(signals: SignalLifecycleRepository, config: S05Config, client?: pg.PoolClient): Promise<void> {
+/** Persist any versioned research strategy using the shared definition contract. */
+export async function ensureResearchStrategyVersion(
+  signals: SignalLifecycleRepository,
+  registration: ResearchStrategyRegistration,
+  client?: pg.PoolClient
+): Promise<void> {
+  if (registration.strategyId.trim() === "" || registration.strategyVersion.trim() === "" || registration.description.trim() === "") {
+    throw new TypeError("Research strategy registration requires an ID, version and description.");
+  }
   await signals.ensureStrategyVersion(
-    config.strategyId, config.version,
-    "VIE-S05 daily multi-lookback trend ensemble (research only; not approved)",
-    s05RuleSpecification(),
-    { parameterised: true, identifiedBy: "config_hash", researchLookbackFamily: [5, 10, 20, 30, 60, 90, 150, 250, 360] },
+    registration.strategyId,
+    registration.strategyVersion,
+    registration.description,
+    { ...registration.ruleSpecification },
+    { ...registration.parameterSpecification },
     client
   );
+}
+
+/**
+ * Backward-compatible S05 persistence entry point. New strategies should use
+ * ensureResearchStrategyVersion() with their own registered definition.
+ */
+export async function ensureS05StrategyVersion(
+  signals: SignalLifecycleRepository,
+  config: S05Config,
+  client?: pg.PoolClient
+): Promise<void> {
+  const validated = validateResearchStrategyConfig(s05ResearchStrategy, config);
+  const registration = s05ResearchStrategy.registration(validated);
+  await ensureResearchStrategyVersion(signals, registration, client);
+}
+
+export function s05ParameterSpecification(): Record<string, unknown> {
+  return researchS05ParameterSpecification();
 }
 
 export async function insertSimulation(client: pg.PoolClient, trade: SimulatedTrade, signalUuid: string, researchRunId: string | null, lifecycleSequence: number, cutoffMs: number): Promise<"inserted" | "identical"> {
