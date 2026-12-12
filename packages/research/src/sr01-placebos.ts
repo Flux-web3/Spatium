@@ -385,6 +385,7 @@ export function buildSr01MatchedPlacebos(
     const controlEpisode: Sr01TouchEpisode = Object.freeze({
       episodeId: placeboId,
       zoneId: "NO_ACTIVE_ZONE_CONTROL",
+      zoneRevision: 0,
       seriesKey: reactionKey,
       zoneType: event.zoneType,
       classification: "touch",

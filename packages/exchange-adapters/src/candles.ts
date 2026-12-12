@@ -202,8 +202,8 @@ export class PublicCandleClient {
 
   public async fetchPage(series: CandleSeriesKey, startMs: number, limit = CANDLE_PAGE_LIMIT): Promise<CandlePage> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > CANDLE_PAGE_LIMIT) throw new RangeError("limit must be 1..1000.");
-    assertNativeExchangeCandleTimeframe(series.timeframe);
-    const tf = TIMEFRAME_MS[series.timeframe];
+    const timeframe = assertNativeExchangeCandleTimeframe(series.timeframe);
+    const tf = TIMEFRAME_MS[timeframe];
     if (startMs % tf !== 0) throw new RangeError("startMs must be aligned to the timeframe.");
     const endInclusive = startMs + limit * tf - 1;
     if (series.venue === "binance") {
@@ -214,7 +214,7 @@ export class PublicCandleClient {
       return parseBinanceCandlePage(payload, series, this.now(), this.endpointFor(series));
     }
     const payload = await this.http.getJson(this.bybit, "/v5/market/kline", {
-      category: series.productType === "spot" ? "spot" : "linear", symbol: series.symbol, interval: BYBIT_INTERVAL[series.timeframe],
+      category: series.productType === "spot" ? "spot" : "linear", symbol: series.symbol, interval: BYBIT_INTERVAL[timeframe],
       start: String(startMs), end: String(endInclusive), limit: String(limit)
     });
     return parseBybitCandlePage(payload, series, this.now(), this.endpointFor(series));

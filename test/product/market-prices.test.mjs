@@ -31,7 +31,7 @@ test("[MKT-LIVE-01] Binance Spot and both Bybit markets normalize into exchange-
 
 test("[MKT-LIVE-02] Binance Futures endpoints are not called while the current access region is restricted", async () => {
   const originalFetch = globalThis.fetch;
-  const requested: string[] = [];
+  const requested = [];
   globalThis.fetch = async input => {
     const url = String(input);
     requested.push(url);

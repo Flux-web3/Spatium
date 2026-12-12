@@ -7,6 +7,7 @@ import {
   proposedBaselinePolicy,
   unalignedControlPolicy,
   type BaselinePolicyDocument,
+  type BaselineTimeframe,
   type BaselineV2Status,
   type ObservationFlag,
   type VolumeObservation
@@ -248,7 +249,7 @@ function stability(results: Map<string, Map<string, EvaluationOutcome[]>>): Reco
 
 /** Sample structure of a seven-calendar-day baseline per timeframe (arithmetic; no data needed). */
 export function timeframeAnalysis(policy: BaselinePolicyDocument = proposedBaselinePolicy()): Record<string, unknown>[] {
-  const tfs: CandleTimeframe[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
+  const tfs: BaselineTimeframe[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
   return tfs.map(tf => {
     const perDay = DAY / TIMEFRAME_MS[tf];
     const aligned = 7;

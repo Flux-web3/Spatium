@@ -56,7 +56,7 @@ export async function runS05ResearchCommand(db: Database, command: string, flags
     case "research:walk-forward":
       throw new Error("S05 is retired. New experiment plans, fixture/real-data runs and walk-forward runs are disabled.");
     case "research:s05:compare": {
-      const ids = required("experiments").split(",").map(s => s.trim()).filter(Boolean);
+      const ids = required(flags, "experiments").split(",").map(s => s.trim()).filter(Boolean);
       const rows = (await db.query(
         `SELECT DISTINCT ON (r.experiment_id) r.experiment_id, r.run_seq, r.status, r.data_class, r.evidence_label, r.result_hash, r.result->'outputs' AS outputs
            FROM vie.research_experiment_results r WHERE r.experiment_id = ANY($1::text[]) ORDER BY r.experiment_id, r.run_seq DESC`, [ids])).rows;
