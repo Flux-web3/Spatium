@@ -319,7 +319,9 @@ function detectPivots(candles: readonly Candle[], config: Sr01ZoneConfig, config
 
 function snapshot(zone: MutableZone, config: Sr01ZoneConfig): Sr01ZoneSnapshot {
   const center = median(zone.members.map(member => member.price));
-  const halfWidth = median(zone.members.map(member => member.halfWidth));
+  const medianWidth = median(zone.members.map(member => member.halfWidth));
+  const latestMemberWidth = zone.members[zone.members.length - 1]?.halfWidth as string;
+  const halfWidth = decMax(medianWidth, latestMemberWidth);
   return Object.freeze({
     zoneId: zone.zoneId,
     revision: zone.revision,
