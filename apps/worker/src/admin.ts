@@ -16,7 +16,7 @@ import { HealthRegistry } from "@vie-mavi/ingestion";
 import { protocolHash, s05ConfigHash } from "@vie-mavi/research";
 import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
-import { ForwardS05Runner, computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
+import { computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import { JsonLogger } from "./runtime-support.js";
 import { QUALIFICATION_USAGE, runQualificationCommand, s05RealDataGate } from "./qualification-cli.js";
 import { OPERATIONS_USAGE, runOperationsCommand } from "./operations-cli.js";
@@ -76,7 +76,7 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
               --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--protocol <frozen.json>]
               (real-data series: --protocol is required; windows ending after the protocol's validation end are refused)
   research:report --run-key <key>
-  forward:run [--series-id <id>]
+  forward:run  (retired: S05 forward evaluation is disabled until an intraday strategy is approved)
 
 VIE-004 performance (SHADOW / SIMULATED; nothing is published or scheduled unless run here)
   policy:draft                              Print the canonical benchmark policy draft (owner values null)
@@ -411,22 +411,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       return;
     }
     case "forward:run": {
-      if (config.research.forwardStartMs === null) throw new Error("Set VIE_S05_FORWARD_START to run forward shadow evaluation.");
-      const repo = new CandleRepository(db);
-      const id = flags.get("series-id");
-      const list = id === undefined ? (await repo.listSeries()).filter(series => series.forwardEvaluationEnabled) : [await repo.getSeries(id)];
-      const health = new HealthRegistry(now);
-      const out = [];
-      for (const series of list) {
-        const runner = new ForwardS05Runner(db, {
-          config: resolveS05Config(config.research.s05ConfigPath, series.key.timeframe === "4h" ? "4h" : "1d"),
-          costs: costModelFrom(config.research.costs), fill: fillModelFrom(config), forwardStartMs: config.research.forwardStartMs,
-          freshnessGraceMs: config.research.freshnessGraceMs, now: Date.now, health, logger
-        });
-        out.push({ series: seriesLabel(series), outcome: await runner.runOnce(series) });
-      }
-      print({ results: out, health: health.snapshot(Date.now()).components });
-      return;
+      throw new Error("Forward S05 is retired and cannot be run. No intraday strategy has passed the deployment gate.");
     }
     case "policy:draft":
       print(CANONICAL_BENCHMARK_POLICY_DRAFT);
