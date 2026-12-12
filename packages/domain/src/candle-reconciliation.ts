@@ -48,7 +48,7 @@ function assertSeries(candles: readonly Candle[], label: string, timeframe: Trad
 }
 
 /**
- * Compare exchange-native bars against the independently 1m-derived series.
+ * Compare exchange-native bars against the independently 5m-derived series.
  * This is a data-quality check only: native bars never replace derived trade
  * inputs. Exact OHLCV equality is required when the provider reports a field.
  */
@@ -60,7 +60,7 @@ export function reconcileNativeAndDerivedCandles(
     throw new RangeError("Candle reconciliation requires at least one native or derived candle.");
   }
   const timeframe = assertTradeTimeframe(nativeCandles[0]?.series.timeframe ?? derivedCandles[0]!.series.timeframe);
-  if (timeframe === "1m") throw new RangeError("1m is the canonical source and cannot be reconciled as a derived interval.");
+  if (timeframe === "5m") throw new RangeError("5m is the canonical source and cannot be reconciled as a derived interval.");
   assertSeries(nativeCandles, "Native", timeframe);
   assertSeries(derivedCandles, "Derived", timeframe);
 
@@ -77,7 +77,7 @@ export function reconcileNativeAndDerivedCandles(
   }
   const requiredSource = "derived:" + CANDLE_RESAMPLER_VERSION;
   if (derivedCandles.some(candle => candle.source !== requiredSource)) {
-    throw new RangeError("Derived comparison series must use the current 1m resampler provenance.");
+    throw new RangeError("Derived comparison series must use the current 5m resampler provenance.");
   }
 
   const native = new Map(nativeCandles.map(candle => [candle.openTimeMs, candle]));

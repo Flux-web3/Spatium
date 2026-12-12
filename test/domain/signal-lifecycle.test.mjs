@@ -150,7 +150,7 @@ test("expiry, invalidation and cancellation are distinct pre-entry terminal stat
 });
 
 
-test("new trade signal issuance accepts only the seven intraday intervals and waits for candle close", async () => {
+test("new trade signal issuance accepts only the six 5m–1h intervals and waits for candle close", async () => {
   const { issueTradeSignal, TRADE_TIMEFRAMES, TIMEFRAME_MS } = await import("../../packages/domain/dist/index.js");
   const start = Date.UTC(2026, 0, 1);
   const make = timeframe => ({
@@ -176,7 +176,7 @@ test("new trade signal issuance accepts only the seven intraday intervals and wa
     assert.equal(signal.issuance.timeframe, timeframe);
     assert.equal(signal.state, "qualified");
   }
-  for (const timeframe of ["4h", "1d"]) {
+  for (const timeframe of ["1m", "4h", "1d"]) {
     assert.throws(() => issueTradeSignal(make(timeframe)), /Trade timeframe must be one of/u);
   }
   assert.throws(() => issueTradeSignal({ ...make("5m"), issuedAtMs: start + 5 * 60_000 - 1 }),

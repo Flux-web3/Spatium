@@ -1,175 +1,160 @@
-# SPATIUM Intraday Trading Timeframe Policy & Data Specification
+# SPATIUM Intraday Trading Policy, Data Contract & Release Plan
 
-**Policy version:** `spatium-intraday-trade-timeframes-v1`  
+**Policy version:** `spatium-intraday-trade-timeframes-v2`  
 **Decision date:** 12 December 2026  
-**Status:** Owner instruction adopted; engineering contract in progress. This does not approve any strategy, historical source, signal or live order execution.
+**Status:** Owner direction implemented as a draft engineering contract. This is not approval of a strategy, historical data licence, signal publication or live execution.
 
-## 1. Binding trade-timeframe rule
+## 1. Binding trading timeframe policy
 
-Every timeframe that can influence a trade must be one of:
+The permitted trading intervals are:
 
-`1m`, `5m`, `10m`, `15m`, `30m`, `45m`, or `1h`.
+`5m`, `10m`, `15m`, `30m`, `45m`, `1h`
 
-**Maximum timeframe: 1 hour.** Four-hour, daily, weekly, monthly and every other unlisted timeframe are prohibited from trade qualification, ranking, filtering, bias, trigger, sizing, entry, management, stop/target selection, risk calculations and exit decisions. A strategy may use one or several permitted intervals, but every analytical input must remain inside the allowlist. A missing or stale lower-timeframe source must block that evaluation; the system must never fall back to a higher timeframe.
+- **Canonical raw trade-data interval: 5m.**
+- **Default primary signal/decision interval: 15m.**
+- **Execution and tactical confirmation interval: 5m.**
+- **Maximum timeframe: 1h.**
+- **1m is excluded from every new trade decision path.** Legacy 1m records may be retained for audit/archive or non-trading research only; they cannot be used for trade qualification, ranking, bias, features, triggers, sizing, entry, risk, stop/target selection, management, exit or replay.
+- 4h, daily, weekly, monthly and all unlisted intervals are equally prohibited from trade decisions. There is no higher-timeframe fallback.
 
-Legacy 4h and 1d candles may remain representable for historical audit, old records and non-trading intelligence where separately required. Their presence in storage does not make them valid trading inputs. Daily volume-intelligence reporting is not automatically disabled, but it must not leak into a trade's feature or decision path.
+A strategy can research an explicitly versioned 5m or 15m primary decision cadence, but new strategy versions must declare one primary decision timeframe, any context intervals, and the separate 5m execution interval. The registered default is:
 
-## 2. Exchange intervals and candle construction
+`primaryDecisionTimeframe = 15m`, `contextTimeframes = []`, `executionTimeframe = 5m`.
 
-Binance native kline intervals include 1m, 5m, 15m, 30m and 1h. Bybit V5 native intervals include 1, 5, 15, 30 and 60 minutes. Neither endpoint provides 10m or 45m as native kline intervals. The exchange adapter explicitly rejects 10m and 45m provider requests before making a network call; it maps Bybit 30m to the native `30` interval. Those intervals must be constructed from complete 1m candles. References: [Binance Spot REST API — kline intervals](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#kline-intervals), [Bybit V5 — Get Kline](https://bybit-exchange.github.io/docs/v5/market/kline).
+This is a starting policy, not a claim that 15m is always more profitable than 5m. Context intervals are opt-in and must be point-in-time complete at the decision timestamp. Missing, stale, invalid or discontinuous context blocks the evaluation.
 
-For consistency, the canonical feature/replay input is one-minute OHLCV partitioned by venue, product type and symbol. All seven permitted bars can be deterministically resampled from that base series. Native 5m/15m/30m/1h bars may be retained as independent quality-control comparators; do not silently mix native and internally derived data within one strategy run.
+## 2. Why 15m is the default (and what is not yet proven)
 
-Aggregation rules:
-- UTC/Unix-grid aligned fixed-duration buckets.
-- Open is the first minute's open; high the maximum high; low the minimum low; close the final minute's close.
-- Base volume, quote turnover and trade count are summed. If any minute has an unknown quote volume or trade count, the aggregate field remains unknown (`null`), not zero.
-- Emit a target candle only when every expected one-minute candle exists, is final, valid and contiguous.
-- A missing minute invalidates the whole target bucket. No interpolation, forward fill, zero-volume fabrication or backfill from larger candles.
-- Report partial coverage and missing-minute intervals explicitly. Incomplete buckets are never passed to strategy evaluation.
-- Preserve source/venue/product/symbol provenance and version the aggregation logic.
-- Only completed target candles can create a confirmed strategy decision.
+The available literature does not establish a universal 5m-versus-15m trading winner. Huang, Sangiorgi and Urquhart (2024), *Forecasting Bitcoin volatility using machine learning techniques*, report that average realised Bitcoin volatility falls by 9.24% when the sampling frequency is moved from 5m to 10m in their 2014–2021 sample. Their paper selects 10m for its volatility modelling task and discusses microstructure noise. This supports the proposition that very short sampling can contain more noise; it does **not** establish that a 15m trading rule has higher net returns.
 
-## 3. Decision timing and execution realism
+Svogun and Bazán-Palomino (2022), *Technical analysis in cryptocurrency markets: Do transaction costs and bubbles matter?*, show that transaction costs materially reduce the number of profitable technical rules in their cryptocurrency sample. This supports including fees, spread and slippage from the beginning, rather than selecting a strategy on gross candle returns.
 
-A bar-based replay must not fill using the same candle close that created the decision. The next eligible bar/open is the earliest reference fill, followed by explicit spread, fee, slippage, latency, gap and no-fill modelling.
+Sources:
+- Huang et al. (2024), DOI: https://doi.org/10.1016/j.intfin.2024.102064
+- Svogun & Bazán-Palomino (2022): https://www.sciencedirect.com/science/article/pii/S1042443122000816
 
-One-minute OHLCV is not tick data. It does not reveal the true intraminute ordering of a stop and target, queue position or executable bid/ask. When both barriers are touched within one bar and timestamped trades/order-book data cannot disambiguate the path, use a pre-registered conservative rule (adverse barrier first) and mark the case ambiguous. Never describe candle-only simulations as tick-accurate.
+**Decision:** 15m is SPATIUM's default primary signal cadence because it is a more conservative decision interval than 5m while preserving intraday responsiveness. Five-minute data remains the base for deterministic construction, tactical context and execution. The 5m-vs-15m profitability question remains open until a matched SPATIUM event study and cost-aware out-of-sample replay are complete. The comparison must use the same instruments, venues, date windows, strategy rules, risk model, fee assumptions and holdout protocol. It must account for multiple testing and report net-of-cost results; it must not select 15m (or 5m) on in-sample returns alone.
 
-This timeframe policy controls analysis and decision cadence; it does not change the exchange matching engine. Live execution, when separately authorised, must use current instrument filters, executable prices, account permissions and actual fill reports.
+## 3. Source candles, derived bars and timing
 
-## 4. Required data per instrument series
+The canonical trade source is one complete, final 5m candle series per venue, product and symbol. Binance and Bybit both publish native 5m klines. Their native 15m, 30m and 1h klines are useful independent data-quality comparators; they are not silently substituted for SPATIUM's canonical derived strategy bars. Ten-minute and 45-minute intervals are derived-only.
 
-Minimum price/volume dataset:
-- Final 1m OHLCV: open/high/low/close, base volume, quote turnover and trade count where provided.
-- Open and exclusive close timestamp, UTC, venue, product type, exchange symbol, provider endpoint, fetched/received time and source lineage.
-- Coverage manifest, cursor/pagination state, expected-minute grid, missing-minute intervals, duplicate/revision policy, stale-feed status and exchange-clock offset.
-- Verified instrument metadata: active/listing status, base/quote assets, price tick, quantity step, minimum quantity/notional and contract multiplier/unit where relevant.
-- Venue/product-specific fee schedule and maker/taker assumptions.
+All slower trade bars are built from complete 5m constituents:
+- 10m = 2 contiguous 5m candles.
+- 15m = 3 contiguous 5m candles.
+- 30m = 6 contiguous 5m candles.
+- 45m = 9 contiguous 5m candles.
+- 1h = 12 contiguous 5m candles.
 
-Additional linear-perpetual dataset:
-- Funding rate history and exact funding timestamps.
-- Mark price and index price observations/bars for mark-to-market, basis and risk checks.
-- Contract quantity, settlement, conversion and rounding semantics.
-- Leverage and maintenance-margin brackets for the selected product/account; funding payments and fees represented in the replay ledger.
+Aggregation is deterministic and UTC-grid aligned. Open is the first source open, high/low are the maximum/minimum, close is the final source close, and volume/turnover/trade counts are summed exactly where supplied. Unknown optional values remain null. Every expected 5m input must be present, final, valid and contiguous. A missing 5m candle invalidates the entire target bucket. No interpolation, forward-fill, zero-volume fabrication, mixed-venue pooling or reconstruction from 1m/15m/1h candles is allowed.
 
-Execution-quality dataset:
-- Timestamped best bid/ask and order-book depth with sequence/gap validation.
-- Trade prints with exchange and receive timestamps, stable trade IDs/sequence and aggressor classification only where semantics are verified.
-- Actual account fee tier and fills for cost calibration.
-- Latency, outage, rejected-order and no-fill evidence. Unknown cost components must not be treated as zero.
+For derived intervals, every output bar carries the exact versioned 5m resampler marker. A run may not mix native and derived bars as though they were identical sources. Native-vs-derived comparisons are quality-control evidence only.
+
+A strategy decision is made only after the selected decision candle has closed. Execution begins no earlier than the first eligible 5m open after the decision is observable plus the declared latency. A decision candle's own close is never used as its fill. Gaps in the 5m execution stream block fills rather than allowing the replay to jump to a later, potentially better price.
+
+Candle-only execution is approximate. OHLCV does not reveal queue position, bid/ask depth or the actual intrabar order of stop/target events. When barriers are both touched and the path cannot be disambiguated by licensed trade/quote data, replay must apply a pre-registered adverse-first rule and flag the ambiguity. It must never be described as tick-accurate.
+
+Official exchange references:
+- Binance Spot kline API: https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#kline-intervals
+- Binance USDⓈ-M kline API: https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Kline-Candlestick-Data
+- Bybit V5 Get Kline: https://bybit-exchange.github.io/docs/v5/market/kline
+
+## 4. Required data for each series
+
+Each venue/product/symbol is a separate time series. The initial universe remains BTCUSDT, ETHUSDT and SOLUSDT across Binance Spot, Binance linear perpetual, Bybit Spot and Bybit linear perpetual (24 series). Do not merge spot with perpetuals or one venue with another.
+
+Required 5m trade source fields and controls:
+- Final OHLC, base volume, quote turnover and trade count where the venue supplies them.
+- UTC open time and exclusive close time, venue, product type, symbol, endpoint/source, fetch/receive timestamps and versioned source lineage.
+- Unique timestamp enforcement, expected cadence, duplicates/revisions policy, gaps and missing-window manifest, pagination/checkpoint state, source hashes, stale-feed status and exchange clock offset.
+- Verified active/listed instrument metadata, price tick, quantity step, minimum quantity/notional and contract multiplier where relevant.
+- Applicable venue/product/account fee tier and maker/taker assumptions.
+
+Additional linear-perpetual data:
+- Funding rates and exact funding timestamps.
+- Mark and index prices for mark-to-market and basis/risk accounting.
+- Contract units, settlement and rounding rules.
+- Applicable leverage and maintenance-margin brackets; no liquidation claim is valid without venue/account-specific margin data.
+
+Execution calibration:
+- Timestamped bid/ask and order-book depth with sequence/gap validation.
+- Trade prints and stable exchange IDs where rights and semantics are verified.
+- Actual account fee tier and fill reports, plus latency/outage/rejection/no-fill evidence.
+- Unknown cost components must not be silently treated as zero. Gross results may be reported separately, but net results are unavailable when required cost/funding inputs are missing.
 
 ## 5. Historical coverage planning
 
-Initial planning target: 3–5 years of rights-cleared one-minute history per venue/product/instrument, limited to the period that instrument actually existed. This is a planning target, not proof of statistical power or sufficient trades. A narrower period requires a justified scope and prospective power/sample-size analysis.
+Planning target: 3–5 years of rights-cleared 5m history per eligible instrument series, beginning no earlier than the actual listing/contract start date. This is a planning target, not proof of statistical power or sufficient trade count.
 
-For BTCUSDT, ETHUSDT and SOLUSDT × Binance/Bybit × Spot/linear perpetual there are 24 distinct series. Three years would be approximately 1.58 million minutes per series, about 38 million rows before derived features, but actual usable coverage varies with listing date, exchange availability, completeness and legal rights. Never pool venues or products to fill gaps.
+For 24 series:
+- 3 years: approximately 315,360 bars per series, 7.57 million total rows, or about 7,569 pages at 1,000 rows/page.
+- 5 years: approximately 525,600 bars per series, 12.61 million total rows, or about 12,615 pages at 1,000 rows/page.
 
-Acceptance requires unique timestamps per series, strictly increasing UTC opens, valid OHLC invariants, final-only bars, expected cadence, quantified missing minutes, verified mapping, consistent quantity units, source lineage and reproducible input hashes. Rights approval is an independent prerequisite.
+Actual coverage varies by listing date, exchange availability, outages, missing windows and rights. Validate all timestamps, source mapping, OHLC invariants, volume units, duplicate/conflict records, gap manifests, instrument metadata and input hashes before a series is eligible for a replay. A coverage percentage alone is not enough: the exact gaps and excluded windows must be reported.
 
-## 6. Provider-rights boundary
+## 6. Provider rights boundary
 
-Public availability or a successful API request does not by itself grant storage, retention, historical-backtest, derived-data, internal-signal, display or commercial rights. Entitlements must be assessed separately by provider, venue, product, endpoint, territory and intended purpose.
+Public endpoint availability or a successful request does not itself grant storage, retention, historical-backtest, derived-data, internal-signal, display or commercial rights. These uses must be assessed separately by provider, venue, product, endpoint, territory and purpose.
 
-The live production entitlement records checked on 12 December 2026 report Binance kline rights as `pending_terms_review` and Bybit as `pending_written_clarification`. Storage, retention, historical-backtesting, forward-research, internal-signal and derived-data permission fields are `not_assessed`. Owner operational-risk acceptance for limited forward REST capture is not a provider licence or historical-backtesting approval. Existing historical collection refusals must not be bypassed or relabelled. No historical data should be imported until the appropriate permission is documented.
+The read-only entitlement audit on 12 December 2026 recorded:
+- Binance kline rights: `pending_terms_review`.
+- Bybit kline rights: `pending_written_clarification`.
+- Historical storage/retention, historical backtesting, forward research, derived data and internal signal permissions: `not_assessed`.
+
+Operational-risk acceptance for limited forward REST capture is not a provider licence or historical-backtest approval. No historical import or forward collection is authorised by inference. No provider terms, access blocks, rate limits or existing refusals may be bypassed or relabelled.
+
+The existing collector already performs a rights re-check and endpoint-block check before provider requests, uses bounded pages/checkpoints/pacing, and records fetch evidence. The new trade acquisition wrapper permits only 5m source series and delegates to those existing gates. It does not grant rights, enable a production series or start a collection.
 
 ## 7. Production data audit — 12 December 2026
 
-Read-only audit of `spatium-prod` for BTCUSDT, ETHUSDT and SOLUSDT on Binance and Bybit, Spot and linear perpetual:
-- 24 candle series exist (12 venue/product/symbol combinations × two intervals).
-- Every inspected combination currently has `5m` and `1d`; no `1m`, `10m`, `15m`, `30m`, `45m` or `1h` series exists.
-- Each 5m series has 2,931 candles from 2 December 2026 11:25 UTC through 12 December 2026 15:35 UTC (roughly ten days). The 5m rows are collection-enabled but forward-evaluation-disabled and show no successful collection timestamp.
-- Each 1d series has 403 candles from 4 November 2025 through 11 December 2026. Daily series were forward-evaluation-enabled at the time of the audit; this policy forbids using those rows for trade analysis, irrespective of that flag.
-- Existing 5m bars cannot reconstruct their underlying 1m OHLCV. Daily candles cannot be downsampled to valid intraday bars. No permitted trade analysis is backtest-ready from the current candle inventory.
+The read-only production audit inspected the 24 BTC/ETH/SOL × Binance/Bybit × Spot/linear-perpetual series:
+- A 5m series and a 1d series exist for each combination.
+- Each 5m series had approximately 2,931 candles from 2 December 2026 11:25 UTC through 12 December 2026 15:35 UTC (about ten days).
+- The 5m records were collection-enabled but forward-evaluation-disabled and had no successful collection timestamp at audit time.
+- Each daily series contained approximately 403 candles from 4 November 2025 through 11 December 2026. Daily rows are archive/non-trading only and are prohibited from trade decisions, regardless of any legacy flags.
+- No production 10m, 15m, 30m, 45m or 1h trade series was established. The current 5m history is too short for a defensible strategy conclusion.
+- Legacy 1m records, if present in any future archive or import, remain ineligible for trading.
 
-No production rows were changed and no historical market data was downloaded as part of this audit.
+No production rows were changed and no market data was downloaded during the audit.
 
-## 8. Current strategy impact
+## 8. Strategy and lifecycle impact
 
-- **VIE-SR01:** current draft prototype uses 4h zone detection and 1h approach extraction. The 4h dependency violates this rule. Refactor its context/zone logic to an allowed timeframe (initially 1h where appropriate) and keep the reaction/outcome timeframe configurable only inside the allowlist before any event study or trade use.
-- **S05:** retired by owner instruction. Its historic 1d/4h logic remains archive/compatibility only. The worker's scheduled engine is now a database-free no-op; the worker research loop no longer invokes S05; and the admin `forward:run` command now refuses execution. Historical S05 research CLI remains for archived analysis only.
-- **S01/S08 and future strategies:** every version must explicitly declare the subset of permitted trade timeframes it uses. No inherited or implicit higher-timeframe filter, fallback or confirmation is allowed.
+- **VIE-SR01:** its earlier draft relied on 4h zone detection and 1h approach extraction. The 4h dependency violates this policy. It must be redesigned using only explicitly declared 5m–1h intervals before event study or trade use.
+- **S05:** retired by owner instruction. Its historic 4h/daily research remains read-only archive/compatibility evidence. It is not an active worker strategy, trade signal source or new experiment path.
+- **Future strategy versions:** must declare supported decision/context intervals and a primary timeframe plan. The default is 15m primary, no implicit context, 5m execution. Every input is point-in-time validated and uses the canonical 5m source lineage.
 
-## 9. Build plan and acceptance
+## 9. Build 4 — reproducible verification
 
-1. Add the canonical intraday trade timeframe allowlist while retaining legacy candle types for record compatibility.
-2. Add deterministic one-minute resampling, completeness checks, missing-minute reporting and exact volume aggregation.
-3. Add an explicit trade-config contract and make the generic replay runtime default to intraday trade mode. Only definitions explicitly declaring allowed trade timeframes can pass. Legacy S05 can be read only through the explicit legacy-research runtime mode; it is not a trade-capable path.
-4. Extend one-minute collection only after provider-rights review; do not mark entitlement fields approved by inference.
-5. Build multi-timeframe features/replay using only the allowlist; include next-bar fills, trading costs, funding, instrument metadata, walk-forward, holdout, and independent replication.
-6. Refactor SR01 to remove its 4h dependency.
-7. Run compatible Node 26 and PostgreSQL 17 package, unit, migration and integration tests before merging. No live strategy activation or order placement is part of this build.
+The release verifier requires Node.js 26 (the repository engine range), Docker with a reachable daemon, and PostgreSQL 17 for migration/integration tests. It runs typecheck/unit tests, reversible migration smoke, PostgreSQL repository/transaction/restart integration tests and container smoke through the release workflow. The PR's latest Actions run `48997565731` had two failed jobs; GitHub returned no step summaries and the job-log blobs were unavailable, so the cause is unknown. This must not be represented as a known quota, source-code or database failure.
 
-Acceptance:
-- All and only the seven declared intervals pass the trading timeframe gate.
-- 4h/daily/weekly/monthly and every unlisted timeframe fail before trade evaluation.
-- Derived bars are complete-only, deterministic, UTC-aligned, exact, single-series and traceable to 1m source candles.
-- No gap filling, cross-market pooling, higher-timeframe fallback or same-bar lookahead.
-- Qualified rights-cleared historical 1m data and cost-aware replay exist before any empirical performance conclusion.
-- A strategy remains research-only until independent out-of-sample review passes.
+The current execution environment has Node.js 22, no Docker and no PostgreSQL client, so the complete required verification has not been run locally. Focused test changes are authored but not reported as passed. No manual GitHub Actions rerun was initiated.
 
+## 10. Build 5 — canonical 5m acquisition
 
-## 10. Data acquisition and ingestion plan
+The initial collector universe is the 24 series listed above at 5m. No 1m trade-source collection or 1m-to-5m trade resampling is permitted. Acquisition remains disabled until the correct written permissions are recorded for historical storage/backtest and, separately, forward research. After approval, perform a bounded provider/product/symbol sample first, verify timestamp units/order, listing boundaries, symbol/contract mapping, gaps, duplicates, hashes and native-5m quality, then run resumable series-by-series collection under the existing rate budget. A 5m series with unresolved rights must be refused before network access.
 
-### Initial raw-source universe
+## 11. Build 6 — multi-timeframe strategy contract
 
-Acquire one-minute data independently for each of these 24 series:
+Each strategy version declares:
+- one primary decision timeframe (15m by default; 5m is allowed for a separately versioned comparative candidate);
+- explicit optional context timeframes from the 5m–1h allowlist;
+- 5m execution timeframe, fixed and separate from decision cadence;
+- exact strategy/config identity and 5m source lineage.
 
-- Binance Spot: BTCUSDT, ETHUSDT, SOLUSDT.
-- Binance USDⓈ-M linear perpetual: BTCUSDT, ETHUSDT, SOLUSDT.
-- Bybit Spot: BTCUSDT, ETHUSDT, SOLUSDT.
-- Bybit linear perpetual: BTCUSDT, ETHUSDT, SOLUSDT.
+The decision validator refuses missing or stale context, gaps, mixed venue/product/symbol, future context bars and undeclared intervals. For every context timeframe it requires the latest fully closed bar available as of the decision close. Context cannot peek at the still-forming hourly/30m candle or any candle that closes after the decision.
 
-Each is a separate time series. Never merge spot with perpetual, or Binance with Bybit. Validate symbol listing/activation and contract metadata before setting the historical start date. Each series begins no earlier than the instrument's own actual availability.
+## 12. Build 7 — cost-aware 5m execution replay
 
-### Official endpoint and page plan
+The new execution simulator uses only future 5m bars after decision close plus declared latency. It supports bounded multi-bar partial fills, no-fill windows, gap blocking and explicit fee/half-spread/slippage models. Participation against 5m candle base volume is a proxy/assumption, not actual order-book depth or guaranteed executable capacity. Results are flagged approximate; missing cost models make net performance unavailable.
 
-- Binance Spot: `GET /api/v3/klines`, interval `1m`, page limit up to 1,000. Spot kline endpoint has request weight 2. Binance documents chronological kline responses and start/end-time pagination.
-- Binance USDⓈ-M: `GET /fapi/v1/klines`, interval `1m`, maximum limit 1,500. SPATIUM's shared collector currently uses a conservative maximum page size of 1,000.
-- Bybit Spot / linear: `GET /v5/market/kline`, category `spot` or `linear`, interval `1`, start/end timestamps and page limit up to 1,000. Bybit returns results newest-first; the adapter normalizes the bars to chronological order before storage or replay.
-- Bybit mark/index/funding endpoints are separate datasets for perpetual risk and cost modelling; they are not substitutes for contract traded OHLCV.
+The existing shadow ledger remains responsible for lifecycle reconciliation, realized/unrealized accounting and funding. Perpetual funding is not zero when missing: rights-cleared funding history must cover the holding window or net P&L remains unavailable. Full generic strategy orchestration, venue-calibrated order-book execution, mark-price liquidation checks and independent out-of-sample validation remain separate release gates. No strategy is activated and no live orders are placed by these builds.
 
-Official references: [Binance Spot Kline API](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#kline-intervals), [Binance USDⓈ-M Kline API](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Kline-Candlestick-Data), [Bybit V5 Get Kline](https://bybit-exchange.github.io/docs/v5/market/kline), [Binance Public Data archives](https://github.com/binance/binance-public-data).
+## 13. Acceptance gates
 
-Binance makes historical Spot and USDⓈ-M kline files available as daily/monthly archives, with checksum files. These are candidate historical sources, not an entitlement determination. Spot archive timestamps from 1 January 2025 are microseconds; the current local CSV parser converts them to milliseconds only when the source value is exactly divisible by 1,000. Preserve original files, checksums, retrieval timestamps and parser version if the archive is eventually approved. Bybit's documented API exposes start/end pagination but does not establish a guaranteed continuous 3–5-year history for every target; actual earliest available rows and gaps must be measured per series.
-
-### Backfill size and operational pacing
-
-A complete 3-year one-minute panel is approximately 1,576,800 bars per series; for 24 series this is about 37.8 million rows. Five years is approximately 2,628,000 bars per series and 63.1 million rows. At a 1,000-row page size this is approximately 37,848 pages for three years or 63,072 pages for five years, before accounting for listing dates and gaps. These are planning estimates only.
-
-The current collector is bounded to 1,000-row pages and 50 pages per invocation, with durable checkpoints, page/content hashes, refusal checks and a shared request pacer. Backfill must resume by checkpoint rather than run unbounded. Implement provider-specific weight/rate budgets and honour `Retry-After` / exchange reset signals. Do not rotate hosts, IPs or keys to evade limits. On HTTP 429/403/418 or access denial, pause and persist the endpoint block; do not hammer the endpoint.
-
-### Forward capture and historical backfill are separate permissions
-
-Historical archive/API retrieval and ongoing forward capture must each be assessed separately by provider, product and purpose. Forward series must be explicitly approved for their intended evaluation purpose and have the corresponding collection/evaluation flags enabled only after that approval is recorded. The current production collector already checks source purpose, collection-enabled state and entitlement refusal on every run; retain those controls.
-
-No 1m provider collection or archive download was started in this build. Rights remain unresolved. The next data gate is written provider-specific approval for historical storage, retention, research/backtesting and derived-data use, plus separate forward-research permission. Once approved, first run a small bounded sample for all four provider/product endpoints; validate units, timestamps, listing boundaries, response order, checksum, missing minutes and symbol metadata; then approve full backfill.
-
-
-## 11. Additional engineering controls (builds 2–3)
-
-### Native-versus-derived reconciliation
-
-The 1m-derived bars remain the only strategy input for intervals above 1m. Where an exchange also publishes the target interval (5m, 15m, 30m, 1h), the native bars are a separate quality-control series. The new deterministic reconciliation module:
-
-- Requires the same venue, product, symbol and target timeframe on both sides.
-- Requires the derived source marker to match the exact current resampler version and refuses a derived marker on the native side.
-- Compares open/high/low/close/base volume exactly using decimal arithmetic; quote turnover and trade count are compared only when both sources report them.
-- Reports missing native/derived timestamps separately from field mismatches and unavailable optional fields.
-- Never substitutes a native candle when a derived candle is missing or mismatched. Any mismatch is a data-quality incident; it is not a reason to change strategy inputs.
-
-The current production persistence schema supports 1m, 5m, 15m, 1h, 4h and 1d. It does not currently support 10m, 30m or 45m. 30m is a native interval at both exchanges, but the current DB constraint still excludes it. The canonical strategy 30m bar is nevertheless built from 1m; native 30m is retained only as a comparison when its use/storage is authorised. The persistence repository now refuses these three schema-disallowed intervals before SQL. No migration is included until schema and derived-data rights are approved.
-
-### Strict replay input contract
-
-Trade-mode replay now validates every candle's OHLCV and UTC alignment, requires one venue/product/symbol/timeframe series, rejects duplicate or out-of-order timestamps, rejects any missing target candle rather than silently bridging the gap, and enforces versioned 1m-resampler lineage for every interval above 1m. For a gapped historical series, the caller must split the data into fully contiguous segments and report the omitted coverage; it must not stitch the segments together as if continuous.
-
-### Trade-signal issuance gate
-
-A separate `issueTradeSignal` domain entry point now accepts only the seven permitted intervals and refuses issuance until the source candle has fully closed. The legacy `issueSignal` remains for reading/replaying archived lifecycle records; it is not the new trade issuance API. The scheduled S05 engine, research worker forward runner and manual S05 forward/backtest CLI paths remain retired/disabled. No new strategy is yet wired to issueTradeSignal.
-
-### Validation status
-
-New authored coverage includes exact native/derived reconciliation, all seven interval resampling cases, invalid/gapped replay inputs, and intraday-only signal issuance. The current GitHub Actions run is failing at the job level, but step logs are unavailable (`BlobNotFound`); this is not evidence that the code passed or that a particular test failed. The current branch has not had a complete successful Node 26 / PostgreSQL 17 build. No manual Actions rerun was initiated.
-
-S05 CLI closure is also complete: new S05 experiment plans and fixture/real-data runs are disabled, including the previous offline fixture path. Only archived result comparison/reporting and read-only readiness remain available. A dedicated worker CLI regression test covers this retirement boundary.
+A strategy cannot be promoted based solely on code completion or gross returns. Before empirical acceptance it must pass:
+1. Node 26 typecheck/build/unit tests and PostgreSQL 17 migration/integration/E2E.
+2. Rights-cleared 5m source coverage and verified instrument/contract metadata.
+3. Deterministic 5m-to-target aggregation, exact lineage, no gaps/fallback/look-ahead.
+4. Matched 5m-primary versus 15m-primary comparisons under the same instruments, date windows, fees, spread, slippage, latency, funding, risk and execution rules.
+5. Chronological training/validation/untouched holdouts, walk-forward stability, parameter sensitivity, instrument/venue splits and a multiple-testing/data-snooping control.
+6. Independent replication and explicit owner approval before any signal activation. Live execution requires a separate authorisation.

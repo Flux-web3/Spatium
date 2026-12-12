@@ -28,10 +28,10 @@ export function isNativeExchangeCandleTimeframe(value: CandleTimeframe): value i
   return value !== "10m" && value !== "45m";
 }
 
-/** Derived-only intervals must be constructed from complete 1m source candles. */
+/** 10m/45m are derived-only for the trading pipeline; 1m retrieval is legacy/archive only. */
 export function assertNativeExchangeCandleTimeframe(value: CandleTimeframe): NativeExchangeCandleTimeframe {
   if (!isNativeExchangeCandleTimeframe(value)) {
-    throw new RangeError("Exchange does not provide " + value + " klines; derive it from complete 1m candles.");
+    throw new RangeError("Exchange does not provide " + value + " klines; derive it from complete 5m candles for trade use.");
   }
   return value;
 }

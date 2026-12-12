@@ -13,7 +13,9 @@ import { DAY, EVAL, HOUR, MIN, T0, baselineFor, identity, minute, sparseSeries }
 const at = EVAL + 10 * HOUR;
 
 test("feature timeframe catalogue includes every permitted trade interval and keeps 4h outside the trade subset", () => {
-  assert.deepEqual(TRADE_FEATURE_TIMEFRAMES, ["1m", "5m", "10m", "15m", "30m", "45m", "1h"]);
+  assert.deepEqual(TRADE_FEATURE_TIMEFRAMES, ["5m", "10m", "15m", "30m", "45m", "1h"]);
+  assert.equal(isTradeFeatureTimeframe("1m"), false);
+  assert.throws(() => assertTradeFeatureTimeframe("1m"), /restricted to 5m/u);
   for (const timeframe of TRADE_FEATURE_TIMEFRAMES) assert.ok(FEATURE_TIMEFRAMES.includes(timeframe));
   assert.ok(FEATURE_TIMEFRAMES.includes("4h"), "4h remains available to non-trading VIE market-intelligence features");
   assert.ok(!TRADE_FEATURE_TIMEFRAMES.includes("4h"), "4h must never be used as a trade feature timeframe");

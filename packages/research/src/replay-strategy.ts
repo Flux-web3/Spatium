@@ -5,6 +5,10 @@ import {
   validateResearchStrategyTradingConfig
 } from "./strategy.js";
 import { validateReplayDecision, type ReplayDecision, type ReplayPositionContext } from "./replay-decision.js";
+import {
+  validateMultiTimeframeDecisionInput,
+  type MultiTimeframeContextEvaluationRequest
+} from "./multi-timeframe.js";
 
 /** A strategy evaluation must identify the completed source candle it describes. */
 export interface ReplayEvaluationProvenance {
@@ -28,6 +32,7 @@ export interface ReplayStrategyRuntime<TConfig extends StrategyConfigIdentity, T
   readonly validateConfig: (candidate: unknown) => TConfig;
   readonly configHash: (config: TConfig) => string;
   readonly evaluate: (candles: readonly Candle[], config: TConfig) => readonly TEvaluation[];
+  readonly evaluateWithContext: (input: MultiTimeframeContextEvaluationRequest, config: TConfig) => TEvaluation;
   readonly decide: (evaluation: TEvaluation, position: ReplayPositionContext | null, config: TConfig) => ReplayDecision;
 }
 
@@ -62,6 +67,9 @@ export function defineReplayStrategyRuntime<
     configHash: definition.configHash,
     evaluate: (candles: readonly Candle[], config: TConfig): readonly TEvaluation[] => {
       const validated = validateConfig(config);
+      if (mode === "trade" && (definition.multiTimeframePlan?.contextTimeframes.length ?? 0) > 0) {
+        throw new RangeError("This strategy declares context intervals and must use evaluateWithContext; context-free evaluation is prohibited.");
+      }
       const selectedTimeframe = definition.timeframe(validated);
       if (candles.length > 0) {
         const firstSeries = candles[0]!.series;
@@ -81,10 +89,14 @@ export function defineReplayStrategyRuntime<
             throw new RangeError("Trade replay input contains a missing candle; split into complete contiguous segments before evaluation.");
           }
         }
-        if (mode === "trade" && selectedTimeframe !== "1m") {
+        if (mode === "trade" && selectedTimeframe === "5m" &&
+            candles.some(candle => candle.source.startsWith("derived:"))) {
+          throw new RangeError("5m trade replay inputs must retain raw canonical source lineage.");
+        }
+        if (mode === "trade" && selectedTimeframe !== "5m") {
           const requiredSource = "derived:" + CANDLE_RESAMPLER_VERSION;
           if (candles.some(candle => candle.source !== requiredSource)) {
-            throw new RangeError("Trade replay candles above 1m must be derived from complete 1m source candles.");
+            throw new RangeError("Trade replay candles above 5m must be derived from complete 5m source candles.");
           }
         }
       }
@@ -99,6 +111,27 @@ export function defineReplayStrategyRuntime<
         }
       }
       return evaluations;
+    },
+    evaluateWithContext: (input: MultiTimeframeContextEvaluationRequest, config: TConfig): TEvaluation => {
+      if (mode !== "trade") throw new RangeError("Context-aware evaluation is unavailable in legacy research mode.");
+      const validatedConfig = validateConfig(config);
+      if (definition.multiTimeframePlan === undefined || definition.tradeTimeframes === undefined) {
+        throw new RangeError("Context-aware evaluation requires a registered multi-timeframe trade plan.");
+      }
+      if (definition.evaluateWithContext === undefined) {
+        throw new RangeError("This strategy version has no context-aware evaluator.");
+      }
+      const validatedInput = validateMultiTimeframeDecisionInput({
+        ...input,
+        plan: definition.multiTimeframePlan,
+        declaredTradeTimeframes: definition.tradeTimeframes
+      });
+      const evaluation = definition.evaluateWithContext(validatedInput, validatedConfig);
+      if (!Number.isSafeInteger(evaluation.sourceCandleOpenTimeMs) ||
+          evaluation.sourceCandleOpenTimeMs !== validatedInput.decisionCandle.openTimeMs) {
+        throw new RangeError("Context evaluation must retain the exact primary decision-candle timestamp.");
+      }
+      return evaluation;
     },
     decide: (evaluation: TEvaluation, position: ReplayPositionContext | null, config: TConfig): ReplayDecision => {
       const validated = validateConfig(config);

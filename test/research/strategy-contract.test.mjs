@@ -119,15 +119,16 @@ test("S05 evaluation through the contract remains single-series and point-in-tim
   );
 });
 
-test("trade-capable strategy definitions explicitly declare the approved intraday timeframe set", async () => {
-  const { defineResearchStrategy, validateResearchStrategyTradingConfig } = await import("../../packages/research/dist/index.js");
+test("trade-capable strategy defaults to a 15m primary decision and requires an explicit plan", async () => {
+  const { defineResearchStrategy, validateResearchStrategyTradingConfig, DEFAULT_MULTI_TIMEFRAME_TRADE_PLAN } = await import("../../packages/research/dist/index.js");
   const { TRADE_TIMEFRAMES } = await import("../../packages/domain/dist/index.js");
   const definition = defineResearchStrategy({
     ...s05ResearchStrategy,
     strategyId: "VIE-TF-TEST",
     strategyVersion: "intraday-v1",
-    supportedTimeframes: [...TRADE_TIMEFRAMES, "4h", "1d"],
+    supportedTimeframes: [...TRADE_TIMEFRAMES, "1m", "4h", "1d"],
     tradeTimeframes: [...TRADE_TIMEFRAMES],
+    multiTimeframePlan: DEFAULT_MULTI_TIMEFRAME_TRADE_PLAN,
     validateConfig: (candidate) => candidate,
     configHash: () => "a".repeat(64),
     timeframe: (config) => config.timeframe,
@@ -139,28 +140,38 @@ test("trade-capable strategy definitions explicitly declare the approved intrada
       parameterSpecification: {}
     })
   });
-  for (const timeframe of TRADE_TIMEFRAMES) {
-    const config = { strategyId: "VIE-TF-TEST", version: "intraday-v1", timeframe };
-    assert.deepEqual(validateResearchStrategyTradingConfig(definition, config), config);
+  const accepted = { strategyId: "VIE-TF-TEST", version: "intraday-v1", timeframe: "15m" };
+  assert.deepEqual(validateResearchStrategyTradingConfig(definition, accepted), accepted);
+  for (const timeframe of ["1m", "5m", "10m", "30m", "45m", "1h", "4h", "1d"]) {
+    const config = { ...accepted, timeframe };
+    assert.throws(() => validateResearchStrategyTradingConfig(definition, config), /restricted to 5m|primary decision timeframe/u);
   }
-  for (const timeframe of ["4h", "1d"]) {
-    const config = { strategyId: "VIE-TF-TEST", version: "intraday-v1", timeframe };
-    assert.throws(() => validateResearchStrategyTradingConfig(definition, config), /restricted to 1m/u);
-  }
+});
+
+test("trade-capable strategies must declare an explicit multi-timeframe plan", async () => {
+  const { defineResearchStrategy } = await import("../../packages/research/dist/index.js");
+  const { TRADE_TIMEFRAMES } = await import("../../packages/domain/dist/index.js");
+  assert.throws(() => defineResearchStrategy({
+    ...s05ResearchStrategy,
+    strategyId: "VIE-TF-NO-PLAN",
+    strategyVersion: "intraday-v1",
+    tradeTimeframes: [...TRADE_TIMEFRAMES]
+  }), /explicit multi-timeframe plan/u);
 });
 
 test("legacy strategies without a trade allowlist cannot pass the trade-config gate", () => {
   assert.throws(
     () => validateResearchStrategyTradingConfig(s05ResearchStrategy, defaultS05Config("1d")),
-    /restricted to 1m/u
+    /restricted to 5m/u
   );
 });
 
-test("strategy definitions reject disallowed timeframe entries in their trade allowlist", () => {
+test("strategy definitions reject 1m and higher-than-1h trade allowlist entries", () => {
   assert.throws(
     () => defineResearchStrategy({
       ...s05ResearchStrategy,
-      tradeTimeframes: ["1m", "4h"]
+      tradeTimeframes: ["1m", "4h"],
+      multiTimeframePlan: { primaryDecisionTimeframe: "5m", contextTimeframes: [], executionTimeframe: "5m" }
     }),
     /allowlist/u
   );
@@ -175,14 +186,8 @@ test("generic replay runtime defaults to the intraday trade gate", async () => {
   );
 
   assert.equal(runtime.mode, "trade");
-  assert.throws(
-    () => runtime.validateConfig(defaultS05Config("1d")),
-    /restricted to 1m/u
-  );
-  assert.throws(
-    () => runtime.validateConfig(defaultS05Config("4h")),
-    /restricted to 1m/u
-  );
+  assert.throws(() => runtime.validateConfig(defaultS05Config("1d")), /restricted to 5m/u);
+  assert.throws(() => runtime.validateConfig(defaultS05Config("4h")), /restricted to 5m/u);
 });
 
 test("retired S05 uses an explicit legacy-only mode for historical compatibility", async () => {
@@ -192,20 +197,13 @@ test("retired S05 uses an explicit legacy-only mode for historical compatibility
     () => ({ action: "no_entry", reason: "legacy fixture" }),
     { mode: "legacy_research" }
   );
-
   assert.equal(legacyRuntime.mode, "legacy_research");
-  assert.deepEqual(
-    legacyRuntime.validateConfig(defaultS05Config("1d")),
-    defaultS05Config("1d")
-  );
-  assert.deepEqual(
-    legacyRuntime.validateConfig(defaultS05Config("4h")),
-    defaultS05Config("4h")
-  );
+  assert.deepEqual(legacyRuntime.validateConfig(defaultS05Config("1d")), defaultS05Config("1d"));
+  assert.deepEqual(legacyRuntime.validateConfig(defaultS05Config("4h")), defaultS05Config("4h"));
 });
 
 
-test("intraday replay rejects source candles outside the selected trade timeframe", async () => {
+test("intraday replay rejects source candles outside the selected primary decision timeframe", async () => {
   const { defineResearchStrategy } = await import("../../packages/research/dist/index.js");
   const { defineReplayStrategyRuntime } = await import("../../packages/research/dist/index.js");
   const { TRADE_TIMEFRAMES } = await import("../../packages/domain/dist/index.js");
@@ -215,6 +213,7 @@ test("intraday replay rejects source candles outside the selected trade timefram
     strategyVersion: "intraday-v1",
     supportedTimeframes: [...TRADE_TIMEFRAMES],
     tradeTimeframes: [...TRADE_TIMEFRAMES],
+    multiTimeframePlan: { primaryDecisionTimeframe: "5m", contextTimeframes: [], executionTimeframe: "5m" },
     validateConfig: (candidate) => candidate,
     configHash: () => "b".repeat(64),
     timeframe: (config) => config.timeframe,
@@ -227,10 +226,7 @@ test("intraday replay rejects source candles outside the selected trade timefram
       parameterSpecification: {}
     })
   });
-  const runtime = defineReplayStrategyRuntime(
-    definition,
-    () => ({ action: "no_entry", reason: "policy test" })
-  );
+  const runtime = defineReplayStrategyRuntime(definition, () => ({ action: "no_entry", reason: "policy test" }));
   const config = { strategyId: "VIE-REPLAY-TF-TEST", version: "intraday-v1", timeframe: "5m" };
   const wrongSeries = [{
     series: { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "4h" },
@@ -243,7 +239,7 @@ test("intraday replay rejects source candles outside the selected trade timefram
 });
 
 
-test("intraday replay requires every timeframe above 1m to be built by the versioned 1m resampler", async () => {
+test("intraday replay requires every timeframe above 5m to be built by the versioned 5m resampler", async () => {
   const { defineResearchStrategy } = await import("../../packages/research/dist/index.js");
   const { defineReplayStrategyRuntime } = await import("../../packages/research/dist/index.js");
   const { CANDLE_RESAMPLER_VERSION, TRADE_TIMEFRAMES } = await import("../../packages/domain/dist/index.js");
@@ -253,6 +249,7 @@ test("intraday replay requires every timeframe above 1m to be built by the versi
     strategyVersion: "intraday-v1",
     supportedTimeframes: [...TRADE_TIMEFRAMES],
     tradeTimeframes: [...TRADE_TIMEFRAMES],
+    multiTimeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: [], executionTimeframe: "5m" },
     validateConfig: (candidate) => candidate,
     configHash: () => "c".repeat(64),
     timeframe: (config) => config.timeframe,
@@ -266,17 +263,17 @@ test("intraday replay requires every timeframe above 1m to be built by the versi
     })
   });
   const runtime = defineReplayStrategyRuntime(definition, () => ({ action: "no_entry", reason: "policy test" }));
-  const config = { strategyId: "VIE-REPLAY-LINEAGE-TEST", version: "intraday-v1", timeframe: "5m" };
+  const config = { strategyId: "VIE-REPLAY-LINEAGE-TEST", version: "intraday-v1", timeframe: "15m" };
   const base = {
-    series: { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "5m" },
+    series: { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "15m" },
     openTimeMs: Date.UTC(2025, 0, 1),
-    closeTimeMs: Date.UTC(2025, 0, 1) + 5 * 60 * 1000,
+    closeTimeMs: Date.UTC(2025, 0, 1) + 15 * 60 * 1000,
     open: "100", high: "101", low: "99", close: "100",
     baseVolume: "1", quoteVolume: "100", tradeCount: 1, isFinal: true
   };
   assert.throws(
-    () => runtime.evaluate([{ ...base, source: "https://api.binance.com/api/v3/klines" }], config),
-    /derived from complete 1m source candles/u
+    () => runtime.evaluate([{ ...base, source: "exchange:native:binance" }], config),
+    /derived from complete 5m source candles/u
   );
   const derived = { ...base, source: "derived:" + CANDLE_RESAMPLER_VERSION };
   assert.equal(runtime.evaluate([derived], config).length, 1);
@@ -293,6 +290,7 @@ test("trade replay validates candle integrity and refuses a gap instead of silen
     strategyVersion: "intraday-v1",
     supportedTimeframes: [...TRADE_TIMEFRAMES],
     tradeTimeframes: [...TRADE_TIMEFRAMES],
+    multiTimeframePlan: { primaryDecisionTimeframe: "5m", contextTimeframes: [], executionTimeframe: "5m" },
     validateConfig: (candidate) => candidate,
     configHash: () => "d".repeat(64),
     timeframe: (config) => config.timeframe,
@@ -313,9 +311,9 @@ test("trade replay validates candle integrity and refuses a gap instead of silen
     openTimeMs, closeTimeMs: openTimeMs + 5 * 60 * 1000,
     open: "100", high: "101", low: "99", close: "100",
     baseVolume: "1", quoteVolume: "100", tradeCount: 1,
-    isFinal: true, source: "derived:" + CANDLE_RESAMPLER_VERSION
+    isFinal: true, source: "exchange:binance:spot"
   });
   assert.throws(() => runtime.evaluate([make(t0), make(t0 + 10 * 60 * 1000)], config), /missing candle/u);
-  assert.throws(() => runtime.evaluate([{ ...make(t0), high: "99" }], config), /High below open\/close/u);
+  assert.throws(() => runtime.evaluate([{ ...make(t0), high: "99" }], config), error => error instanceof Error && error.message.includes("High below open/close"));
   assert.equal(runtime.evaluate([make(t0), make(t0 + 5 * 60 * 1000)], config).length, 2);
 });
