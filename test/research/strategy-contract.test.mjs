@@ -241,3 +241,43 @@ test("intraday replay rejects source candles outside the selected trade timefram
   }];
   assert.throws(() => runtime.evaluate(wrongSeries, config), /must match the strategy's selected trade timeframe/u);
 });
+
+
+test("intraday replay requires every timeframe above 1m to be built by the versioned 1m resampler", async () => {
+  const { defineResearchStrategy } = await import("../../packages/research/dist/index.js");
+  const { defineReplayStrategyRuntime } = await import("../../packages/research/dist/index.js");
+  const { CANDLE_RESAMPLER_VERSION, TRADE_TIMEFRAMES } = await import("../../packages/domain/dist/index.js");
+  const definition = defineResearchStrategy({
+    ...s05ResearchStrategy,
+    strategyId: "VIE-REPLAY-LINEAGE-TEST",
+    strategyVersion: "intraday-v1",
+    supportedTimeframes: [...TRADE_TIMEFRAMES],
+    tradeTimeframes: [...TRADE_TIMEFRAMES],
+    validateConfig: (candidate) => candidate,
+    configHash: () => "c".repeat(64),
+    timeframe: (config) => config.timeframe,
+    evaluate: (candles) => candles.map((candle) => ({ source: candle.source })),
+    registration: () => ({
+      strategyId: "VIE-REPLAY-LINEAGE-TEST",
+      strategyVersion: "intraday-v1",
+      description: "Replay source lineage boundary",
+      ruleSpecification: {},
+      parameterSpecification: {}
+    })
+  });
+  const runtime = defineReplayStrategyRuntime(definition, () => ({ action: "no_entry", reason: "policy test" }));
+  const config = { strategyId: "VIE-REPLAY-LINEAGE-TEST", version: "intraday-v1", timeframe: "5m" };
+  const base = {
+    series: { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "5m" },
+    openTimeMs: Date.UTC(2025, 0, 1),
+    closeTimeMs: Date.UTC(2025, 0, 1) + 5 * 60 * 1000,
+    open: "100", high: "101", low: "99", close: "100",
+    baseVolume: "1", quoteVolume: "100", tradeCount: 1, isFinal: true
+  };
+  assert.throws(
+    () => runtime.evaluate([{ ...base, source: "https://api.binance.com/api/v3/klines" }], config),
+    /derived from complete 1m source candles/u
+  );
+  const derived = { ...base, source: "derived:" + CANDLE_RESAMPLER_VERSION };
+  assert.equal(runtime.evaluate([derived], config).length, 1);
+});
