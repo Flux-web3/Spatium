@@ -6,5 +6,7 @@ export * from "./instrument-registry.js";
 export * from "./market-data.js";
 export * from "./signal.js";
 export * from "./candle.js";
+export * from "./trading-timeframe.js";
+export * from "./candle-resampling.js";
 export * from "./signal-lifecycle.js";
 export * from "./signed-decimal.js";
