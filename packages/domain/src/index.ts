@@ -8,5 +8,6 @@ export * from "./signal.js";
 export * from "./candle.js";
 export * from "./trading-timeframe.js";
 export * from "./candle-resampling.js";
+export * from "./candle-reconciliation.js";
 export * from "./signal-lifecycle.js";
 export * from "./signed-decimal.js";
