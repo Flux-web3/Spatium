@@ -76,6 +76,7 @@ test("paired SR01 summaries use dependence clusters rather than raw event rows",
   assert.equal(row.conservativeFavourableBarrierRateDifference.meanClusterDifference, 1);
   assert.ok(row.favourableExcursionDifferenceAtr.confidenceInterval95);
   assert.ok(row.favourableExcursionDifferenceAtr.twoSidedSignFlipPValue !== null);
+  assert.equal(row.favourableExcursionDifferenceAtr.twoSidedSignFlipPValue, 2 / 1024);
 });
 
 test("many raw events in one overlapping time cluster remain descriptive only", () => {
