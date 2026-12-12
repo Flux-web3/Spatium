@@ -205,7 +205,6 @@ export function buildSr01MatchedPlacebos(
   const selectedControlTimes: number[] = [];
   const matched: Sr01MatchedPlacebo[] = [];
   const unmatched: Sr01UnmatchedPlacebo[] = [];
-  let eligibleCandidateCount = 0;
 
   for (const event of [...events].sort((a, b) =>
     a.approachCandleOpenTimeMs - b.approachCandleOpenTimeMs || a.episodeId.localeCompare(b.episodeId))) {
@@ -224,7 +223,11 @@ export function buildSr01MatchedPlacebos(
     const candidateRows: { candle: Candle; index: number; atr: string; atrPercent: string; atrKnownAtMs: number; difference: string }[] = [];
     const candidatesExistInWindow = reaction1h.some(candle =>
       Math.abs(candle.openTimeMs - event.approachCandleOpenTimeMs) <= matchingWindowMs &&
-      hourOfWeek(candle.openTimeMs) === eventHourOfWeek);
+      hourOfWeek(candle.openTimeMs) === eventHourOfWeek &&
+      candidateNoZone.has(candle.openTimeMs) &&
+      candleIndexByOpen.has(candle.closeTimeMs) &&
+      !withinSeparation(candle.openTimeMs, actualTimes, minimumDistanceMs) &&
+      !withinSeparation(candle.openTimeMs, selectedControlTimes, minimumDistanceMs));
 
     for (let index = 0; index < reaction1h.length; index += 1) {
       const candle = reaction1h[index] as Candle;
@@ -255,7 +258,6 @@ export function buildSr01MatchedPlacebos(
       });
     }
 
-    eligibleCandidateCount += candidateRows.length;
     if (candidateRows.length === 0) {
       unmatched.push({
         episodeId: event.episodeId,
@@ -330,6 +332,6 @@ export function buildSr01MatchedPlacebos(
     configHash,
     matched: Object.freeze(finalMatches),
     unmatched: Object.freeze(unmatched),
-    eligibleCandidateCount
+    eligibleCandidateCount: candidateNoZone.size
   });
 }
