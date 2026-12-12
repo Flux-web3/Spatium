@@ -120,7 +120,7 @@ Simulation and research records only. No orders, accounts, balances or keys. Des
 | `candle_conflicts` | Append-only evidence of a provider value that differs from the stored candle; the stored candle is never overwritten. |
 | `volume_baseline_observations` | VIE-001 slot-aligned observations: raw volume, baseline mean, sample count, required samples, RVOL, robust median/MAD, outlier/excluded slots, status and policy version. CHECKs: RVOL is present only for `ready` rows, and `warmup`/`insufficient_sample` rows have no mean and fewer than the required samples. The zero-baseline guard is in the calculator (`zero_baseline` status). |
 | `research_runs` | Run manifest: engine/lifecycle versions, strategy version, config hash, data snapshot, cost/fill models, funding status, window, manifest hash. |
-| `strategy_evaluations` | Append-only per-candle evaluation (status, score, components, decision). A CHECK ties decisions to the evaluation status: a skipped evaluation (stale, unavailable, invalid, not ready) can carry only a non-decision outcome such as `data_stale`, never `no_signal` or `enter`; `enter` requires an `evaluated` row with a `signal_id`. Unique per run, series, config hash and source candle. |
+| `strategy_evaluations` | Append-only per-candle evaluation (status and decision) with a versioned strategy-native JSONB payload (`evaluation_payload_version`, `evaluation_payload`). Legacy S05 `long_count`, `component_count`, `score` and `components` columns remain for old rows and the unchanged S05 writer; generic strategies leave those fields NULL/empty rather than mapping unrelated features into them. A CHECK ties skipped statuses to non-entry outcomes; `enter` requires an `evaluated` row with a `signal_id`. Unique per run, series, config hash and source candle. |
 | `signals` (extended) | New state `exited`; `mapping_id` nullable (a signal references a mapping or a candle series); `record_class` `forward_shadow`/`backtest` (backtest ⇔ `research_run_id`); issuance fields (source candle, config hash, data snapshot, quantity, entry deadline, lifecycle version) and projection fields (current stop, closed/remaining quantity, last sequence, terminal reason). Trigger `signals_protect_issuance` rejects issuance changes and DELETE, allows projection changes only together with sequence + 1, and freezes terminal rows. |
 | `signal_events` (extended) | `sequence_no`, `event_key` (both unique per signal), typed payload CHECK per event type and to-state; trigger `signal_events_sequence_gate` requires sequence = last + 1 and rejects events after a terminal state. Still append-only. |
 | `signal_effective_stop` (view) | Current stop derived from the initial stop and `stop_adjusted` events. |
@@ -297,3 +297,10 @@ See [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md) and the [rights register](MARKET-
 - Telegram activation: the outbox claim/send/retry service and typed send-only adapter are implemented and tested, but delivery is disabled; no token/recipient is configured and no message has been sent.
 
 See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).
+
+
+## Migration 039: strategy-neutral evaluation payload
+
+Adds two NOT NULL columns to `vie.strategy_evaluations`: `evaluation_payload_version` and `evaluation_payload` (JSONB object). Existing rows receive the marker `legacy-columns-v1` and an empty object; no legacy S05 score/component values are transformed or inferred. The existing S05 columns, CHECK constraints, unique key and append-only trigger remain in place.
+
+New strategies persist their native feature/evaluation data in the versioned JSONB payload. Their writer sets `long_count`, `component_count` and `score` to NULL and leaves `components` empty. An `enter` decision still requires a successfully persisted signal row. The rollback drops the two new columns and therefore is lossy for generic payloads; use only with a deliberate backup and rollback plan.

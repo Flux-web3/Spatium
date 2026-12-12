@@ -99,3 +99,20 @@ The package build and the targeted/unit/integration checks must pass before this
 - [ ] A strategy config with a mismatched ID/version/timeframe is rejected before evaluation or persistence.
 
 **Interpretation:** this build establishes the shared identity/validation/evaluation boundary. It is a prerequisite for generic replay, not the completed replacement for S05.
+
+
+## Second implementation build — strategy-neutral evaluation evidence
+
+**Status:** Added to the existing draft PR; not merged or deployed.
+
+Delivered:
+- `packages/research/src/evaluation.ts` defines a strategy-neutral evaluation envelope with explicit source-candle time, status, decision code, native decision detail, payload schema version and JSON-object payload.
+- The validator rejects unsupported statuses/decisions, unsafe timestamps, version strings outside the database contract, non-object payloads and JSON values that would be silently lost or changed (undefined, BigInt, non-finite numbers, negative zero, functions, dates/class instances, sparse arrays, getters and circular references).
+- `insertStrategyEvaluationRecords(...)` validates the whole batch before writing, requires every `enter` to resolve to a persisted UUID for the same source candle, rejects duplicate candle timestamps, writes in batches of 400 and uses explicit JSONB casts.
+- New strategy records keep legacy S05-specific columns empty/NULL. The original `insertEvaluations(...)` path remains unchanged.
+
+Migration 039 adds the versioned payload columns with a legacy marker/default for existing rows. It does not update historical records or weaken the append-only trigger. The PostgreSQL migration smoke script now exercises the 039 up/down/reapply path.
+
+**Important boundary:** this is a strategy-neutral evaluation and persistence layer, not yet a generic chronological replay engine. The current signal lifecycle remains long-only, the worker/backtest command still invokes S05 replay, and no S01/S08 strategy or runtime activation is included. S05 remains intact.
+
+**Validation:** source-level tests have been added for schema validation, JSON safety, required signal linkage, duplicate timestamp rejection and batch sizing. The real monorepo/package/PostgreSQL suites still need to run in CI or a local Node 26 + PostgreSQL 17 environment. Do not interpret the new tests or migration smoke fixtures as passed until execution evidence is available.

@@ -10,7 +10,7 @@ export { CandleRepository, sameCandleValues } from "./candle-repository.js";
 export type { CandleSeriesRecord, CandleSourceKind, InsertCandlesResult, SeriesStatus, SeriesPurpose, BackfillCheckpointRecord } from "./candle-repository.js";
 export { SignalLifecycleRepository, SignalConflictError, eventPayload, eventFromRow, issuanceFingerprint, issuanceFingerprintDocument, ISSUANCE_FINGERPRINT_VERSION } from "./signal-repository.js";
 export type { IssueSignalInput, StoredSignal, SignalConflictCode } from "./signal-repository.js";
-export { ResearchRepository, ResearchRunConflictError, SimulationConflictError, SIMULATION_VERSION, ensureS05StrategyVersion, ensureResearchStrategyVersion, s05ParameterSpecification, insertEvaluations, insertBlockedEvaluation, insertSimulation, s05RuleSpecification, saveBaselineObservation } from "./research-repository.js";
+export { ResearchRepository, ResearchRunConflictError, SimulationConflictError, SIMULATION_VERSION, ensureS05StrategyVersion, ensureResearchStrategyVersion, s05ParameterSpecification, insertEvaluations, insertStrategyEvaluationRecords, insertBlockedEvaluation, insertSimulation, s05RuleSpecification, saveBaselineObservation } from "./research-repository.js";
 export type { RunKind, EvaluationContext } from "./research-repository.js";
 export {
   BenchmarkPolicyRepository, PortfolioRepository, ReportRepository, ReportJobRepository, ViewerAccessRepository, PublicationRepository,

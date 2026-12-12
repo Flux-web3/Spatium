@@ -1,4 +1,4 @@
-import { hashObject, s05ResearchStrategy, s05RuleSpecification as researchS05RuleSpecification, s05ParameterSpecification as researchS05ParameterSpecification, validateResearchStrategyConfig, type BaselineObservation, type SimulatedTrade, type ReplayResult, type MetricsSummary, type S05Config, type ResearchStrategyRegistration } from "@vie-mavi/research";
+import { hashObject, s05ResearchStrategy, s05RuleSpecification as researchS05RuleSpecification, s05ParameterSpecification as researchS05ParameterSpecification, validateResearchStrategyConfig, validateResearchEvaluationRecord, type BaselineObservation, type SimulatedTrade, type ReplayResult, type MetricsSummary, type S05Config, type ResearchStrategyRegistration, type ResearchEvaluationRecord } from "@vie-mavi/research";
 import type pg from "pg";
 import type { CandleSeriesRecord } from "./candle-repository.js";
 import { fromMs, type Database } from "./database.js";
@@ -157,6 +157,79 @@ export async function insertEvaluations(
        VALUES ` + tuples.join(", ") + (ignoreExisting ? " ON CONFLICT (run_key, series_id, config_hash, source_candle_open_time) DO NOTHING" : ""),
       values
     );
+    inserted += result.rowCount ?? 0;
+  }
+  return inserted;
+}
+
+
+/**
+ * Persist strategy-neutral evaluation envelopes without overloading the
+ * historical S05 score/component columns. All records are validated before
+ * the first INSERT, and every "enter" decision must resolve to a stored
+ * lifecycle signal from the same source candle.
+ */
+export async function insertStrategyEvaluationRecords(
+  client: pg.PoolClient,
+  context: EvaluationContext,
+  records: readonly ResearchEvaluationRecord[],
+  uuidBySource: ReadonlyMap<number, string>,
+  ignoreExisting: boolean
+): Promise<number> {
+  if ([context.runKey, context.seriesId, context.strategyId, context.strategyVersion]
+      .some(value => typeof value !== "string" || value.trim() === "")) {
+    throw new TypeError("Generic evaluation persistence requires a complete run, series and strategy identity.");
+  }
+  if (!/^[a-f0-9]{64}$/u.test(context.configHash) || !/^[a-f0-9]{64}$/u.test(context.inputSnapshotHash)) {
+    throw new TypeError("Generic evaluation persistence requires lowercase SHA-256 config and input snapshot hashes.");
+  }
+  if (!Array.isArray(records)) throw new TypeError("Generic evaluation records must be an array.");
+
+  const seen = new Set<number>();
+  const rows = records.map(candidate => {
+    const record = validateResearchEvaluationRecord(candidate);
+    if (seen.has(record.sourceCandleOpenTimeMs)) {
+      throw new Error("Generic evaluation batch contains a duplicate source candle timestamp.");
+    }
+    seen.add(record.sourceCandleOpenTimeMs);
+    const signalUuid = record.decision === "enter"
+      ? uuidBySource.get(record.sourceCandleOpenTimeMs)
+      : null;
+    if (record.decision === "enter" && (typeof signalUuid !== "string" || signalUuid.trim() === "")) {
+      throw new Error("An enter evaluation requires a mapped signal UUID for its source candle.");
+    }
+    if (signalUuid !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(signalUuid)) {
+      throw new TypeError("A mapped signal UUID must be a UUID.");
+    }
+    return [
+      context.runKey, context.seriesId, context.strategyId, context.strategyVersion, context.configHash,
+      new Date(record.sourceCandleOpenTimeMs), record.status, record.decision, JSON.stringify(record.decisionDetail),
+      null, null, null, JSON.stringify([]), context.inputSnapshotHash, signalUuid,
+      record.payloadSchemaVersion, JSON.stringify(record.payload)
+    ];
+  });
+
+  let inserted = 0;
+  for (let offset = 0; offset < rows.length; offset += 400) {
+    const chunk = rows.slice(offset, offset + 400);
+    const values: unknown[] = [];
+    const tuples = chunk.map((row, index) => {
+      values.push(...row);
+      const base = index * 17;
+      return "(" + Array.from({ length: 17 }, (_, field) =>
+        "$" + (base + field + 1) + ([8, 12, 16].includes(field) ? "::jsonb" : "")
+      ).join(", ") + ")";
+    });
+    const statement = [
+      "INSERT INTO vie.strategy_evaluations (",
+      "run_key, series_id, strategy_id, strategy_version, config_hash, source_candle_open_time,",
+      "evaluation_status, decision, decision_detail, long_count, component_count, score, components,",
+      "input_snapshot_hash, signal_id, evaluation_payload_version, evaluation_payload",
+      ") VALUES " + tuples.join(", ")
+    ].join(" ") + (ignoreExisting
+      ? " ON CONFLICT (run_key, series_id, config_hash, source_candle_open_time) DO NOTHING"
+      : "");
+    const result = await client.query(statement, values);
     inserted += result.rowCount ?? 0;
   }
   return inserted;
