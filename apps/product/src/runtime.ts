@@ -70,7 +70,7 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
     }, log, abort.signal) : null;
     sweep = config.loops.sweep ? loop("sweep", 60_000, () => service.sweep(), log, abort.signal) : null;
     // Forward-shadow engine: the scanner wakes this service after new daily candles; the first check runs at start.
-    engineLoop = config.engine !== null ? loop("engine", 5 * 60_000, async () => {
+    engineLoop = config.engine !== null && config.strategyEngineEnabled ? loop("engine", 5 * 60_000, async () => {
       const r = await engine.tick();
       if (r.started || (r.reason !== "not_due" && r.reason !== "running_here")) log("engine_check", r);
     }, log, abort.signal) : null;
@@ -81,6 +81,7 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
       if (r.started) log("baseline_engine_check", r);
     }, log, abort.signal) : null;
     if (config.engine === null) log("engine_disabled", { reason: "SPATIUM_ENGINE_DB_USER/PASSWORD not set" });
+    else if (!config.strategyEngineEnabled) log("strategy_engine_disabled", { reason: "SPATIUM_STRATEGY_ENGINE_ENABLED is false (default); retired S05 strategy is not executed" });
     updates?.kick();
   })();
   return {

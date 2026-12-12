@@ -43,6 +43,8 @@ export interface RuntimeConfig {
    * SPATIUM_ENGINE_DB_USER and SPATIUM_ENGINE_DB_PASSWORD(_FILE) are set.
    */
   readonly engine: { readonly databaseUrl: string; readonly script: string } | null;
+  /** S05 is retired; keep its runner disabled unless a replacement strategy is explicitly enabled. */
+  readonly strategyEngineEnabled: boolean;
   readonly trustProxy: boolean;
   readonly proxyHops: number;
   /**
@@ -124,6 +126,7 @@ export function loadRuntimeConfig(env: Env): RuntimeConfig {
     staticDir: env.SPATIUM_MINIAPP_DIR ?? null,
     loops: { updates: bool(env, "SPATIUM_LOOP_UPDATES", true), delivery: bool(env, "SPATIUM_LOOP_DELIVERY", true), fanOut: bool(env, "SPATIUM_LOOP_FANOUT", true), sweep: bool(env, "SPATIUM_LOOP_SWEEP", true) },
     engine: engineConfig(env, databaseUrl),
+    strategyEngineEnabled: bool(env, "SPATIUM_STRATEGY_ENGINE_ENABLED", false),
     trustProxy: bool(env, "SPATIUM_TRUST_PROXY", false),
     proxyHops,
     admin: adminConfig(env, environment, miniAppUrl, botToken)
