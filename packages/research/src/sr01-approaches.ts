@@ -344,7 +344,13 @@ export function extractSr01TouchEpisodes(
 
     // ATR uses only completed 4h candles whose close time is <= this 1h open.
     const atr = latestAtrAtOrBefore(atrPoints, atrCursor, candle.openTimeMs);
-    if (atr === null || candle.openTimeMs - atr.knownAtMs < 0 || candle.openTimeMs - atr.knownAtMs >= FOUR_HOURS_MS) continue;
+    if (atr === null || candle.openTimeMs - atr.knownAtMs < 0 || candle.openTimeMs - atr.knownAtMs >= FOUR_HOURS_MS) {
+      for (const state of states.values()) {
+        state.armed = false;
+        state.lastOutsideClose = null;
+      }
+      continue;
+    }
 
     for (const zone of liveZones) {
       const state = states.get(zone.zoneId);
