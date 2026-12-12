@@ -13,7 +13,6 @@ import {
   seriesKeyString,
   type Candle,
   type CandleSeriesKey,
-  type CandleTimeframe
 } from "@vie-mavi/domain";
 import { hashObject } from "./hash.js";
 
