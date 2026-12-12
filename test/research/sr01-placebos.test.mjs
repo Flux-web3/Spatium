@@ -15,7 +15,7 @@ function context4h(count) {
     series: fourHourSeries,
     openTimeMs: T0 + index * FOUR_HOURS,
     closeTimeMs: T0 + (index + 1) * FOUR_HOURS,
-    open: "100", high: "101", low: "99", close: "100",
+    open: "100", high: "101", low: index === 20 || index === 45 ? "90" : "99", close: "100",
     baseVolume: "1000", quoteVolume: "100000", tradeCount: 20,
     isFinal: true, source: "fixture"
   }));
@@ -96,9 +96,34 @@ test("does not match controls close to any real event, not only the paired event
   const bars = reaction1h(T0 + 7 * DAY, 15 * 24);
   const primary = event(T0 + 21 * DAY);
   const nearby = event(T0 + 14 * DAY);
-  const result = buildSr01MatchedPlacebos([primary, { ...nearby, episodeId: "real-event-nearby" }], zoneResult, context, bars);
+  const earliest = event(T0 + 7 * DAY);
+  const result = buildSr01MatchedPlacebos([
+    earliest,
+    { ...nearby, episodeId: "real-event-nearby" },
+    primary
+  ], zoneResult, context, bars);
   assert.equal(result.matched.some(match => match.candidateOpenTimeMs === T0 + 14 * DAY), false);
   assert.ok(result.unmatched.some(row => row.episodeId === primary.episodeId));
+});
+
+test("1h candles intersecting an active zone are never eligible no-zone controls", () => {
+  const context = Array.from({ length: 22 * 6 }, (_, index) => ({
+    series: fourHourSeries,
+    openTimeMs: T0 + index * FOUR_HOURS,
+    closeTimeMs: T0 + (index + 1) * FOUR_HOURS,
+    open: "115", high: "120", low: index === 20 || index === 45 ? "100" : "110", close: "115",
+    baseVolume: "1000", quoteVolume: "100000", tradeCount: 20,
+    isFinal: true, source: "fixture"
+  }));
+  const zoneResult = buildSr01Zones(context);
+  assert.ok(zoneResult.snapshots.some(zone => zone.type === "support" && zone.eligible));
+  const bars = reaction1h(T0 + 7 * DAY, 15 * 24).map(bar => ({
+    ...bar,
+    open: "100", high: "100.5", low: "99.5", close: "100"
+  }));
+  const result = buildSr01MatchedPlacebos([event()], zoneResult, context, bars);
+  assert.equal(result.matched.length, 0);
+  assert.ok(result.unmatched.some(row => row.episodeId === "real-event-1"));
 });
 
 test("non-touch events are reported as unmatched and cannot become placebo outcomes", () => {
