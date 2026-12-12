@@ -18,6 +18,19 @@ export type CandleSourceKind = "exchange_rest" | "fixture" | "local_import";
 
 export type SeriesPurpose = "private_historical_research" | "private_forward_research";
 
+/**
+ * Persisted candle_series currently supports these explicit intervals. 10m,
+ * 30m and 45m are 1m-derived trade bars and remain in-memory until a dedicated
+ * lineage-aware schema migration and derived-data permission review exists.
+ */
+const PERSISTED_CANDLE_TIMEFRAMES = new Set<CandleTimeframe>(["1m", "5m", "15m", "1h", "4h", "1d"]);
+
+function assertPersistableCandleTimeframe(timeframe: CandleTimeframe): void {
+  if (!PERSISTED_CANDLE_TIMEFRAMES.has(timeframe)) {
+    throw new RangeError("Cannot persist " + timeframe + " candles: derived trade intervals are in-memory only until schema and data-rights approval.");
+  }
+}
+
 export interface CandleSeriesRecord {
   readonly seriesId: string;
   readonly key: CandleSeriesKey;
@@ -110,6 +123,7 @@ export class CandleRepository {
 
   public async ensureSeries(key: CandleSeriesKey, sourceKind: CandleSourceKind, provider: string, sourceEndpoint: string | null,
     purpose: SeriesPurpose = "private_historical_research"): Promise<CandleSeriesRecord> {
+    assertPersistableCandleTimeframe(key.timeframe);
     await this.db.query(
       `INSERT INTO vie.candle_series (venue, product_type, symbol, timeframe, source_kind, provider, source_endpoint, purpose)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -200,6 +214,7 @@ export class CandleRepository {
 
   /** Validate and insert candles for one series in one transaction. */
   public async insertCandles(series: CandleSeriesRecord, candles: readonly Candle[], sourceEndpoint: string, fetchedAtMs: number): Promise<InsertCandlesResult> {
+    assertPersistableCandleTimeframe(series.key.timeframe);
     const rejected: { openTimeMs: number; reason: string }[] = [];
     const valid: Candle[] = [];
     for (const candle of candles) {
