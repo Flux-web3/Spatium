@@ -139,6 +139,17 @@ test("a missing 1h candle resets prior-outside state and suppresses an ambiguous
   assert.deepEqual(extractSr01TouchEpisodes(result, fourHour, bars), []);
 });
 
+test("a shallow excursion outside support does not arm a first approach", () => {
+  const { fourHour, result, zone } = testZones();
+  const start = zone.knownAtMs;
+  const nearOutside = String(Number(zone.upper) + Number(0.1 * Number(zone.halfWidth)));
+  const bars = reaction1h([
+    { time: start - HOUR, open: nearOutside, high: String(Number(nearOutside) + 0.2), low: String(Number(nearOutside) - 0.2), close: nearOutside },
+    { time: start, open: "100", high: "101", low: zone.upper, close: "91" }
+  ]);
+  assert.deepEqual(extractSr01TouchEpisodes(result, fourHour, bars), []);
+});
+
 test("mismatched venue/product/symbol and mixed timeframe series are refused", () => {
   const { fourHour, result, zone } = testZones();
   const start = zone.knownAtMs;
