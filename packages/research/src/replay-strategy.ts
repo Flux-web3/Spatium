@@ -1,4 +1,4 @@
-import { CANDLE_RESAMPLER_VERSION, sameSeries, type Candle } from "@vie-mavi/domain";
+import { CANDLE_RESAMPLER_VERSION, TIMEFRAME_MS, sameSeries, validateCandle, type Candle } from "@vie-mavi/domain";
 import type { ResearchStrategyDefinition, StrategyConfigIdentity } from "./strategy.js";
 import {
   validateResearchStrategyConfig,
@@ -68,12 +68,17 @@ export function defineReplayStrategyRuntime<
         if (firstSeries.timeframe !== selectedTimeframe) {
           throw new RangeError("Replay input timeframe must match the strategy's selected trade timeframe.");
         }
-        for (let index = 1; index < candles.length; index += 1) {
+        for (let index = 0; index < candles.length; index += 1) {
+          validateCandle(candles[index]!);
+          if (index === 0) continue;
           if (!sameSeries(firstSeries, candles[index]!.series)) {
             throw new RangeError("Replay input must contain exactly one venue/product/symbol/timeframe series.");
           }
           if (candles[index]!.openTimeMs <= candles[index - 1]!.openTimeMs) {
             throw new RangeError("Replay input candles must be strictly chronological and unique.");
+          }
+          if (mode === "trade" && candles[index]!.openTimeMs !== candles[index - 1]!.openTimeMs + TIMEFRAME_MS[selectedTimeframe]) {
+            throw new RangeError("Trade replay input contains a missing candle; split into complete contiguous segments before evaluation.");
           }
         }
         if (mode === "trade" && selectedTimeframe !== "1m") {
