@@ -29,6 +29,18 @@ export const FEATURE_TIMEFRAMES: readonly FeatureTimeframe[] = ["1m", "5m", "10m
 export type TradeFeatureTimeframe = TradeTimeframe;
 export const TRADE_FEATURE_TIMEFRAMES: readonly TradeFeatureTimeframe[] = TRADE_TIMEFRAMES;
 
+export function isTradeFeatureTimeframe(value: unknown): value is TradeFeatureTimeframe {
+  return typeof value === "string" && (TRADE_FEATURE_TIMEFRAMES as readonly string[]).includes(value);
+}
+
+/** Rejects non-trade market-intelligence intervals before a feature can enter a strategy. */
+export function assertTradeFeatureTimeframe(value: unknown): TradeFeatureTimeframe {
+  if (!isTradeFeatureTimeframe(value)) {
+    throw new RangeError("Trade features are restricted to " + TRADE_FEATURE_TIMEFRAMES.join(", ") + ".");
+  }
+  return value;
+}
+
 /** Where the data came from. Derived features inherit this; fixture data is never real-market evidence. */
 export type DataClass = "fixture" | "synthetic" | "local_import" | "exchange";
 
