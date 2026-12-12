@@ -1,4 +1,4 @@
-import type { Candle } from "@vie-mavi/domain";
+import { sameSeries, type Candle } from "@vie-mavi/domain";
 import type { ResearchStrategyDefinition, StrategyConfigIdentity } from "./strategy.js";
 import {
   validateResearchStrategyConfig,
@@ -62,6 +62,21 @@ export function defineReplayStrategyRuntime<
     configHash: definition.configHash,
     evaluate: (candles: readonly Candle[], config: TConfig): readonly TEvaluation[] => {
       const validated = validateConfig(config);
+      const selectedTimeframe = definition.timeframe(validated);
+      if (candles.length > 0) {
+        const firstSeries = candles[0]!.series;
+        if (firstSeries.timeframe !== selectedTimeframe) {
+          throw new RangeError("Replay input timeframe must match the strategy's selected trade timeframe.");
+        }
+        for (let index = 1; index < candles.length; index += 1) {
+          if (!sameSeries(firstSeries, candles[index]!.series)) {
+            throw new RangeError("Replay input must contain exactly one venue/product/symbol/timeframe series.");
+          }
+          if (candles[index]!.openTimeMs <= candles[index - 1]!.openTimeMs) {
+            throw new RangeError("Replay input candles must be strictly chronological and unique.");
+          }
+        }
+      }
       const evaluations = definition.evaluate(candles, validated);
       if (evaluations.length !== candles.length) {
         throw new RangeError("Replay strategies must return exactly one evaluation per source candle.");
