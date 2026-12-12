@@ -47,6 +47,7 @@ export interface Sr01TouchEpisode {
 
 interface ZoneEpisodeState {
   revision: number;
+  zone: Sr01ZoneSnapshot;
   armed: boolean;
   lastOutsideClose: string | null;
   invalidated: boolean;
@@ -290,46 +291,64 @@ export function extractSr01TouchEpisodes(
       }
     }
 
-    // A 4h zone update may only be consumed if its confirmation was known
-    // before the 1h candle opened. Same-close candles therefore cannot leak.
+    // Consume every completed 4h zone revision in time order. Before a new
+    // revision changes the geometry, finish invalidation under the previous
+    // revision through the new revision's knowledge time. This also catches
+    // invalidations during missing 1h periods instead of silently skipping them.
     while (snapshotCursor < snapshots.length && snapshots[snapshotCursor]!.knownAtMs <= candle.openTimeMs) {
       const update = snapshots[snapshotCursor] as Sr01ZoneSnapshot;
+      const existing = states.get(update.zoneId);
+      if (existing !== undefined && !existing.invalidated) {
+        advanceZoneInvalidation(existing.zone, existing, context4h, atrByCloseTime, update.knownAtMs);
+      }
       latestByZone.set(update.zoneId, update);
+      if (update.eligible) {
+        if (existing === undefined) {
+          const firstIndex = firstFourHourIndexAfter(context4h, update.knownAtMs);
+          states.set(update.zoneId, {
+            revision: update.revision,
+            zone: update,
+            armed: false,
+            lastOutsideClose: null,
+            invalidated: false,
+            consecutiveInvalidCloses: 0,
+            lastProcessed4hIndex: firstIndex - 1
+          });
+        } else {
+          existing.revision = update.revision;
+          existing.zone = update;
+          existing.armed = false;
+          existing.lastOutsideClose = null;
+          if (!existing.invalidated) {
+            existing.consecutiveInvalidCloses = 0;
+            existing.lastProcessed4hIndex = firstFourHourIndexAfter(context4h, update.knownAtMs) - 1;
+          }
+        }
+      }
       snapshotCursor += 1;
+    }
+
+    const liveZones = [...latestByZone.values()]
+      .filter(zone => zone.eligible && zone.expiresAtMs > candle.openTimeMs)
+      .sort((a, b) => a.zoneId.localeCompare(b.zoneId));
+
+    // Zone invalidation runs on the 4h series even when the 1h ATR is stale
+    // or the reaction series has a gap. Those conditions suppress entries,
+    // but they must not keep an already-broken zone alive.
+    for (const zone of liveZones) {
+      const state = states.get(zone.zoneId);
+      if (state !== undefined && !state.invalidated) {
+        advanceZoneInvalidation(state.zone, state, context4h, atrByCloseTime, candle.openTimeMs);
+      }
     }
 
     // ATR uses only completed 4h candles whose close time is <= this 1h open.
     const atr = latestAtrAtOrBefore(atrPoints, atrCursor, candle.openTimeMs);
     if (atr === null || candle.openTimeMs - atr.knownAtMs < 0 || candle.openTimeMs - atr.knownAtMs >= FOUR_HOURS_MS) continue;
 
-    const liveZones = [...latestByZone.values()]
-      .filter(zone => zone.eligible && zone.expiresAtMs > candle.openTimeMs)
-      .sort((a, b) => a.zoneId.localeCompare(b.zoneId));
-
     for (const zone of liveZones) {
-      let state = states.get(zone.zoneId);
-      if (state === undefined) {
-        const firstIndex = firstFourHourIndexAfter(context4h, zone.knownAtMs);
-        state = {
-          revision: zone.revision,
-          armed: false,
-          lastOutsideClose: null,
-          invalidated: false,
-          consecutiveInvalidCloses: 0,
-          lastProcessed4hIndex: firstIndex - 1
-        };
-        states.set(zone.zoneId, state);
-      } else if (state.revision !== zone.revision) {
-        state.revision = zone.revision;
-        state.armed = false;
-        state.lastOutsideClose = null;
-        state.consecutiveInvalidCloses = 0;
-        state.lastProcessed4hIndex = firstFourHourIndexAfter(context4h, zone.knownAtMs) - 1;
-      }
-      if (state.invalidated) continue;
-
-      advanceZoneInvalidation(zone, state, context4h, atrByCloseTime, candle.openTimeMs);
-      if (state.invalidated) continue;
+      const state = states.get(zone.zoneId);
+      if (state === undefined || state.invalidated) continue;
 
       if (!state.armed && contiguousReaction && previous !== null && rearmClose(zone.type, previous.close, zone, atr.atr)) {
         state.armed = true;
