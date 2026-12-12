@@ -8,7 +8,7 @@ import {
   type S05Config,
   type S05Evaluation
 } from "./s05.js";
-import { defineResearchStrategy, type ResearchStrategyRegistration, validateResearchStrategyConfig } from "./strategy.js";
+import { defineResearchStrategy, type ResearchStrategyRegistration } from "./strategy.js";
 
 /**
  * Adapter for the legacy S05 implementation.
@@ -32,7 +32,7 @@ export const s05ResearchStrategy = defineResearchStrategy<S05Config, S05Evaluati
   timeframe: config => config.timeframe,
   evaluate: (candles: readonly Candle[], config: S05Config) => evaluateS05(candles, config),
   registration(config: S05Config): ResearchStrategyRegistration {
-    const validated = validateResearchStrategyConfigWithoutRegistration(config);
+    validateResearchStrategyConfigWithoutRegistration(config);
     return {
       strategyId: S05_STRATEGY_ID,
       strategyVersion: "s05-v1",
