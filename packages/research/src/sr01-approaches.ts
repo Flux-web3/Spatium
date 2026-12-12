@@ -19,6 +19,7 @@ export type Sr01ApproachClassification = "touch" | "gap_through" | "ambiguous_fu
 export interface Sr01TouchEpisode {
   readonly episodeId: string;
   readonly zoneId: string;
+  readonly seriesKey: string;
   readonly zoneRevision: number;
   readonly zoneType: "support" | "resistance";
   readonly classification: Sr01ApproachClassification;
@@ -158,6 +159,7 @@ function makeEpisode(
     strategy: "VIE-SR01",
     episodeVersion: "sr01-touch-episode-v1",
     zoneId: zone.zoneId,
+    seriesKey: seriesKeyString(candle.series),
     zoneRevision: zone.revision,
     candleOpenTimeMs: candle.openTimeMs,
     classification
