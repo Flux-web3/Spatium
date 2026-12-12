@@ -175,6 +175,27 @@ test("overlapping 48h outcome windows are grouped, same-candle zone hits share o
   assert.equal(Object.isFrozen(result[0]), true);
 });
 
+test("a zone invalidated during an hourly-data gap stays invalid after a later zone revision", () => {
+  const overrides = new Map([
+    [49, { low: "89.4", close: "89.4" }],
+    [50, { low: "89.4", close: "89.4" }]
+  ]);
+  const fourHour = context4h(60, new Set(), overrides);
+  const result = buildSr01Zones(fourHour);
+  const eligible = result.snapshots.filter(zone => zone.type === "support" && zone.eligible);
+  assert.ok(eligible.length >= 2);
+  const original = eligible[0];
+  const revised = eligible.at(-1);
+  assert.equal(original.zoneId, revised.zoneId);
+  assert.ok(revised.revision > original.revision);
+  const touchTime = revised.knownAtMs + HOUR;
+  const bars = reaction1h([
+    { time: touchTime - HOUR, open: "100", high: "101", low: "99", close: "100" },
+    { time: touchTime, open: "100", high: "101", low: revised.upper, close: "91" }
+  ]);
+  assert.deepEqual(extractSr01TouchEpisodes(result, fourHour, bars), []);
+});
+
 test("mismatched venue/product/symbol and mixed timeframe series are refused", () => {
   const { fourHour, result, zone } = testZones();
   const start = zone.knownAtMs;
