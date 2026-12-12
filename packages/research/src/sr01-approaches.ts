@@ -271,7 +271,7 @@ export function extractSr01TouchEpisodes(
       advanceZoneInvalidation(zone, state, context4h, atrByCloseTime, candle.openTimeMs);
       if (state.invalidated) continue;
 
-      if (!state.armed && contiguousReaction && previous !== null && zoneOutsideClose(zone.type, previous.close, zone)) {
+      if (!state.armed && contiguousReaction && previous !== null && rearmClose(zone.type, previous.close, zone, atr.atr)) {
         state.armed = true;
         state.lastOutsideClose = previous.close;
       }
