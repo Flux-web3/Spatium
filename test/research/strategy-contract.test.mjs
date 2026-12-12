@@ -203,3 +203,41 @@ test("retired S05 uses an explicit legacy-only mode for historical compatibility
     defaultS05Config("4h")
   );
 });
+
+
+test("intraday replay rejects source candles outside the selected trade timeframe", async () => {
+  const { defineResearchStrategy } = await import("../../packages/research/dist/index.js");
+  const { defineReplayStrategyRuntime } = await import("../../packages/research/dist/index.js");
+  const { TRADE_TIMEFRAMES } = await import("../../packages/domain/dist/index.js");
+  const definition = defineResearchStrategy({
+    ...s05ResearchStrategy,
+    strategyId: "VIE-REPLAY-TF-TEST",
+    strategyVersion: "intraday-v1",
+    supportedTimeframes: [...TRADE_TIMEFRAMES],
+    tradeTimeframes: [...TRADE_TIMEFRAMES],
+    validateConfig: (candidate) => candidate,
+    configHash: () => "b".repeat(64),
+    timeframe: (config) => config.timeframe,
+    evaluate: (candles) => candles.map((candle) => ({ sourceCandleOpenTimeMs: candle.openTimeMs })),
+    registration: () => ({
+      strategyId: "VIE-REPLAY-TF-TEST",
+      strategyVersion: "intraday-v1",
+      description: "Replay timeframe boundary test",
+      ruleSpecification: {},
+      parameterSpecification: {}
+    })
+  });
+  const runtime = defineReplayStrategyRuntime(
+    definition,
+    () => ({ action: "no_entry", reason: "policy test" })
+  );
+  const config = { strategyId: "VIE-REPLAY-TF-TEST", version: "intraday-v1", timeframe: "5m" };
+  const wrongSeries = [{
+    series: { venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe: "4h" },
+    openTimeMs: Date.UTC(2025, 0, 1),
+    closeTimeMs: Date.UTC(2025, 0, 1) + 4 * 60 * 60 * 1000,
+    open: "100", high: "101", low: "99", close: "100",
+    baseVolume: "1", quoteVolume: "100", tradeCount: 1, isFinal: true, source: "fixture"
+  }];
+  assert.throws(() => runtime.evaluate(wrongSeries, config), /must match the strategy's selected trade timeframe/u);
+});
