@@ -334,8 +334,10 @@ function advanceMutableZoneInvalidation(
   zone: MutableZone,
   candles: readonly Candle[],
   atr: AtrState,
-  throughMs: number
+  throughMs: number,
+  config: Sr01ZoneConfig
 ): void {
+  const currentSnapshot = snapshot(zone, config);
   for (let index = zone.lastProcessed4hIndex + 1; index < candles.length; index += 1) {
     const candle = candles[index] as Candle;
     if (candle.closeTimeMs > throughMs) break;
@@ -344,8 +346,8 @@ function advanceMutableZoneInvalidation(
       zone.consecutiveInvalidCloses = 0;
     }
     const violated = zone.type === "support"
-      ? decCmp(candle.close, snapshot(zone, DEFAULT_SR01_ZONE_CONFIG).lower) < 0
-      : decCmp(candle.close, snapshot(zone, DEFAULT_SR01_ZONE_CONFIG).upper) > 0;
+      ? decCmp(candle.close, currentSnapshot.lower) < 0
+      : decCmp(candle.close, currentSnapshot.upper) > 0;
     if (!violated) {
       zone.consecutiveInvalidCloses = 0;
       zone.lastProcessed4hIndex = index;
@@ -353,7 +355,6 @@ function advanceMutableZoneInvalidation(
     }
     zone.consecutiveInvalidCloses += 1;
     const candleAtr = atr.atrByIndex[index];
-    const currentSnapshot = snapshot(zone, DEFAULT_SR01_ZONE_CONFIG);
     const oneAtrBreak = candleAtr !== null && candleAtr !== undefined && (zone.type === "support"
       ? decCmp(candle.close, decSub(currentSnapshot.lower, candleAtr)) <= 0
       : decCmp(candle.close, decAdd(currentSnapshot.upper, candleAtr)) >= 0);
@@ -393,8 +394,9 @@ function snapshot(zone: MutableZone, config: Sr01ZoneConfig): Sr01ZoneSnapshot {
  * Point-in-time, deterministic 4h pivot clustering. A pivot is only emitted
  * after its right-confirmation candles have closed. ATR is calculated at that
  * confirmation close; gaps reset ATR warm-up and cannot be crossed by a pivot.
- * This phase builds immutable zone revisions only. The separate 1h approach,
- * re-arm, invalidation and executable trade lifecycle are not implemented here.
+ * Invalidated clusters are retired before later pivots are assigned. The
+ * separate 1h approach/re-arm and executable trade lifecycle are handled by
+ * downstream research modules.
  */
 export function buildSr01Zones(
   input: readonly Candle[],
@@ -427,7 +429,7 @@ export function buildSr01Zones(
     // a zone that has already met its invalidation rule.
     for (const zone of zones) {
       if (!zone.invalidated) {
-        advanceMutableZoneInvalidation(zone, candles, atrState, pivot.knownAtMs);
+        advanceMutableZoneInvalidation(zone, candles, atrState, pivot.knownAtMs, config);
       }
     }
     const eligibleZones = zones.filter(zone => {
