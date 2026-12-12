@@ -56,7 +56,16 @@ export type {
   OutboundSubscribeMessage,
   InboundStreamMessage
 } from "./stream/protocols.js";
-export { PublicCandleClient, CANDLE_PAGE_LIMIT, parseBinanceCandlePage, parseBybitCandlePage, parseBinanceKlineCsv } from "./candles.js";
+export {
+  PublicCandleClient,
+  CANDLE_PAGE_LIMIT,
+  parseBinanceCandlePage,
+  parseBybitCandlePage,
+  parseBinanceKlineCsv,
+  isNativeExchangeCandleTimeframe,
+  assertNativeExchangeCandleTimeframe
+} from "./candles.js";
+export type { NativeExchangeCandleTimeframe } from "./candles.js";
 export type { CandlePage, CandleClientOptions } from "./candles.js";
 export { parseBybitRiskLimits, RiskLimitPayloadError, BYBIT_RISK_LIMIT_SCHEMA_VERSION } from "./bybit/risk-limit.js";
 export type { BybitRiskTier, BybitRiskLimitSet } from "./bybit/risk-limit.js";
