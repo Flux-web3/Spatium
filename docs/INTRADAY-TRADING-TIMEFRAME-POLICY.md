@@ -171,3 +171,5 @@ A separate `issueTradeSignal` domain entry point now accepts only the seven perm
 ### Validation status
 
 New authored coverage includes exact native/derived reconciliation, all seven interval resampling cases, invalid/gapped replay inputs, and intraday-only signal issuance. The current GitHub Actions run is failing at the job level, but step logs are unavailable (`BlobNotFound`); this is not evidence that the code passed or that a particular test failed. The current branch has not had a complete successful Node 26 / PostgreSQL 17 build. No manual Actions rerun was initiated.
+
+S05 CLI closure is also complete: new S05 experiment plans and fixture/real-data runs are disabled, including the previous offline fixture path. Only archived result comparison/reporting and read-only readiness remain available. A dedicated worker CLI regression test covers this retirement boundary.
