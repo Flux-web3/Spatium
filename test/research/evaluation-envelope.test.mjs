@@ -75,7 +75,7 @@ test("non-JSON numbers, undefined, bigint, functions, sparse arrays, cycles and 
   const getter = {};
   Object.defineProperty(getter, "computed", { enumerable: true, get() { return "not stable"; } });
   assert.throws(() => validateResearchEvaluationRecord({ ...base, payload: getter }), /data property/u);
-  const rootGetter = {};
-  Object.defineProperty(rootGetter, "status", { enumerable: true, get() { return "evaluated"; } });
-  assert.throws(() => validateResearchEvaluationRecord({ ...base, ...rootGetter }), /data properties/u);
+  const rootGetter = { ...base };
+  Object.defineProperty(rootGetter, "status", { configurable: true, enumerable: true, get() { return "evaluated"; } });
+  assert.throws(() => validateResearchEvaluationRecord(rootGetter), /data properties/u);
 });
