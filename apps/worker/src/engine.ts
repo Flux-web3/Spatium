@@ -6,5 +6,6 @@
  * publishing or notifying any new signal.
  */
 import { retiredS05EngineSummary } from "./retired-s05-engine.js";
+export type { EngineSummary } from "./engine-types.js";
 
 process.stdout.write(JSON.stringify({ event: "engine_result", ...retiredS05EngineSummary() }) + "\n");
