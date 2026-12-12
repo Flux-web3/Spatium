@@ -51,7 +51,7 @@ function event(time = T0 + 21 * DAY) {
     approachOpen: "100",
     approachHigh: "100.5",
     approachLow: "90",
-    approachClose: "91",
+    approachClose: "100",
     confirmation: true,
     confirmationReason: "support_close_above_midpoint"
   };
