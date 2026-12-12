@@ -190,6 +190,34 @@ test("an invalidated zone is retired and cannot absorb a later pivot at the old 
   assert.equal(originalSupport.members.some(member => member.pivotId === laterPivot.pivotId), false);
 });
 
+test("completed 4h invalidation retires the old zone before a later pivot is clustered", () => {
+  const overrides = new Map([
+    [20, { low: "90", close: "100" }],
+    [45, { low: "90", close: "100" }],
+    [49, { low: "89", close: "89" }],
+    [50, { low: "89", close: "89" }],
+    [70, { low: "90", close: "100" }],
+    [95, { low: "90", close: "100" }]
+  ]);
+  const result = buildSr01Zones(candles(130, overrides));
+  const original = result.snapshots.find(zone =>
+    zone.type === "support" && zone.eligible &&
+    zone.members.some(member => member.pivotOpenTimeMs === T0 + 20 * FOUR_HOURS)
+  );
+  assert.ok(original);
+
+  const laterPivot = result.pivots.find(pivot =>
+    pivot.type === "support" && pivot.pivotOpenTimeMs === T0 + 70 * FOUR_HOURS
+  );
+  assert.ok(laterPivot);
+  const laterZone = result.snapshots.find(zone =>
+    zone.type === "support" && zone.members.some(member => member.pivotId === laterPivot.pivotId)
+  );
+  assert.ok(laterZone);
+  assert.notEqual(laterZone.zoneId, original.zoneId);
+  assert.equal(original.members.some(member => member.pivotId === laterPivot.pivotId), false);
+});
+
 test("same input and config produce byte-stable results", () => {
   const input = reversalFixtures();
   assert.deepEqual(buildSr01Zones(input), buildSr01Zones(input));
