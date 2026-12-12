@@ -144,3 +144,30 @@ The current collector is bounded to 1,000-row pages and 50 pages per invocation,
 Historical archive/API retrieval and ongoing forward capture must each be assessed separately by provider, product and purpose. Forward series must be explicitly approved for their intended evaluation purpose and have the corresponding collection/evaluation flags enabled only after that approval is recorded. The current production collector already checks source purpose, collection-enabled state and entitlement refusal on every run; retain those controls.
 
 No 1m provider collection or archive download was started in this build. Rights remain unresolved. The next data gate is written provider-specific approval for historical storage, retention, research/backtesting and derived-data use, plus separate forward-research permission. Once approved, first run a small bounded sample for all four provider/product endpoints; validate units, timestamps, listing boundaries, response order, checksum, missing minutes and symbol metadata; then approve full backfill.
+
+
+## 11. Additional engineering controls (builds 2–3)
+
+### Native-versus-derived reconciliation
+
+The 1m-derived bars remain the only strategy input for intervals above 1m. Where an exchange also publishes the target interval (5m, 15m, 30m, 1h), the native bars are a separate quality-control series. The new deterministic reconciliation module:
+
+- Requires the same venue, product, symbol and target timeframe on both sides.
+- Requires the derived source marker to match the exact current resampler version and refuses a derived marker on the native side.
+- Compares open/high/low/close/base volume exactly using decimal arithmetic; quote turnover and trade count are compared only when both sources report them.
+- Reports missing native/derived timestamps separately from field mismatches and unavailable optional fields.
+- Never substitutes a native candle when a derived candle is missing or mismatched. Any mismatch is a data-quality incident; it is not a reason to change strategy inputs.
+
+The current production persistence schema supports 1m, 5m, 15m, 1h, 4h and 1d. It does not currently support 10m, 30m or 45m. 30m is a native interval at both exchanges, but the current DB constraint still excludes it. The canonical strategy 30m bar is nevertheless built from 1m; native 30m is retained only as a comparison when its use/storage is authorised. The persistence repository now refuses these three schema-disallowed intervals before SQL. No migration is included until schema and derived-data rights are approved.
+
+### Strict replay input contract
+
+Trade-mode replay now validates every candle's OHLCV and UTC alignment, requires one venue/product/symbol/timeframe series, rejects duplicate or out-of-order timestamps, rejects any missing target candle rather than silently bridging the gap, and enforces versioned 1m-resampler lineage for every interval above 1m. For a gapped historical series, the caller must split the data into fully contiguous segments and report the omitted coverage; it must not stitch the segments together as if continuous.
+
+### Trade-signal issuance gate
+
+A separate `issueTradeSignal` domain entry point now accepts only the seven permitted intervals and refuses issuance until the source candle has fully closed. The legacy `issueSignal` remains for reading/replaying archived lifecycle records; it is not the new trade issuance API. The scheduled S05 engine, research worker forward runner and manual S05 forward/backtest CLI paths remain retired/disabled. No new strategy is yet wired to issueTradeSignal.
+
+### Validation status
+
+New authored coverage includes exact native/derived reconciliation, all seven interval resampling cases, invalid/gapped replay inputs, and intraday-only signal issuance. The current GitHub Actions run is failing at the job level, but step logs are unavailable (`BlobNotFound`); this is not evidence that the code passed or that a particular test failed. The current branch has not had a complete successful Node 26 / PostgreSQL 17 build. No manual Actions rerun was initiated.
