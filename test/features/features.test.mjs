@@ -5,12 +5,19 @@ import test from "node:test";
 import { decAdd, decCmp, decSub } from "../../packages/domain/dist/index.js";
 import { computeBaselineV2, hashObject, proposedBaselinePolicy } from "../../packages/research/dist/index.js";
 import {
-  FEATURE_DEFINITIONS, SeriesFeatureEngine, barsFromAggregates, barsFromCandles, featureDefinitionHash, featureRegistryHash, getFeature, tradeDerivedBaselinePolicy,
+  FEATURE_DEFINITIONS, FEATURE_TIMEFRAMES, TRADE_FEATURE_TIMEFRAMES, SeriesFeatureEngine, barsFromAggregates, barsFromCandles, featureDefinitionHash, featureRegistryHash, getFeature, tradeDerivedBaselinePolicy,
   validateRegistry, visibleUpTo
 } from "../../packages/features/dist/index.js";
 import { DAY, EVAL, HOUR, MIN, T0, baselineFor, identity, minute, sparseSeries } from "./helpers.mjs";
 
 const at = EVAL + 10 * HOUR;
+
+test("feature timeframe catalogue includes every permitted trade interval and keeps 4h outside the trade subset", () => {
+  assert.deepEqual(TRADE_FEATURE_TIMEFRAMES, ["1m", "5m", "10m", "15m", "30m", "45m", "1h"]);
+  for (const timeframe of TRADE_FEATURE_TIMEFRAMES) assert.ok(FEATURE_TIMEFRAMES.includes(timeframe));
+  assert.ok(FEATURE_TIMEFRAMES.includes("4h"), "4h remains available to non-trading VIE market-intelligence features");
+  assert.ok(!TRADE_FEATURE_TIMEFRAMES.includes("4h"), "4h must never be used as a trade feature timeframe");
+});
 
 test("registry: unique, provisional, versioned, hashed; key order does not change identity; a parameter change does", () => {
   validateRegistry();
