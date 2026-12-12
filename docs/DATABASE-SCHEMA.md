@@ -299,7 +299,7 @@ See [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md) and the [rights register](MARKET-
 See [VIE-002](https://github.com/Flux-web3/VIE-MAVI/issues/2).
 
 
-## Migration 039: strategy-neutral evaluation payload
+## Migration 040: strategy-neutral evaluation payload
 
 Adds two NOT NULL columns to `vie.strategy_evaluations`: `evaluation_payload_version` and `evaluation_payload` (JSONB object). Existing rows receive the marker `legacy-columns-v1` and an empty object; no legacy S05 score/component values are transformed or inferred. The existing S05 columns, CHECK constraints, unique key and append-only trigger remain in place.
 
