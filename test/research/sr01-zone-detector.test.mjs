@@ -18,9 +18,15 @@ function candles(count, overrides = new Map(), { omit = new Set() } = {}) {
     const high = String(row.high ?? "101");
     const low = String(row.low ?? "99");
     rows.push({
-      series, openTimeMs: T0 + i * FOUR_HOURS, closeTimeMs: T0 + (i + 1) * FOUR_HOURS,
-      open, high, low, close, baseVolume: "1000", quoteVolume: "100000", tradeCount: 20,
-      isFinal: true, source: "fixture"
+      series,
+      openTimeMs: T0 + i * FOUR_HOURS,
+      closeTimeMs: T0 + (i + 1) * FOUR_HOURS,
+      open, high, low, close,
+      baseVolume: "1000",
+      quoteVolume: "100000",
+      tradeCount: 20,
+      isFinal: true,
+      source: "fixture"
     });
     previousClose = close;
   }
@@ -54,7 +60,7 @@ test("detects confirmed swing lows/highs and clusters same-side pivots into stab
   assert.notEqual(supportSnapshots[1].zoneId, resistanceSnapshots[1].zoneId);
 });
 
-test("ATR widths use the confirmation-time Wilder ATR and exact percentage floor", () => {
+test("pivot widths use confirmation-time Wilder ATR and exact percentage floor", () => {
   const result = buildSr01Zones(reversalFixtures());
   for (const pivot of result.pivots) {
     const expected = decMax(
@@ -67,20 +73,7 @@ test("ATR widths use the confirmation-time Wilder ATR and exact percentage floor
   }
 });
 
-test("ATR widths use the confirmation-time Wilder ATR and exact percentage floor", () => {
-  const result = buildSr01Zones(reversalFixtures());
-  for (const pivot of result.pivots) {
-    const expected = decMax(
-      decMul(pivot.atrAtConfirmation, result.config.atrWidthMultiplier),
-      decMul(pivot.price, result.config.minimumWidthFraction)
-    );
-    assert.equal(pivot.halfWidth, expected);
-    assert.equal(pivot.knownAtMs, pivot.confirmationCandleOpenTimeMs + FOUR_HOURS);
-    assert.equal(Object.isFrozen(pivot), true);
-  }
-});
-
-test("a zone width never contracts below its newest confirmed member width", () => {
+test("zone width never contracts below its newest confirmed member width", () => {
   const result = buildSr01Zones(reversalFixtures());
   for (const zone of result.snapshots) {
     const newest = zone.members[zone.members.length - 1];
@@ -96,12 +89,10 @@ test("pivot plateaus retain the earliest equal extreme, never the later equal ca
   assert.deepEqual(plateauHighs.map(p => p.pivotOpenTimeMs), [T0 + 30 * FOUR_HOURS]);
 });
 
-test("point-in-time prefix invariance: future candles cannot change already-known pivots or snapshots", () => {
+test("future candles cannot change already-known pivots or zone snapshots", () => {
   const fullCandles = reversalFixtures();
   const full = buildSr01Zones(fullCandles);
   const firstConfirmationClose = T0 + 24 * FOUR_HOURS;
-  const beforeRightConfirmation = buildSr01Zones(fullCandles.slice(0, 23));
-  assert.equal(beforeRightConfirmation.pivots.some(p => p.pivotOpenTimeMs === T0 + 20 * FOUR_HOURS), false);
   const beforeRightConfirmation = buildSr01Zones(fullCandles.slice(0, 23));
   assert.equal(beforeRightConfirmation.pivots.some(p => p.pivotOpenTimeMs === T0 + 20 * FOUR_HOURS), false);
   const prefix = buildSr01Zones(fullCandles.slice(0, 24));
@@ -113,33 +104,50 @@ test("point-in-time prefix invariance: future candles cannot change already-know
     ? { ...candle, high: "200", low: "1", open: "100", close: "100" }
     : candle);
   const changed = buildSr01Zones(changedFuture);
-  assert.deepEqual(changed.snapshots.filter(s => s.knownAtMs <= firstConfirmationClose), prefix.snapshots);
+  assert.deepEqual(
+    changed.snapshots.filter(s => s.knownAtMs <= firstConfirmationClose),
+    prefix.snapshots
+  );
 });
 
-test("a missing 4h candle splits the series and prevents a pivot from using candles across the gap", () => {
+test("a missing 4h candle splits the series and prevents pivots crossing the gap", () => {
   const overrides = new Map([[20, { low: "90" }]]);
   const withGap = candles(80, overrides, { omit: new Set([21]) });
   const result = buildSr01Zones(withGap);
   assert.equal(result.pivots.some(p => p.pivotOpenTimeMs === T0 + 20 * FOUR_HOURS), false);
 });
 
-test("configuration, ordering, timeframe and series identity fail closed", () => {
-  assert.throws(() => buildSr01Zones(candles(40), { ...DEFAULT_SR01_ZONE_CONFIG, extra: true }), /exactly the declared/u);
+test("invalid configuration, ordering, timeframe and series identity fail closed", () => {
+  assert.throws(
+    () => buildSr01Zones(candles(40), { ...DEFAULT_SR01_ZONE_CONFIG, extra: true }),
+    /exactly the declared/u
+  );
   assert.throws(() => buildSr01Zones(candles(40).reverse()), /strictly increasing/u);
   assert.throws(
-    () => buildSr01Zones(candles(40).map(c => ({ ...c, series: { ...c.series, timeframe: "1h" } }))),
+    () => buildSr01Zones(candles(40).map(c => ({
+      ...c, series: { ...c.series, timeframe: "1h" }
+    }))),
     /only 4h/u
   );
   assert.throws(
-    () => buildSr01Zones(candles(40).map((c, i) => i === 20 ? { ...c, series: { ...c.series, venue: "bybit" } } : c)),
+    () => buildSr01Zones(candles(40).map((c, i) => i === 20
+      ? { ...c, series: { ...c.series, venue: "bybit" } }
+      : c)),
     /exactly one candle series/u
   );
-  assert.throws(() => sr01ZoneConfigHash({ ...DEFAULT_SR01_ZONE_CONFIG, minimumPivotMembers: 1 }), /minimumPivotMembers/u);
-  assert.throws(() => buildSr01Zones(candles(40).map((c, i) => i === 20 ? { ...c, isFinal: false } : c)), /Only final candles/u);
-  assert.throws(() => buildSr01Zones(candles(40).map((c, i) => i === 20 ? { ...c, isFinal: false } : c)), /Only final candles/u);
+  assert.throws(
+    () => sr01ZoneConfigHash({ ...DEFAULT_SR01_ZONE_CONFIG, minimumPivotMembers: 1 }),
+    /minimumPivotMembers/u
+  );
+  assert.throws(
+    () => buildSr01Zones(candles(40).map((c, i) => i === 20
+      ? { ...c, isFinal: false }
+      : c)),
+    /Only final candles/u
+  );
 });
 
-test("zone expiry prevents an old cluster from absorbing a pivot after its 90-day expiry", () => {
+test("zone expiry prevents an old cluster from absorbing a later pivot", () => {
   const overrides = new Map([
     [20, { low: "90" }], [45, { low: "90" }],
     [650, { low: "90" }], [675, { low: "90" }]
@@ -151,7 +159,38 @@ test("zone expiry prevents an old cluster from absorbing a pivot after its 90-da
   assert.notEqual(eligibleZoneIds[0], eligibleZoneIds[1]);
 });
 
-test("same input and config are byte-stable across repeated runs", () => {
+test("an invalidated zone is retired and cannot absorb a later pivot at the old price", () => {
+  const overrides = new Map([
+    [20, { low: "90", close: "100" }],
+    [45, { low: "90", close: "100" }],
+    [49, { low: "89", close: "89" }],
+    [50, { low: "89", close: "89" }],
+    [70, { low: "90", close: "100" }],
+    [95, { low: "90", close: "100" }]
+  ]);
+  const result = buildSr01Zones(candles(130, overrides));
+  const originalSupport = result.snapshots.find(s =>
+    s.type === "support" && s.eligible &&
+    s.members.some(member => member.pivotOpenTimeMs === T0 + 20 * FOUR_HOURS)
+  );
+  assert.ok(originalSupport, "fixture must create the original eligible support zone");
+  assert.equal(originalSupport.members.some(member =>
+    member.pivotOpenTimeMs === T0 + 45 * FOUR_HOURS
+  ), true);
+
+  const laterPivot = result.pivots.find(p =>
+    p.type === "support" && p.pivotOpenTimeMs === T0 + 70 * FOUR_HOURS
+  );
+  assert.ok(laterPivot, "later support pivot must be confirmed");
+  const laterZone = result.snapshots.find(s =>
+    s.type === "support" && s.members.some(member => member.pivotId === laterPivot.pivotId)
+  );
+  assert.ok(laterZone, "later support pivot must create or join a new non-retired zone");
+  assert.notEqual(laterZone.zoneId, originalSupport.zoneId);
+  assert.equal(originalSupport.members.some(member => member.pivotId === laterPivot.pivotId), false);
+});
+
+test("same input and config produce byte-stable results", () => {
   const input = reversalFixtures();
   assert.deepEqual(buildSr01Zones(input), buildSr01Zones(input));
   assert.match(sr01ZoneConfigHash(), /^[0-9a-f]{64}$/u);
