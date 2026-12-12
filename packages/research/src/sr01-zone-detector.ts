@@ -100,6 +100,9 @@ interface MutableZone {
   members: Sr01Pivot[];
   lastMemberKnownAtMs: number;
   revision: number;
+  invalidated: boolean;
+  consecutiveInvalidCloses: number;
+  lastProcessed4hIndex: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -271,8 +274,7 @@ function isPivotLow(candles: readonly Candle[], index: number, left: number, rig
   return true;
 }
 
-function detectPivots(candles: readonly Candle[], config: Sr01ZoneConfig, configHash: string): readonly Sr01Pivot[] {
-  const atr = calculateAtr(candles, config.atrPeriod);
+function detectPivots(candles: readonly Candle[], config: Sr01ZoneConfig, configHash: string, atr: AtrState): readonly Sr01Pivot[] {
   const pivots: Sr01Pivot[] = [];
   for (let pivotIndex = config.leftStrength; pivotIndex + config.rightStrength < candles.length; pivotIndex += 1) {
     const confirmationIndex = pivotIndex + config.rightStrength;
@@ -315,6 +317,50 @@ function detectPivots(candles: readonly Candle[], config: Sr01ZoneConfig, config
     }
   }
   return pivots.sort((a, b) => a.knownAtMs - b.knownAtMs || a.pivotOpenTimeMs - b.pivotOpenTimeMs || (a.type === b.type ? 0 : a.type === "support" ? -1 : 1));
+}
+
+function firstFourHourIndexAtOrAfter(candles: readonly Candle[], timestamp: number): number {
+  let low = 0;
+  let high = candles.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((candles[middle] as Candle).openTimeMs < timestamp) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function advanceMutableZoneInvalidation(
+  zone: MutableZone,
+  candles: readonly Candle[],
+  atr: AtrState,
+  throughMs: number
+): void {
+  for (let index = zone.lastProcessed4hIndex + 1; index < candles.length; index += 1) {
+    const candle = candles[index] as Candle;
+    if (candle.closeTimeMs > throughMs) break;
+    const previous = index > 0 ? candles[index - 1] as Candle : null;
+    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + FOUR_HOURS_MS) {
+      zone.consecutiveInvalidCloses = 0;
+    }
+    const violated = zone.type === "support"
+      ? decCmp(candle.close, snapshot(zone, DEFAULT_SR01_ZONE_CONFIG).lower) < 0
+      : decCmp(candle.close, snapshot(zone, DEFAULT_SR01_ZONE_CONFIG).upper) > 0;
+    if (!violated) {
+      zone.consecutiveInvalidCloses = 0;
+      zone.lastProcessed4hIndex = index;
+      continue;
+    }
+    zone.consecutiveInvalidCloses += 1;
+    const candleAtr = atr.atrByIndex[index];
+    const currentSnapshot = snapshot(zone, DEFAULT_SR01_ZONE_CONFIG);
+    const oneAtrBreak = candleAtr !== null && candleAtr !== undefined && (zone.type === "support"
+      ? decCmp(candle.close, decSub(currentSnapshot.lower, candleAtr)) <= 0
+      : decCmp(candle.close, decAdd(currentSnapshot.upper, candleAtr)) >= 0);
+    if (oneAtrBreak || zone.consecutiveInvalidCloses >= 2) zone.invalidated = true;
+    zone.lastProcessed4hIndex = index;
+    if (zone.invalidated) return;
+  }
 }
 
 function snapshot(zone: MutableZone, config: Sr01ZoneConfig): Sr01ZoneSnapshot {
@@ -370,13 +416,22 @@ export function buildSr01Zones(
   }
 
   const configHash = sr01ZoneConfigHash(config);
-  const pivots = detectPivots(candles, config, configHash);
+  const atrState = calculateAtr(candles, config.atrPeriod);
+  const pivots = detectPivots(candles, config, configHash, atrState);
   const zones: MutableZone[] = [];
   const snapshots: Sr01ZoneSnapshot[] = [];
 
   for (const pivot of pivots) {
+    // Retire each zone under the geometry known before this pivot's confirmation
+    // timestamp. A pivot confirmed at the same close cannot retroactively save
+    // a zone that has already met its invalidation rule.
+    for (const zone of zones) {
+      if (!zone.invalidated) {
+        advanceMutableZoneInvalidation(zone, candles, atrState, pivot.knownAtMs);
+      }
+    }
     const eligibleZones = zones.filter(zone => {
-      if (zone.type !== pivot.type) return false;
+      if (zone.invalidated || zone.type !== pivot.type) return false;
       if (pivot.knownAtMs - zone.lastMemberKnownAtMs >= config.zoneExpiryDays * DAY_MS) return false;
       const current = snapshot(zone, config);
       const expandedHalfWidth = decAdd(current.halfWidth, pivot.halfWidth);
@@ -405,7 +460,10 @@ export function buildSr01Zones(
         createdKnownAtMs: pivot.knownAtMs,
         members: [pivot],
         lastMemberKnownAtMs: pivot.knownAtMs,
-        revision: 1
+        revision: 1,
+        invalidated: false,
+        consecutiveInvalidCloses: 0,
+        lastProcessed4hIndex: firstFourHourIndexAtOrAfter(candles, pivot.knownAtMs) - 1
       };
       zones.push(zone);
       snapshots.push(snapshot(zone, config));
@@ -418,6 +476,8 @@ export function buildSr01Zones(
     selected.members = [...selected.members, pivot];
     selected.lastMemberKnownAtMs = pivot.knownAtMs;
     selected.revision += 1;
+    selected.consecutiveInvalidCloses = 0;
+    selected.lastProcessed4hIndex = firstFourHourIndexAtOrAfter(candles, pivot.knownAtMs) - 1;
     snapshots.push(snapshot(selected, config));
   }
 
