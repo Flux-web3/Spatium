@@ -1,4 +1,5 @@
-import type { CandleTimeframe } from "./candle.js";
+import { TIMEFRAME_MS, type CandleTimeframe } from "./candle.js";
+import { assertTradeTimeframe } from "./trading-timeframe.js";
 import type { ProductType, Venue } from "./market-data.js";
 import { dec, decAdd, decCmp, decSub } from "./signed-decimal.js";
 
@@ -192,6 +193,24 @@ function deepFreeze<T>(value: T): T {
     Object.freeze(value);
   }
   return value;
+}
+
+/**
+ * Strict issuance boundary for new SPATIUM trade signals.
+ * Legacy issueSignal remains available for archived historical records only.
+ */
+export function issueTradeSignal(issuance: SignalIssuance): SignalLifecycleView {
+  const timeframe = assertTradeTimeframe(issuance.timeframe);
+  const durationMs = TIMEFRAME_MS[timeframe];
+  if (!Number.isSafeInteger(issuance.sourceCandleOpenTimeMs) || issuance.sourceCandleOpenTimeMs < 0 ||
+      issuance.sourceCandleOpenTimeMs % durationMs !== 0) {
+    throw new SignalLifecycleError("invalid_time", "Trade signal source candle must be aligned to the selected permitted timeframe.");
+  }
+  if (!Number.isSafeInteger(issuance.issuedAtMs) ||
+      issuance.issuedAtMs < issuance.sourceCandleOpenTimeMs + durationMs) {
+    throw new SignalLifecycleError("premature_issuance", "Trade signals can only be issued after the selected source candle has fully closed.");
+  }
+  return issueSignal(issuance);
 }
 
 /** Validate an issuance record and start a lifecycle. */
