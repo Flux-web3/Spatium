@@ -1,5 +1,6 @@
 import {
   decAbs,
+  decAdd,
   decCmp,
   decDiv,
   decSub,
@@ -110,6 +111,58 @@ function withinSeparation(timestamp: number, others: readonly number[], minimumD
   return others.some(other => Math.abs(timestamp - other) < minimumDistanceMs);
 }
 
+function firstFourHourIndexAtOrAfter(context: readonly Candle[], knownAtMs: number): number {
+  let low = 0;
+  let high = context.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((context[middle] as Candle).openTimeMs < knownAtMs) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function advancePlaceboZoneInvalidation(
+  state: {
+    zone: Sr01ZoneSnapshot;
+    invalidated: boolean;
+    consecutiveInvalidCloses: number;
+    lastProcessed4hIndex: number;
+  },
+  context: readonly Candle[],
+  atrByCloseTime: ReadonlyMap<number, string>,
+  throughMs: number
+): void {
+  for (let index = state.lastProcessed4hIndex + 1; index < context.length; index += 1) {
+    const candle = context[index] as Candle;
+    if (candle.closeTimeMs > throughMs) break;
+    if (candle.openTimeMs < state.zone.knownAtMs) {
+      state.lastProcessed4hIndex = index;
+      continue;
+    }
+    const previous = index > 0 ? context[index - 1] as Candle : null;
+    if (previous !== null && candle.openTimeMs !== previous.openTimeMs + FOUR_HOURS_MS) {
+      state.consecutiveInvalidCloses = 0;
+    }
+    const atr = atrByCloseTime.get(candle.closeTimeMs);
+    const violated = state.zone.type === "support"
+      ? decCmp(candle.close, state.zone.lower) < 0
+      : decCmp(candle.close, state.zone.upper) > 0;
+    if (!violated) {
+      state.consecutiveInvalidCloses = 0;
+      state.lastProcessed4hIndex = index;
+      continue;
+    }
+    state.consecutiveInvalidCloses += 1;
+    const oneAtrBreak = atr !== undefined && (state.zone.type === "support"
+      ? decCmp(candle.close, decSub(state.zone.lower, atr)) <= 0
+      : decCmp(candle.close, decAdd(state.zone.upper, atr)) >= 0);
+    if (oneAtrBreak || state.consecutiveInvalidCloses >= 2) state.invalidated = true;
+    state.lastProcessed4hIndex = index;
+    if (state.invalidated) return;
+  }
+}
+
 /**
  * Retrospective matched no-zone controls. Matching uses only event-time features:
  * same UTC hour-of-week, same market series, ATR/close within a fixed tolerance,
@@ -174,7 +227,13 @@ export function buildSr01MatchedPlacebos(
     a.knownAtMs - b.knownAtMs || a.zoneId.localeCompare(b.zoneId) || a.revision - b.revision);
   const candidateFeatures = new Map<number, { atr: string; atrPercent: string; atrKnownAtMs: number }>();
   const candidateNoZone = new Set<number>();
-  const latestZones = new Map<string, Sr01ZoneSnapshot>();
+  const zoneStates = new Map<string, {
+    zone: Sr01ZoneSnapshot;
+    invalidated: boolean;
+    consecutiveInvalidCloses: number;
+    lastProcessed4hIndex: number;
+  }>();
+  const atrByCloseTime = new Map(atrPoints.map(point => [point.knownAtMs, point.atr]));
   let snapshotCursor = 0;
   let atrCursor = -1;
 
@@ -182,19 +241,51 @@ export function buildSr01MatchedPlacebos(
   // chronological order. Every event match then reads this frozen candidate
   // feature row; no later candidate can move a shared cursor backwards/forwards.
   for (const candle of reaction1h) {
+    // Apply each completed zone revision only after it is known. Before the
+    // geometry changes, run the prior revision's invalidation rule through the
+    // new revision's knowledge time. Invalidated zones stay invalidated; a
+    // later pivot does not revive an already-broken zone.
     while (snapshotCursor < snapshots.length && snapshots[snapshotCursor]!.knownAtMs <= candle.openTimeMs) {
       const update = snapshots[snapshotCursor] as Sr01ZoneSnapshot;
-      latestZones.set(update.zoneId, update);
+      const existing = zoneStates.get(update.zoneId);
+      if (existing !== undefined && !existing.invalidated) {
+        advancePlaceboZoneInvalidation(existing, context4h, atrByCloseTime, update.knownAtMs);
+      }
+      if (update.eligible) {
+        if (existing === undefined) {
+          zoneStates.set(update.zoneId, {
+            zone: update,
+            invalidated: false,
+            consecutiveInvalidCloses: 0,
+            lastProcessed4hIndex: firstFourHourIndexAtOrAfter(context4h, update.knownAtMs) - 1
+          });
+        } else {
+          existing.zone = update;
+          if (!existing.invalidated) {
+            existing.consecutiveInvalidCloses = 0;
+            existing.lastProcessed4hIndex = firstFourHourIndexAtOrAfter(context4h, update.knownAtMs) - 1;
+          }
+        }
+      }
       snapshotCursor += 1;
     }
+
+    // Zone invalidation must continue across 1h data gaps and stale-ATR periods.
+    for (const state of zoneStates.values()) {
+      if (!state.invalidated) {
+        advancePlaceboZoneInvalidation(state, context4h, atrByCloseTime, candle.openTimeMs);
+      }
+    }
+
     while (atrCursor + 1 < atrPoints.length && atrPoints[atrCursor + 1]!.knownAtMs <= candle.openTimeMs) {
       atrCursor += 1;
     }
     const atr = atrPoints[atrCursor];
     if (atr === undefined || candle.openTimeMs < atr.knownAtMs ||
         candle.openTimeMs - atr.knownAtMs >= FOUR_HOURS_MS || decCmp(candle.close, "0") <= 0) continue;
-    const activeZones = [...latestZones.values()].filter(zone =>
-      zone.eligible && zone.expiresAtMs > candle.openTimeMs);
+    const activeZones = [...zoneStates.values()]
+      .filter(state => !state.invalidated && state.zone.eligible && state.zone.expiresAtMs > candle.openTimeMs)
+      .map(state => state.zone);
     if (candleOverlapsZone(candle, activeZones)) continue;
     candidateNoZone.add(candle.openTimeMs);
     candidateFeatures.set(candle.openTimeMs, {
