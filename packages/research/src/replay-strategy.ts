@@ -1,6 +1,9 @@
 import type { Candle } from "@vie-mavi/domain";
 import type { ResearchStrategyDefinition, StrategyConfigIdentity } from "./strategy.js";
-import { validateResearchStrategyConfig } from "./strategy.js";
+import {
+  validateResearchStrategyConfig,
+  validateResearchStrategyTradingConfig
+} from "./strategy.js";
 import { validateReplayDecision, type ReplayDecision, type ReplayPositionContext } from "./replay-decision.js";
 
 /** A strategy evaluation must identify the completed source candle it describes. */
@@ -8,11 +11,20 @@ export interface ReplayEvaluationProvenance {
   readonly sourceCandleOpenTimeMs: number;
 }
 
+export type ReplayStrategyRuntimeMode = "trade" | "legacy_research";
+
+export interface ReplayStrategyRuntimeOptions {
+  /** Defaults to trade mode. Legacy mode is reserved for immutable historical replay only. */
+  readonly mode?: ReplayStrategyRuntimeMode;
+}
+
 /** Strategy-facing replay adapter. It decides only; it never simulates execution. */
 export interface ReplayStrategyRuntime<TConfig extends StrategyConfigIdentity, TEvaluation extends ReplayEvaluationProvenance> {
   readonly strategyId: string;
   readonly strategyVersion: string;
   readonly supportedTimeframes: ResearchStrategyDefinition<TConfig, TEvaluation>["supportedTimeframes"];
+  readonly tradeTimeframes: ResearchStrategyDefinition<TConfig, TEvaluation>["tradeTimeframes"];
+  readonly mode: ReplayStrategyRuntimeMode;
   readonly validateConfig: (candidate: unknown) => TConfig;
   readonly configHash: (config: TConfig) => string;
   readonly evaluate: (candles: readonly Candle[], config: TConfig) => readonly TEvaluation[];
@@ -29,17 +41,27 @@ export function defineReplayStrategyRuntime<
   TEvaluation extends ReplayEvaluationProvenance
 >(
   definition: ResearchStrategyDefinition<TConfig, TEvaluation>,
-  decide: (evaluation: TEvaluation, position: ReplayPositionContext | null, config: TConfig) => ReplayDecision
+  decide: (evaluation: TEvaluation, position: ReplayPositionContext | null, config: TConfig) => ReplayDecision,
+  options: ReplayStrategyRuntimeOptions = {}
 ): ReplayStrategyRuntime<TConfig, TEvaluation> {
   if (typeof decide !== "function") throw new TypeError("Replay strategy requires a decision function.");
+  const mode = options.mode ?? "trade";
+  if (mode !== "trade" && mode !== "legacy_research") {
+    throw new RangeError("Replay strategy mode must be trade or legacy_research.");
+  }
+  const validateConfig = (candidate: unknown): TConfig => mode === "legacy_research"
+    ? validateResearchStrategyConfig(definition, candidate)
+    : validateResearchStrategyTradingConfig(definition, candidate);
   return Object.freeze({
     strategyId: definition.strategyId,
     strategyVersion: definition.strategyVersion,
     supportedTimeframes: definition.supportedTimeframes,
-    validateConfig: (candidate: unknown): TConfig => validateResearchStrategyConfig(definition, candidate),
+    tradeTimeframes: definition.tradeTimeframes,
+    mode,
+    validateConfig,
     configHash: definition.configHash,
     evaluate: (candles: readonly Candle[], config: TConfig): readonly TEvaluation[] => {
-      const validated = validateResearchStrategyConfig(definition, config);
+      const validated = validateConfig(config);
       const evaluations = definition.evaluate(candles, validated);
       if (evaluations.length !== candles.length) {
         throw new RangeError("Replay strategies must return exactly one evaluation per source candle.");
@@ -53,7 +75,7 @@ export function defineReplayStrategyRuntime<
       return evaluations;
     },
     decide: (evaluation: TEvaluation, position: ReplayPositionContext | null, config: TConfig): ReplayDecision => {
-      const validated = validateResearchStrategyConfig(definition, config);
+      const validated = validateConfig(config);
       if (!Number.isSafeInteger(evaluation.sourceCandleOpenTimeMs) || evaluation.sourceCandleOpenTimeMs < 0) {
         throw new RangeError("Replay decision requires valid source-candle provenance.");
       }
