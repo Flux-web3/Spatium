@@ -100,7 +100,8 @@ function exactOrMonteCarloSignFlipPValue(
   const observed = Math.abs(mean(values));
   let extreme = 0;
   let total = 0;
-  if (values.length <= 16) {
+  const exactEnumeration = values.length <= 16;
+  if (exactEnumeration) {
     const combinations = 2 ** values.length;
     for (let mask = 0; mask < combinations; mask += 1) {
       let sum = 0;
@@ -118,7 +119,8 @@ function exactOrMonteCarloSignFlipPValue(
       total += 1;
     }
   }
-  return total === 0 ? 1 : (extreme + 1) / (total + 1);
+  if (total === 0) return 1;
+  return exactEnumeration ? extreme / total : (extreme + 1) / (total + 1);
 }
 
 function metricStatistics(
