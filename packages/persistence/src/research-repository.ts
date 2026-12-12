@@ -1,4 +1,4 @@
-import { hashObject, s05ResearchStrategy, s05RuleSpecification as researchS05RuleSpecification, s05ParameterSpecification, validateResearchStrategyConfig, type BaselineObservation, type SimulatedTrade, type ReplayResult, type MetricsSummary, type S05Config, type ResearchStrategyRegistration } from "@vie-mavi/research";
+import { hashObject, s05ResearchStrategy, s05RuleSpecification as researchS05RuleSpecification, s05ParameterSpecification as researchS05ParameterSpecification, validateResearchStrategyConfig, type BaselineObservation, type SimulatedTrade, type ReplayResult, type MetricsSummary, type S05Config, type ResearchStrategyRegistration } from "@vie-mavi/research";
 import type pg from "pg";
 import type { CandleSeriesRecord } from "./candle-repository.js";
 import { fromMs, type Database } from "./database.js";
