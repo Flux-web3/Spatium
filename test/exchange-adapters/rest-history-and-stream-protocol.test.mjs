@@ -175,6 +175,11 @@ test("exchange kline adapters reject derived-only 10m and 45m while supporting n
   assert.equal(isNativeExchangeCandleTimeframe("45m"), false);
 
   for (const timeframe of ["10m", "45m"]) {
+    const client = new PublicCandleClient();
+    assert.throws(
+      () => client.endpointFor({ venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe }),
+      /derive it from complete 1m candles/u
+    );
     assert.throws(
       () => parseBinanceCandlePage([], {
         venue: "binance", productType: "spot", symbol: "BTCUSDT", timeframe
