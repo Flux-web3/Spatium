@@ -57,7 +57,17 @@ SPATIUM already provides several pieces the Synodos code had to build for itself
    - The Synodos job queue and worker are replaced by `vie.fi_ingestion_runs`: bounded, single-flight per source, run by the owner from the admin CLI, and audited.
    - Nothing schedules itself unless the owner enables it explicitly.
    - There is no paid worker or cron, and no keep-alive.
-10. **No fundamentals alerts in this release.** The ALERT right is modelled, but nothing is wired to Telegram. Wiring it would be a material notification change and needs owner approval.
+10. **Two rights regimes, deliberately different.**
+   - *Market data* (candles, surges) reuses the scanner's existing decision, `vie.scan_entitlement(venue, product, 'private_forward_research', at)`. That decision already includes the owner risk acceptance recorded by migrations 017/026 for Binance and Bybit klines. CFIE adds no new market-data collection and no new acceptance.
+   - *Fundamental content* (news, schedules, filings) never accepts risk acceptance. Only an APPROVED `vie.fi_source_rights` version with the specific purpose flag counts.
+11. **SECURITY DEFINER on the two rights functions (reviewed exception).**
+   - `vie.fi_source_rights_refusal` and `vie.fi_event_version_display_refusal` are called inside the `vie_app` views. As SECURITY INVOKER they failed for `vie_product_app`, which (correctly) cannot read `vie.*` tables.
+   - Both are now SECURITY DEFINER with `search_path = pg_catalog, pg_temp` (the `vie.market_alert_audience` / `vie.scan_entitlement` precedent). Both are read-only and return only a refusal code.
+   - EXECUTE is revoked from PUBLIC and granted only to `vie_engine` and `vie_product_app`.
+   - The alternative was granting the product role SELECT on rights and observation tables. That would widen its access to raw engine data, so it was rejected.
+   - This is the only SECURITY DEFINER CFIE adds. It is covered by `smoke_042.sql`, which reads every view as `vie_product_app`.
+12. **Execution model.** Every CFIE job (`fi:ingest`, `fi:investigate-surges`, `fi:event-studies`, `fi:forecast-evaluate`, `fi:fail-stale-runs`) is a bounded, owner-invoked admin CLI command. Scheduling any of them on Render Free (inside the existing web service's wake cycle, or Supabase `pg_cron` calling SQL only) is an **owner decision**. No schedule is added by this work.
+13. **No fundamentals alerts in this release.** The ALERT right is modelled, but nothing is wired to Telegram. Wiring it would be a material notification change and needs owner approval.
 
 ## Rejected and deferred
 
@@ -73,3 +83,14 @@ SPATIUM already provides several pieces the Synodos code had to build for itself
 - A production database at 039 needs 040, then 041–043, applied by the owner after the release gates in [`docs/fundamentals/RELEASE-GATES.md`](../fundamentals/RELEASE-GATES.md) pass.
 - Until a source is approved and enabled, the product shows honest empty coverage with refusal reasons. That is the expected state.
 - The engine adds no network egress until the owner records rights and enables a source.
+
+## Implementation status (branch `feat/crypto-fundamental-intelligence`)
+
+| Build | Content | Evidence |
+|---|---|---|
+| A | Migrations 041–043, `packages/fundamentals`, ledger, this ADR | `validate-migrations.sh` (up, smoke, down, re-apply, smoke through 043); 34 unit tests |
+| B | Persistence repository; bounded official-feed ingestion; `fi:*` CLI; surge handoff; read API (4 endpoints, 2 features, 1 flag); Mini App `/fundamentals` | Integration FI01–FI05, PI34; `test/product/fundamentals-api.test.mjs`; Mini App M01/M05/M-FI |
+| C | Event-study runner; forecast-research persistence | Integration FI06 (VALID study, ≥20 controls, DERIVE refusal, idempotent), FI07 (NOT_RELEASED, leakage refused) |
+| D | [`RUNBOOK.md`](../fundamentals/RUNBOOK.md), [`RELEASE-GATES.md`](../fundamentals/RELEASE-GATES.md), ledger inventory | — |
+
+All of these are verified only locally (Node 26, PostgreSQL 17 in Docker). Nothing is deployed, no production migration is applied and no provider is enabled.

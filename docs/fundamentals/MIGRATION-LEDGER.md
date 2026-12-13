@@ -34,7 +34,7 @@
 | `apps/api/src/intel/fundamentalAttribution.ts` (518) | `packages/fundamentals/src/attribution.ts` | Adapted. **Fix:** strict as-of filtering of versions, links and evidence (the source used the latest version whatever the as-of). A newer retraction known by as-of dominates. Missing rights mean refusal. |
 | `apps/api/src/intel/vieSurgeAttribution.ts` (503) | `attribution.ts` + `apps/worker` investigation command | Adapted to SPATIUM-native surges. |
 | `apps/api/src/intel/eventStudy.ts` (164), `eventStudyResearch.ts` (133) | `packages/fundamentals/src/event-study.ts` | Adapted. Bars keyed by close time; abstain on gaps; controls match venue and product type. |
-| `apps/api/src/intel/eventStudyExecution.ts` (684) | worker event-study command (Build C) | Adapted. Reads SPATIUM's stored candles; entitlement-gated. |
+| `apps/api/src/intel/eventStudyExecution.ts` (684) | `FundamentalsRepository.runEventStudy` + worker `fi:event-studies` | Adapted. Reads `vie.market_candles` exchange series only; DERIVE rights per source; scanner entitlement; FIRST_SEEN anchor; ≥20 controls or abstain. |
 | `apps/api/src/intel/forecastResearch.ts` (426) | `packages/fundamentals/src/forecast.ts` | Adapted. Label-availability look-ahead check; always NOT_RELEASED. |
 | `apps/api/src/intel/publicOfficialAdapters.ts` (465) | `packages/fundamentals/src/official-feeds.ts` | Adapted. Fetching needs an `IngestPermit` that only an approved, enabled rights version can produce. No redirects, 15 s timeout, 2 MB cap, DOCTYPE/ENTITY refused, future-dated items skipped. USGS removed. |
 | `apps/api/src/intel/eventIngestion.ts` (280), `jobs.ts`, `pipeline.ts`, `processing.ts`, `worker.ts` | worker `fi:ingest` (bounded, owner-invoked) | Replaced. No background queue on Render Free. |
@@ -51,3 +51,14 @@
 - Licensed news or aggregator adapters. None is approved.
 - Any alerting path. Telegram changes need owner approval.
 - Any dependency on Synodos or FortaFlow at runtime.
+
+## Inventory (as of the Build C commit)
+
+| Disposition | Items |
+|---|---|
+| **Ported** (logic kept, re-expressed in SPATIUM style) | rights model (13 flags, purpose refusals); observation validation and stripping of unlicensed text; canonical event key and versioning; dedup; classification; event-study metrics; control matching; forecast metrics (Brier, log loss, ECE, BSS, AUC) |
+| **Adapted** (changed to fit SPATIUM or fixed) | asset identity → crosswalk to `vie.scan_markets` (no second registry); surge attribution → native `vie.volume_surge_events` with strict as-of; official adapters → permit-gated fetch, USGS removed; routes → contract endpoints over `vie_app` views; web page → Mini App screen; CLIs → `fi:*` admin commands; job queue → bounded `vie.fi_ingestion_runs` |
+| **Deferred** (owner decision) | enabling BLS/Fed (no rights recorded); any licensed news provider; MODEL/LLM processing; fundamentals alerts (Telegram change); exports; scheduling; event-study and forecast product surfaces |
+| **Rejected** | USGS hazard feed; Synodos jobs/worker; Next.js UI; cross-app `vie_surge_*` reads; any runtime dependency on Synodos |
+
+Synodos PR #10 is untouched and remains the historical record of the original implementation.
