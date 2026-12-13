@@ -92,7 +92,7 @@ fi:forecast-evaluate --samples-file ./samples.json --model-version m1 --methodol
 
 ## 6. Product exposure
 
-1. Set `fundamentals.publication.enabled` through the flag CLI.
+1. Set the flag with the product operator CLI: `node apps/product/dist/admin.js flag fundamentals.publication.enabled on --reason "<owner decision reference>"`.
    - In production it is locked off, like every publication flag, until the deployment's publication-rights authorization is set.
 2. Users then see only items whose sources currently permit display. Coverage shows each source's refusal reason.
 3. Surge context additionally needs `market.publication.enabled`, and is served only for markets in the scanner's `public` audience.
