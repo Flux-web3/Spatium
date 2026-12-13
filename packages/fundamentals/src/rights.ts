@@ -1,7 +1,7 @@
 import { FundamentalsError, SHA256, SOURCE_ID, parseInstant } from "./common.js";
 
 /**
- * Per-purpose source rights. Mirrors vie.fi_source_rights and vie.fi_source_rights_refusal (migration 041)
+ * Per-purpose source rights. Mirrors vie.fi_source_rights and vie.fi_source_rights_refusal (migration 042)
  * so the engine refuses before any I/O and the database refuses again at write time.
  * Public accessibility, a successful fetch, an existing credential or owner risk acceptance never imply rights.
  */

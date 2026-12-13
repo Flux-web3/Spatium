@@ -7,7 +7,7 @@ import { assertRights, type SourceRightsPolicy } from "./rights.js";
  * Official public macro calendars (BLS release calendar, Federal Reserve monetary-policy press releases).
  * Provenance: adapted from Synodos PR #10 publicOfficialAdapters.ts; the USGS hazard feed is not ported.
  *
- * Both sources are seeded DISABLED with NO rights (migration 041). Public availability is not permission:
+ * Both sources are seeded DISABLED with NO rights (migration 042). Public availability is not permission:
  * nothing here can fetch without an IngestPermit, and a permit exists only when the owner has recorded an
  * approved rights version and enabled the source.
  */

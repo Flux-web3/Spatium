@@ -23,7 +23,7 @@ import {
 import type { Database, Queryable } from "./database.js";
 
 /**
- * Crypto Fundamental Intelligence Engine persistence (migrations 041–043).
+ * Crypto Fundamental Intelligence Engine persistence (migrations 042–044).
  *
  * Every invariant is enforced twice: by @vie-mavi/fundamentals before any write and by the database
  * triggers at write time (rights at the DB clock, recorded_at stamped by the DB, append-only evidence,

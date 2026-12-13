@@ -9,7 +9,7 @@ const contract = JSON.parse(readFileSync(new URL("../../config/spatium-product-c
 const failing = code => ({ query: async () => { const e = new Error("db " + code); e.code = code; throw e; } });
 const UUID = "6f1c2b9e-3a4d-4e5f-8a7b-1c2d3e4f5a6b";
 
-test("[FAPI01] AC-FI-03: before migrations 041/042 every fundamentals read is provisioned=false, never an error and never items", async () => {
+test("[FAPI01] AC-FI-03: before migrations 042/043 every fundamentals read is provisioned=false, never an error and never items", async () => {
   for (const code of ["42P01", "42883"]) {
     const d = new PostgresProductData(failing(code));
     assert.deepEqual(await d.fundamentalEvents({ cursor: null, limit: 20 }), { provisioned: false });

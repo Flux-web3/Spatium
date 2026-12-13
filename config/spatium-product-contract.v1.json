@@ -2480,13 +2480,13 @@
       "modules": [
         "packages/product/src/data.ts",
         "packages/product/src/service.ts",
-        "db/migrations/041_fundamental_intelligence_foundation.up.sql",
-        "db/migrations/042_fundamental_surge_context.up.sql"
+        "db/migrations/042_fundamental_intelligence_foundation.up.sql",
+        "db/migrations/043_fundamental_surge_context.up.sql"
       ],
       "tests": [
         "test/product/fundamentals-api.test.mjs",
         "test/integration/fundamentals.integration.mjs",
-        "test/postgres/smoke_042.sql"
+        "test/postgres/smoke_043.sql"
       ],
       "acceptance": [
         "AC-FI-01",
@@ -2900,7 +2900,7 @@
     {
       "id": "AC-FI-03",
       "area": "api",
-      "criterion": "Before migrations 041/042 are applied the API answers provisioned=false (never 500, never fabricated items)",
+      "criterion": "Before migrations 042/043 are applied the API answers provisioned=false (never 500, never fabricated items)",
       "metric": "fundamentals reads returning 5xx or items when the schema is absent",
       "threshold": "0",
       "verification": "unit (fake data layer)"

@@ -46,7 +46,7 @@ export interface ProductData {
   report(kind: string, label: string): Promise<Rec | null>;
   latestReports(): Promise<readonly Rec[]>;
   methodology(): Promise<Rec | null>;
-  /** Fundamental intelligence (ADR 0016). Optional: absent or not provisioned (migrations 041/042 not applied) reads as "not_provisioned". */
+  /** Fundamental intelligence (ADR 0016). Optional: absent or not provisioned (migrations 042/043 not applied) reads as "not_provisioned". */
   fundamentalEvents?(q: FundamentalEventQuery): Promise<Provisioned<readonly Rec[]>>;
   fundamentalEvent?(eventId: string): Promise<Provisioned<Rec | null>>;
   fundamentalCoverage?(): Promise<Provisioned<readonly Rec[]>>;
@@ -69,7 +69,7 @@ async function provisioned<T>(read: () => Promise<T>): Promise<Provisioned<T>> {
   try {
     return { provisioned: true, value: await read() };
   } catch (e) {
-    // undefined_table / undefined_function: migrations 041/042 are not applied. A missing grant (42501) stays a loud error.
+    // undefined_table / undefined_function: migrations 042/043 are not applied. A missing grant (42501) stays a loud error.
     if (NOT_PROVISIONED_CODES.has((e as { code?: string } | null)?.code ?? "")) return { provisioned: false };
     throw e;
   }

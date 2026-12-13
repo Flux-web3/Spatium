@@ -9,15 +9,15 @@ Production facts this plan relies on (read-only checks, 12 Dec 2026):
 - The Supabase schema is at migration 039. 040 is not applied.
 - Render `spatium` (Free) is live from `main`.
 - Migrations run only through the manually dispatched `.github/workflows/spatium-database.yml` (`operation: migrate`). A merge or deploy never applies them.
-- The product API answers `provisioned: false` for fundamentals until 041/042 exist.
+- The product API answers `provisioned: false` for fundamentals until 042/043 exist.
 
 | # | Gate | Evidence required | Status |
 |---|---|---|---|
-| 1 | **Isolated migration replay.** 001→043 up, smoke, down, re-apply, smoke on PostgreSQL 17 | `bash test/postgres/validate-migrations.sh` exit 0 | Passed locally (Docker PG17) |
+| 1 | **Isolated migration replay.** 001→044 up, smoke, down, re-apply, smoke on PostgreSQL 17 | `bash test/postgres/validate-migrations.sh` exit 0 | Passed locally (Docker PG17) |
 | 2 | **Tests.** Unit (`npm test`), fundamentals + product integration, Mini App | Test logs | Passed locally: `npm test` 674/674; full integration suite 125 tests, 118 pass, including every fundamentals (FI01–FI07) and product test (FI04's order dependence was fixed in ee35669). 7 pre-existing integration failures (AW09, PI15e, R1, R6, two migration-runner tests, the S05 operator CLI test) fail identically on the base commit e79f12e. They are handed off to the separate `claude/spatium-security-hardening` work. |
 | 3 | **CI on the PR.** GitHub Actions green | Actions run | **Blocked.** The GitHub Actions quota is exhausted (owner report). No run may be claimed. |
-| 4 | **Production dry-run.** On a Supabase branch or a restored backup at 039: apply 040, then 041–043; run `smoke_041..043.sql`; read the views as `vie_product_app`; run the down migrations | Command log | Not attempted. Needs an isolated copy of production. |
-| 5 | **Migration 040 decision.** 040 must be applied before 041 (ordering) | Owner approval | **Owner decision required** |
+| 4 | **Production dry-run.** On a Supabase branch or a restored backup at 039: apply 040, then 042–044; run `smoke_042..044.sql`; read the views as `vie_product_app`; run the down migrations | Command log | Not attempted. Needs an isolated copy of production. |
+| 5 | **Migration 040 decision.** 040 must be applied before 042 (ordering) | Owner approval | **Owner decision required** |
 | 6 | **SECURITY DEFINER exception.** Accept the two read-only rights functions (ADR 0016 §11) | Owner approval | **Owner decision required** |
 | 7 | **Source rights.** For each source to enable, recorded terms evidence and a per-purpose grant (RUNBOOK §1) | `fi:status` output | **Owner decision required.** No source is approved. |
 | 8 | **Publication.** Turn on `fundamentals.publication.enabled` (production publication lock) | Owner approval | **Owner decision required** |
@@ -35,6 +35,6 @@ Forecasts remain `NOT_RELEASED` by schema.
 ## Rollback
 
 - **Code:** revert the merge. The API degrades to `provisioned: false`.
-- **Schema:** run `043.down`, `042.down` and `041.down` in that order through the database workflow, after a backup.
+- **Schema:** run `044.down`, `043.down` and `042.down` in that order through the database workflow, after a backup.
   - The down migrations drop CFIE tables, including rights evidence and observations. Export them first if they must be kept.
   - The down migrations were exercised in gate 1, on an isolated database only.

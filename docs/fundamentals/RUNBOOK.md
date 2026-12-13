@@ -101,8 +101,8 @@ fi:forecast-evaluate --samples-file ./samples.json --model-version m1 --methodol
 
 | Symptom | Meaning |
 |---|---|
-| API returns `provisioned: false` | Migrations 041/042 are not applied on that database. |
+| API returns `provisioned: false` | Migrations 042/043 are not applied on that database. |
 | Coverage shows `no_rights_recorded` or `revoked:*` | Working as designed. Record rights (section 1). |
-| `permission denied for function fi_…` | Migration 041 predates commit `d869347`. Re-validate it on an isolated database and re-apply. |
+| `permission denied for function fi_…` | Migration 042 predates commit `d869347`. Re-validate it on an isolated database and re-apply. |
 | `market_data_entitlement_missing` | The scanner's klines entitlement for that venue/product is not current. This is not fixed in CFIE. |
 | Event study `INSUFFICIENT_CONTROLS` | Fewer than 20 comparable exchange series. Nothing is reported, by design. |

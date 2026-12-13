@@ -1,4 +1,4 @@
--- Migration 042: CFIE market crosswalk, surge investigations and event-study evidence.
+-- Migration 043: CFIE market crosswalk, surge investigations and event-study evidence.
 -- Provenance: adapted from Synodos PR #10 migrations 0022 (crosswalk + event studies), 0023 (study
 -- fingerprint), 0024 (crosswalk retirements, evidence locks) and 0025 (VIE surge attribution). The
 -- Synodos `instruments` registry is replaced by SPATIUM's existing vie.scan_markets (no duplicate
@@ -334,4 +334,4 @@ BEGIN
 END
 $$;
 
-INSERT INTO vie.schema_migrations(version) VALUES ('042_fundamental_surge_context');
+INSERT INTO vie.schema_migrations(version) VALUES ('043_fundamental_surge_context');

@@ -1,4 +1,4 @@
--- Migration 041 rollback. LOSSY: drops every CFIE source, rights version, observation, event, asset and
+-- Migration 042 rollback. LOSSY: drops every CFIE source, rights version, observation, event, asset and
 -- ingestion-run record. Use only on an isolated database or with an approved backup and rollback plan.
 DROP VIEW IF EXISTS vie_app.v_fi_source_coverage;
 DROP VIEW IF EXISTS vie_app.v_fi_event_assets;
@@ -28,4 +28,4 @@ DROP FUNCTION IF EXISTS vie.fi_content_source_update_guard();
 DROP FUNCTION IF EXISTS vie.fi_source_rights_refusal(TEXT, TEXT, TIMESTAMPTZ);
 DROP FUNCTION IF EXISTS vie.fi_source_rights_insert_guard();
 DROP FUNCTION IF EXISTS vie.fi_source_lock_key(TEXT);
-DELETE FROM vie.schema_migrations WHERE version = '041_fundamental_intelligence_foundation';
+DELETE FROM vie.schema_migrations WHERE version = '042_fundamental_intelligence_foundation';

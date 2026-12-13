@@ -1,6 +1,6 @@
 # ADR 0016 — Crypto Fundamental Intelligence Engine (CFIE) in SPATIUM
 
-- Status: **Accepted for implementation, not released.** Migrations 041–043 are not applied to production; no provider is enabled.
+- Status: **Accepted for implementation, not released.** Migrations 042–044 are not applied to production; no provider is enabled.
 - Date: 2026-12-12
 - Tracking: VIE-MAVI issue #71. Source: Synodos PR #10, branch `feat/crypto-fundamental-event-foundation`, head `1edfd341d3ae6f6829c02281378900b2c8100a4b` (Builds 1–11, migrations 0017–0026). That PR stays in Synodos as history.
 - Ledger: [`docs/fundamentals/MIGRATION-LEDGER.md`](../fundamentals/MIGRATION-LEDGER.md)
@@ -21,7 +21,7 @@ SPATIUM already provides several pieces the Synodos code had to build for itself
 
 1. **A separate package with no dependencies, plus SQL as the source of truth.**
    - `packages/fundamentals` holds pure, deterministic logic (rights, observations, events, assets, classification, dedup, attribution, event studies, forecast evaluation, official-feed parsers). It does no I/O except one fetch that needs a permit.
-   - Postgres triggers in migrations 041–043 enforce every invariant again, so a caller that skips the library still cannot break them.
+   - Postgres triggers in migrations 042–044 enforce every invariant again, so a caller that skips the library still cannot break them.
 2. **One identity model, not a second market registry.**
    - `vie.fi_assets` is a network- and contract-level identity (for example `ethereum:0x…`). It never duplicates `vie.scan_markets`.
    - The bridge is `vie.fi_asset_market_crosswalk`: reviewer-verified, time-bounded and retirable.
@@ -65,7 +65,7 @@ SPATIUM already provides several pieces the Synodos code had to build for itself
    - Both are now SECURITY DEFINER with `search_path = pg_catalog, pg_temp` (the `vie.market_alert_audience` / `vie.scan_entitlement` precedent). Both are read-only and return only a refusal code.
    - EXECUTE is revoked from PUBLIC and granted only to `vie_engine` and `vie_product_app`.
    - The alternative was granting the product role SELECT on rights and observation tables. That would widen its access to raw engine data, so it was rejected.
-   - This is the only SECURITY DEFINER CFIE adds. It is covered by `smoke_042.sql`, which reads every view as `vie_product_app`.
+   - This is the only SECURITY DEFINER CFIE adds. It is covered by `smoke_043.sql`, which reads every view as `vie_product_app`.
 12. **Execution model.** Every CFIE job (`fi:ingest`, `fi:investigate-surges`, `fi:event-studies`, `fi:forecast-evaluate`, `fi:fail-stale-runs`) is a bounded, owner-invoked admin CLI command. Scheduling any of them on Render Free (inside the existing web service's wake cycle, or Supabase `pg_cron` calling SQL only) is an **owner decision**. No schedule is added by this work.
 13. **No fundamentals alerts in this release.** The ALERT right is modelled, but nothing is wired to Telegram. Wiring it would be a material notification change and needs owner approval.
 
@@ -80,7 +80,7 @@ SPATIUM already provides several pieces the Synodos code had to build for itself
 
 ## Consequences
 
-- A production database at 039 needs 040, then 041–043, applied by the owner after the release gates in [`docs/fundamentals/RELEASE-GATES.md`](../fundamentals/RELEASE-GATES.md) pass.
+- A production database at 039 needs 040, then 042–044, applied by the owner after the release gates in [`docs/fundamentals/RELEASE-GATES.md`](../fundamentals/RELEASE-GATES.md) pass.
 - Until a source is approved and enabled, the product shows honest empty coverage with refusal reasons. That is the expected state.
 - The engine adds no network egress until the owner records rights and enables a source.
 
@@ -88,7 +88,7 @@ SPATIUM already provides several pieces the Synodos code had to build for itself
 
 | Build | Content | Evidence |
 |---|---|---|
-| A | Migrations 041–043, `packages/fundamentals`, ledger, this ADR | `validate-migrations.sh` (up, smoke, down, re-apply, smoke through 043); 34 unit tests |
+| A | Migrations 042–044, `packages/fundamentals`, ledger, this ADR | `validate-migrations.sh` (up, smoke, down, re-apply, smoke through 044); 34 unit tests |
 | B | Persistence repository; bounded official-feed ingestion; `fi:*` CLI; surge handoff; read API (4 endpoints, 2 features, 1 flag); Mini App `/fundamentals` | Integration FI01–FI05, PI34; `test/product/fundamentals-api.test.mjs`; Mini App M01/M05/M-FI |
 | C | Event-study runner; forecast-research persistence | Integration FI06 (VALID study, ≥20 controls, DERIVE refusal, idempotent), FI07 (NOT_RELEASED, leakage refused) |
 | D | [`RUNBOOK.md`](../fundamentals/RUNBOOK.md), [`RELEASE-GATES.md`](../fundamentals/RELEASE-GATES.md), ledger inventory | — |

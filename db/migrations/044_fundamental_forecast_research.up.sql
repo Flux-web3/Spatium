@@ -1,4 +1,4 @@
--- Migration 043: CFIE out-of-sample forecast research evidence.
+-- Migration 044: CFIE out-of-sample forecast research evidence.
 -- Provenance: adapted from Synodos PR #10 migration 0026. Added: label availability (labels must be
 -- observable before evaluation) and an explicit walk-forward split record.
 --
@@ -87,4 +87,4 @@ BEGIN
 END
 $$;
 
-INSERT INTO vie.schema_migrations(version) VALUES ('043_fundamental_forecast_research');
+INSERT INTO vie.schema_migrations(version) VALUES ('044_fundamental_forecast_research');

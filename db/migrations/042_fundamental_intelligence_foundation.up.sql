@@ -1,4 +1,4 @@
--- Migration 041: Crypto Fundamental Intelligence Engine (CFIE) foundation.
+-- Migration 042: Crypto Fundamental Intelligence Engine (CFIE) foundation.
 -- Provenance: adapted from Synodos PR #10 (branch feat/crypto-fundamental-event-foundation, head
 -- 1edfd341d3ae6f6829c02281378900b2c8100a4b) migrations 0017, 0019, 0020 and 0021. See
 -- docs/fundamentals/MIGRATION-LEDGER.md for the file-by-file source-to-target mapping.
@@ -364,7 +364,7 @@ CREATE TRIGGER fi_event_observations_insert_guard BEFORE INSERT ON vie.fi_event_
 -- ---------------------------------------------------------------------------------------------------
 -- Canonical crypto-asset identity. This is NOT a second instrument/market registry: SPATIUM's tradable
 -- markets remain vie.scan_markets / vie.instruments. An asset is a network/contract-level identity used
--- to disambiguate colliding tickers; migration 042 maps it to existing scan markets through a verified,
+-- to disambiguate colliding tickers; migration 043 maps it to existing scan markets through a verified,
 -- revocable crosswalk.
 CREATE TABLE vie.fi_assets (
   asset_id           TEXT PRIMARY KEY CHECK (asset_id ~ '^[A-Za-z0-9][A-Za-z0-9_.:-]{1,159}$'),
@@ -610,4 +610,4 @@ BEGIN
 END
 $$;
 
-INSERT INTO vie.schema_migrations(version) VALUES ('041_fundamental_intelligence_foundation');
+INSERT INTO vie.schema_migrations(version) VALUES ('042_fundamental_intelligence_foundation');
