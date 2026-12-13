@@ -17,7 +17,13 @@ if (url === undefined || url === "") throw new Error("VIE_TEST_DATABASE_URL is r
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const db = new Database({ connectionString: url, sslMode: "disable", maxConnections: 6 });
 const repo = new FundamentalsRepository(db);
-test.before(async () => { await applyMigrations(db, await loadMigrationFiles(path.join(ROOT, "db/migrations"))); });
+// Start from a clean, fully migrated database (as release-readiness and product do). Earlier files in the
+// shared suite record a ZZ operating profile and approved ZZ fixture entitlements; vie.current_territory()
+// would then resolve to ZZ and FI04's refusal path could not be proven by withdrawing migration 017's acceptance.
+test.before(async () => {
+  await db.query("DROP SCHEMA IF EXISTS vie_app CASCADE; DROP SCHEMA IF EXISTS vie_pub CASCADE; DROP SCHEMA IF EXISTS vie CASCADE");
+  await applyMigrations(db, await loadMigrationFiles(path.join(ROOT, "db/migrations")));
+});
 test.after(async () => { await db.close(); });
 
 const sha = s => createHash("sha256").update(s).digest("hex");
