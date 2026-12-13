@@ -163,6 +163,10 @@ export function createProductServer(deps: ServerDeps): http.Server {
       case "reports.list": return ok(await service.reports(u, q));
       case "reports.get": return ok(await service.report(u, params["kind"]!, params["label"]!));
       case "methodology.get": return ok(await service.methodology(u));
+      case "fundamentals.events": return ok(await service.fundamentalEvents(u, q));
+      case "fundamentals.event": return ok(await service.fundamentalEvent(u, params["eventId"]!));
+      case "fundamentals.coverage": return ok(await service.fundamentalCoverage(u));
+      case "surges.explanation": return ok(await service.surgeExplanation(u, params["surgeEventId"]!));
       case "watchlists.list": return ok(await service.watchlists(u));
       case "watchlists.create": return ok(await service.createWatchlist(u, parseWatchlistUpsert(b)), 201);
       case "watchlists.update": return ok(await service.updateWatchlist(u, params["watchlistId"]!, parseWatchlistUpsert(b)));

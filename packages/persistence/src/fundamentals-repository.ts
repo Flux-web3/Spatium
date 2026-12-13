@@ -1,5 +1,15 @@
 import type pg from "pg";
 import {
+  EVENT_STUDY_TIMEFRAMES,
+  calculateEventStudy,
+  matchEventStudyControls,
+  sha256Hex,
+  stableJson,
+  type ControlCandidate,
+  type ForecastEvaluation,
+  type ForecastSample,
+  type EventStudyBar,
+  type EventStudyTimeframe,
   attributeSurge,
   prepareEventVersion,
   type ContextEventVersion,
@@ -19,6 +29,18 @@ import type { Database, Queryable } from "./database.js";
  * triggers at write time (rights at the DB clock, recorded_at stamped by the DB, append-only evidence,
  * causality/direction pinned). This repository never enables a source on its own and never fetches.
  */
+
+/** Version of the event-study procedure; a change produces new studies, never edits old ones. */
+export const EVENT_STUDY_METHODOLOGY = "cfie-event-study-v1";
+
+export interface EventStudyCandidate {
+  readonly eventId: string; readonly eventVersion: number; readonly assetId: string; readonly crosswalkId: string; readonly marketId: number;
+  readonly venue: string; readonly productType: string; readonly seriesId: string; readonly anchorAt: string; readonly sourceIds: readonly string[];
+}
+export type EventStudyOutcome =
+  | { readonly status: "refused"; readonly reason: string }
+  | { readonly status: "unchanged"; readonly fingerprint: string }
+  | { readonly status: "recorded"; readonly studyId: string; readonly quality: string; readonly fingerprint: string };
 
 export class FundamentalsConflictError extends Error {
   public constructor(public readonly code: string, message: string) {
@@ -416,6 +438,179 @@ export class FundamentalsRepository {
   }
 
   // ---------------------------------------------------------------- status
+
+  // ------------------------------------------------------------------------------------------- event studies
+
+  /**
+   * Linked events whose post-event window has fully closed, on markets with an exchange candle series for the
+   * timeframe. Anchor = the earliest time SPATIUM saw the event (FIRST_SEEN): never earlier than it could have
+   * been known, so no study uses information from before it existed.
+   */
+  public async eventStudyCandidates(timeframe: EventStudyTimeframe, postBars: number, limit: number): Promise<readonly EventStudyCandidate[]> {
+    const stepMs = EVENT_STUDY_TIMEFRAMES[timeframe];
+    if (stepMs === undefined) throw new FundamentalsConflictError("INVALID_TIMEFRAME", "Event studies use 5m, 15m or 1h bars only.");
+    const rows = (await this.db.query<{ event_id: string; version: number; asset_id: string; crosswalk_id: string; market_id: number; venue: string;
+      product_type: string; series_id: string; anchor: Date; source_ids: string[] }>(
+      `WITH latest AS (
+         SELECT DISTINCT ON (v.event_id) v.event_id, v.version FROM vie.fi_event_versions v ORDER BY v.event_id, v.version DESC)
+       SELECT * FROM (
+       SELECT DISTINCT ON (l.event_id, l.event_version, c.market_id)
+              l.event_id, l.event_version AS version, l.asset_id, c.crosswalk_id, c.market_id, m.venue, m.product_type, cs.series_id,
+              fs.anchor, fs.source_ids
+         FROM latest lv
+         JOIN vie.fi_event_asset_links l ON l.event_id = lv.event_id AND l.event_version = lv.version
+         JOIN vie.fi_assets a ON a.asset_id = l.asset_id AND a.identity_status = 'VERIFIED'
+         CROSS JOIN LATERAL (SELECT min(o.first_seen_at) AS anchor, array_agg(DISTINCT o.source_id) AS source_ids
+                               FROM vie.fi_event_observations eo JOIN vie.fi_source_observations o ON o.observation_id = eo.observation_id
+                              WHERE eo.event_id = l.event_id AND eo.event_version = l.event_version) fs
+         JOIN vie.fi_asset_market_crosswalk c ON c.asset_id = l.asset_id AND c.verification_status = 'VERIFIED'
+              AND c.valid_from <= fs.anchor AND (c.valid_to IS NULL OR c.valid_to > fs.anchor)
+              AND NOT EXISTS (SELECT 1 FROM vie.fi_asset_market_crosswalk_retirements r WHERE r.crosswalk_id = c.crosswalk_id)
+         JOIN vie.scan_markets m ON m.market_id = c.market_id
+         JOIN vie.candle_series cs ON cs.venue = m.venue AND cs.product_type = m.product_type AND cs.symbol = m.symbol
+              AND cs.timeframe = $1 AND cs.source_kind = 'exchange_rest'
+        WHERE fs.anchor IS NOT NULL AND fs.anchor + ($2::bigint * interval '1 millisecond') <= clock_timestamp()
+          AND NOT EXISTS (SELECT 1 FROM vie.fi_event_study_runs r WHERE r.event_id = l.event_id AND r.event_version = l.event_version
+                           AND r.market_id = c.market_id AND r.timeframe = $1 AND r.methodology_version = $4)
+        ORDER BY l.event_id, l.event_version, c.market_id, c.valid_from, c.crosswalk_id) d
+        ORDER BY d.anchor DESC, d.event_id, d.market_id LIMIT $3`,
+      [timeframe, (postBars + 1) * stepMs, Math.max(1, Math.min(limit, 50)), EVENT_STUDY_METHODOLOGY])).rows;
+    return rows.map(r => ({ eventId: r.event_id, eventVersion: r.version, assetId: r.asset_id, crosswalkId: r.crosswalk_id, marketId: r.market_id,
+      venue: r.venue, productType: r.product_type, seriesId: r.series_id, anchorAt: r.anchor.toISOString(), sourceIds: r.source_ids }));
+  }
+
+  /** Complete exchange bars of one or more series in [from, to] (close times), never filled. */
+  private async bars(seriesIds: readonly string[], stepMs: number, fromMs: number, toMs: number, q: Queryable): Promise<Map<string, EventStudyBar[]>> {
+    const rows = (await q.query<{ series_id: string; open_ms: string; o: string; h: string; l: string; c: string; qv: string | null }>(
+      `SELECT k.series_id, (extract(epoch FROM k.open_time) * 1000)::bigint::text AS open_ms, k.open_price::text AS o, k.high_price::text AS h,
+              k.low_price::text AS l, k.close_price::text AS c, k.quote_volume::text AS qv
+         FROM vie.market_candles k
+        WHERE k.series_id = ANY($1::uuid[]) AND k.open_time >= $2::timestamptz AND k.open_time < $3::timestamptz AND k.close_time <= clock_timestamp()
+        ORDER BY k.series_id, k.close_time`, [seriesIds, new Date(fromMs).toISOString(), new Date(toMs).toISOString()])).rows;
+    const out = new Map<string, EventStudyBar[]>();
+    for (const r of rows) {
+      if (r.qv === null) continue; // a bar without quote turnover is incomplete for this study; it is skipped, never imputed
+      // Bars are keyed on their closing boundary (open + interval), whatever millisecond convention close_time uses.
+      const close = Number(r.open_ms) + stepMs;
+      const list = out.get(r.series_id) ?? [];
+      list.push({ closeTimeMs: close, open: Number(r.o), high: Number(r.h), low: Number(r.l), close: Number(r.c), quoteTurnover: Number(r.qv) });
+      out.set(r.series_id, list);
+    }
+    return out;
+  }
+
+  /**
+   * One bounded event study. Gates, in order: every source of the event version must currently permit DERIVE;
+   * the scanner's market-data entitlement must exist (the insert trigger re-checks it at the DB clock). Controls
+   * are other exchange series of the same venue, product and timeframe (Spot and derivatives never pooled).
+   * Without ≥20 comparable controls the result abstains (INSUFFICIENT_CONTROLS) rather than report a raw return.
+   */
+  public async runEventStudy(c: EventStudyCandidate, o: { timeframe: EventStudyTimeframe; preBars: number; postBars: number; maxControls?: number }): Promise<EventStudyOutcome> {
+    for (const sourceId of c.sourceIds) {
+      const refusal = await this.rightsRefusal(sourceId, "DERIVE");
+      if (refusal !== null) return { status: "refused", reason: "source_rights:" + sourceId + ":" + refusal };
+    }
+    const entitlement = (await this.db.query<{ id: string | null }>(
+      "SELECT vie.scan_entitlement($1, $2, 'private_forward_research', clock_timestamp()) AS id", [c.venue, c.productType])).rows[0]?.id ?? null;
+    if (entitlement === null) return { status: "refused", reason: "market_data_entitlement_missing" };
+    const step = EVENT_STUDY_TIMEFRAMES[o.timeframe];
+    const anchorMs = Date.parse(c.anchorAt);
+    const fromMs = anchorMs - (o.preBars + 2) * step;
+    const toMs = anchorMs + (o.postBars + 2) * step;
+    const controls = (await this.db.query<{ series_id: string; market_id: number; asset_id: string }>(
+      `SELECT cs.series_id, m.market_id, coalesce(x.asset_id, 'market:' || m.market_id) AS asset_id
+         FROM vie.candle_series cs JOIN vie.scan_markets m ON m.venue = cs.venue AND m.product_type = cs.product_type AND m.symbol = cs.symbol
+         LEFT JOIN LATERAL (SELECT min(f.asset_id) AS asset_id FROM vie.fi_market_crosswalks_at(m.market_id, $5::timestamptz, clock_timestamp()) f) x ON true
+        WHERE cs.venue = $1 AND cs.product_type = $2 AND cs.timeframe = $3 AND cs.source_kind = 'exchange_rest' AND m.market_id <> $4
+        ORDER BY cs.series_id LIMIT $6`,
+      [c.venue, c.productType, o.timeframe, c.marketId, c.anchorAt, Math.max(20, Math.min(o.maxControls ?? 200, 400))])).rows;
+    const bars = await this.bars([c.seriesId, ...controls.map(x => x.series_id)], step, fromMs, toMs, this.db);
+    const treated = calculateEventStudy({ bars: bars.get(c.seriesId) ?? [], anchorMs, timeframe: o.timeframe, preBars: o.preBars, postBars: o.postBars });
+    // Controls with their own linked event in the window are excluded (overlapping events).
+    const overlapping = new Set((await this.db.query<{ asset_id: string }>(
+      `SELECT DISTINCT l.asset_id FROM vie.fi_event_asset_links l JOIN vie.fi_event_observations eo ON eo.event_id = l.event_id AND eo.event_version = l.event_version
+         JOIN vie.fi_source_observations so ON so.observation_id = eo.observation_id
+        WHERE so.first_seen_at BETWEEN $1::timestamptz AND $2::timestamptz`, [new Date(fromMs).toISOString(), new Date(toMs).toISOString()])).rows.map(r => r.asset_id));
+    const candidates: ControlCandidate[] = [];
+    for (const x of controls) {
+      const m = calculateEventStudy({ bars: bars.get(x.series_id) ?? [], anchorMs, timeframe: o.timeframe, preBars: o.preBars, postBars: o.postBars });
+      if (m.qualityStatus !== "VALID" || m.preRealizedVol === null || m.preQuoteTurnover === null || m.postReturn === null) continue;
+      candidates.push({ marketId: x.market_id, assetId: x.asset_id, venue: c.venue, productType: c.productType, preRealizedVol: m.preRealizedVol,
+        preQuoteTurnover: m.preQuoteTurnover, postReturn: m.postReturn, overlappingEvent: overlapping.has(x.asset_id) });
+    }
+    const matched = treated.qualityStatus === "VALID" && treated.preRealizedVol !== null && treated.preQuoteTurnover !== null && treated.postReturn !== null
+      ? matchEventStudyControls({ treated: { marketId: c.marketId, assetId: c.assetId, venue: c.venue, productType: c.productType,
+          preRealizedVol: treated.preRealizedVol, preQuoteTurnover: treated.preQuoteTurnover, postReturn: treated.postReturn, overlappingEvent: false }, candidates })
+      : null;
+    const quality = treated.qualityStatus !== "VALID" ? treated.qualityStatus : matched?.status === "MATCHED" ? "VALID" : "INSUFFICIENT_CONTROLS";
+    const policies = (await this.db.query<{ source_id: string; version: number }>(
+      "SELECT source_id, max(version) AS version FROM vie.fi_source_rights WHERE source_id = ANY($1::text[]) GROUP BY source_id ORDER BY source_id", [c.sourceIds])).rows;
+    const windowSpec = { preBars: o.preBars, postBars: o.postBars, stepMs: step, straddlingBarExcluded: true };
+    const fingerprint = sha256Hex(stableJson({ methodology: EVENT_STUDY_METHODOLOGY, eventId: c.eventId, eventVersion: c.eventVersion, marketId: c.marketId,
+      timeframe: o.timeframe, anchorAt: c.anchorAt, windowSpec, policies }));
+    const valid = quality === "VALID";
+    return this.db.withTransaction(async q => {
+      const ins = (await q.query<{ study_id: string }>(
+        `INSERT INTO vie.fi_event_study_runs (study_fingerprint, methodology_version, asset_id, event_id, event_version, market_id, crosswalk_id,
+            market_entitlement_id, source_policy_versions, data_class, timeframe, event_anchor_at, anchor_basis, window_spec, quality)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, 'VENUE_API', $10, $11, 'FIRST_SEEN', $12::jsonb, $13::jsonb)
+         ON CONFLICT (study_fingerprint) DO NOTHING RETURNING study_id`,
+        [fingerprint, EVENT_STUDY_METHODOLOGY, c.assetId, c.eventId, c.eventVersion, c.marketId, c.crosswalkId, entitlement,
+         JSON.stringify(policies.map(p => ({ sourceId: p.source_id, version: p.version }))), o.timeframe, c.anchorAt, JSON.stringify(windowSpec),
+         JSON.stringify({ status: quality, treatedReasons: treated.reasonCodes, controls: matched?.controlMarketIds.length ?? 0, controlStatus: matched?.status ?? null })])).rows[0];
+      if (ins === undefined) return { status: "unchanged", fingerprint };
+      const num = (v: number | null | undefined): string | null => (v === null || v === undefined || !Number.isFinite(v) ? null : String(v));
+      await q.query(
+        `INSERT INTO vie.fi_event_study_results (study_id, horizon_bars, pre_return, post_return, abnormal_return, control_count, empirical_tail_p,
+            pre_quote_turnover, post_quote_turnover, turnover_ratio, pre_realized_vol, post_realized_vol, realized_vol_ratio,
+            max_favourable_excursion, max_adverse_excursion, pre_bar_count, post_bar_count, quality_status, reason_codes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::text[])`,
+        [ins.study_id, o.postBars, num(treated.preReturn), valid ? num(treated.postReturn) : null, valid ? num(matched?.abnormalReturn) : null,
+         matched?.controlMarketIds.length ?? 0, valid ? num(matched?.empiricalTailProbability) : null, num(treated.preQuoteTurnover), num(treated.postQuoteTurnover),
+         num(treated.turnoverRatio), num(treated.preRealizedVol), num(treated.postRealizedVol), num(treated.realizedVolRatio),
+         valid ? num(treated.maxFavourableExcursion) : null, valid ? num(treated.maxAdverseExcursion) : null, treated.preBarCount, treated.postBarCount, quality,
+         [...treated.reasonCodes, ...(matched !== null && matched.status !== "MATCHED" ? [matched.status] : [])]]);
+      return { status: "recorded", studyId: ins.study_id, quality, fingerprint };
+    });
+  }
+
+  // ------------------------------------------------------------------------------------- forecast research
+
+  /**
+   * Store one forecast-research evaluation (research only). The run's release status is pinned to NOT_RELEASED by
+   * the schema; there is no product view of these tables. The holdout boundaries are derived from the samples so a
+   * training cut-off at or after the first issue time (cross-sample leakage) is refused by the database CHECK.
+   */
+  public async recordForecastEvaluation(e: ForecastEvaluation, samples: readonly ForecastSample[], sourcePolicyVersions: readonly { sourceId: string; version: number }[]):
+    Promise<{ status: "recorded" | "unchanged"; runId: string | null; fingerprint: string }> {
+    if (samples.length === 0 || e.dataClass === "NONE") throw new FundamentalsConflictError("NO_SAMPLES", "A forecast evaluation needs at least one sample.");
+    const ms = (k: keyof ForecastSample): number[] => samples.map(x => Date.parse(String(x[k])));
+    const at = (v: number): string => new Date(v).toISOString();
+    const trainingEnded = Math.max(...ms("trainingCutoffAt"));
+    const holdoutStart = Math.min(...ms("issuedAt"));
+    const holdoutEnd = Math.max(...ms("targetWindowEnd"));
+    const labels = Math.max(...ms("labelAvailableAt"));
+    const clusters = new Set(samples.map(x => x.eventClusterId)).size;
+    const fingerprint = sha256Hex(stableJson({ e, samples: [...samples].map(x => x.sampleId).sort(), sourcePolicyVersions }));
+    return this.db.withTransaction(async q => {
+      const ins = (await q.query<{ run_id: string }>(
+        `INSERT INTO vie.fi_forecast_research_runs (fingerprint, model_version, methodology_version, data_class, training_ended_at, holdout_started_at,
+            holdout_ended_at, labels_available_through, evaluated_at, sample_count, independent_event_clusters, source_policy_versions)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb) ON CONFLICT (fingerprint) DO NOTHING RETURNING run_id`,
+        [fingerprint, e.modelVersion, e.methodologyVersion, e.dataClass, at(trainingEnded), at(holdoutStart), at(holdoutEnd), at(labels), e.evaluatedAt,
+         e.sampleCount, clusters, JSON.stringify(sourcePolicyVersions)])).rows[0];
+      if (ins === undefined) return { status: "unchanged", runId: null, fingerprint };
+      for (const t of e.targets) {
+        await q.query(
+          `INSERT INTO vie.fi_forecast_research_target_metrics (run_id, target, sample_count, positives, negatives, independent_event_clusters, brier_score,
+              log_loss, expected_calibration_error, brier_skill_score, roc_auc, calibration_bins, review_status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)`,
+          [ins.run_id, t.target, t.sampleCount, t.positives, t.negatives, t.independentEventClusters, t.brierScore, t.logLoss, t.expectedCalibrationError,
+           t.brierSkillScore, t.rocAuc, JSON.stringify(t.calibrationBins), t.reviewStatus]);
+      }
+      return { status: "recorded", runId: ins.run_id, fingerprint };
+    });
+  }
 
   public async status(): Promise<Record<string, unknown>> {
     const sources = (await this.db.query(

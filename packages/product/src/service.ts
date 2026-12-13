@@ -54,7 +54,21 @@ export interface ProductConfig {
 export const RETENTION_DAYS = Object.freeze({ telegramUpdates: 14, sessions: 7, botMessages: 30 });
 
 export const COMMERCIAL_FLAGS: readonly string[] = ["payments.enabled", "commercial.automation.enabled", "subscriptions.recurring.enabled"];
-export const PUBLICATION_FLAGS: readonly string[] = ["market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled"];
+export const FUNDAMENTALS_DISCLOSURE =
+  "Fundamental context from sources whose terms permit display. A matching event is not proof that it caused a price move; no direction is inferred. Not a signal, forecast or financial advice.";
+
+/** Keyset cursor (recordedAt, eventId UUID) for fundamental events, base64url. */
+export function encodeFundamentalsCursor(at: string, id: string): string {
+  return Buffer.from(at + "|" + id, "utf8").toString("base64url");
+}
+export function decodeFundamentalsCursor(c: string | undefined): { readonly at: string; readonly id: string } | null {
+  if (c === undefined) return null;
+  const [at, id, extra] = Buffer.from(c, "base64url").toString("utf8").split("|");
+  if (at === undefined || id === undefined || extra !== undefined || !Number.isFinite(Date.parse(at)) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(id)) return null;
+  return { at, id };
+}
+
+export const PUBLICATION_FLAGS: readonly string[] = ["market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled", "fundamentals.publication.enabled"];
 
 /** Flags that a staging deployment can never turn on (enforced in ProductService.flags()). */
 export const STAGING_LOCKED_FLAGS: readonly string[] = ["payments.enabled", "commercial.automation.enabled", "subscriptions.recurring.enabled",
@@ -427,6 +441,59 @@ export class ProductService {
     const doc = await this.data.methodology();
     const sections = doc === null ? [] : Object.entries(doc).filter(([, v]) => typeof v === "string").map(([id, body]) => ({ id, title: id.replace(/([A-Z])/gu, " $1").replace(/^./u, c => c.toUpperCase()), body }));
     return { sections, versions: doc === null ? {} : Object.fromEntries(Object.entries(doc).filter(([k, v]) => /version/iu.test(k) && typeof v === "string")), label: SHADOW_DISCLOSURE };
+  }
+
+  // -------------------------------------------------------------------------
+  // Fundamental intelligence (ADR 0016): context only, never a signal or a forecast
+  // -------------------------------------------------------------------------
+  public async fundamentalEvents(u: UserRecord, q: Readonly<Record<string, string>>): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "fundamentals.view", flags);
+    const limit = Number(q["limit"] ?? "20");
+    const cursor = decodeFundamentalsCursor(q["cursor"]);
+    if (q["cursor"] !== undefined && cursor === null) throw new ServiceError("invalid_request", 400, "invalid_cursor");
+    if (this.data.fundamentalEvents === undefined) return { provisioned: false, items: [], nextCursor: null, label: FUNDAMENTALS_DISCLOSURE };
+    const r = await this.data.fundamentalEvents({ category: q["category"], assetId: q["asset"], cursor, limit });
+    if (!r.provisioned) return { provisioned: false, items: [], nextCursor: null, label: FUNDAMENTALS_DISCLOSURE };
+    const last = r.value.at(-1);
+    return {
+      provisioned: true, items: r.value,
+      nextCursor: r.value.length === limit && last !== undefined ? encodeFundamentalsCursor(String(last["recordedAt"]), String(last["eventId"])) : null,
+      label: FUNDAMENTALS_DISCLOSURE
+    };
+  }
+
+  public async fundamentalEvent(u: UserRecord, eventId: string): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "fundamentals.view", flags);
+    const r = this.data.fundamentalEvent === undefined ? { provisioned: false as const } : await this.data.fundamentalEvent(eventId);
+    if (!r.provisioned || r.value === null) throw new ServiceError("not_found", 404);
+    return { provisioned: true, ...r.value, label: FUNDAMENTALS_DISCLOSURE };
+  }
+
+  public async fundamentalCoverage(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "fundamentals.view", flags);
+    const r = this.data.fundamentalCoverage === undefined ? { provisioned: false as const } : await this.data.fundamentalCoverage();
+    if (!r.provisioned) return { provisioned: false, sources: [], displayableSources: 0, label: FUNDAMENTALS_DISCLOSURE };
+    const displayable = r.value.filter(s => s["enabled"] === true && s["displayRefusal"] === null).length;
+    return { provisioned: true, sources: r.value, displayableSources: displayable, label: FUNDAMENTALS_DISCLOSURE };
+  }
+
+  /** A surge with no investigation (or one hidden by its market audience) is "not investigated", never "no news". */
+  public async surgeExplanation(u: UserRecord, surgeEventId: string): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "fundamentals.surge_context.view", flags);
+    const r = this.data.surgeExplanation === undefined ? { provisioned: false as const } : await this.data.surgeExplanation(surgeEventId);
+    const base = { surgeEventId, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED", label: FUNDAMENTALS_DISCLOSURE };
+    if (!r.provisioned) return { provisioned: false, investigated: false, events: [], hiddenEventCount: 0, ...base };
+    if (r.value === null) return { provisioned: true, investigated: false, events: [], hiddenEventCount: 0, ...base };
+    // The database pins both values; the API restates them so no client can render anything stronger.
+    return { provisioned: true, investigated: true, ...r.value, ...base };
   }
 
   // -------------------------------------------------------------------------

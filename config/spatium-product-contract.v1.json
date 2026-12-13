@@ -371,6 +371,35 @@
         "payments.enabled"
       ],
       "dataGate": "none"
+    },
+    {
+      "id": "fundamentals.view",
+      "description": "Fundamental events (official schedules, listings, protocol and regulatory events) whose sources currently permit display, and honest source coverage. Never a signal or a forecast.",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "fundamentals.publication.enabled"
+      ],
+      "dataGate": "none"
+    },
+    {
+      "id": "fundamentals.surge_context.view",
+      "description": "Retrospective fundamental context for a volume surge. Causality is NOT_ESTABLISHED and direction NOT_INFERRED, always.",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "fundamentals.publication.enabled",
+        "market.publication.enabled"
+      ],
+      "dataGate": "none"
     }
   ],
   "flags": [
@@ -435,6 +464,12 @@
       "default": false,
       "authorization": "payments",
       "description": "Recurring Telegram Stars subscriptions (createInvoiceLink with subscription_period). Disabled by owner instruction; the code constant RECURRING_SUBSCRIPTIONS_ENABLED=false and the database CHECK refuse recurring orders regardless of this flag."
+    },
+    {
+      "id": "fundamentals.publication.enabled",
+      "default": false,
+      "authorization": "publication",
+      "description": "Fundamental events and surge context may be shown (ADR 0016). Each item is still filtered by its recorded source rights; no source is approved by default, so turning this on alone shows only an honest empty coverage state."
     }
   ],
   "subscription": {
@@ -997,6 +1032,74 @@
       "audit": false
     },
     {
+      "id": "fundamentals.events",
+      "method": "GET",
+      "path": "/api/app/v1/fundamentals/events",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "fundamentals.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "FundamentalEventPage",
+      "audit": false
+    },
+    {
+      "id": "fundamentals.event",
+      "method": "GET",
+      "path": "/api/app/v1/fundamentals/events/{eventId}",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "fundamentals.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "FundamentalEvent",
+      "audit": false
+    },
+    {
+      "id": "fundamentals.coverage",
+      "method": "GET",
+      "path": "/api/app/v1/fundamentals/coverage",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "fundamentals.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "FundamentalCoverage",
+      "audit": false
+    },
+    {
+      "id": "surges.explanation",
+      "method": "GET",
+      "path": "/api/app/v1/surges/{surgeEventId}/explanation",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "fundamentals.surge_context.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "SurgeExplanation",
+      "audit": false
+    },
+    {
       "id": "watchlists.list",
       "method": "GET",
       "path": "/api/app/v1/watchlists",
@@ -1396,6 +1499,47 @@
       "proDays": "integer",
       "endsAt": "iso8601",
       "access": "AccessState"
+    },
+    "FundamentalEvent": {
+      "provisioned": "boolean",
+      "eventId": "uuid",
+      "version": "integer",
+      "category": "string",
+      "status": "string",
+      "severity": "string|null",
+      "sourceConfidence": "string",
+      "title": "string",
+      "summary": "string|null",
+      "eventOccurredAt": "iso8601|null",
+      "timePrecision": "string",
+      "firstPublishedAt": "iso8601|null",
+      "firstSeenAt": "iso8601",
+      "recordedAt": "iso8601",
+      "sources": "{ sourceId, displayName, sourceClass, lineage, publishedAt, firstSeenAt, url, attribution }[]",
+      "assets": "{ assetId, symbol, relationship, confidence }[]",
+      "label": "string"
+    },
+    "FundamentalEventPage": {
+      "provisioned": "boolean",
+      "items": "FundamentalEvent[]",
+      "nextCursor": "string|null",
+      "label": "string"
+    },
+    "FundamentalCoverage": {
+      "provisioned": "boolean",
+      "sources": "{ sourceId, displayName, sourceClass, enabled, ingestRefusal, displayRefusal, lastSuccessAt, lastFailureAt, observations7d }[]",
+      "displayableSources": "integer",
+      "label": "string"
+    },
+    "SurgeExplanation": {
+      "provisioned": "boolean",
+      "investigated": "boolean",
+      "surgeEventId": "uuid",
+      "causality": "NOT_ESTABLISHED",
+      "directionalImpact": "NOT_INFERRED",
+      "events": "{ eventId, version, tier, timing, relationship, linkConfidence, reasonCodes, firstPublishedAt, firstSeenAt, title, category, status, sourceConfidence }[]",
+      "hiddenEventCount": "integer",
+      "label": "string"
     }
   },
   "botCommands": [
@@ -1789,6 +1933,23 @@
         "offline"
       ],
       "description": "Methodology, limitations and data-quality disclosures"
+    },
+    {
+      "id": "fundamentals",
+      "route": "/fundamentals",
+      "endpoints": [
+        "fundamentals.events",
+        "fundamentals.coverage"
+      ],
+      "feature": "fundamentals.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Fundamental events with their sources, timestamps (occurred, published, first seen) and asset links, plus honest source coverage. Labelled as context: never a trading signal, a forecast or a cause of a price move."
     }
   ],
   "components": [
@@ -2310,6 +2471,45 @@
         "AC-NOT-02",
         "AC-NOT-04"
       ]
+    },
+    {
+      "id": "backend.fundamentals",
+      "surface": "backend",
+      "stage": 13,
+      "title": "Crypto Fundamental Intelligence Engine read API: rights-filtered events, coverage and surge context (ADR 0016)",
+      "modules": [
+        "packages/product/src/data.ts",
+        "packages/product/src/service.ts",
+        "db/migrations/041_fundamental_intelligence_foundation.up.sql",
+        "db/migrations/042_fundamental_surge_context.up.sql"
+      ],
+      "tests": [
+        "test/product/fundamentals-api.test.mjs",
+        "test/integration/fundamentals.integration.mjs",
+        "test/postgres/smoke_042.sql"
+      ],
+      "acceptance": [
+        "AC-FI-01",
+        "AC-FI-02",
+        "AC-FI-03",
+        "AC-FI-04"
+      ]
+    },
+    {
+      "id": "miniapp.fundamentals",
+      "surface": "miniapp",
+      "stage": 13,
+      "title": "Fundamentals screen with honest coverage banner",
+      "modules": [
+        "apps/miniapp/src/screens-fundamentals.ts",
+        "apps/miniapp/src/router.ts"
+      ],
+      "tests": [
+        "test/miniapp/miniapp.test.mjs"
+      ],
+      "acceptance": [
+        "AC-FI-04"
+      ]
     }
   ],
   "acceptance": [
@@ -2680,6 +2880,38 @@
       "metric": "trials started, offers shown, invoices created or pre-checkouts approved while commercial terms are proposed or commercial automation/payments are not authorized",
       "threshold": "0",
       "verification": "flag matrix tests + API/bot tests with all flags default"
+    },
+    {
+      "id": "AC-FI-01",
+      "area": "data",
+      "criterion": "No fundamental item is served whose sources do not currently permit display; a later revocation hides it",
+      "metric": "items served from sources refused for DISPLAY_TITLE/DISPLAY_DERIVED/HISTORY at read time",
+      "threshold": "0",
+      "verification": "migration smoke + integration (revocation case)"
+    },
+    {
+      "id": "AC-FI-02",
+      "area": "data",
+      "criterion": "Every surge explanation states causality NOT_ESTABLISHED and directional impact NOT_INFERRED, and counts hidden items instead of dropping them silently",
+      "metric": "explanations with any other causality/direction value, or with unreported hidden items",
+      "threshold": "0",
+      "verification": "database CHECK + unit + integration"
+    },
+    {
+      "id": "AC-FI-03",
+      "area": "api",
+      "criterion": "Before migrations 041/042 are applied the API answers provisioned=false (never 500, never fabricated items)",
+      "metric": "fundamentals reads returning 5xx or items when the schema is absent",
+      "threshold": "0",
+      "verification": "unit (fake data layer)"
+    },
+    {
+      "id": "AC-FI-04",
+      "area": "ui",
+      "criterion": "The Fundamentals screen shows coverage honestly: with no displayable source it says so instead of an empty news feed",
+      "metric": "renders of an empty feed without the coverage notice",
+      "threshold": "0",
+      "verification": "Mini App unit"
     }
   ]
 }

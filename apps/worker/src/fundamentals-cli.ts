@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { SOURCE_CLASSES, eventAssetLinkFingerprint, type SourceClass } from "@vie-mavi/fundamentals";
+import { SOURCE_CLASSES, evaluateForecastResearch, eventAssetLinkFingerprint, type ForecastSample, type SourceClass } from "@vie-mavi/fundamentals";
 import { FundamentalsRepository, RIGHTS_FLAGS, type Database, type RightsFlag } from "@vie-mavi/persistence";
 import type { CliHelpers } from "./baseline-cli.js";
-import { ingestOfficialSource, investigatePendingSurges } from "./fundamentals-service.js";
+import { ingestOfficialSource, investigatePendingSurges, runPendingEventStudies } from "./fundamentals-service.js";
 
 /**
  * Crypto Fundamental Intelligence Engine operator commands (ADR 0016). Owner actions only; every source
@@ -28,6 +28,9 @@ export const FUNDAMENTALS_USAGE = `Fundamental intelligence (ADR 0016; rights-ga
                 --mechanism <text> --observations <uuid,uuid>
   fi:ingest --source-id <bls-release-calendar|fed-board-monetary-policy>   One bounded run (refused and audited without rights/enablement)
   fi:investigate-surges [--limit 20] [--since <iso>]                        Bounded retrospective context for recent surges
+  fi:event-studies --timeframe <5m|15m|1h> [--pre-bars 24] [--post-bars 12] [--limit 10]  Bounded research event studies (never published)
+  fi:forecast-evaluate --samples-file <json> --model-version <v> --methodology-version <v> [--policies <source:version,...>]
+                   Out-of-sample forecast research evaluation; stored NOT_RELEASED (schema-pinned), never shown or alerted
   fi:fail-stale-runs [--older-than-minutes 30]`;
 
 const sha256File = (path: string): string => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -126,6 +129,35 @@ export async function runFundamentalsCommand(db: Database, command: string, flag
       if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error("--limit must be 1–200.");
       h.print({ label: "RETROSPECTIVE CONTEXT — causality NOT_ESTABLISHED, direction NOT_INFERRED; not a signal",
         ...(await investigatePendingSurges(repo, { limit, sinceIso: since })) });
+      return true;
+    }
+    case "fi:event-studies": {
+      const timeframe = oneOfFlag(flags.get("timeframe") ?? "", ["5m", "15m", "1h"] as const, "timeframe");
+      const int = (name: string, dflt: number, lo: number, hi: number): number => {
+        const v = Number(flags.get(name) ?? String(dflt));
+        if (!Number.isInteger(v) || v < lo || v > hi) throw new Error("--" + name + " must be " + lo + "–" + hi + ".");
+        return v;
+      };
+      h.print({ label: "RESEARCH ONLY — event studies are not signals, are never published, and do not establish causality",
+        ...(await runPendingEventStudies(repo, { timeframe, preBars: int("pre-bars", 24, 3, 500), postBars: int("post-bars", 12, 3, 500), limit: int("limit", 10, 1, 50) })) });
+      return true;
+    }
+    case "fi:forecast-evaluate": {
+      const file = flags.get("samples-file");
+      const model = flags.get("model-version");
+      const method = flags.get("methodology-version");
+      if (file === undefined || model === undefined || method === undefined) throw new Error("--samples-file, --model-version and --methodology-version are required.");
+      const samples = JSON.parse(readFileSync(file, "utf8")) as ForecastSample[];
+      if (!Array.isArray(samples)) throw new Error("--samples-file must hold a JSON array of samples.");
+      const policies = (flags.get("policies") ?? "").split(",").filter(x => x !== "").map(x => {
+        const [sourceId, v] = x.split(":");
+        if (sourceId === undefined || v === undefined || !Number.isInteger(Number(v))) throw new Error("--policies entries are source:version.");
+        return { sourceId, version: Number(v) };
+      });
+      const evaluation = evaluateForecastResearch({ modelVersion: model, methodologyVersion: method, evaluatedAt: new Date().toISOString(), samples });
+      const stored = await repo.recordForecastEvaluation(evaluation, samples, policies);
+      h.print({ label: "FORECAST RESEARCH — NOT_RELEASED; not a signal, never published", ...stored,
+        targets: evaluation.targets.map(t => ({ target: t.target, samples: t.sampleCount, clusters: t.independentEventClusters, reviewStatus: t.reviewStatus, brierSkillScore: t.brierSkillScore })) });
       return true;
     }
     case "fi:fail-stale-runs":

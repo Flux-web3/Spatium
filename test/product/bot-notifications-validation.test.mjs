@@ -483,7 +483,8 @@ test("[P-VAL-03] query allowlists reject unknown and duplicate parameters for ev
 });
 
 test("[P-VAL-04] contract routing matches every endpoint path, rejects bad parameters and reports method mismatches", () => {
-  const sample = { publicId: "sg_" + "0".repeat(24), kind: "month", label: "2027-01", watchlistId: "wl_" + "0".repeat(24), userId: "usr_" + "0".repeat(24), grantId: "gr_" + "0".repeat(24) };
+  const sample = { publicId: "sg_" + "0".repeat(24), kind: "month", label: "2027-01", watchlistId: "wl_" + "0".repeat(24), userId: "usr_" + "0".repeat(24), grantId: "gr_" + "0".repeat(24),
+    eventId: "00000000-0000-4000-8000-000000000000", surgeEventId: "00000000-0000-4000-8000-000000000000" };
   for (const e of contract.endpoints) {
     const p = e.path.replace(/\{(\w+)\}/gu, (_, k) => sample[k]);
     const m = matchEndpoint(contract.endpoints, e.method, p);

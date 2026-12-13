@@ -6,6 +6,7 @@ import {
   parseOfficialFeed,
   stripUnlicensedText,
   validateSourceObservation,
+  type EventStudyTimeframe,
   type FetchLike,
   type OfficialFeedId
 } from "@vie-mavi/fundamentals";
@@ -107,4 +108,31 @@ export async function investigatePendingSurges(repo: FundamentalsRepository, opt
     }
   }
   return { considered: candidates.length, recorded, unchanged, refused };
+}
+
+/**
+ * Bounded event-study pass (research only; nothing here is published or alerted). Timeframes are restricted to
+ * 5m, 15m and 1h by the engine and the schema, inside the owner's approved trading-timeframe policy.
+ */
+export async function runPendingEventStudies(repo: FundamentalsRepository, opts: {
+  readonly timeframe: EventStudyTimeframe; readonly preBars?: number; readonly postBars?: number; readonly limit?: number;
+}): Promise<{ readonly considered: number; readonly recorded: number; readonly unchanged: number; readonly byQuality: Readonly<Record<string, number>>; readonly refused: Readonly<Record<string, number>> }> {
+  const preBars = opts.preBars ?? 24;
+  const postBars = opts.postBars ?? 12;
+  const candidates = await repo.eventStudyCandidates(opts.timeframe, postBars, Math.min(opts.limit ?? 10, 50));
+  let recorded = 0, unchanged = 0;
+  const byQuality: Record<string, number> = {};
+  const refused: Record<string, number> = {};
+  for (const c of candidates) {
+    try {
+      const r = await repo.runEventStudy(c, { timeframe: opts.timeframe, preBars, postBars });
+      if (r.status === "recorded") { recorded += 1; byQuality[r.quality] = (byQuality[r.quality] ?? 0) + 1; }
+      else if (r.status === "unchanged") unchanged += 1;
+      else refused[r.reason.split(":")[0]!] = (refused[r.reason.split(":")[0]!] ?? 0) + 1;
+    } catch (e) {
+      const code = "error_" + ((e as { code?: string }).code ?? "unknown");
+      refused[code] = (refused[code] ?? 0) + 1;
+    }
+  }
+  return { considered: candidates.length, recorded, unchanged, byQuality, refused };
 }
