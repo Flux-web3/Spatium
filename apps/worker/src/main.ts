@@ -208,7 +208,7 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
       }
       if (series.forwardEvaluationEnabled) {
         health.setComponent("strategy:" + label, "disabled", {
-          reason: "Retired S05 worker evaluation is disabled. No intraday trade strategy has passed the deployment gate.",
+          reason: "S05 is disabled in production (research only). No intraday trade strategy has passed the deployment gate.",
           storedTimeframe: series.key.timeframe,
           permittedTradeTimeframes: ["1m", "5m", "10m", "15m", "30m", "45m", "1h"]
         }, now);

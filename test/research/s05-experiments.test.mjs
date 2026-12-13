@@ -206,7 +206,7 @@ test("committed research artifacts equal a fresh deterministic regeneration", ()
   for (const [file, value] of Object.entries(generateArtifacts())) {
     const committed = readFileSync(new URL("../../" + file, import.meta.url), "utf8");
     if (Object.hasOwn(FROZEN_S05_ARTIFACTS, file)) {
-      assert.equal(createHash("sha256").update(committed).digest("hex"), FROZEN_S05_ARTIFACTS[file], file + " is a frozen retired-S05 record");
+      assert.equal(createHash("sha256").update(committed).digest("hex"), FROZEN_S05_ARTIFACTS[file], file + " is a frozen S05-v1 baseline record");
       continue;
     }
     assert.equal(committed, JSON.stringify(value, null, 2) + "\n", file);

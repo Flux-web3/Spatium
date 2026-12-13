@@ -14,9 +14,18 @@ import { isCandleTimeframe, type CandleTimeframe } from "@vie-mavi/domain";
 import { parseBinanceKlineCsv } from "@vie-mavi/exchange-adapters";
 import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vie-mavi/persistence";
 import { loadConfig, type WorkerConfig } from "./config.js";
-import { computeAndStoreBaseline, seriesLabel } from "./research-service.js";
+import { computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
+import {
+  S05_FINAL_OOS_REFUSAL,
+  S05_PRODUCTION_DISABLED_REASON,
+  S05PolicyError,
+  assertS05ResearchEnvironment,
+  classifyS05Config,
+  classifyS05Protocol,
+  s05RoleLabel
+} from "@vie-mavi/research";
 import { JsonLogger } from "./runtime-support.js";
-import { QUALIFICATION_USAGE, runQualificationCommand } from "./qualification-cli.js";
+import { QUALIFICATION_USAGE, runQualificationCommand, s05RealDataGate } from "./qualification-cli.js";
 import { OPERATIONS_USAGE, runOperationsCommand } from "./operations-cli.js";
 import { BASELINE_USAGE, isOfflineBaselineCommand, runBaselineCommand, runOfflineBaselineCommand } from "./baseline-cli.js";
 import { S05_RESEARCH_USAGE, isOfflineS05Command, runOfflineS05Command, runS05ResearchCommand } from "./s05-research-cli.js";
@@ -35,6 +44,8 @@ import {
   metadataEndpoint,
   migrationsDirectory,
   refreshMappingMetadata,
+  resolveS05Config,
+  resolveS05ConfigObject
 } from "./services.js";
 
 const USAGE = `VIE operator CLI (read-only exchange access; writes only to the VIE database)
@@ -65,13 +76,15 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   candles:import --series-id <id> --file <binance-kline.csv>      (local_import/fixture series only)
   candles:status [--series-id <id>]
   baseline:compute --series-id <id> --at <iso> [--persist true]
-  research:s05 (retired; new backtests disabled)
+  research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2] [--protocol <frozen.json>]
               (--fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--cost-label <text>] | --no-costs true)
-  research:walk-forward (retired; new runs disabled)
-              --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--protocol <frozen.json>]
+              (S05 RESEARCH ONLY: S05-v1 is the immutable baseline; a changed --config must declare a successor version
+               such as "s05-v2-<name>". Disabled in production; the one-shot final OOS needs a recorded owner decision.)
+  research:walk-forward --series-id <id> --from <iso> --to <iso> (--protocol <frozen.json> | --config <successor.json> --grid <json-array-of-config-overrides>
+              --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n>)
               (real-data series: --protocol is required; windows ending after the protocol's validation end are refused)
   research:report --run-key <key>
-  forward:run (retired; no S05 forward strategy is deployed)
+  forward:run (refused: S05 is disabled in production and no intraday strategy has passed the deployment gate)
 
 VIE-004 performance (SHADOW / SIMULATED; nothing is published or scheduled unless run here)
   policy:draft                              Print the canonical benchmark policy draft (owner values null)
@@ -339,10 +352,82 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       return;
     }
     case "research:s05": {
-      throw new Error("S05 is retired. New S05 backtests are disabled; existing runs remain available through research:report.");
+      // S05 is research only (docs/DECISIONS/0017-s05-research-baseline-policy.md).
+      if (flags.has("final-oos")) throw new S05PolicyError(S05_FINAL_OOS_REFUSAL);
+      assertS05ResearchEnvironment(process.env.VIE_ENVIRONMENT);
+      const series = await new CandleRepository(db).getSeries(required(flags, "series-id"));
+      const timeframe = series.key.timeframe;
+      if (timeframe !== "1d" && timeframe !== "4h") throw new Error("S05 research runs on 1d (primary) or 4h (research variant) series.");
+      const noCosts = flags.get("no-costs") === "true";
+      const costFlags = ["fee-bps", "half-spread-bps", "slippage-bps"].map(name => flags.get(name));
+      if (!noCosts && costFlags.some(value => value === undefined)) throw new Error("Provide --fee-bps, --half-spread-bps and --slippage-bps, or --no-costs true (gross-only, labelled).");
+      const costs = noCosts ? null : costModelFrom({ feeBpsPerSide: costFlags[0]!, halfSpreadBps: costFlags[1]!, slippageBpsPerSide: costFlags[2]!, label: flags.get("cost-label") ?? "operator-declared assumption" });
+      const split = flags.get("split");
+      const fractions = split === undefined ? null : split.split(",").map(Number);
+      const fromMs = isoMs(required(flags, "from"), "--from");
+      const toMs = isoMs(required(flags, "to"), "--to");
+      const protocol = await s05RealDataGate(db, series, { protocolPath: flags.get("protocol"), fromMs, toMs, finalOos: false, phase: "validation" });
+      if (protocol !== null && split !== undefined) throw new Error("--split is not used with a frozen protocol: its windows are fixed.");
+      if (protocol !== null && flags.has("config")) throw new Error("Real-data runs use the protocol's configuration, not --config.");
+      const s05Config = protocol === null ? resolveS05Config(flags.get("config") ?? null, timeframe) : protocol.baseConfig;
+      const role = protocol === null ? classifyS05Config(s05Config) : classifyS05Protocol(protocol);
+      const reports = await runPersistedBacktest(db, {
+        series,
+        config: s05Config,
+        costs,
+        fill: fillModelFrom(config),
+        fromMs,
+        toMs,
+        split: fractions === null ? null : { trainFraction: fractions[0] ?? NaN, validationFraction: fractions[1] ?? NaN },
+        runKeyPrefix: "s05:" + series.seriesId + (role.kind === "baseline" ? "" : ":" + role.strategyVersion)
+      });
+      print(reports.map(report => ({ ...report, s05Role: role.kind, s05Label: s05RoleLabel(role) })));
+      return;
     }
     case "research:walk-forward": {
-      throw new Error("S05 is retired. New S05 walk-forward runs are disabled; existing reports remain readable.");
+      if (flags.has("final-oos")) throw new S05PolicyError(S05_FINAL_OOS_REFUSAL);
+      assertS05ResearchEnvironment(process.env.VIE_ENVIRONMENT);
+      const series = await new CandleRepository(db).getSeries(required(flags, "series-id"));
+      const timeframe = series.key.timeframe;
+      if (timeframe !== "1d" && timeframe !== "4h") throw new Error("S05 research runs on 1d or 4h series.");
+      const wfFrom = isoMs(required(flags, "from"), "--from");
+      const wfTo = isoMs(required(flags, "to"), "--to");
+      // Selection never sees the out-of-sample period.
+      const wfProtocol = await s05RealDataGate(db, series, { protocolPath: flags.get("protocol"), fromMs: wfFrom, toMs: wfTo, finalOos: false, phase: "selection" });
+      if (wfProtocol !== null && (flags.has("fee-bps") || flags.has("train-days") || flags.has("grid") || flags.has("config"))) {
+        throw new Error("With --protocol, the grid, fold lengths and selection cost scenario come from the frozen protocol; do not pass --grid/--config/--train-days/--fee-bps.");
+      }
+      let role;
+      let grid;
+      if (wfProtocol !== null) {
+        // The frozen protocol's grid is part of its pinned hash (the baseline's pre-registered selection, or a successor's own).
+        role = classifyS05Protocol(wfProtocol);
+        grid = (wfProtocol.grid as unknown[]).map(override => resolveS05ConfigObject(wfProtocol.baseConfig, override));
+      } else {
+        // An ad-hoc grid varies parameters, so it is successor research: S05-v1 itself cannot be re-tuned.
+        if (!flags.has("config")) throw new S05PolicyError("An ad-hoc --grid varies S05 parameters, so it needs a successor base: pass --config <json> declaring a successor version (for example \"s05-v2-<name>\"). S05-v1 is an immutable baseline.");
+        const base = resolveS05Config(required(flags, "config"), timeframe);
+        role = classifyS05Config(base);
+        if (role.kind !== "successor_candidate") throw new S05PolicyError("An ad-hoc --grid needs a successor base configuration; S05-v1 is an immutable baseline.");
+        const overrides = JSON.parse(readFileSync(required(flags, "grid"), "utf8")) as unknown[];
+        if (!Array.isArray(overrides) || overrides.length === 0) throw new Error("--grid must be a non-empty JSON array.");
+        if (overrides.some(o => typeof o === "object" && o !== null && "version" in o)) throw new S05PolicyError("Grid entries inherit the successor version from --config; they may not set \"version\".");
+        grid = overrides.map(override => resolveS05ConfigObject(base, override));
+      }
+      const scenario = wfProtocol?.costs.scenarios.find(c => c.label === wfProtocol.selection.costScenario);
+      const costs = scenario !== undefined
+        ? costModelFrom({ feeBpsPerSide: scenario.feeBpsPerSide, halfSpreadBps: scenario.halfSpreadBps, slippageBpsPerSide: scenario.slippageBpsPerSide, label: scenario.label + " (" + scenario.basis + ")" })
+        : costModelFrom({ feeBpsPerSide: required(flags, "fee-bps"), halfSpreadBps: required(flags, "half-spread-bps"), slippageBpsPerSide: required(flags, "slippage-bps"), label: flags.get("cost-label") ?? "operator-declared assumption" });
+      const result = await runPersistedWalkForward(db, {
+        series, grid, costs: costs!, fill: fillModelFrom(config),
+        fromMs: wfFrom, toMs: wfTo,
+        trainMs: (wfProtocol?.selection.trainDays ?? Number(required(flags, "train-days"))) * 86_400_000,
+        testMs: (wfProtocol?.selection.testDays ?? Number(required(flags, "test-days"))) * 86_400_000,
+        minimumTrainingTrades: wfProtocol?.selection.minimumTrainingTrades ?? Number(flags.get("min-train-trades") ?? "5"),
+        runKeyPrefix: "wf:" + series.seriesId + ":" + (role.kind === "baseline" ? "" : role.strategyVersion + ":") + Date.now()
+      });
+      print({ ...(result as Record<string, unknown>), s05Role: role.kind, s05Label: s05RoleLabel(role) });
+      return;
     }
     case "research:report": {
       const runKey = required(flags, "run-key");
@@ -351,7 +436,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       return;
     }
     case "forward:run": {
-      throw new Error("Forward S05 is retired and cannot be run. No intraday strategy has passed the deployment gate.");
+      throw new Error("forward:run is refused. " + S05_PRODUCTION_DISABLED_REASON + " No intraday strategy has passed the deployment gate.");
     }
     case "policy:draft":
       print(CANONICAL_BENCHMARK_POLICY_DRAFT);

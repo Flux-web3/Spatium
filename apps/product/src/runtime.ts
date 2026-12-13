@@ -81,7 +81,7 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
       if (r.started) log("baseline_engine_check", r);
     }, log, abort.signal) : null;
     if (config.engine === null) log("engine_disabled", { reason: "SPATIUM_ENGINE_DB_USER/PASSWORD not set" });
-    else if (!config.strategyEngineEnabled) log("strategy_engine_disabled", { reason: "SPATIUM_STRATEGY_ENGINE_ENABLED is false (default); retired S05 strategy is not executed" });
+    else if (!config.strategyEngineEnabled) log("strategy_engine_disabled", { reason: "SPATIUM_STRATEGY_ENGINE_ENABLED is false (default); S05 is disabled in production and is not executed" });
     updates?.kick();
   })();
   return {
