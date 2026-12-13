@@ -120,7 +120,7 @@ No production rows were changed and no market data was downloaded during the aud
 ## 8. Strategy and lifecycle impact
 
 - **VIE-SR01:** its earlier draft relied on 4h zone detection and 1h approach extraction. The 4h dependency violates this policy. It must be redesigned using only explicitly declared 5m–1h intervals before event study or trade use.
-- **S05:** retired by owner instruction. Its historic 4h/daily research remains read-only archive/compatibility evidence. It is not an active worker strategy, trade signal source or new experiment path.
+- **S05:** disabled in production; research only ([ADR 0017](DECISIONS/0017-s05-research-baseline-policy.md), 13 December 2026, replacing the 12 December retirement). S05-v1 is an immutable research baseline with pinned configuration, protocol and matrix hashes. Successor candidates (`s05-vN[-name]`, N ≥ 2) may be researched independently. S05 supports only 1d/4h, so it is not a worker strategy or a trade signal source. A successor intended for trading must be re-specified on 5m–1h intervals and pass the deployment gate.
 - **Future strategy versions:** must declare supported decision/context intervals and a primary timeframe plan. The default is 15m primary, no implicit context, 5m execution. Every input is point-in-time validated and uses the canonical 5m source lineage.
 
 ## 9. Build 4 — reproducible verification

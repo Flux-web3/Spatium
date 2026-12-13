@@ -1,4 +1,4 @@
-import { hashObject, s05ResearchStrategy, s05RuleSpecification as researchS05RuleSpecification, s05ParameterSpecification as researchS05ParameterSpecification, validateResearchStrategyConfig, validateResearchEvaluationRecord, type BaselineObservation, type SimulatedTrade, type ReplayResult, type MetricsSummary, type S05Config, type ResearchStrategyRegistration, type ResearchEvaluationRecord } from "@vie-mavi/research";
+import { hashObject, s05ResearchStrategyFor, s05RuleSpecification as researchS05RuleSpecification, s05ParameterSpecification as researchS05ParameterSpecification, validateResearchStrategyConfig, validateResearchEvaluationRecord, type BaselineObservation, type SimulatedTrade, type ReplayResult, type MetricsSummary, type S05Config, type ResearchStrategyRegistration, type ResearchEvaluationRecord } from "@vie-mavi/research";
 import type pg from "pg";
 import type { CandleSeriesRecord } from "./candle-repository.js";
 import { fromMs, type Database } from "./database.js";
@@ -59,8 +59,10 @@ export async function ensureS05StrategyVersion(
   config: S05Config,
   client?: pg.PoolClient
 ): Promise<void> {
-  const validated = validateResearchStrategyConfig(s05ResearchStrategy, config);
-  const registration = s05ResearchStrategy.registration(validated);
+  // S05-v1 or a declared successor candidate (ADR 0017); each registers under its own version.
+  const definition = s05ResearchStrategyFor(config);
+  const validated = validateResearchStrategyConfig(definition, config);
+  const registration = definition.registration(validated);
   await ensureResearchStrategyVersion(signals, registration, client);
 }
 

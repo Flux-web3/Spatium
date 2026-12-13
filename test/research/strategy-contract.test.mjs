@@ -192,7 +192,7 @@ test("generic replay runtime defaults to the intraday trade gate", async () => {
   assert.throws(() => runtime.validateConfig(defaultS05Config("4h")), /restricted to 5m/u);
 });
 
-test("retired S05 uses an explicit legacy-only mode for historical compatibility", async () => {
+test("S05 (research only, ADR 0017) uses an explicit legacy_research mode, never the trade mode", async () => {
   const { defineReplayStrategyRuntime } = await import("../../packages/research/dist/index.js");
   const legacyRuntime = defineReplayStrategyRuntime(
     s05ResearchStrategy,

@@ -66,7 +66,7 @@ services:
         sync: false
       - key: SPATIUM_ENGINE_DB_PASSWORD
         sync: false
-      # Retired S05 strategy stays off; the independent VIE-001 baseline loop may still run.
+      # S05 is disabled in production (research only, ADR 0017); the independent VIE-001 baseline loop may still run.
       - key: SPATIUM_STRATEGY_ENGINE_ENABLED
         value: "false"
       - key: SPATIUM_WEBHOOK_INTAKE

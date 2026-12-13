@@ -50,7 +50,7 @@ test("persisted chronological split and walk-forward runs keep segments separate
   assert.ok(wf.folds.every(f => f.persisted === null || f.persisted === "created"));
 });
 
-test("operator CLI: fixture series, CSV import; retired S05 runs stay refused", async () => {
+test("operator CLI: fixture series, CSV import; S05-v1 baseline and successor research runs; production and final-OOS gates", async () => {
   await fresh();
   const dir = mkdtempSync(path.join(tmpdir(), "vie-cli-"));
   const csv = path.join(dir, "BTCUSDT-1d.csv");
@@ -69,21 +69,65 @@ test("operator CLI: fixture series, CSV import; retired S05 runs stay refused", 
   assert.equal(imported.inserted, candles.length);
   const status = cli("candles:status", "--series-id", created.seriesId);
   assert.equal(status[0].status.missingCandles, 0);
-  // S05 is retired: the CLI refuses new backtests and walk-forward runs, with or without costs, and stores nothing.
+  // S05 is research only (ADR 0017). Costs are mandatory (or an explicit, labelled gross-only run).
+  const fullFrom = new Date(T0 + 370 * DAY).toISOString();
+  const fullTo = new Date(candles.at(-1).closeTimeMs).toISOString();
   const refuse = raw("research:s05", "--series-id", created.seriesId, "--from", "2025-01-15T00:00:00Z", "--to", "2025-06-01T00:00:00Z");
-  assert.notEqual(refuse.status, 0);
-  assert.match(refuse.stderr, /S05 is retired/);
-  const withCosts = raw("research:s05", "--series-id", created.seriesId, "--from", new Date(T0 + 370 * DAY).toISOString(), "--to", new Date(candles.at(-1).closeTimeMs).toISOString(),
-    "--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2");
-  assert.notEqual(withCosts.status, 0, "an S05 backtest with explicit costs is refused too");
-  assert.match(withCosts.stderr, /S05 is retired/);
-  const walkForward = raw("research:walk-forward", "--series-id", created.seriesId);
-  assert.notEqual(walkForward.status, 0);
-  assert.match(walkForward.stderr, /S05 is retired/);
+  assert.notEqual(refuse.status, 0, "a research run without explicit costs (or --no-costs) is refused");
+  const COSTS = ["--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2"];
+  // S05-v1 baseline run on synthetic fixture data.
+  const reports = cli("research:s05", "--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, ...COSTS);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].summary.basis, "net");
+  assert.equal(reports[0].s05Role, "baseline");
+  assert.match(reports[0].s05Label, /immutable; research only; disabled in production/);
+  const report = cli("research:report", "--run-key", reports[0].runKey);
+  assert.equal(report.ledgerTotals.closed, reports[0].summary.completed);
+  assert.match(report.label, /SIMULATED, NOT VALIDATED/);
+  // S05-v1 cannot be edited in place: a changed parameter labelled s05-v1 is refused and stores nothing.
+  const tuned = path.join(dir, "s05-v1-tuned.json");
+  writeFileSync(tuned, JSON.stringify({ entryScoreThreshold: "0.7" }));
+  const editInPlace = raw("research:s05", "--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, "--config", tuned, ...COSTS);
+  assert.notEqual(editInPlace.status, 0);
+  assert.match(editInPlace.stderr, /immutable research baseline/);
+  // A successor candidate under its own version is researchable and labelled as such.
+  const successor = path.join(dir, "s05-v2.json");
+  writeFileSync(successor, JSON.stringify({ version: "s05-v2-it", entryScoreThreshold: "0.7" }));
+  const successorRun = cli("research:s05", "--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, "--config", successor, ...COSTS);
+  assert.equal(successorRun[0].s05Role, "successor_candidate");
+  assert.match(successorRun[0].s05Label, /SUCCESSOR CANDIDATE s05-v2-it .*disabled in production/);
+  assert.ok(successorRun[0].runKey.includes(":s05-v2-it:"), "successor runs are keyed apart from the baseline");
+  // An ad-hoc walk-forward grid needs a successor base; grid entries cannot change the version.
+  const gridFile = path.join(dir, "grid.json");
+  writeFileSync(gridFile, JSON.stringify([{}, { entryScoreThreshold: "0.6" }]));
+  const WF = ["--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, "--grid", gridFile, "--train-days", "120", "--test-days", "60", ...COSTS];
+  const v1Grid = raw("research:walk-forward", ...WF);
+  assert.notEqual(v1Grid.status, 0);
+  assert.match(v1Grid.stderr, /successor base/);
+  const badGrid = path.join(dir, "bad-grid.json");
+  writeFileSync(badGrid, JSON.stringify([{ version: "s05-v1" }]));
+  const versionInGrid = raw("research:walk-forward", ...WF.map(a => a === gridFile ? badGrid : a), "--config", successor);
+  assert.notEqual(versionInGrid.status, 0);
+  assert.match(versionInGrid.stderr, /may not set "version"/);
+  const wf = cli("research:walk-forward", ...WF, "--config", successor);
+  assert.equal(wf.s05Role, "successor_candidate");
+  // Gates kept: final OOS needs a recorded owner decision; persisted runs refuse production; forward:run stays refused.
+  const finalOos = raw("research:s05", "--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, "--final-oos", "true", ...COSTS);
+  assert.notEqual(finalOos.status, 0);
+  assert.match(finalOos.stderr, /owner decision/);
+  const prod = spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), "research:s05", "--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, ...COSTS],
+    { env: { ...env, VIE_ENVIRONMENT: "production" }, encoding: "utf8" });
+  assert.notEqual(prod.status, 0);
+  assert.match(prod.stderr, /production/);
   const forward = raw("forward:run");
   assert.notEqual(forward.status, 0);
-  assert.match(forward.stderr, /retired/);
-  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.research_runs")).rows[0].n, 0, "refused S05 commands store no run");
+  assert.match(forward.stderr, /disabled in production/);
+  const runsAfterGates = (await db.query("SELECT count(*)::int AS n FROM vie.research_runs")).rows[0].n;
+  assert.ok(runsAfterGates >= 2, "the baseline and successor runs were stored");
+  // Backtest trades are simulated signal records bound to their research run; publication reads forward_shadow only.
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.signals WHERE record_class <> 'backtest' OR research_run_id IS NULL")).rows[0].n, 0,
+    "S05 research writes only backtest records, never a forward/production signal");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie_pub.published_signals")).rows[0].n, 0, "nothing is published");
   const missing = cli("research:report", "--run-key", "s05-never-run");
   assert.equal(missing.run, null, "stored reports stay readable; an unknown run reads as empty");
   const blocked = raw("candles:collect", "--series-id", created.seriesId, "--mode", "historical");
@@ -139,18 +183,16 @@ test("operator CLI: fixture series, CSV import; retired S05 runs stay refused", 
   assert.equal(cov1.report.integrity.status, "pass");
   assert.equal(cov1.report.dataClass, "local_import");
 
-  // Real-data S05 is retired: the read-only readiness view still works, but no run starts with or without a protocol.
-  const noProtocol = raw("research:s05", "--series-id", archive.seriesId, "--from", new Date(T0 + 370 * DAY).toISOString(), "--to", new Date(candles.at(-1).closeTimeMs).toISOString(),
-    "--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2");
+  // Real-data S05 needs the frozen protocol, and this short synthetic-shaped history is insufficient for it.
+  const noProtocol = raw("research:s05", "--series-id", archive.seriesId, "--from", fullFrom, "--to", fullTo, ...COSTS);
   assert.notEqual(noProtocol.status, 0);
-  assert.match(noProtocol.stderr, /S05 is retired/);
+  assert.match(noProtocol.stderr, /require --protocol/);
   const protocolPath = path.join(ROOT, "config/s05-real-data-protocol.v1.json");
   const readiness = cli("s05:readiness", "--series-id", archive.seriesId, "--protocol", protocolPath);
   assert.equal(readiness.eligible, false);
   assert.ok(readiness.reasons.some(r => r.startsWith("insufficient_")));
-  const gated = raw("research:s05", "--series-id", archive.seriesId, "--protocol", protocolPath, "--from", "2020-01-01T00:00:00Z", "--to", "2023-12-31T00:00:00Z",
-    "--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2");
+  const gated = raw("research:s05", "--series-id", archive.seriesId, "--protocol", protocolPath, "--from", "2020-01-01T00:00:00Z", "--to", "2023-12-31T00:00:00Z", ...COSTS);
   assert.notEqual(gated.status, 0);
-  assert.match(gated.stderr, /S05 is retired/);
-  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.research_runs")).rows[0].n, 0, "no S05 run was stored");
+  assert.match(gated.stderr, /S05 evaluation refused: .*insufficient_/);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.research_runs")).rows[0].n, runsAfterGates, "refused real-data runs store nothing");
 });
