@@ -610,4 +610,11 @@ BEGIN
 END
 $$;
 
+-- Foreign-key support indexes (lineage joins in the views and guards; append-only tables, so these are small).
+CREATE INDEX fi_source_observations_run_idx ON vie.fi_source_observations (ingestion_run_id);
+CREATE INDEX fi_source_observations_rights_idx ON vie.fi_source_observations (source_id, rights_version);
+CREATE INDEX fi_asset_aliases_asset_idx ON vie.fi_asset_aliases (asset_id);
+CREATE INDEX fi_asset_aliases_source_idx ON vie.fi_asset_aliases (source_id);
+CREATE INDEX fi_event_asset_link_evidence_observation_idx ON vie.fi_event_asset_link_evidence (observation_id);
+
 INSERT INTO vie.schema_migrations(version) VALUES ('042_fundamental_intelligence_foundation');

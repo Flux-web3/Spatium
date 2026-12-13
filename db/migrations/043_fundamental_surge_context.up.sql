@@ -334,4 +334,13 @@ BEGIN
 END
 $$;
 
+-- Foreign-key support indexes.
+CREATE INDEX fi_surge_investigations_crosswalk_idx ON vie.fi_surge_investigations (crosswalk_id);
+CREATE INDEX fi_surge_investigations_market_idx ON vie.fi_surge_investigations (market_id);
+CREATE INDEX fi_surge_investigation_events_event_idx ON vie.fi_surge_investigation_events (event_id, event_version);
+CREATE INDEX fi_event_study_runs_crosswalk_idx ON vie.fi_event_study_runs (crosswalk_id);
+CREATE INDEX fi_event_study_runs_event_idx ON vie.fi_event_study_runs (event_version, event_id);
+CREATE INDEX fi_event_study_runs_entitlement_idx ON vie.fi_event_study_runs (market_entitlement_id);
+CREATE INDEX fi_event_study_runs_market_idx ON vie.fi_event_study_runs (market_id);
+
 INSERT INTO vie.schema_migrations(version) VALUES ('043_fundamental_surge_context');

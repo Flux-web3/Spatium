@@ -65,7 +65,17 @@ SPATIUM already provides several pieces the Synodos code had to build for itself
    - Both are now SECURITY DEFINER with `search_path = pg_catalog, pg_temp` (the `vie.market_alert_audience` / `vie.scan_entitlement` precedent). Both are read-only and return only a refusal code.
    - EXECUTE is revoked from PUBLIC and granted only to `vie_engine` and `vie_product_app`.
    - The alternative was granting the product role SELECT on rights and observation tables. That would widen its access to raw engine data, so it was rejected.
-   - This is the only SECURITY DEFINER CFIE adds. It is covered by `smoke_043.sql`, which reads every view as `vie_product_app`.
+   - These two are the only SECURITY DEFINER functions CFIE adds.
+   - **Necessity verified (13 Dec 2026).** On PG17 with 001–044 applied, switching both to SECURITY INVOKER makes `SELECT … FROM vie_app.v_fi_source_coverage` as `vie_product_app` fail with `permission denied for schema vie`. The same read succeeds as shipped.
+   - **Boundary.** `vie_product_app` has no USAGE on schema `vie`, so it cannot call either function directly. It reaches them only through the `vie_app` views, so there is no direct rights-lookup surface.
+   - `smoke_042.sql` asserts the boundary:
+     - exactly two `fi_` DEFINER functions;
+     - STABLE, returning text;
+     - pinned search_path;
+     - owned by the migration role;
+     - no PUBLIC, `anon` or `authenticated` EXECUTE;
+     - no product USAGE on `vie`.
+   - `smoke_043.sql` reads every view as `vie_product_app`.
 12. **Execution model.** Every CFIE job (`fi:ingest`, `fi:investigate-surges`, `fi:event-studies`, `fi:forecast-evaluate`, `fi:fail-stale-runs`) is a bounded, owner-invoked admin CLI command. Scheduling any of them on Render Free (inside the existing web service's wake cycle, or Supabase `pg_cron` calling SQL only) is an **owner decision**. No schedule is added by this work.
 13. **No fundamentals alerts in this release.** The ALERT right is modelled, but nothing is wired to Telegram. Wiring it would be a material notification change and needs owner approval.
 

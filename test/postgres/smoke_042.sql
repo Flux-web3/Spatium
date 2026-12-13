@@ -226,4 +226,37 @@ BEGIN
 END
 $$;
 
+-- SECURITY DEFINER boundary (ADR 0016 §11). These functions must stay exactly two, read-only (STABLE),
+-- search_path-pinned, owned by the migration role, never executable by PUBLIC, and reachable by the product
+-- role only through the vie_app views (it has no USAGE on schema vie, so it cannot call them directly).
+DO $$
+DECLARE n INTEGER;
+BEGIN
+  SELECT count(*) INTO n FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace
+   WHERE ns.nspname = 'vie' AND p.proname LIKE 'fi\_%' AND p.prosecdef;
+  IF n <> 2 THEN RAISE EXCEPTION 'expected exactly 2 SECURITY DEFINER CFIE functions, found %', n; END IF;
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace
+              WHERE ns.nspname = 'vie' AND p.proname IN ('fi_source_rights_refusal', 'fi_event_version_display_refusal')
+                AND (NOT p.prosecdef OR p.provolatile <> 's' OR p.prorettype <> 'text'::regtype
+                     OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp']
+                     OR pg_get_userbyid(p.proowner) IN ('vie_product_app', 'vie_engine'))) THEN
+    RAISE EXCEPTION 'CFIE SECURITY DEFINER function lost its boundary (STABLE, text, pinned search_path, migration-role owner)';
+  END IF;
+  IF has_function_privilege('public', 'vie.fi_source_rights_refusal(text,text,timestamptz)', 'EXECUTE')
+     OR has_function_privilege('public', 'vie.fi_event_version_display_refusal(uuid,integer,timestamptz)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'PUBLIC can execute a CFIE SECURITY DEFINER function';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('anon', 'authenticated')) THEN
+    IF has_function_privilege('anon', 'vie.fi_source_rights_refusal(text,text,timestamptz)', 'EXECUTE')
+       OR has_function_privilege('authenticated', 'vie.fi_source_rights_refusal(text,text,timestamptz)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Supabase API roles can execute a CFIE SECURITY DEFINER function';
+    END IF;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_product_app')
+     AND has_schema_privilege('vie_product_app', 'vie', 'USAGE') THEN
+    RAISE EXCEPTION 'product role has USAGE on schema vie: it could call the DEFINER functions directly';
+  END IF;
+END
+$$;
+
 ROLLBACK;
