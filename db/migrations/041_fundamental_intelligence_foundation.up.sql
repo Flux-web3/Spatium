@@ -102,8 +102,12 @@ CREATE TRIGGER fi_source_rights_insert_guard BEFORE INSERT ON vie.fi_source_righ
 
 -- The single database-side rights gate. Returns NULL when the purpose is permitted at p_at, otherwise
 -- a stable refusal code. Only the latest rights version counts (a later SUSPENDED/REVOKED version wins).
+-- SECURITY DEFINER (same pattern as vie.market_alert_audience / vie.scan_entitlement): the product role reads only
+-- vie_app views and has no access to vie.fi_* tables, yet the views must evaluate rights per row. The function is
+-- read-only and STABLE, pins search_path, returns a refusal code (never content), and EXECUTE is limited to the
+-- engine and product roles.
 CREATE FUNCTION vie.fi_source_rights_refusal(p_source_id TEXT, p_purpose TEXT, p_at TIMESTAMPTZ DEFAULT now()) RETURNS TEXT
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   r vie.fi_source_rights%ROWTYPE;
   src vie.fi_content_sources%ROWTYPE;
@@ -515,8 +519,9 @@ $$;
 -- Product read surface. Views run with owner privileges; the product role sees only rights-filtered rows.
 -- An event version is displayable only when EVERY observation linked to it is non-synthetic and its
 -- source currently permits DISPLAY_TITLE, DISPLAY_DERIVED and HISTORY. Revoking any one hides the event.
+-- SECURITY DEFINER for the same reason as vie.fi_source_rights_refusal (read-only; returns a refusal code only).
 CREATE FUNCTION vie.fi_event_version_display_refusal(p_event_id UUID, p_version INTEGER, p_at TIMESTAMPTZ DEFAULT now()) RETURNS TEXT
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE
     WHEN NOT EXISTS (SELECT 1 FROM vie.fi_event_observations eo WHERE eo.event_id = p_event_id AND eo.event_version = p_version) THEN 'no_source_lineage'
     ELSE (
@@ -600,6 +605,7 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_product_app') THEN
     GRANT SELECT ON vie_app.v_fi_events, vie_app.v_fi_event_assets, vie_app.v_fi_source_coverage TO vie_product_app;
+    GRANT EXECUTE ON FUNCTION vie.fi_source_rights_refusal(TEXT, TEXT, TIMESTAMPTZ), vie.fi_event_version_display_refusal(UUID, INTEGER, TIMESTAMPTZ) TO vie_product_app;
   END IF;
 END
 $$;

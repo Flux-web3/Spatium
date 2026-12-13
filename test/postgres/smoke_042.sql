@@ -199,4 +199,19 @@ BEGIN
 END
 $$;
 
+-- The product role must be able to read every fundamentals view with rows present: the views evaluate rights
+-- functions per row, so a missing EXECUTE grant or an invoker-rights table read fails here, not in production.
+SET LOCAL ROLE vie_product_app;
+SELECT count(*) AS sources, count(ingest_refusal) AS refused, count(display_refusal) AS hidden FROM vie_app.v_fi_source_coverage;
+SELECT count(*) AS visible_events FROM vie_app.v_fi_events;
+SELECT count(*) AS visible_links FROM vie_app.v_fi_event_assets;
+SELECT count(*) AS explanations, count(market_audience) AS audience, coalesce(sum(hidden_event_count), 0) AS hidden,
+       coalesce(sum(jsonb_array_length(events)), 0) AS shown FROM vie_app.v_fi_surge_explanations;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM vie_app.v_fi_surge_explanations) = 0 THEN RAISE EXCEPTION 'expected explanation rows to exercise the view'; END IF;
+END
+$$;
+RESET ROLE;
+
 ROLLBACK;
