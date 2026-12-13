@@ -135,7 +135,12 @@ export function buildS05ExperimentMatrix(protocol: S05Protocol): readonly S05Exp
   const scenarios = protocol.costs.scenarios.map(s => s.label);
   const sel = protocol.selection.costScenario;
   const tf = protocol.timeframe;
-  const m = (core: ManifestCore): S05ExperimentManifest => makeManifest(protocol, core);
+  // S05-v1 keeps its original ids (its matrix hash is pinned in s05-policy.ts). A successor protocol's experiments
+  // are namespaced by its version so they never collide with the baseline's registered experiments. Families
+  // stay shared, so trial counts (multiple-testing burden) accumulate across the baseline and its successors.
+  const ns = base.version === "s05-v1" ? "s05." : "s05." + base.version + ".";
+  const m = (core: ManifestCore): S05ExperimentManifest =>
+    makeManifest(protocol, { ...core, experimentId: core.experimentId.replace(/^s05\./u, ns) });
   const out: S05ExperimentManifest[] = [
     m({ experimentId: "s05.core.canonical." + tf, family: "s05.core.canonical", kind: "core", phase: "validation", window: "validation", config: base,
       hypothesis: "The frozen canonical S05 configuration has positive net expectancy on the validation window under each labelled cost scenario.",
@@ -147,7 +152,7 @@ export function buildS05ExperimentMatrix(protocol: S05Protocol): readonly S05Exp
       hypothesis: "One-shot untouched out-of-sample evaluation of the configuration fixed before it (protocol baseConfig).",
       costScenarios: ["gross_only", ...scenarios], stress: {}, features: ["price"], dataRequirement: "frozen_protocol_eligible_series" }),
     ...base.lookbacks.map(n => m({ experimentId: "s05.core.single-lookback-l" + n + "." + tf, family: "s05.core.single-lookback", kind: "core", phase: "diagnostic", window: "validation",
-      config: withVersion(base, "s05-v1-research-lb" + n, { lookbacks: [n] }),
+      config: withVersion(base, base.version + "-research-lb" + n, { lookbacks: [n] }),
       hypothesis: "Component diagnostic: the single " + n + "-candle Donchian component alone (research variant, not a selection candidate).",
       costScenarios: ["gross_only", sel], stress: {}, features: ["price"], dataRequirement: "frozen_protocol_eligible_series" })),
     ...protocol.researchOnlyTimeframes.map(rt => m({ experimentId: "s05.core.canonical." + rt, family: "s05.core.canonical", kind: "core", phase: "diagnostic", window: "validation",

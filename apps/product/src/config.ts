@@ -43,7 +43,7 @@ export interface RuntimeConfig {
    * SPATIUM_ENGINE_DB_USER and SPATIUM_ENGINE_DB_PASSWORD(_FILE) are set.
    */
   readonly engine: { readonly databaseUrl: string; readonly script: string } | null;
-  /** S05 is retired; keep its runner disabled unless a replacement strategy is explicitly enabled. */
+  /** S05 is disabled in production (research only; ADR 0017); keep the runner disabled unless an approved strategy is explicitly enabled. */
   readonly strategyEngineEnabled: boolean;
   readonly trustProxy: boolean;
   readonly proxyHops: number;

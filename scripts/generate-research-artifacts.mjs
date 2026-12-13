@@ -12,10 +12,10 @@ import {
   baselinePolicyHash, protocolHash, runS05Experiment, s05ProtocolV1, syntheticS05Fixture, validateProtocol
 } from "../packages/research/dist/index.js";
 
-// S05 is retired. The fixture-results artefact is a frozen historical record produced by
-// replay engine vie-replay-v1 (commit 68d5db0); bc78d17 moved replay to vie-replay-v2.
-// Retirement forbids new S05 fixture runs, so this file is never rewritten: --check
-// verifies its pinned SHA-256 instead, and write mode skips it.
+// S05-v1 is an immutable research baseline (ADR 0017). The fixture-results artefact is a
+// frozen baseline record produced by replay engine vie-replay-v1 (commit 68d5db0); bc78d17
+// moved replay to vie-replay-v2. Fixture runs are allowed again, but this record is never
+// rewritten: --check verifies its pinned SHA-256 instead, and write mode skips it.
 export const FROZEN_S05_ARTIFACTS = Object.freeze({
   "research/s05/fixture-experiment-results.v1.json": "cc0a06b68e6b31d153436726a2369fec657e4b971240b63694e0b8a9a00eb56d"
 });

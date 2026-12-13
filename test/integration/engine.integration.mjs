@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-test("retired daily S05 engine is a database-free no-op and cannot publish signals", () => {
+test("the S05 production engine is a database-free no-op and cannot publish signals", () => {
   const result = spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/engine.js")], {
     env: { PATH: process.env.PATH, VIE_MODE: "safe", VIE_LOG_LEVEL: "error" },
     encoding: "utf8",
@@ -28,5 +28,5 @@ test("retired daily S05 engine is a database-free no-op and cannot publish signa
   assert.equal(summary.signals, 0);
   assert.equal(summary.newEvents, 0);
   assert.deepEqual(summary.publication, { status: "skipped" });
-  assert.match(summary.reason, /Retired S05 daily-timeframe forward engine disabled/u);
+  assert.match(summary.reason, /S05 production engine disabled/u);
 });

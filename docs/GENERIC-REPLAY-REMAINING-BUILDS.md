@@ -90,6 +90,9 @@ This document records the mandatory behaviour to preserve before replacing the S
 - Keep billing/subscription gating and access controls unchanged unless separately approved.
 
 ### Build 11 — S05 retirement (separate change)
+
+> **Superseded in part (13 December 2026, [ADR 0017](DECISIONS/0017-s05-research-baseline-policy.md)).** S05 is not retired from research. S05-v1 is an immutable research baseline; successors may be researched; S05 stays disabled in production. The retention rules below still apply. S05 runtime code is still needed for research and must not be removed.
+
 - Only after S01/S08 use the generic engine and historical S05 runs can be reproduced from frozen manifests.
 - Disable S05 scheduling/selection first; retain historical strategy version records, run manifests, evaluations, signals, lifecycle events, trade ledger and source snapshots.
 - Remove only unused S05 runtime code in a separately reviewed PR. Never delete historical evidence or rewrite old manifests.

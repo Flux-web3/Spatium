@@ -28,6 +28,7 @@ import {
   runS05Replay,
   s05ConfigHash,
   s05ResearchStrategy,
+  s05ResearchStrategyFor,
   validateResearchStrategyConfig,
   summarizeTrades,
   type BaselinePolicyDocument,
@@ -230,7 +231,7 @@ export interface BacktestReport {
  * carry the cost-model label; a positive result is not validation.
  */
 export async function runPersistedBacktest(db: Database, request: BacktestRequest): Promise<readonly BacktestReport[]> {
-  const config = validateResearchStrategyConfig(s05ResearchStrategy, request.config);
+  const config = validateResearchStrategyConfig(s05ResearchStrategyFor(request.config), request.config);
   const repo = new CandleRepository(db);
   const research = new ResearchRepository(db);
   const candles = await repo.loadCandles(request.series, undefined, request.toMs);
@@ -312,7 +313,7 @@ export interface WalkForwardRequest {
  * but never persisted as evidence.
  */
 export async function runPersistedWalkForward(db: Database, request: WalkForwardRequest): Promise<unknown> {
-  const grid = request.grid.map(config => validateResearchStrategyConfig(s05ResearchStrategy, config));
+  const grid = request.grid.map(config => validateResearchStrategyConfig(s05ResearchStrategyFor(config), config));
   const repo = new CandleRepository(db);
   const research = new ResearchRepository(db);
   const candles = await repo.loadCandles(request.series, undefined, request.toMs);
