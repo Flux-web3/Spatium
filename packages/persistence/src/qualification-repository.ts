@@ -125,11 +125,29 @@ export class RightsRepository {
       `UPDATE vie.provider_entitlements SET rights_status = $2, reviewer = $3, review_due_at = coalesce($4, review_due_at),
               evidence_uri = coalesce($5, evidence_uri), terms_retrieved_at = coalesce($6, terms_retrieved_at), terms_document = coalesce($7, terms_document),
               document_hash = coalesce($9, document_hash), clarification_required = coalesce($10, clarification_required),
-              reviewed_at = now(), review_notes = coalesce(review_notes || E'\n', '') || $8${sets.length > 0 ? ", " + sets.join(", ") : ""}
+              reviewed_at = now(), review_notes = coalesce(review_notes || E'\n', '') || $8,
+              -- 017: an approval recorded here rests on a terms review; it replaces any earlier owner risk acceptance.
+              approval_basis = CASE WHEN $2 = 'approved' THEN 'terms_review' ELSE approval_basis END,
+              risk_accepted_by = CASE WHEN $2 = 'approved' THEN NULL ELSE risk_accepted_by END,
+              risk_accepted_at = CASE WHEN $2 = 'approved' THEN NULL ELSE risk_accepted_at END,
+              risk_statement = CASE WHEN $2 = 'approved' THEN NULL ELSE risk_statement END${sets.length > 0 ? ", " + sets.join(", ") : ""}
         WHERE entitlement_id = $1`,
       params
     );
     if ((result.rowCount ?? 0) !== 1) throw new Error("Unknown entitlement " + input.entitlementId);
+  }
+
+  /**
+   * Record the owner's acceptance of risk for a scanner source (migration 017): an approval that rests on the
+   * owner's written decision, NOT on a review of the provider's terms, and is recorded and shown as such. The
+   * database limits it to binance/bybit klines public_rest for private_forward_research, internal_display or
+   * third_party_display, and only the database owner may call it.
+   */
+  public async acceptOwnerRisk(input: { entitlementId: string; owner: string; statement: string; reviewDueDays: number; actor: string; evidenceUri: string }): Promise<Record<string, unknown>> {
+    return (await this.db.query<{ r: Record<string, unknown> }>(
+      "SELECT vie.accept_owner_risk($1, $2, $3, $4, $5, $6) AS r",
+      [input.entitlementId, input.owner, input.statement, input.reviewDueDays, input.actor, input.evidenceUri]
+    )).rows[0]!.r;
   }
 
   /** Change a decision's status (e.g. revoke, suspend, expire). History is kept by the database. */
@@ -209,7 +227,8 @@ export class RightsRepository {
     return (await this.db.query(
       `SELECT entitlement_id, register_source_id, provider, legal_entity, venue, product_type, dataset, data_type, access_channel, endpoint, purpose,
               territory_code, terms_version, terms_document, terms_retrieved_at, rights_status, permission_state, written_clarification_ref,
-              ${PERMISSION_KEYS.map(k => PERMISSION_COLUMNS[k]).join(", ")}, clarification_required, reviewer, review_due_at, expires_at
+              ${PERMISSION_KEYS.map(k => PERMISSION_COLUMNS[k]).join(", ")}, clarification_required, reviewer, review_due_at, expires_at,
+              approval_basis, risk_accepted_by, risk_accepted_at
          FROM vie.entitlement_register ORDER BY register_source_id NULLS LAST, created_at`
     )).rows;
   }

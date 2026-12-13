@@ -114,6 +114,12 @@ and the approval records must carry the document actually read.
    Market scanner page shows daily series and the latest daily candle).
 6. **Verify on your own Telegram account** (section 8).
 
+**What was actually done (9 December 2026).** The owner chose not to wait for the terms review: "approve third party display and
+let everything go live", recorded as an **owner risk acceptance** (migration 017; see
+[MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md#owner-risk-acceptance-migration-017-9-december-2026)), territory NG.
+Steps 3.1–3.3 run as above; instead of 3.4–3.5 each scanner entitlement is approved with the workflow command `accept-risk`
+(reviewer = the owner, note = the owner's risk statement, review date in days). The records say "provider terms NOT reviewed".
+
 ## 7. Free-tier usage (measured or calculated, not guessed)
 
 - 5-minute working set: 120 markets × 9 days × 288 bars ≈ 311,000 rows ≈ **53 MB** including the primary key (measured on PostgreSQL 16

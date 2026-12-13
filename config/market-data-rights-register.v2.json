@@ -39,13 +39,14 @@
     "owner_acceptance_required",
     "not_assessed"
   ],
-  "operatingTerritory": "owner_to_confirm",
+  "operatingTerritory": "NG",
   "evidenceLimitations": [
     "On 2026-12-01 the build environment's network policy blocked www.binance.com, developers.binance.com, data.binance.vision, www.bybit.com and bybit-exchange.github.io (DNS refused for the page-reading tool; HTTP proxy refusal for curl). The owner declined a network change for this session.",
     "Only the Binance Vision Dataset Terms were retrieved (from github.com/binance/binance-public-data). Every other source's terms are unread and their permissions are not assessed.",
     "No status below is an approval. An HTTP 200 from an endpoint is never a licence.",
     "Bybit API Terms clauses 6.6, 6.7 and 6.9 are recorded from the owner's brief, not from a copy read by engineering.",
-    "No source is approved. Every collection, stream and assessment command refuses until a matching approved entitlement is recorded by the owner."
+    "No source is approved. Every collection, stream and assessment command refuses until a matching approved entitlement is recorded by the owner.",
+    "2026-12-09: the owner (territory NG) decided to run the live scanner (B1, B4, Y1, Y2: private_forward_research, internal_display, third_party_display) on an owner risk acceptance (migration 017) instead of a terms review. The states in this register are unchanged: the terms remain unreviewed. The approvals are recorded in production with approval_basis = owner_risk_acceptance."
   ],
   "documents": [
     {

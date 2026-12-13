@@ -6,11 +6,11 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { Database, applyMigrations, loadMigrationFiles } from "../../packages/persistence/dist/index.js";
+import { Database, RightsRepository, applyMigrations, loadMigrationFiles } from "../../packages/persistence/dist/index.js";
 import { FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductService, loadProductContract, signInitDataForTest } from "../../packages/product/dist/index.js";
 import { createProductServer, runOperator } from "../../apps/product/dist/index.js";
 import { createAdminWeb } from "../../apps/product/dist/admin-web/handler.js";
-import { approvedEntitlement } from "./rights-fixtures.mjs";
+import { approvedEntitlement, ensureOperatingProfile } from "./rights-fixtures.mjs";
 
 const url = process.env.VIE_TEST_DATABASE_URL;
 if (url === undefined || url === "") throw new Error("VIE_TEST_DATABASE_URL is required (see test/postgres/run-integration.sh).");
@@ -618,4 +618,39 @@ test("[AW09] market scanner: staff read its status; only the owner changes venue
     assert.match(after.text, /every user/u);
     assert.doesNotMatch(after.text, /Start forward-shadow tracking<\/button>/u);
   });
+});
+
+test("[AW10] owner risk acceptance (017): approves a scanner source on the owner's statement, is labelled 'terms not reviewed' on the scanner page, and reaches every user", async () => {
+  const { service } = await fresh();
+  await owner(service);
+  await ensureOperatingProfile(db, "ZZ");
+  const ids = {};
+  for (const purpose of ["private_forward_research", "third_party_display"]) {
+    ids[purpose] = (await db.query(
+      `INSERT INTO vie.provider_entitlements (provider, venue, product_type, dataset, access_channel, purpose, territory_code, terms_version, rights_status)
+       VALUES ('bybit', 'bybit', 'linear_perpetual', 'klines', 'public_rest', $1, 'ZZ', 'aw10-not-retrieved', 'pending_written_clarification') RETURNING entitlement_id`, [purpose]
+    )).rows[0].entitlement_id;
+  }
+  const rights = new RightsRepository(db);
+  for (const id of Object.values(ids)) {
+    const r = await rights.acceptOwnerRisk({ entitlementId: id, owner: "Fixture Owner", statement: "I accept the risk of running before the terms are reviewed.",
+      reviewDueDays: 30, actor: "aw10", evidenceUri: "https://example.invalid/aw10" });
+    assert.equal(r.approval_basis, "owner_risk_acceptance");
+  }
+  const listed = (await rights.list()).filter(e => Object.values(ids).includes(e.entitlement_id));
+  assert.ok(listed.length === 2 && listed.every(e => e.approval_basis === "owner_risk_acceptance" && e.terms_retrieved_at === null));
+  assert.equal((await db.query("SELECT vie.market_alert_audience('bybit', 'linear_perpetual') AS a")).rows[0].a, "public");
+  await withSite(service, async origin => {
+    const b = browser(origin);
+    await signInVia(b, "telegram", 7001);
+    const p = await b.get("/admin/scanner");
+    assert.equal(p.status, 200);
+    assert.match(p.text, /owner risk accepted · terms not reviewed/u);
+    assert.match(p.text, /every user/u);
+  });
+  // A later real terms review replaces the basis.
+  await rights.decide({ entitlementId: ids.third_party_display, status: "approved", reviewer: "Fixture Reviewer", reviewDueAtMs: Date.now() + 30 * 86_400_000,
+    evidenceUri: "https://example.invalid/review", termsRetrievedAtMs: Date.now(), termsDocument: "Fixture terms", note: "reviewed" });
+  const after = (await db.query("SELECT approval_basis, risk_statement FROM vie.provider_entitlements WHERE entitlement_id = $1", [ids.third_party_display])).rows[0];
+  assert.deepEqual(after, { approval_basis: "terms_review", risk_statement: null });
 });

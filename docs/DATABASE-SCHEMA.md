@@ -273,6 +273,17 @@ SECURITY DEFINER controls `scan_set_venue_enabled`, `scan_update_settings` and `
 NOLOGIN role `vie_engine` for the forward-shadow engine. Backups keep the structure of `vie.scan_bars` and `vie.scan_requests` but
 not their rows. Details: [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md).
 
+## Migration 017: owner risk acceptance (Stage 13 activation)
+
+`vie.provider_entitlements` gains `approval_basis` (`terms_review` default | `owner_risk_acceptance`), `risk_accepted_by`,
+`risk_accepted_at` and `risk_statement`. The approval evidence rule accepts either a terms review (as in 006) or an owner risk
+acceptance; a separate check limits the risk basis to binance/bybit `klines` `public_rest` for `private_forward_research`,
+`internal_display` and `third_party_display`, requires the owner, time and a 20–1000 character statement, caps the review date at
+366 days and forbids redistribution or commercial use. `vie.entitlement_refusal` accepts the basis (all other checks unchanged).
+`vie.accept_owner_risk(...)` (database owner only) is the one writer. `vie.entitlement_register` and `vie_app.v_scan_venues` show the
+basis. Down migration: the restored 007 gate refuses rows approved on this basis (fail closed). Details:
+[MARKET-DATA-RIGHTS-REGISTER.md](MARKET-DATA-RIGHTS-REGISTER.md#owner-risk-acceptance-migration-017-9-december-2026).
+
 ## Still outstanding
 
 - VIE-001 owner decision on baseline parameters (implementation uses provisional, versioned values; issue #1). The legacy `baseline_snapshots` table is unused by the current slot-aligned implementation.

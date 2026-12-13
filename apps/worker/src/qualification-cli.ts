@@ -64,6 +64,10 @@ export const QUALIFICATION_USAGE = `Market-data rights and qualification (NON-PR
               [--review-due-days <1-366>] [--evidence-uri <uri>] [--terms-document <t>] [--terms-retrieved-at <iso>] [--document-hash <sha256>]
               [--storage|--retention|--historical-backtesting|--forward-research|--internal-signal|--derived-data|--internal-display|
                --third-party-display|--redistribution|--commercial-use|--service-monitoring <permission>]
+  rights:accept-risk --entitlement-id <id> --owner <name> --statement <text> --review-due-days <1-366> --evidence-uri <uri>
+              Owner risk acceptance (migration 017): approves a scanner source (binance/bybit klines public_rest) for
+              private_forward_research, internal_display or third_party_display on the owner's written decision WITHOUT a
+              terms review; recorded and shown as such, never as a terms approval
   rights:revoke --entitlement-id <id> --reason <text>        Revoke and disable every series using it (source disable)
   rights:check --series-id <id> [--mode historical|forward]  Collection and publication refusals for a series
   rights:activity --activity <historical_collection|forward_collection|trade_stream_validation|connectivity_probe|feed_quality_observation|service_benchmark>
@@ -409,6 +413,16 @@ export async function runQualificationCommand(config: WorkerConfig, db: Database
         note: required(flags, "note")
       });
       print({ entitlement: await rights.get(id), history: await rights.history(id) });
+      return true;
+    }
+    case "rights:accept-risk": {
+      const days = Number(required(flags, "review-due-days"));
+      if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error("--review-due-days must be 1..366.");
+      const id = required(flags, "entitlement-id");
+      const result = await rights.acceptOwnerRisk({ entitlementId: id, owner: required(flags, "owner"), statement: required(flags, "statement"),
+        reviewDueDays: days, actor, evidenceUri: required(flags, "evidence-uri") });
+      print({ result, entitlement: await rights.get(id),
+        note: "Owner risk acceptance: the provider's terms were NOT reviewed; this approval rests on the owner's written decision." });
       return true;
     }
     case "rights:revoke": {

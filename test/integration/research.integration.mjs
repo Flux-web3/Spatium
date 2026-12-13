@@ -62,7 +62,7 @@ test("migrations 001-011 apply through the runner and validate", async () => {
   await fresh();
   const status = await validateSchema(db, await loadMigrationFiles(MIGRATIONS));
   assert.equal(status.status, "ok");
-  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store", "013_spatium_product", "014_spatium_free_tier", "015_spatium_admin_web", "016_spatium_live_market_scan"]);
+  assert.deepEqual(status.versions, ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store", "013_spatium_product", "014_spatium_free_tier", "015_spatium_admin_web", "016_spatium_live_market_scan", "017_spatium_owner_risk_acceptance"]);
 });
 
 test("issuance (including the initial stop) is immutable in the database; signals are never deleted", async () => {

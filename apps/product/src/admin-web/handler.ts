@@ -541,6 +541,8 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
   const VENUE_RE = /^\/admin\/scanner\/venues\/(binance|bybit)\/(spot|linear_perpetual)$/u;
   const str = (v: unknown): string => v === null || v === undefined ? "—" : v instanceof Date ? fmtDate(v.getTime()) : String(v);
   const usdt = (v: unknown): string => v === null || v === undefined ? "—" : Math.round(Number(v)).toLocaleString("en-US") + " USDT";
+  // 017: an approval on the owner's risk acceptance (provider terms not reviewed) is labelled as such, never as a terms approval.
+  const basisChip = (b: unknown): Safe | string => b === "owner_risk_acceptance" ? html`<span class="chip warn" title="Approved on the owner's written risk acceptance; the provider's terms were not reviewed">owner risk accepted · terms not reviewed</span>` : "";
   const audienceChip = (a: unknown): Safe => a === "public" ? html`<span class="chip ok">every user</span>` : a === "owner" ? html`<span class="chip warn">owner only</span>` : html`<span class="chip bad">nobody (no display rights)</span>`;
 
   const scannerPage = async (c: Ctx): Promise<void> => {
@@ -566,7 +568,7 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
       <section class="card"><h2>Venues</h2><table><thead><tr><th>Venue</th><th>Status</th><th>Rights</th><th>Coins</th><th>Last data</th><th>Surges (24 h)</th><th></th></tr></thead><tbody>
         ${st.venues.map(v => html`<tr><td>${str(v["venue"])} · ${str(v["product_type"])}</td>
           <td>${v["enabled"] === true ? html`<span class="chip ok">on</span>` : html`<span class="chip">off</span>`} ${str(v["status"])}${v["last_error"] === null ? "" : html`<div class="fine">${str(v["last_error"])} (${str(v["last_error_at"])})</div>`}</td>
-          <td>${v["collection_rights"] === true ? html`<span class="chip ok">collection</span>` : html`<span class="chip bad">no collection</span>`} ${audienceChip(v["alert_audience"])}</td>
+          <td>${v["collection_rights"] === true ? html`<span class="chip ok">collection</span>` : html`<span class="chip bad">no collection</span>`} ${audienceChip(v["alert_audience"])} ${basisChip(v["collection_basis"] === "owner_risk_acceptance" ? v["collection_basis"] : v["alert_basis"])}</td>
           <td>${str(v["current_markets"])} current of ${str(v["active_markets"])}</td><td>${str(v["latest_window_end"])}</td><td>${str(v["surges_24h"])}</td>
           <td>${canChange ? html`<form class="inline" method="post" action="/admin/scanner/venues/${str(v["venue"])}/${str(v["product_type"])}">${csrfField(csrf)}<input type="hidden" name="enabled" value="${v["enabled"] === true ? "off" : "on"}"><input name="reason" required minlength="3" maxlength="200" placeholder="Reason" aria-label="Reason" autocomplete="off"><button class="btn sm ${v["enabled"] === true ? "danger" : "primary"}" type="submit">${v["enabled"] === true ? "Switch off" : "Switch on"}</button></form>` : ""}</td></tr>`)}
       </tbody></table><p class="fine">Alerts reach every registered user only where a third-party display rights record is approved; with internal display rights only the owner receives them.</p></section>

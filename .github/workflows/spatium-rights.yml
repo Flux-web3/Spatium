@@ -9,6 +9,9 @@ name: SPATIUM market-data rights (production)
 # - connects as the database owner (the rights register is not writable by the web service's role);
 # - passes every input through environment variables and validates it before use;
 # - records the change in the rights history under operator "gh-<GitHub user>" with a link to this run.
+# accept-risk (migration 017) records the OWNER'S RISK ACCEPTANCE instead of a terms review: it approves a scanner
+# source for one purpose on the owner's written statement, records that the provider's terms were not reviewed, and
+# is shown as such everywhere; reviewer = the owner who accepts the risk, note = their statement (20-500 characters).
 # Scanner sources: B1 binance spot, B4 binance linear_perpetual, Y1 bybit spot, Y2 bybit linear_perpetual
 # (klines, public_rest). Purposes: private_forward_research (collection and signals, required),
 # internal_display (owner-only alerts), third_party_display (alerts and signals for every user).
@@ -19,7 +22,7 @@ on:
       command:
         description: "Command"
         type: choice
-        options: [list, show, history, operating-profile, sync-register, record-terms-review, decide, revoke]
+        options: [list, show, history, operating-profile, sync-register, record-terms-review, decide, accept-risk, revoke]
         default: list
       entitlement_id:
         description: "show, history, record-terms-review, decide, revoke: entitlement id (from list)"
@@ -30,11 +33,11 @@ on:
         type: string
         default: ""
       reviewer:
-        description: "record-terms-review, decide: who read the terms (your name)"
+        description: "record-terms-review, decide: who read the terms (your name); accept-risk: who accepts the risk (your name)"
         type: string
         default: ""
       note:
-        description: "record-terms-review, decide, revoke: what you read and decided (3-500 chars); operating-profile: where SPATIUM runs (location label)"
+        description: "record-terms-review, decide, revoke: what you read and decided (3-500 chars); accept-risk: your risk statement (20-500 chars); operating-profile: where SPATIUM runs (location label)"
         type: string
         default: ""
       territory:
@@ -50,7 +53,7 @@ on:
         type: string
         default: ""
       review_due_days:
-        description: "decide: re-review due in N days (1-366)"
+        description: "decide, accept-risk: re-review due in N days (1-366)"
         type: string
         default: ""
       evidence_uri:
@@ -128,6 +131,9 @@ jobs:
                   [ -z "$TERMS" ] || terms_ok
                   [ -z "$REVIEW_DUE_DAYS" ] || [[ "$REVIEW_DUE_DAYS" =~ ^[1-9][0-9]{0,2}$ ]] || fail "review_due_days must be 1-366"
                   [ -z "$EVIDENCE_URI" ] || { [ "${#EVIDENCE_URI}" -le 300 ] && [[ ! "$EVIDENCE_URI" =~ [[:space:]] ]]; } || fail "evidence_uri must be one token of at most 300 characters" ;;
+            accept-risk) id_ok; reviewer_ok; [ "${#NOTE}" -ge 20 ] && [ "${#NOTE}" -le 500 ] || fail "note: your risk statement is required (20-500 characters)"
+                  [[ "$REVIEW_DUE_DAYS" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$REVIEW_DUE_DAYS" -le 366 ] || fail "review_due_days is required (1-366)"
+                  [ -z "$TERMS" ] && [ -z "$PERMS" ] || fail "accept-risk takes no terms or permissions (no terms were reviewed)" ;;
             revoke) id_ok; note_ok ;;
             *) fail "unknown command" ;;
           esac
@@ -167,6 +173,8 @@ jobs:
               args=(rights:decide --entitlement-id "$ENTITLEMENT_ID" --status "$STATUS" --reviewer "$REVIEWER" --note "$NOTE [$run_ref]" "${terms_args[@]}" "${perm_args[@]}")
               if [ -n "$REVIEW_DUE_DAYS" ]; then args+=(--review-due-days "$REVIEW_DUE_DAYS"); fi
               if [ -n "$EVIDENCE_URI" ]; then args+=(--evidence-uri "$EVIDENCE_URI"); fi ;;
+            accept-risk) args=(rights:accept-risk --entitlement-id "$ENTITLEMENT_ID" --owner "$REVIEWER" --statement "$NOTE"
+                  --review-due-days "$REVIEW_DUE_DAYS" --evidence-uri "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID") ;;
             revoke) args=(rights:revoke --entitlement-id "$ENTITLEMENT_ID" --reason "$NOTE [$run_ref]") ;;
           esac
           set +e

@@ -111,6 +111,32 @@ In production the commands below run through the **`SPATIUM market-data rights`*
 `spatium-production`, database owner connection, every decision attributed to `gh-<GitHub user>` with a link to the run). Step by
 step: [VIE-010 §6](VIE-010-LIVE-MARKET-SCANNING.md#6-activation--owner-steps).
 
+## Owner risk acceptance (migration 017, 9 December 2026)
+
+The owner instructed engineering to approve third-party display and put the scanner live without waiting for a terms review,
+and chose to accept the risk personally (operating territory **NG**). Engineering would not record that as a terms review: the
+database's approval rule (reviewer, terms read, retrieval time, permission found in the terms) exists so that an approval never
+claims a review that did not happen. Migration 017 therefore adds a separate, explicit **approval basis**:
+
+- `approval_basis = 'owner_risk_acceptance'` approves one entitlement on the owner's written statement, with who accepted the risk,
+  when, a review date (at most 366 days) and the link to the workflow run that recorded it. The terms fields stay as they were (empty
+  where nothing was read); the review notes say "provider terms NOT reviewed". The permission columns on such a row record the
+  owner's operating decision, **not** what the provider's terms say.
+- Only the scanner's public kline sources (Binance or Bybit, `klines`, `public_rest`) and only `private_forward_research`,
+  `internal_display` and `third_party_display`. Redistribution of raw data and commercial use can never be permitted on this basis.
+- Only the database owner can record it (`vie.accept_owner_risk`, via the rights workflow command `accept-risk`); not the web
+  service, not the engine.
+- The register view (`approval_basis` column), `rights:list` and the admin website's Market scanner page ("owner risk accepted ·
+  terms not reviewed") show the basis.
+- Revocation is unchanged (`revoke`). A later approval with `decide` after a real terms review replaces the basis with
+  `terms_review` and clears the risk record (history keeps both).
+
+Risks the owner accepted, as engineering understands them (not verified against current terms): the exchanges' API terms may
+restrict showing their market data, or products derived from it, to third parties without consent; Bybit §6.7/6.9 (as supplied by
+the owner) restrict repackaging, resale and commercial exploitation. SPATIUM sends derived alerts and research signals, not raw data,
+and charges nothing while commercial release is locked, but that does not establish that the terms permit it. The lowest-risk path
+remains written permission from each exchange (drafted inquiries below); the review date forces the decision to be revisited.
+
 ## Operator workflow
 
 1. `rights:operating-profile --territory <CC> --location-label <text> --location-kind owner_local|cloud_region` — where SPATIUM runs (entitlements must match its territory).
@@ -118,8 +144,9 @@ step: [VIE-010 §6](VIE-010-LIVE-MARKET-SCANNING.md#6-activation--owner-steps).
 3. `rights:record-terms-review` — after reading the current terms: document title/version, retrieval time, SHA-256 of the copy read, resulting state and permissions.
 4. `rights:record-clarification` — reference to the provider's written answer (stored by the owner).
 5. `rights:decide --status approved ...` — owner decision; the database refuses it without reviewer, retrieved terms, review date, storage and the purpose-specific permission.
-6. `rights:revoke` — revokes and disables every series using the entitlement; later writes are refused at write time.
-7. `rights:list` / `rights:show` / `rights:history` / `rights:check --series-id` / `rights:activity`.
+6. `rights:accept-risk --entitlement-id <id> --owner <name> --statement <text> --review-due-days <n> --evidence-uri <uri>` — owner risk acceptance (migration 017; scanner sources only; recorded as "terms not reviewed").
+7. `rights:revoke` — revokes and disables every series using the entitlement; later writes are refused at write time.
+8. `rights:list` / `rights:show` / `rights:history` / `rights:check --series-id` / `rights:activity`.
 
 Provider questions drafted (not sent): [INQ-BINANCE-API-001](provider-inquiries/INQ-BINANCE-API-001.md), [INQ-BINANCE-VISION-001](provider-inquiries/INQ-BINANCE-VISION-001.md), [INQ-BYBIT-API-001](provider-inquiries/INQ-BYBIT-API-001.md).
 

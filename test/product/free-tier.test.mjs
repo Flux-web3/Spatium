@@ -141,7 +141,7 @@ test("[P-FREE-07] rights workflow: manual dispatch only, production environment,
   assert.ok(invoked.length >= 6 && invoked.every(c => c.startsWith("rights:")), "only rights:* commands: " + invoked.join(", "));
   assert.match(w, /\n        default: list\n/u, "the default run only lists");
   const cli = read("apps/worker/src/qualification-cli.ts");
-  for (const c of ["rights:list", "rights:show", "rights:history", "rights:operating-profile", "rights:sync-register", "rights:record-terms-review", "rights:decide", "rights:revoke"]) assert.ok(cli.includes("case \"" + c + "\""), c);
+  for (const c of ["rights:list", "rights:show", "rights:history", "rights:operating-profile", "rights:sync-register", "rights:record-terms-review", "rights:decide", "rights:accept-risk", "rights:revoke"]) assert.ok(cli.includes("case \"" + c + "\""), c);
   // The scanner's four klines sources request the display purposes; the register still approves nothing.
   const reg = JSON.parse(read("config/market-data-rights-register.v2.json"));
   for (const id of ["B1-binance-spot-klines-rest", "B4-binance-usdm-klines-rest", "Y1-bybit-spot-klines-rest", "Y2-bybit-linear-klines-rest"]) {
@@ -159,4 +159,22 @@ test("[P-FREE-08] rights workflow accepts only the register's permission names a
   const flag = k => k.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
   const expected = ["storage", "retention", "historicalBacktesting", "forwardResearch", "internalSignal", "derivedData", "internalDisplay", "thirdPartyDisplay", "redistribution", "commercialUse", "serviceMonitoring"].map(flag).sort();
   assert.deepEqual(keys, expected);
+});
+
+test("[P-FREE-09] owner risk acceptance is explicit, limited to the scanner sources, and never recorded as a terms review", () => {
+  const w = read(".github/workflows/spatium-rights.yml");
+  assert.match(w, /options: \[[^\]]*accept-risk[^\]]*\]/u);
+  assert.match(w, /accept-risk\) id_ok; reviewer_ok; \[ "\$\{#NOTE\}" -ge 20 \]/u, "a written risk statement is required");
+  assert.match(w, /accept-risk takes no terms or permissions \(no terms were reviewed\)/u);
+  assert.match(w, /rights:accept-risk[^\n]*--owner "\$REVIEWER" --statement "\$NOTE"\n[^\n]*--evidence-uri "\$GITHUB_SERVER_URL\/\$GITHUB_REPOSITORY\/actions\/runs\/\$GITHUB_RUN_ID"/u,
+    "the decision is recorded with the run that made it");
+  const up = read("db/migrations/017_spatium_owner_risk_acceptance.up.sql");
+  assert.match(up, /provider IN \('binance', 'bybit'\) AND venue = provider AND dataset = 'klines' AND access_channel = 'public_rest'/u);
+  assert.match(up, /purpose IN \('private_forward_research', 'internal_display', 'third_party_display'\)/u);
+  assert.match(up, /redistribution_permission <> 'permitted' AND commercial_use_permission <> 'permitted'/u);
+  assert.match(up, /provider terms NOT reviewed/u);
+  assert.match(up, /REVOKE ALL ON FUNCTION vie\.accept_owner_risk\(UUID, TEXT, TEXT, INTEGER, TEXT, TEXT\) FROM PUBLIC;/u);
+  assert.doesNotMatch(up, /GRANT EXECUTE ON FUNCTION vie\.accept_owner_risk/u, "only the database owner records it");
+  const repo = read("packages/persistence/src/qualification-repository.ts");
+  assert.match(repo, /approval_basis = CASE WHEN \$2 = 'approved' THEN 'terms_review' ELSE approval_basis END/u, "a later terms approval replaces the risk basis");
 });

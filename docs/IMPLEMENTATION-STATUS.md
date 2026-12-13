@@ -36,7 +36,9 @@ PR [#16](https://github.com/Flux-web3/VIE-MAVI/pull/16) integrated the VIE-005 l
 
 ### Stage 13 — Live market scanning, volume-surge alerts, forward-shadow S05 signals
 
-On branch `ccr-ede86787-r7nszy`; **implemented and tested locally; not deployed; not activated.** See
+**Deployed to production 9 December 2026** (PR #31, migration 016 applied, Render live). Activation: the owner chose an **owner
+risk acceptance** instead of a terms review (migration 017, territory NG; the records say the provider terms were not reviewed).
+Live status and verification evidence: VIE-010 §8. See
 [VIE-010-LIVE-MARKET-SCANNING.md](VIE-010-LIVE-MARKET-SCANNING.md). Migration 016 runs the Binance/Bybit scanner inside Supabase
 (`pg_cron` + `pg_net`, so it survives Render sleep): top 30 USDT Spot and linear-perpetual markets per venue, closed 5-minute and
 daily candles, volume surges at 3× (alert) and 5× (high) the same UTC hour over the previous 7 days, 2-hour cooldown. Alerts go to
