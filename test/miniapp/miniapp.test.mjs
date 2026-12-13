@@ -22,8 +22,8 @@ const routeFor = id => {
   return parseRoute("#" + p);
 };
 
-test("[M01] the 11 contract screens are implemented with the contract's routes and states (the admin panel is a separate website since Stage 12)", () => {
-  assert.equal(contract.screens.length, 11);
+test("[M01] the 12 contract screens are implemented with the contract's routes and states (the admin panel is a separate website since Stage 12)", () => {
+  assert.equal(contract.screens.length, 12);
   assert.equal(SCREENS.admin, undefined);
   for (const s of contract.screens) {
     assert.ok(SCREENS[s.id] !== undefined, "screen " + s.id);
@@ -100,7 +100,7 @@ test("[M04] API client: token in memory only, Bearer auth, failures classified; 
 });
 
 /** AC-UI-04: every screen renders all five states (0 of 11 missing). */
-test("[M05] AC-UI-04: each of the 11 screens renders loading, ready, empty, error and offline", async () => {
+test("[M05] AC-UI-04: each of the 12 screens renders loading, ready, empty, error and offline", async () => {
   const covered = new Map();
   for (const s of contract.screens) {
     const def = SCREENS[s.id];
@@ -142,7 +142,7 @@ test("[M05] AC-UI-04: each of the 11 screens renders loading, ready, empty, erro
   }
   const missing = [...covered.entries()].filter(([, st]) => st.length !== 5);
   assert.deepEqual(missing, [], "screens missing a state");
-  assert.equal(covered.size, 11);
+  assert.equal(covered.size, 12);
 });
 
 test("[M06] every data screen shows the SHADOW / SIMULATED label in its ready state; signal detail carries the not-advice line", async () => {
@@ -318,4 +318,32 @@ test("[M12] static checks: no storage of the session, no innerHTML/eval, CSP-com
   const gz = readdirSync(dir).filter(f => f.endsWith(".js")).reduce((n, f) => n + gzipSync(readFileSync(path.join(dir, f)), { level: 9 }).length, 0);
   assert.equal(gz, manifest.jsGzipBytes);
   assert.ok(gz <= 150 * 1024, "initial JS " + gz + " B gzip > 150 KB");
+});
+
+test("[M-FI] AC-FI-04: the Fundamentals screen states coverage honestly and never implies causality", async () => {
+  const def = SCREENS.fundamentals;
+  const route = parseRoute("#/fundamentals");
+  assert.equal(route.screen, "fundamentals");
+  assert.equal(routeForStartParam("fundamentals"), "/fundamentals");
+  // No approved source: the empty state says so instead of showing a quiet feed.
+  const empty = await makeCtx({ me: ME(), table: routes({ empty: true }) });
+  const r = await runScreen(def, empty.ctx, route, () => true);
+  assert.equal(r.status, "empty");
+  const text = textOf(stateView(def, r, empty.ctx, route));
+  assert.match(text, /No approved sources yet/u);
+  assert.match(text, /coverage gap, not a quiet market/u);
+  assert.match(text, /not mean it caused a price move/u);
+  // Schema not applied: "not available yet", never "no news".
+  const table = { ...routes({ empty: true }), "GET /fundamentals/coverage": { provisioned: false, sources: [], displayableSources: 0, label: "x" }, "GET /fundamentals/events": { provisioned: false, items: [], nextCursor: null, label: "x" } };
+  const np = await makeCtx({ me: ME(), table });
+  const r2 = await runScreen(def, np.ctx, route, () => true);
+  assert.match(textOf(stateView(def, r2, np.ctx, route)), /not been set up/u);
+  // Populated: source attribution and timestamps are shown; no buy/sell language.
+  const ready = await makeCtx({ me: ME() });
+  const r3 = await runScreen(def, ready.ctx, route, () => true);
+  assert.equal(r3.status, "ready");
+  const t3 = textOf(stateView(def, r3, ready.ctx, route));
+  assert.match(t3, /Fixture attribution/u);
+  assert.match(t3, /First seen/u);
+  assert.doesNotMatch(t3, /\b(buy|sell|bullish|bearish|long|short)\b/iu);
 });

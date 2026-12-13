@@ -67,6 +67,15 @@ export function routes({ empty = false } = {}) {
     "PUT /preferences": { ok: true },
     "GET /access": ACCESS(),
     "GET /access/plans": PLANS,
+    // Synthetic test fixture (labelled, never served): a fundamentals feed with one approved source.
+    "GET /fundamentals/events": { provisioned: true, nextCursor: null, label: "fixture", items: empty ? [] : [{
+      eventId: "00000000-0000-4000-8000-000000000001", version: 1, category: "MACRO_RELEASE", status: "SCHEDULED", severity: null,
+      sourceConfidence: "OFFICIAL", title: "Fixture: CPI release", summary: null, eventOccurredAt: "2027-01-30T13:30:00.000Z", timePrecision: "MINUTE",
+      firstPublishedAt: "2027-01-20T10:00:00.000Z", firstSeenAt: "2027-01-20T10:05:00.000Z", recordedAt: "2027-01-20T10:05:01.000Z",
+      sources: [{ sourceId: "fixture-source", displayName: "Fixture source", sourceClass: "SYNTHETIC_FIXTURE", lineage: "ORIGINATES", attribution: "Fixture attribution" }],
+      assets: [] }] },
+    "GET /fundamentals/coverage": { provisioned: true, label: "fixture", displayableSources: empty ? 0 : 1, sources: [
+      { sourceId: "fixture-source", displayName: "Fixture source", sourceClass: "SYNTHETIC_FIXTURE", enabled: !empty, ingestRefusal: null, displayRefusal: empty ? "rights_missing" : null, lastSuccessAt: null, lastFailureAt: null, observations7d: 0 }] },
   };
 }
 

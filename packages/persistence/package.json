@@ -6,11 +6,12 @@
   "dependencies": {
     "@vie-mavi/domain": "0.1.0",
     "@vie-mavi/exchange-adapters": "0.1.0",
+    "@vie-mavi/features": "0.1.0",
+    "@vie-mavi/fundamentals": "0.1.0",
     "@vie-mavi/ingestion": "0.1.0",
-    "pg": "8.23.1",
-    "@vie-mavi/research": "0.1.0",
     "@vie-mavi/performance": "0.1.0",
-    "@vie-mavi/features": "0.1.0"
+    "@vie-mavi/research": "0.1.0",
+    "pg": "8.23.1"
   },
   "exports": {
     ".": {

@@ -32,6 +32,7 @@ import { S05_RESEARCH_USAGE, isOfflineS05Command, runOfflineS05Command, runS05Re
 import { VIE_USAGE, isOfflineVieCommand, runOfflineVieCommand, runVieCommand } from "./vie-cli.js";
 import { RELEASE_READINESS_USAGE, isOfflineReadinessCommand, runDatabaseReadiness, runOfflineReadiness } from "./readiness/cli.js";
 import { VIE008_USAGE, isVie008Command, runVie008 } from "./vie008/cli.js";
+import { FUNDAMENTALS_USAGE, runFundamentalsCommand } from "./fundamentals-cli.js";
 import { buildPublication, generateReport, runReportSchedulerPass, type PerformanceContext, type PolicySelection } from "./performance-service.js";
 import { BenchmarkPolicyRepository, PortfolioRepository, ReportJobRepository, ReportRepository, ViewerAccessRepository, reportKeyOf } from "@vie-mavi/persistence";
 import { CANONICAL_BENCHMARK_POLICY_DRAFT, PERIOD_KINDS, parsePeriod, validateBenchmarkPolicy, type BenchmarkPolicy, type PeriodKind } from "@vie-mavi/performance";
@@ -106,6 +107,7 @@ ${BASELINE_USAGE}
 ${S05_RESEARCH_USAGE}
 ${VIE_USAGE}
 ${RELEASE_READINESS_USAGE}
+${FUNDAMENTALS_USAGE}
 
 ${VIE008_USAGE}`;
 
@@ -513,6 +515,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       if (await runBaselineCommand(db, command, flags, { required, isoMs, print, actor })) return;
       if (await runS05ResearchCommand(db, command, flags, { required, isoMs, print, actor })) return;
       if (await runVieCommand(db, command, flags, { required, isoMs, print, actor })) return;
+      if (await runFundamentalsCommand(db, command, flags, { required, isoMs, print, actor })) return;
       process.stdout.write(USAGE);
       if (command !== "help") process.exitCode = 2;
   }

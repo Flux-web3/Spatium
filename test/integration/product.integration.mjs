@@ -311,7 +311,8 @@ const call = async (base, method, p, { token, body, headers = {} } = {}) => {
   const text = await res.text();
   return { status: res.status, headers: res.headers, json: text.length > 0 ? JSON.parse(text) : null };
 };
-const SAMPLE = { publicId: "sg_" + "1".padStart(24, "0"), kind: "daily", label: "2027-01-30", watchlistId: "wl_" + "0".repeat(24), userId: "usr_" + "0".repeat(24), grantId: "gr_" + "0".repeat(24) };
+const SAMPLE = { publicId: "sg_" + "1".padStart(24, "0"), kind: "daily", label: "2027-01-30", watchlistId: "wl_" + "0".repeat(24), userId: "usr_" + "0".repeat(24), grantId: "gr_" + "0".repeat(24),
+  eventId: "00000000-0000-4000-8000-000000000000", surgeEventId: "00000000-0000-4000-8000-000000000000" };
 const pathOf = e => e.path.replace(/\{(\w+)\}/gu, (_, k) => SAMPLE[k]);
 
 test("[PI08] AC-AUTH-05 / AC-SEC-03: every endpoint except health, session.create and the webhook refuses a missing or forged session; headers are restrictive", async () => {
@@ -1292,7 +1293,7 @@ test("[PI26] production release locks: payments and publication stay off whateve
   const cfg = runtimeConfig("production", { publicationRights: false, commercialRelease: false });
   const svc = new ProductService(contract, store, new PostgresProductData(db), null, cfg.product, null, now);
   const flags = await svc.flags();
-  for (const f of ["payments.enabled", "commercial.automation.enabled", "subscriptions.recurring.enabled", "market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled"]) {
+  for (const f of ["payments.enabled", "commercial.automation.enabled", "subscriptions.recurring.enabled", "market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled", "fundamentals.publication.enabled"]) {
     assert.equal(flags.has(f), false, f + " is locked off in production");
   }
   assert.equal(flags.has("registration.open"), true, "public registration is not locked");
@@ -1540,4 +1541,33 @@ test("[PI33] shell-free administration: webhook-set (edge intake) registers the 
   assert.equal((await operatorRun(service, ["telegram", "webhook-set", "--confirm", "spatium_fixture_bot", ...auth], { config: { ...cfg, webhookUrl: null }, api })).code, 2);
   assert.equal((await operatorRun(service, ["telegram", "webhook-set", "--confirm", "spatium_fixture_bot", "--url", "https://evil.example/telegram/webhook", ...auth], { config: cfg, api })).code, 2);
   assert.equal(tg.calls.length, before);
+});
+
+test("[PI34] fundamentals API: off by default (feature_disabled); with its flag on it serves honest coverage, no fabricated items, and surge context that never claims causality", async () => {
+  const ctx = await fresh();
+  const a = await consented(ctx.service, 8401);
+  await withServer(ctx, async base => {
+    const off = await call(base, "GET", "/api/app/v1/fundamentals/events", { token: a.token });
+    assert.equal(off.status, 403);
+    assert.equal(off.json.error, "feature_disabled");
+    await ctx.store.setFlag("fundamentals.publication.enabled", true, "integration fixture", "test", clock);
+    const cov = await call(base, "GET", "/api/app/v1/fundamentals/coverage", { token: a.token });
+    assert.equal(cov.status, 200);
+    assert.equal(cov.json.provisioned, true);
+    assert.equal(cov.json.displayableSources, 0, "no source has display rights on a fresh database");
+    assert.deepEqual(cov.json.sources.map(x => [x.sourceId, x.enabled]), [["bls-release-calendar", false], ["fed-board-monetary-policy", false]]);
+    const ev = await call(base, "GET", "/api/app/v1/fundamentals/events?limit=5", { token: a.token });
+    assert.equal(ev.status, 200);
+    assert.deepEqual([ev.json.provisioned, ev.json.items, ev.json.nextCursor], [true, [], null]);
+    assert.match(ev.json.label, /not proof/u);
+    assert.equal((await call(base, "GET", "/api/app/v1/fundamentals/events?cursor=bad!", { token: a.token })).status, 400);
+    assert.equal((await call(base, "GET", "/api/app/v1/fundamentals/events?asset=BTC", { token: a.token })).status, 400);
+    assert.equal((await call(base, "GET", "/api/app/v1/fundamentals/events/" + SAMPLE.eventId, { token: a.token })).status, 404);
+    const sx = await call(base, "GET", "/api/app/v1/surges/" + SAMPLE.surgeEventId + "/explanation", { token: a.token });
+    assert.equal(sx.status, 200);
+    assert.deepEqual([sx.json.investigated, sx.json.causality, sx.json.directionalImpact, sx.json.events], [false, "NOT_ESTABLISHED", "NOT_INFERRED", []]);
+    await ctx.store.setFlag("market.publication.enabled", false, "integration fixture", "test", clock);
+    assert.equal((await call(base, "GET", "/api/app/v1/surges/" + SAMPLE.surgeEventId + "/explanation", { token: a.token })).status, 403, "surge context also needs market publication");
+    assert.equal((await call(base, "GET", "/api/app/v1/fundamentals/coverage", { token: a.token })).status, 200, "coverage does not");
+  });
 });
