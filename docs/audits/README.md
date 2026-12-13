@@ -17,5 +17,6 @@ changed to produce them. Every finding carries one evidence label:
 | [rls-plan.md](rls-plan.md) | Row level security: current state and a plan that does not break the app |
 | [issue-35-status.md](issue-35-status.md) | GitHub issue #35: what is already done, what is still open |
 | [free-tier-audit.md](free-tier-audit.md) | Render Free and Supabase Free usage; **database is over the 500 MB quota** |
+| [supabase-storage-investigation.md](supabase-storage-investigation.md) | Measured breakdown of the 649 MB, growth, duplication, redundant index, and a costed remediation plan |
 | [scanner-audit.md](scanner-audit.md) | Live market scanner health and alert volume |
 | [miniapp-ux-audit.md](miniapp-ux-audit.md) | Mini App screens, empty states and navigation |

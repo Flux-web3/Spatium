@@ -8,7 +8,7 @@ Render Free web service, no spend.
 
 | # | Finding | Severity |
 | --- | --- | --- |
-| F1 | **Supabase database is 634 MB; the Free quota is 500 MB.** It grows about 10 MB a day. | **Critical** |
+| F1 | **Supabase database is 634 MB; the Free quota is 500 MB.** Measured growth on 10–13 Dec was 60–100 MB a day (mostly 34-day backfills of newly created 5m mirror series); steady state is estimated at 28–31 MB a day. See `supabase-storage-investigation.md`. | **Critical** |
 | F2 | GitHub Actions jobs are not starting (billing or spending limit), so the daily backup has not run since 10 Dec, no migration can be applied through the workflow, and Render's auto-deploy (which waits for checks) never fires. | High |
 | F3 | Render web service is within limits: one free instance, 35 to 117 MB of 512 MB memory, sleeping and waking as designed. | OK |
 | F4 | Edge Function invocations are negligible (no requests logged in the last 24 h). | OK |
@@ -34,7 +34,7 @@ read-only mode when your database size exceeds 500 MB." Disk metrics are updated
 research series so the VIE-001 v2 baseline engine can hash same-slot baselines. `market_candles` rejects
 deletes (`vie.reject_mutation`), and no retention job covers those series. The free-tier sizing in
 `docs/FREE-TIER-DEPLOYMENT.md` (about 186 MB total) was written before 031 and does not include this mirror.
-**verified (code read)**; growth rate **inferred** from one day's row count at about 300 bytes a row.
+**verified (code read)**. Correction (13 Dec, later read): the earlier "about 10 MB a day" undercounted. It missed per-series backfill and the `volume_baseline_observations` stream (about 28k rows a day since 11 Dec). Measured figures, a 68 MB redundant index and a costed remediation plan are in [`supabase-storage-investigation.md`](supabase-storage-investigation.md).
 
 **What read-only mode would do.** Inserts fail. The Telegram intake RPC would error, the Edge Function would
 answer 503, and Telegram retries each update for up to 24 hours before dropping it. Scanner collection, alerts
