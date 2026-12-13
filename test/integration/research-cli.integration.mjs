@@ -50,7 +50,7 @@ test("persisted chronological split and walk-forward runs keep segments separate
   assert.ok(wf.folds.every(f => f.persisted === null || f.persisted === "created"));
 });
 
-test("operator CLI: fixture series, CSV import, S05 research run and report", async () => {
+test("operator CLI: fixture series, CSV import; retired S05 runs stay refused", async () => {
   await fresh();
   const dir = mkdtempSync(path.join(tmpdir(), "vie-cli-"));
   const csv = path.join(dir, "BTCUSDT-1d.csv");
@@ -69,15 +69,23 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   assert.equal(imported.inserted, candles.length);
   const status = cli("candles:status", "--series-id", created.seriesId);
   assert.equal(status[0].status.missingCandles, 0);
+  // S05 is retired: the CLI refuses new backtests and walk-forward runs, with or without costs, and stores nothing.
   const refuse = raw("research:s05", "--series-id", created.seriesId, "--from", "2025-01-15T00:00:00Z", "--to", "2025-06-01T00:00:00Z");
-  assert.notEqual(refuse.status, 0, "a research run without explicit costs (or --no-costs) is refused");
-  const reports = cli("research:s05", "--series-id", created.seriesId, "--from", new Date(T0 + 370 * DAY).toISOString(), "--to", new Date(candles.at(-1).closeTimeMs).toISOString(),
+  assert.notEqual(refuse.status, 0);
+  assert.match(refuse.stderr, /S05 is retired/);
+  const withCosts = raw("research:s05", "--series-id", created.seriesId, "--from", new Date(T0 + 370 * DAY).toISOString(), "--to", new Date(candles.at(-1).closeTimeMs).toISOString(),
     "--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2");
-  assert.equal(reports.length, 1);
-  assert.equal(reports[0].summary.basis, "net");
-  const report = cli("research:report", "--run-key", reports[0].runKey);
-  assert.equal(report.ledgerTotals.closed, reports[0].summary.completed);
-  assert.match(report.label, /SIMULATED, NOT VALIDATED/);
+  assert.notEqual(withCosts.status, 0, "an S05 backtest with explicit costs is refused too");
+  assert.match(withCosts.stderr, /S05 is retired/);
+  const walkForward = raw("research:walk-forward", "--series-id", created.seriesId);
+  assert.notEqual(walkForward.status, 0);
+  assert.match(walkForward.stderr, /S05 is retired/);
+  const forward = raw("forward:run");
+  assert.notEqual(forward.status, 0);
+  assert.match(forward.stderr, /retired/);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.research_runs")).rows[0].n, 0, "refused S05 commands store no run");
+  const missing = cli("research:report", "--run-key", "s05-never-run");
+  assert.equal(missing.run, null, "stored reports stay readable; an unknown run reads as empty");
   const blocked = raw("candles:collect", "--series-id", created.seriesId, "--mode", "historical");
   assert.equal(blocked.status, 3);
   assert.equal(JSON.parse(blocked.stdout).status, "refused_rights", "fixture data never triggers exchange collection");
@@ -131,11 +139,11 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   assert.equal(cov1.report.integrity.status, "pass");
   assert.equal(cov1.report.dataClass, "local_import");
 
-  // Real-data S05 needs the frozen protocol, and this short synthetic-shaped history is insufficient for it.
+  // Real-data S05 is retired: the read-only readiness view still works, but no run starts with or without a protocol.
   const noProtocol = raw("research:s05", "--series-id", archive.seriesId, "--from", new Date(T0 + 370 * DAY).toISOString(), "--to", new Date(candles.at(-1).closeTimeMs).toISOString(),
     "--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2");
   assert.notEqual(noProtocol.status, 0);
-  assert.match(noProtocol.stderr, /require --protocol/);
+  assert.match(noProtocol.stderr, /S05 is retired/);
   const protocolPath = path.join(ROOT, "config/s05-real-data-protocol.v1.json");
   const readiness = cli("s05:readiness", "--series-id", archive.seriesId, "--protocol", protocolPath);
   assert.equal(readiness.eligible, false);
@@ -143,5 +151,6 @@ test("operator CLI: fixture series, CSV import, S05 research run and report", as
   const gated = raw("research:s05", "--series-id", archive.seriesId, "--protocol", protocolPath, "--from", "2020-01-01T00:00:00Z", "--to", "2023-12-31T00:00:00Z",
     "--fee-bps", "10", "--half-spread-bps", "1", "--slippage-bps", "2");
   assert.notEqual(gated.status, 0);
-  assert.match(gated.stderr, /S05 evaluation refused: .*insufficient_/);
+  assert.match(gated.stderr, /S05 is retired/);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.research_runs")).rows[0].n, 0, "no S05 run was stored");
 });

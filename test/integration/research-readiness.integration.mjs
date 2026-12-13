@@ -47,8 +47,11 @@ test("[R1] policy registry: idempotent by hash, one hash per version, invariants
   await fresh();
   const repo = new BaselinePolicyRepository(db);
   const p = proposedBaselinePolicy();
-  assert.deepEqual(await repo.registerPolicy(p, "it"), { policyHash: baselinePolicyHash(p), status: "registered" });
+  // Migration 031 seeds the proposed V2 policy as provisional, so it is already registered with this exact hash.
   assert.deepEqual(await repo.registerPolicy(p, "it"), { policyHash: baselinePolicyHash(p), status: "already_registered" });
+  const fresh2 = { ...p, version: "vie-baseline-v2-it-1" };
+  assert.deepEqual(await repo.registerPolicy(fresh2, "it"), { policyHash: baselinePolicyHash(fresh2), status: "registered" });
+  assert.deepEqual(await repo.registerPolicy(fresh2, "it"), { policyHash: baselinePolicyHash(fresh2), status: "already_registered" });
   await assert.rejects(() => repo.registerPolicy({ ...p, minimumEligibleSamples: 6 }, "it"), err => err instanceof BaselineConflictError && err.code === "policy_version_conflict");
   const stored = await repo.getPolicy(p.version);
   assert.equal(stored.policyHash, baselinePolicyHash(p));
@@ -152,12 +155,16 @@ test("[R6] operator CLI: offline commands need no database; DB commands register
     const r = spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), ...args], { env, cwd: ROOT, encoding: "utf8" });
     return { status: r.status, out: r.stdout, err: r.stderr, json: r.status === 0 ? JSON.parse(r.stdout) : null };
   };
-  const offline = spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), "research:s05:plan"], { env: { PATH: process.env.PATH }, cwd: ROOT, encoding: "utf8" });
+  // S05 is retired: its only offline command left is the read-only readiness view.
+  const offline = spawnSync(process.execPath, [path.join(ROOT, "apps/worker/dist/admin.js"), "research:s05:readiness", "--offline", "true"], { env: { PATH: process.env.PATH }, cwd: ROOT, encoding: "utf8" });
   assert.equal(offline.status, 0, offline.stderr);
-  assert.match(JSON.parse(offline.stdout).label, /PLAN ONLY/);
+  assert.ok(JSON.parse(offline.stdout) !== null);
+  const plan = cli("research:s05:plan");
+  assert.notEqual(plan.status, 0, "retired S05 plans stay disabled");
+  assert.match(plan.err, /S05 is retired/);
   const pol = cli("baseline:policy", "--register", "true");
   assert.equal(pol.status, 0, pol.err);
-  assert.equal(pol.json.registered.status, "registered");
+  assert.equal(pol.json.registered.status, "already_registered", "migration 031 seeds the proposed V2 policy");
   assert.match(pol.json.label, /PROVISIONAL/);
   const from = new Date(T0 + 9 * 86_400_000).toISOString();
   const to = new Date(T0 + 10 * 86_400_000).toISOString();
@@ -172,16 +179,22 @@ test("[R6] operator CLI: offline commands need no database; DB commands register
   assert.equal(coverage.json.availability, "1.000000");
   assert.equal(cli("baseline:replay", "--series-id", record.seriesId, "--from", from, "--to", to, "--persist", "true").status, 1, "persisting needs a registered policy version");
   const run = cli("research:s05:run", "--experiment", "s05.neg.volume-independence.1d", "--fixture", "cycles", "--persist", "true");
-  assert.equal(run.status, 0, run.err);
-  assert.match(run.json.label, /FIXTURE RESULT, NOT EVIDENCE/);
-  assert.equal(run.json.stored.runSeq, 1);
+  assert.notEqual(run.status, 0, "retired S05 fixture runs stay disabled");
+  assert.match(run.err, /S05 is retired/);
   const report = cli("research:s05:report");
-  assert.equal(report.json.trialCountsByFamily["s05.neg.volume-independence"], 1);
+  assert.equal(report.status, 0, report.err);
+  assert.equal(report.json.trialCountsByFamily["s05.neg.volume-independence"], undefined, "a refused run records no trial");
+  assert.equal(await count("SELECT count(*)::int AS n FROM vie.research_experiment_results"), 0);
   const readiness = cli("research:s05:readiness");
   assert.equal(readiness.status, 0, readiness.err);
   assert.equal(readiness.json.conclusion, "no qualified real history: no S05 performance conclusion is possible");
   const seriesFromDb = readiness.json.series.find(s => s.symbol === "BTCUSDT" && s.venue === "binance" && s.productType === "spot" && s.timeframe === "1d");
   assert.equal(seriesFromDb.eligibleForProtocol, false);
-  for (const r of [pol, replay1, coverage, run, report, readiness]) assert.ok(!r.out.includes("vie_it_password"), "connection secrets are never printed");
-  assert.equal(cli("research:s05:run", "--experiment", "s05.core.canonical.1d", "--series-id", record.seriesId).json.result.status, "blocked", "1h fixture series is not an S05 series");
+  for (const r of [pol, replay1, coverage, run, report, readiness]) {
+    assert.ok(!r.out.includes("vie_it_password"), "connection secrets are never printed");
+    assert.ok(!r.err.includes("vie_it_password"), "connection secrets are never printed");
+  }
+  const realRun = cli("research:s05:run", "--experiment", "s05.core.canonical.1d", "--series-id", record.seriesId);
+  assert.notEqual(realRun.status, 0, "retired S05 real-data runs stay disabled");
+  assert.match(realRun.err, /S05 is retired/);
 });

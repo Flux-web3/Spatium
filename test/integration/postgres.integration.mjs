@@ -1,4 +1,5 @@
 import { approvedEntitlement, ensureOperatingProfile } from "./rights-fixtures.mjs";
+import { migrationVersions } from "./migration-versions.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, mkdtempSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,7 +79,9 @@ async function activeSpotMapping(registry, { symbol = "BTCUSDT", now = Date.now(
 }
 
 test("migration runner applies all migrations, is idempotent and detects edited migrations", async () => {
-  const all = ["001_initial", "002_rpi_reporting", "003_ingestion_runtime", "004_research_engine", "005_portfolio_reporting", "006_market_data_qualification", "007_operational_durability", "008_signal_lifecycle_integrity", "009_baseline_policy_framework", "010_s05_research_experiments", "011_trade_flow_breakdown", "012_vie_feature_store", "013_spatium_product", "014_spatium_free_tier", "015_spatium_admin_web", "016_spatium_live_market_scan", "017_owner_risk_acceptance_public_access", "018_multi_timeframe_volume_profiles", "019_crypto_only_market_universe", "020_product_market_catalogue", "021_user_volume_alert_controls", "022_user_volume_alert_budget", "023_cross_exchange_alert_grouping", "024_extended_volume_baselines_and_severity", "025_volume_surge_thread_history"];
+  const all = migrationVersions(MIGRATIONS);
+  assert.ok(all.length >= 40, "every committed migration is on the list (001-040 at the time of writing)");
+  assert.equal(all[0], "001_initial");
   const report = await freshSchema();
   assert.deepEqual(report.applied, all);
   const again = await applyMigrations(db, await loadMigrationFiles(MIGRATIONS));
