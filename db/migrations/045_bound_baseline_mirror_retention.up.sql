@@ -1,4 +1,5 @@
--- 045: bound the 5m baseline mirror that migration 031 writes into vie.market_candles.
+-- 045: bound the 5m baseline mirror that migration 031 writes into vie.market_candles, and
+-- the VIE-001 v2 baseline observations in vie.volume_baseline_observations.
 --
 -- Migration 031 copies every closed scanner 5m bar into an append-only research series so
 -- the VIE-001 v2 engine can hash same-UTC-slot baselines. The engine reads an eight-day window
@@ -11,8 +12,15 @@
 -- are rows of a scanner 5m mirror series (vie.scan_markets.series_5m_id) older than
 -- vie.scan_mirror_retention_days(), and only inside vie.scan_prune(), which sets a local flag.
 -- Daily candles, imported or archive series, and any other market_candles row stay append-only.
--- The scanner's own working set (vie.scan_bars, 34 days) is unchanged, so the 30-day surge
--- profiles keep their history.
+-- The scanner's own working set (vie.scan_bars, kept for scan_settings.bar_retention_days) is
+-- not touched here; surge rules read vie.scan_bars, not the mirror.
+--
+-- vie.volume_baseline_observations had no retention either: about 28,000 rows (16-17 MB) a day
+-- on spatium-prod, kept since 13 Nov. Every row carries input_hash and observation_hash and can
+-- be recomputed from candles plus the registered policy. The owner chose (18 Dec 2026) to keep
+-- 14 days. As with the mirror, rows older than vie.baseline_observation_retention_days() can be
+-- deleted only inside vie.scan_prune(), under its own local flag; inserts are still checked by
+-- vie.guard_baseline_observation() and updates stay refused.
 --
 -- Deleting rows does not shrink the reported database size by itself: after the first prune
 -- has caught up, an operator must run VACUUM FULL vie.market_candles once (see
@@ -26,6 +34,10 @@
 -- Eight days for the baseline window plus two days of margin. Change only by a new migration.
 CREATE FUNCTION vie.scan_mirror_retention_days() RETURNS INTEGER
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT 10 $$;
+
+-- Fourteen days of baseline observations (owner decision, 18 Dec 2026). Change only by a new migration.
+CREATE FUNCTION vie.baseline_observation_retention_days() RETURNS INTEGER
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT 14 $$;
 
 -- Replaces vie.reject_mutation() on market_candles. Same error text and code for every refusal.
 CREATE FUNCTION vie.guard_market_candle_mutation() RETURNS trigger
@@ -47,8 +59,28 @@ CREATE TRIGGER market_candles_append_only
   BEFORE UPDATE OR DELETE ON vie.market_candles
   FOR EACH ROW EXECUTE FUNCTION vie.guard_market_candle_mutation();
 
--- Hourly pruning of the working set, now including the 5m baseline mirror. At most 100,000
--- mirror rows per run so the first catch-up on production is spread over several hours instead
+-- Replaces vie.reject_mutation() on volume_baseline_observations. Same error text and code.
+CREATE FUNCTION vie.guard_baseline_observation_mutation() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'DELETE'
+     AND coalesce(current_setting('vie.baseline_observation_prune', true), '') = 'on'
+     AND OLD.observation_open_time < now() - make_interval(days => vie.baseline_observation_retention_days()) THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'Rows in %.% are append-only', TG_TABLE_SCHEMA, TG_TABLE_NAME
+    USING ERRCODE = '55000';
+END;
+$$;
+
+DROP TRIGGER volume_baseline_observations_append_only ON vie.volume_baseline_observations;
+CREATE TRIGGER volume_baseline_observations_append_only
+  BEFORE UPDATE OR DELETE ON vie.volume_baseline_observations
+  FOR EACH ROW EXECUTE FUNCTION vie.guard_baseline_observation_mutation();
+
+-- Hourly pruning of the working set, now including the 5m baseline mirror and baseline
+-- observations. At most 100,000
+-- mirror rows and 100,000 observations per run so the first catch-up on production is spread over several hours instead
 -- of one long transaction.
 CREATE OR REPLACE FUNCTION vie.scan_prune(p_now TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
@@ -59,6 +91,7 @@ DECLARE
   v_alerts INTEGER;
   v_requests INTEGER;
   v_mirror INTEGER;
+  v_observations INTEGER;
 BEGIN
   SELECT * INTO s FROM vie.scan_settings;
   DELETE FROM vie.scan_bars WHERE open_time < p_now - make_interval(days => s.bar_retention_days);
@@ -78,8 +111,18 @@ BEGIN
       LIMIT 100000);
   GET DIAGNOSTICS v_mirror = ROW_COUNT;
   PERFORM set_config('vie.scan_mirror_prune', 'off', true);
-  RETURN jsonb_build_object('bars', v_bars, 'log', v_log, 'alerts', v_alerts, 'requests', v_requests, 'mirrorCandles', v_mirror);
+  PERFORM set_config('vie.baseline_observation_prune', 'on', true);
+  DELETE FROM vie.volume_baseline_observations o
+   WHERE o.ctid IN (
+     SELECT b.ctid FROM vie.volume_baseline_observations b
+      WHERE b.observation_open_time < LEAST(p_now, now()) - make_interval(days => vie.baseline_observation_retention_days())
+      LIMIT 100000);
+  GET DIAGNOSTICS v_observations = ROW_COUNT;
+  PERFORM set_config('vie.baseline_observation_prune', 'off', true);
+  RETURN jsonb_build_object('bars', v_bars, 'log', v_log, 'alerts', v_alerts, 'requests', v_requests,
+                            'mirrorCandles', v_mirror, 'baselineObservations', v_observations);
 END;
 $$;
 
-REVOKE ALL ON FUNCTION vie.scan_mirror_retention_days(), vie.guard_market_candle_mutation() FROM PUBLIC;
+REVOKE ALL ON FUNCTION vie.scan_mirror_retention_days(), vie.guard_market_candle_mutation(),
+  vie.baseline_observation_retention_days(), vie.guard_baseline_observation_mutation() FROM PUBLIC;

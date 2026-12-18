@@ -1,14 +1,16 @@
 -- Migration 045 smoke (synthetic rows in the disposable validation database only, rolled back).
 -- Old 5m baseline mirror rows are pruned by vie.scan_prune(); recent mirror rows, daily candles
--- and every row outside scan_prune stay append-only.
+-- and every row outside scan_prune stay append-only. Baseline observations older than 14 days are
+-- pruned the same way; recent observations and every observation outside scan_prune stay.
 \set ON_ERROR_STOP on
 BEGIN;
 DO $test$
 DECLARE
   v_market INTEGER; v_series UUID; v_old TIMESTAMPTZ; v_new TIMESTAMPTZ; v_daily BIGINT; v_daily_after BIGINT;
-  v_result JSONB; v_refused BOOLEAN;
+  v_result JSONB; v_refused BOOLEAN; v_obs_old TIMESTAMPTZ; v_obs_new TIMESTAMPTZ;
 BEGIN
   IF vie.scan_mirror_retention_days() <> 10 THEN RAISE EXCEPTION 'unexpected mirror retention'; END IF;
+  IF vie.baseline_observation_retention_days() <> 14 THEN RAISE EXCEPTION 'unexpected observation retention'; END IF;
   SELECT sm.market_id, sm.series_5m_id INTO v_market, v_series
     FROM vie.scan_markets sm JOIN vie.candle_series cs ON cs.series_id = sm.series_5m_id
    WHERE sm.active AND cs.collection_enabled ORDER BY sm.market_id LIMIT 1;
@@ -22,6 +24,52 @@ BEGIN
     RAISE EXCEPTION 'scan-bar mirror did not copy both fixture bars';
   END IF;
   SELECT count(*) INTO v_daily FROM vie.market_candles mc JOIN vie.candle_series cs USING (series_id) WHERE cs.timeframe = '1d';
+
+  -- Two legacy-shaped observations (20 days and 1 hour old). The insert-time policy guard is
+  -- switched off for this fixture only; this transaction rolls back.
+  v_obs_old := v_old; v_obs_new := v_new;
+  ALTER TABLE vie.volume_baseline_observations DISABLE TRIGGER volume_baseline_observations_guard;
+  INSERT INTO vie.volume_baseline_observations (series_id, observation_open_time, policy_version, provisional, volume_field, status, sample_count, required_samples)
+  VALUES (v_series, v_obs_old, 'smoke-045', true, 'quoteVolume', 'warmup', 0, 1),
+         (v_series, v_obs_new, 'smoke-045', true, 'quoteVolume', 'warmup', 0, 1);
+  ALTER TABLE vie.volume_baseline_observations ENABLE TRIGGER volume_baseline_observations_guard;
+
+  -- Outside scan_prune an old observation is still append-only.
+  v_refused := false;
+  BEGIN
+    DELETE FROM vie.volume_baseline_observations WHERE policy_version = 'smoke-045' AND observation_open_time = v_obs_old;
+  EXCEPTION WHEN SQLSTATE '55000' THEN v_refused := true;
+  END;
+  IF NOT v_refused THEN RAISE EXCEPTION 'old observation was deletable outside scan_prune'; END IF;
+  -- The mirror flag does not open observations, and the observation flag does not open recent rows or updates.
+  PERFORM set_config('vie.scan_mirror_prune', 'on', true);
+  v_refused := false;
+  BEGIN
+    DELETE FROM vie.volume_baseline_observations WHERE policy_version = 'smoke-045' AND observation_open_time = v_obs_old;
+  EXCEPTION WHEN SQLSTATE '55000' THEN v_refused := true;
+  END;
+  IF NOT v_refused THEN RAISE EXCEPTION 'mirror prune flag opened baseline observations'; END IF;
+  PERFORM set_config('vie.scan_mirror_prune', 'off', true);
+  PERFORM set_config('vie.baseline_observation_prune', 'on', true);
+  v_refused := false;
+  BEGIN
+    DELETE FROM vie.volume_baseline_observations WHERE policy_version = 'smoke-045' AND observation_open_time = v_obs_new;
+  EXCEPTION WHEN SQLSTATE '55000' THEN v_refused := true;
+  END;
+  IF NOT v_refused THEN RAISE EXCEPTION 'recent observation was deletable'; END IF;
+  v_refused := false;
+  BEGIN
+    UPDATE vie.volume_baseline_observations SET status_reason = 'x' WHERE policy_version = 'smoke-045' AND observation_open_time = v_obs_old;
+  EXCEPTION WHEN SQLSTATE '55000' THEN v_refused := true;
+  END;
+  IF NOT v_refused THEN RAISE EXCEPTION 'observation was updatable'; END IF;
+  v_refused := false;
+  BEGIN
+    DELETE FROM vie.market_candles WHERE series_id = v_series AND open_time = v_old;
+  EXCEPTION WHEN SQLSTATE '55000' THEN v_refused := true;
+  END;
+  IF NOT v_refused THEN RAISE EXCEPTION 'observation prune flag opened market_candles'; END IF;
+  PERFORM set_config('vie.baseline_observation_prune', 'off', true);
 
   -- Outside scan_prune an old mirror row is still append-only.
   v_refused := false;
@@ -65,7 +113,19 @@ BEGIN
     RAISE EXCEPTION 'recent mirror row was pruned';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM vie.scan_bars WHERE market_id = v_market AND open_time = v_old) THEN
-    RAISE EXCEPTION 'scan_bars inside its 34-day retention was pruned';
+    RAISE EXCEPTION 'scan_bars inside its retention was pruned';
+  END IF;
+  IF NOT (v_result ? 'baselineObservations') OR (v_result->>'baselineObservations')::int < 1 THEN
+    RAISE EXCEPTION 'scan_prune did not report pruned observations: %', v_result;
+  END IF;
+  IF EXISTS (SELECT 1 FROM vie.volume_baseline_observations WHERE policy_version = 'smoke-045' AND observation_open_time = v_obs_old) THEN
+    RAISE EXCEPTION 'old observation survived scan_prune';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.volume_baseline_observations WHERE policy_version = 'smoke-045' AND observation_open_time = v_obs_new) THEN
+    RAISE EXCEPTION 'recent observation was pruned';
+  END IF;
+  IF coalesce(current_setting('vie.baseline_observation_prune', true), '') = 'on' THEN
+    RAISE EXCEPTION 'scan_prune left the observation prune flag on';
   END IF;
   SELECT count(*) INTO v_daily_after FROM vie.market_candles mc JOIN vie.candle_series cs USING (series_id) WHERE cs.timeframe = '1d';
   IF v_daily_after <> v_daily THEN RAISE EXCEPTION 'scan_prune removed daily candles'; END IF;
