@@ -7,6 +7,7 @@ export { RegistryRepository, RegistryError, streamKindFor, streamNameFor } from 
 export type { MappingRecord } from "./registry-repository.js";
 export { IngestionLease, INGESTION_LEASE_KEY } from "./ingestion-lease.js";
 export { CandleRepository, sameCandleValues } from "./candle-repository.js";
+export { candleReadRelation, resetCandleReadRelation, RESOLVED_CANDLES, STORED_CANDLES } from "./candle-source.js";
 export type { CandleSeriesRecord, CandleSourceKind, InsertCandlesResult, SeriesStatus, SeriesPurpose, BackfillCheckpointRecord } from "./candle-repository.js";
 export { SignalLifecycleRepository, SignalConflictError, eventPayload, eventFromRow, issuanceFingerprint, issuanceFingerprintDocument, ISSUANCE_FINGERPRINT_VERSION } from "./signal-repository.js";
 export type { IssueSignalInput, StoredSignal, SignalConflictCode } from "./signal-repository.js";

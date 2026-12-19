@@ -21,8 +21,7 @@ import {
   type Permission,
   type PermissionKey,
   type Purpose,
-  type RightsStatus
-} from "@vie-mavi/persistence";
+  type RightsStatus, candleReadRelation } from "@vie-mavi/persistence";
 import {
   assertProtocolWindow,
   assessS05Eligibility,
@@ -221,9 +220,10 @@ export async function generateCoverage(db: Database, seriesId: string): Promise<
   const qual = new QualificationRepository(db);
   const series = await repo.getSeries(seriesId);
   const candles = await repo.loadCandles(series);
+  const rel = await candleReadRelation(db);
   const official = (await db.query<{ official: boolean | null; endpoints: string[] | null; as_of: Date | null }>(
     `SELECT bool_and(source_endpoint = ANY($2::text[])) AS official, array_agg(DISTINCT source_endpoint) AS endpoints, max(fetched_at) AS as_of
-       FROM vie.market_candles WHERE series_id = $1`, [seriesId, OFFICIAL_KLINE_ENDPOINT_PREFIXES]
+       FROM ${rel} WHERE series_id = $1`, [seriesId, OFFICIAL_KLINE_ENDPOINT_PREFIXES]
   )).rows[0];
   const conflicts = (await db.query<{ open_time: Date }>("SELECT DISTINCT open_time FROM vie.candle_conflicts WHERE series_id = $1 ORDER BY open_time", [seriesId])).rows;
   const entitlement = series.entitlementId === null ? null : await new RightsRepository(db).get(series.entitlementId);
@@ -336,9 +336,10 @@ export async function buildDailyQuality(db: Database, date: string): Promise<{ r
       expectedWindows: 1440, missingWindows: 1440 - Number(agg?.["windows"] ?? 0), trades: agg?.["trades"] ?? "0",
       gaps: Number(gaps?.n ?? 0), unrecoverableGaps: Number(gaps?.unrecoverable ?? 0) });
   }
+  const candleRel = await candleReadRelation(db);
   const series = (await db.query<{ series_id: string; venue: string; product_type: string; symbol: string; timeframe: string; purpose: string; n: string }>(
     `SELECT s.series_id, s.venue, s.product_type, s.symbol, s.timeframe, s.purpose,
-            (SELECT count(*) FROM vie.market_candles c WHERE c.series_id = s.series_id AND c.ingested_at >= $1 AND c.ingested_at < $2)::text AS n
+            (SELECT count(*) FROM ${candleRel} c WHERE c.series_id = s.series_id AND c.ingested_at >= $1 AND c.ingested_at < $2)::text AS n
        FROM vie.candle_series s WHERE s.purpose = 'private_forward_research' ORDER BY s.venue, s.product_type, s.symbol, s.timeframe`, [start, end]
   )).rows;
   const report = {

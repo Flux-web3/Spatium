@@ -34,8 +34,7 @@ import {
   reportKeyOf,
   withSchedulerLock,
   type CandleSeriesRecord,
-  type Database
-} from "@vie-mavi/persistence";
+  type Database, candleReadRelation } from "@vie-mavi/persistence";
 import { buildSimulatedTrade, type CostModel, type FundingSource } from "@vie-mavi/research";
 
 /**
@@ -100,8 +99,9 @@ export async function loadForwardInputs(db: Database): Promise<LoadedInputs> {
   const candlesBySeries = new Map<string, readonly Candle[]>();
   const officialById = new Map<string, boolean>();
   if (seriesIds.length > 0) {
+    const rel = await candleReadRelation(db);
     const rows = (await db.query<{ series_id: string; official: boolean }>(
-      `SELECT series_id, bool_and(source_endpoint = ANY($2::text[])) AS official FROM vie.market_candles
+      `SELECT series_id, bool_and(source_endpoint = ANY($2::text[])) AS official FROM ${rel}
         WHERE series_id = ANY($1::uuid[]) GROUP BY series_id`,
       [seriesIds, OFFICIAL_KLINE_ENDPOINT_PREFIXES]
     )).rows;

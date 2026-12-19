@@ -193,6 +193,10 @@ docker cp db/migrations/045_bound_baseline_mirror_retention.up.sql "${CONTAINER_
 docker cp db/migrations/045_bound_baseline_mirror_retention.down.sql "${CONTAINER_NAME}:/tmp/045_bound_baseline_mirror_retention.down.sql"
 docker cp test/postgres/smoke_045.sql "${CONTAINER_NAME}:/tmp/smoke_045.sql"
 docker cp test/postgres/smoke_045_down.sql "${CONTAINER_NAME}:/tmp/smoke_045_down.sql"
+docker cp db/migrations/046_derive_baseline_5m_from_scan_bars.up.sql "${CONTAINER_NAME}:/tmp/046_derive_baseline_5m_from_scan_bars.up.sql"
+docker cp db/migrations/046_derive_baseline_5m_from_scan_bars.down.sql "${CONTAINER_NAME}:/tmp/046_derive_baseline_5m_from_scan_bars.down.sql"
+docker cp test/postgres/smoke_046.sql "${CONTAINER_NAME}:/tmp/smoke_046.sql"
+docker cp test/postgres/smoke_046_down.sql "${CONTAINER_NAME}:/tmp/smoke_046_down.sql"
 docker cp test/postgres/smoke_038_down.sql "${CONTAINER_NAME}:/tmp/smoke_038_down.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
@@ -402,6 +406,14 @@ run_psql "migration 045 down" "/tmp/045_bound_baseline_mirror_retention.down.sql
 run_psql "migration 045 rollback smoke" "/tmp/smoke_045_down.sql"
 run_psql "migration 045 re-apply" "/tmp/045_bound_baseline_mirror_retention.up.sql"
 run_psql "migration 045 re-apply smoke" "/tmp/smoke_045.sql"
+run_psql "migration 046 derive 5m baseline from scan_bars" "/tmp/046_derive_baseline_5m_from_scan_bars.up.sql"
+run_psql "migration 046 smoke" "/tmp/smoke_046.sql"
+run_psql "migration 046 down" "/tmp/046_derive_baseline_5m_from_scan_bars.down.sql"
+run_psql "migration 046 rollback smoke" "/tmp/smoke_046_down.sql"
+run_psql "migration 046 re-apply" "/tmp/046_derive_baseline_5m_from_scan_bars.up.sql"
+run_psql "migration 046 re-apply smoke" "/tmp/smoke_046.sql"
+run_psql "migration 046 down (final)" "/tmp/046_derive_baseline_5m_from_scan_bars.down.sql"
+run_psql "migration 046 final rollback smoke" "/tmp/smoke_046_down.sql"
 run_psql "migration 045 down (final)" "/tmp/045_bound_baseline_mirror_retention.down.sql"
 run_psql "migration 045 final rollback smoke" "/tmp/smoke_045_down.sql"
 run_psql "migration 044 down (final)" "/tmp/044_fundamental_forecast_research.down.sql"
@@ -475,4 +487,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: migration sequence through 045, selected up/down/reapply paths, and rollback safety fixtures completed successfully."
+echo "PostgreSQL migration smoke test passed: migration sequence through 046, selected up/down/reapply paths, and rollback safety fixtures completed successfully."

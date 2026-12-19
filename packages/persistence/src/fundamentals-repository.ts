@@ -21,6 +21,7 @@ import {
   type LineageSource
 } from "@vie-mavi/fundamentals";
 import type { Database, Queryable } from "./database.js";
+import { candleReadRelation } from "./candle-source.js";
 
 /**
  * Crypto Fundamental Intelligence Engine persistence (migrations 042–044).
@@ -481,10 +482,11 @@ export class FundamentalsRepository {
 
   /** Complete exchange bars of one or more series in [from, to] (close times), never filled. */
   private async bars(seriesIds: readonly string[], stepMs: number, fromMs: number, toMs: number, q: Queryable): Promise<Map<string, EventStudyBar[]>> {
+    const rel = await candleReadRelation(q);
     const rows = (await q.query<{ series_id: string; open_ms: string; o: string; h: string; l: string; c: string; qv: string | null }>(
       `SELECT k.series_id, (extract(epoch FROM k.open_time) * 1000)::bigint::text AS open_ms, k.open_price::text AS o, k.high_price::text AS h,
               k.low_price::text AS l, k.close_price::text AS c, k.quote_volume::text AS qv
-         FROM vie.market_candles k
+         FROM ${rel} k
         WHERE k.series_id = ANY($1::uuid[]) AND k.open_time >= $2::timestamptz AND k.open_time < $3::timestamptz AND k.close_time <= clock_timestamp()
         ORDER BY k.series_id, k.close_time`, [seriesIds, new Date(fromMs).toISOString(), new Date(toMs).toISOString()])).rows;
     const out = new Map<string, EventStudyBar[]>();

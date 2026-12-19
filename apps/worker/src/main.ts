@@ -176,10 +176,15 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
   const cycle = async (): Promise<void> => {
     const now = Date.now();
     const seriesList = await repo.listSeries();
+    const scannerDerived = await repo.scannerDerivedSeriesIds();
     for (const series of seriesList) {
       if (stopped) return;
       const label = seriesLabel(series);
-      if (series.collectionEnabled && series.purpose === "private_forward_research") {
+      if (scannerDerived.has(series.seriesId)) {
+        // Since migration 046 these 5m bars are read from vie.scan_bars (the live scanner writes them);
+        // collecting them again over REST would store every bar twice.
+        health.setComponent("candles:" + label, "ok", { reason: "derived from the live scanner's 5m bars (vie.scan_bars); not collected separately" }, now);
+      } else if (series.collectionEnabled && series.purpose === "private_forward_research") {
         // The research worker's incremental polling is forward collection: only forward-purpose series with an
         // approved private_forward_research entitlement pass; historical series are filled by candles:backfill.
         const report = await collector.collect(series, { mode: "forward" });
