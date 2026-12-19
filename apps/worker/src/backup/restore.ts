@@ -73,6 +73,8 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
   const now = o.now ?? Date.now;
   const startedAt = new Date(now()).toISOString();
   const target = o.targetName ?? ("spatium_restore_" + o.backupId.replace(/[^a-z0-9]/gu, "_")).slice(0, 60);
+  // The name is interpolated into CREATE/DROP DATABASE: only plain identifiers are accepted.
+  if (!/^[a-z_][a-z0-9_]{0,62}$/u.test(target)) throw new Error("Invalid restore target database name");
   if (!/^spatium_restore_[a-z0-9_]{3,50}$/u.test(target)) throw new RestoreRefusedError("Restore target must be a new database named spatium_restore_*.");
   if (target === o.sourceDatabaseName) throw new RestoreRefusedError("Restore target must not be the source database.");
   const admin = new Database({ connectionString: o.adminUrl, sslMode: "disable", maxConnections: 2 });

@@ -1,0 +1,24 @@
+{
+  "policy": "A production capability that is switched on in render.yaml (or by a pending migration) must have an owner approval recorded here: approver, date and evidence. scripts/release-gate.mjs blocks the release otherwise. Only the owner adds approvals; engineering sessions never set approved=true. 'recorded_from_repository' means the repository already documents the owner's decision; the owner should confirm it.",
+  "capabilities": [
+    { "id": "product_runtime", "env": "SPATIUM_PRODUCT_ENABLED", "enabledWhen": "true", "approved": true, "status": "recorded_from_repository",
+      "approver": "owner", "date": null, "evidence": "docs/VIE-009-SPATIUM-PRODUCT.md (product live on Render Free since before 12 Dec 2026)" },
+    { "id": "publication_rights", "env": "SPATIUM_PUBLICATION_RIGHTS_APPROVED", "enabledWhen": "true", "approved": true, "status": "recorded_from_repository",
+      "approver": "owner", "date": null, "evidence": "docs/IMPLEMENTATION-STATUS.md 'Publication unlocked'; migration 017 owner risk acceptance; each publication flag is still switched on separately" },
+    { "id": "strategy_engine", "env": "SPATIUM_STRATEGY_ENGINE_ENABLED", "enabledWhen": "true", "approved": false, "status": "not_approved",
+      "approver": null, "date": null, "evidence": "No strategy has passed the deployment gate; S05 is disabled in production (ADR 0017)." },
+    { "id": "commercial_release", "env": "SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED", "enabledWhen": "true", "approved": false, "status": "not_approved",
+      "approver": null, "date": null, "evidence": "Payments, subscriptions and billing stay dormant (owner standing decision)." },
+    { "id": "telegram_outbox_delivery", "env": "SPATIUM_TELEGRAM_ENABLED", "enabledWhen": "true", "approved": false, "status": "not_approved",
+      "approver": null, "date": null, "evidence": "VIE-002 outbox real delivery stays disabled; product bot delivery is separate." },
+    { "id": "s05_forward_run", "env": "SPATIUM_S05_FORWARD_ENABLED", "enabledWhen": "true", "approved": false, "status": "not_approved",
+      "approver": null, "date": null, "evidence": "forward:run is refused in code (S05_PRODUCTION_DISABLED_REASON); no flag may enable it." },
+    { "id": "fundamentals_ingestion", "env": "SPATIUM_FUNDAMENTALS_INGESTION_ENABLED", "enabledWhen": "true", "approved": false, "status": "not_approved",
+      "approver": null, "date": null, "evidence": "No fundamentals source has recorded commercial rights (docs/fundamentals/RELEASE-GATES.md)." }
+  ],
+  "migrations": {
+    "productionApplied": "040_strategy_neutral_evaluations",
+    "pendingApprovedForProduction": [],
+    "note": "Migrations after productionApplied need an owner approval entry here (version, approver, date) before the database workflow may apply them."
+  }
+}

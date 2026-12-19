@@ -38,6 +38,9 @@ jobs:
       - name: Confirm TypeScript compiler
         run: npm exec -- tsc --version
 
+      - name: Migration consistency, dependency map and release gate (no database)
+        run: node scripts/check-migrations.mjs && node scripts/release-gate.mjs
+
       - name: Verify
         run: npm run verify
 
