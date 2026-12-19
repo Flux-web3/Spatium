@@ -26,6 +26,13 @@ export interface RestoreTestOptions {
   readonly adminUrl: string;
   /** Tool-side connection template (database is replaced by the target). */
   readonly toolConnection: PgConnection;
+  /**
+   * Tool-side connection to the server that hosts the disposable target (the adminUrl server). When
+   * omitted, toolConnection is used, which is correct only when the target is created on the source
+   * server. Set it whenever adminUrl points elsewhere, e.g. an isolated local PostgreSQL 17, so the
+   * restore never lands on (and never consumes quota of) the production cluster.
+   */
+  readonly restoreToolConnection?: PgConnection;
   /** Source database, used only to record the restore-test result (append-only). */
   readonly source: Database | null;
   readonly sourceDatabaseName: string;
@@ -98,7 +105,7 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
       if (!/^[a-z_][a-z0-9_]{1,62}$/u.test(role.name)) throw new Error("Invalid role name in manifest");
       await admin.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role.name}') THEN CREATE ROLE ${role.name} NOLOGIN; END IF; END $$`);
     }
-    await runTool(o.tools, "pg_restore", ["--no-owner", "--exit-on-error", "--single-transaction", "--dbname=" + target], { ...o.toolConnection, database: target }, { stdinFile: plain });
+    await runTool(o.tools, "pg_restore", ["--no-owner", "--exit-on-error", "--single-transaction", "--dbname=" + target], { ...(o.restoreToolConnection ?? o.toolConnection), database: target }, { stdinFile: plain });
     checks["restore"] = { ok: true, detail: "pg_restore --single-transaction completed" };
     const restored = new Database({ connectionString: targetUrl(o.adminUrl, target), sslMode: "disable", maxConnections: 2 });
     try {

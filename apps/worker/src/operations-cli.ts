@@ -12,6 +12,7 @@ import { BackupRepository, OutboxRepository, RetentionRepository, type Database,
 import { backupConfigFromEnv, backupReadiness, ensureDailyBackupJobs, resolveBackupComponents } from "./backup/config.js";
 import { runBackup, verifyBackup } from "./backup/engine.js";
 import { restoreTest } from "./backup/restore.js";
+import { connectionFromUrl } from "./backup/pg-tools.js";
 import type { WorkerConfig } from "./config.js";
 import { previewDelivery, runDeliveryPass } from "./notification-service.js";
 import { operationsStatus } from "./operations-health.js";
@@ -26,6 +27,7 @@ import { migrationsDirectory } from "./services.js";
  * reference; restores only ever target a new disposable database.
  */
 export const OPERATIONS_USAGE = `VIE-002 operational durability (SHADOW / SIMULATED; real delivery disabled unless fully configured)
+  ops:health                                        Database health report (047); exit 2 failing, 1 degraded
   notifications:status | notifications:dead-letter [--limit n] | notifications:inspect --id <uuid>
   notifications:preview [--limit n]                 What a delivery pass would do (no claim, no send)
   notifications:drain [--execute true] [--batch n]  Dry run by default; --execute needs a ready Telegram adapter
@@ -83,6 +85,16 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
         backupMaxAgeMs: Number(env.SPATIUM_BACKUP_MAX_AGE_HOURS ?? "26") * 3_600_000
       }));
       return true;
+    case "ops:health": {
+      // Read-only database health report (migration 047). Exit code 2 when a section is failing,
+      // 1 when degraded, so any scheduler (operator cron, pg_cron caller, CI when available) can alert.
+      const present = (await db.query<{ ok: boolean }>("SELECT to_regprocedure('vie.operational_health(integer,integer,integer,integer,numeric,bigint)') IS NOT NULL AS ok")).rows[0]?.ok === true;
+      if (!present) { print({ status: "unavailable", reason: "migration 047 (vie.operational_health) is not applied" }); process.exitCode = 1; return true; }
+      const report = (await db.query<{ r: Record<string, unknown> }>("SELECT vie.operational_health() AS r")).rows[0]!.r;
+      print(report);
+      process.exitCode = report["status"] === "failing" ? 2 : report["status"] === "degraded" ? 1 : 0;
+      return true;
+    }
     case "notifications:status":
       print({ ...(await outbox.status()), telegram: telegramReadiness(telegram) });
       return true;
@@ -238,9 +250,15 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
       const adminUrl = env.SPATIUM_RESTORE_ADMIN_DATABASE_URL;
       if (adminUrl === undefined || adminUrl === "") throw new Error("SPATIUM_RESTORE_ADMIN_DATABASE_URL is required (a connection allowed to CREATE DATABASE for the disposable target).");
       const source = new URL(env.DATABASE_URL ?? "postgres://x/unknown").pathname.replace(/^\//u, "");
-      print(await restoreTest({ backupId: required(flags, "backup-id"), destination: parts.destination, keys: parts.keys, tools: c.tools, adminUrl,
-        toolConnection: parts.toolConnection, source: db, sourceDatabaseName: source, migrationsDir: migrationsDirectory(), keep: flags.get("keep") === "true",
-        environment: c.environment }));
+      // pg_restore must reach the server where the disposable database is created (adminUrl), not the
+      // source. SPATIUM_RESTORE_TOOL_DATABASE_URL overrides the tool-side address (e.g. inside a container).
+      const restoreToolConnection = connectionFromUrl(env.SPATIUM_RESTORE_TOOL_DATABASE_URL ?? adminUrl);
+      const report = await restoreTest({ backupId: required(flags, "backup-id"), destination: parts.destination, keys: parts.keys, tools: c.tools, adminUrl,
+        toolConnection: parts.toolConnection, restoreToolConnection, source: db, sourceDatabaseName: source, migrationsDir: migrationsDirectory(), keep: flags.get("keep") === "true",
+        environment: c.environment });
+      print(report);
+      // A failed restore test must fail the command, so no caller mistakes it for a verified backup.
+      if ((report as { result?: string }).result !== "passed") process.exitCode = 1;
       return true;
     }
     case "backup:reconcile": {
