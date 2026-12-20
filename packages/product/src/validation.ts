@@ -203,11 +203,14 @@ export interface Preferences {
     /** Maximum per-user volume notifications per rolling UTC hour; excess events are summarized once. */
     readonly maxVolumeAlertsPerHour: number;
   };
-  readonly display: { readonly timezone: string; readonly compact: boolean };
+  readonly display: { readonly timezone: string; readonly compact: boolean; readonly theme?: DisplayTheme };
   readonly availableVolumeProfiles?: readonly { readonly windowMinutes: number; readonly label: string; readonly baselineMode: string;
     readonly baselineLookbackMinutes: number | null; readonly baselineLookbackDays: number | null; readonly minBaselineSamples: number;
     readonly alertMultiple: number; readonly cooldownMinutes: number; readonly minBaselineTurnover: number }[];
 }
+/** Mini App appearance: follow Telegram's scheme, or force light/dark. */
+export type DisplayTheme = "system" | "light" | "dark";
+export const DISPLAY_THEMES: readonly DisplayTheme[] = ["system", "light", "dark"];
 export const DEFAULT_PREFERENCES: Preferences = { alerts: { signalLifecycle: true, reports: true, volumeSurges: true, watchlistOnly: false, quietHoursUtc: null, volumeTargets: DEFAULT_VOLUME_TARGETS, maxVolumeAlertsPerHour: 20 }, display: { timezone: "UTC", compact: false } };
 
 /** Stored preferences completed with defaults for keys added after they were saved. */
@@ -229,12 +232,13 @@ export function parsePreferences(v: unknown): Preferences {
     quiet = { start: int(q, "start", 0, 23), end: int(q, "end", 0, 23) };
     if (quiet.start === quiet.end) bad("quiet_hours_empty");
   }
-  const d = exactObject(o["display"], ["timezone", "compact"]);
+  const d = exactObject(o["display"], ["timezone", "compact"], ["theme"]);
+  if (d["theme"] !== undefined && !(DISPLAY_THEMES as readonly unknown[]).includes(d["theme"])) bad("invalid_field:theme");
   return {
     alerts: { signalLifecycle: bool(a, "signalLifecycle"), reports: bool(a, "reports"), volumeSurges: a["volumeSurges"] === undefined ? true : bool(a, "volumeSurges"),
       watchlistOnly: bool(a, "watchlistOnly"), quietHoursUtc: quiet,
       volumeTargets: parseVolumeTargets(a["volumeTargets"]), maxVolumeAlertsPerHour: a["maxVolumeAlertsPerHour"] === undefined ? 20 : int(a, "maxVolumeAlertsPerHour", 1, 100) },
-    display: { timezone: str(d, "timezone", 3, 64, IANA_TZ), compact: bool(d, "compact") }
+    display: { timezone: str(d, "timezone", 3, 64, IANA_TZ), compact: bool(d, "compact"), ...(d["theme"] === undefined ? {} : { theme: d["theme"] as DisplayTheme }) }
   };
 }
 

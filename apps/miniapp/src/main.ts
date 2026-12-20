@@ -3,7 +3,7 @@
  * hash router through the screen runtime. Nothing is persisted on the device.
  */
 import { ApiClient, type FetchLike, type Result } from "./api.js";
-import { failureMessage, runScreen, stateView, type Ctx, type Me, type ScreenState } from "./app.js";
+import { failureMessage, isThemePref, runScreen, stateView, type Ctx, type Me, type ScreenState, type ThemePref } from "./app.js";
 import { parseRoute, routeForStartParam, routePath, type Route, type ScreenId } from "./router.js";
 import { SCREENS } from "./screens.js";
 import { fatal, shell, splash } from "./shell.js";
@@ -27,6 +27,9 @@ export class MiniApp {
   private fatalView: VNode | null = null;
   /** Route and state last drawn: the entry animation plays only when these change, not on every re-render. */
   private drawn = "";
+  /** Appearance preference (server-stored in display.theme; never persisted on the device). */
+  private theme: ThemePref = "system";
+  private readonly bootStarted = Date.now();
 
   public constructor(private readonly root: HTMLElement, private readonly win: Window, private readonly tg: TelegramBridge, private readonly api: ApiClient) {}
 
@@ -47,19 +50,23 @@ export class MiniApp {
     this.me = s.data.user as unknown as Me;
     // Display time zone from saved preferences (best effort; screens default to UTC).
     if (this.me.consented) {
-      const p = await this.api.get<{ display?: { timezone?: unknown } }>("/preferences");
+      const p = await this.api.get<{ display?: { timezone?: unknown; theme?: unknown } }>("/preferences");
       if (p.ok && typeof p.data.display?.timezone === "string") this.local("settings")["tz"] = p.data.display.timezone;
+      if (p.ok && isThemePref(p.data.display?.theme)) { this.theme = p.data.display.theme; this.applyScheme(); }
     }
+    // Keep the splash on screen long enough for its intro to read as intentional rather than a flicker.
+    const wait = 900 - (Date.now() - this.bootStarted);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
     this.win.addEventListener("hashchange", () => void this.onRoute());
     this.win.addEventListener("online", () => void this.onRoute());
     this.win.addEventListener("offline", () => { this.state = { status: "offline" }; this.render(); });
     await this.onRoute();
   }
 
-  /** Brand palette follows Telegram's light/dark scheme; the Telegram header and background are painted to match. */
+  /** Brand palette follows Telegram's light/dark scheme unless the user forced one; Telegram's chrome is painted to match. */
   private applyScheme(): void {
     const doc = this.win.document.documentElement;
-    doc.dataset["scheme"] = this.tg.colorScheme;
+    doc.dataset["scheme"] = this.theme === "system" ? this.tg.colorScheme : this.theme;
     const bg = this.win.getComputedStyle(doc).getPropertyValue("--bg").trim();
     if (/^#[0-9a-fA-F]{6}$/u.test(bg)) this.tg.setChrome?.(bg);
   }
@@ -84,6 +91,8 @@ export class MiniApp {
       navigate: path => self.navigate(path),
       reload: () => void self.onRoute(),
       setMe: me => { self.me = me; },
+      theme: this.theme,
+      setTheme: pref => { if (pref === self.theme) return; self.theme = pref; self.applyScheme(); self.render(); },
       act<T>(done: string, fn: () => Promise<Result<T>>, after?: (data: T) => void) {
         if (self.busy) return;
         self.busy = true;

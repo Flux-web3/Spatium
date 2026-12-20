@@ -52,7 +52,8 @@ export function bridgeFrom(win: { Telegram?: { WebApp?: unknown } } | undefined)
     inTelegram: raw.length > 0,
     platform: typeof wa?.platform === "string" ? wa.platform : "unknown",
     version: typeof wa?.version === "string" ? wa.version : "0",
-    colorScheme: wa?.colorScheme === "dark" ? "dark" : "light",
+    // A getter: Telegram updates colorScheme in place before firing themeChanged.
+    get colorScheme(): "light" | "dark" { return wa?.colorScheme === "dark" ? "dark" : "light"; },
     initData: () => (wa !== null && typeof wa.initData === "string" ? wa.initData : ""),
     ready: () => wa?.ready?.(),
     expand: () => wa?.expand?.(),

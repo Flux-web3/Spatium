@@ -46,20 +46,25 @@ export function icon(name: IconName, cls = "icon"): VNode {
     }));
 }
 
+let markSeq = 0;
 /**
- * The SPATIUM orbit mark: a planet crossed by a tilted orbit, with one
- * satellite. The back half of the orbit passes behind the planet.
+ * The SPATIUM mark, traced from the approved monochrome artwork: two notched
+ * planes (deep blue, teal) interlocking around a separate amber core. Gradient ids are unique per instance so
+ * several marks can share a page.
  */
 export function mark(cls = "mark"): VNode {
-  const back = "M2.5 24A21.5 6.2 0 0 1 45.5 24", front = "M45.5 24A21.5 6.2 0 0 1 2.5 24";
+  const id = "mk" + String(++markSeq);
+  const grad = (gid: string, a: string, b: string, x2 = "1", y2 = "1"): VNode =>
+    h("linearGradient", { id: id + gid, x1: "0", y1: "0", x2, y2 },
+      h("stop", { offset: "0", class: a }), h("stop", { offset: "1", class: b }));
   return h("svg", { class: cls, viewBox: "0 0 48 48", width: "48", height: "48", "aria-hidden": "true", focusable: "false" },
-    h("g", { transform: "rotate(-22 24 24)" },
-      h("path", { class: "mk-orbit back", d: back }),
-      h("circle", { class: "mk-core", cx: "24", cy: "24", r: "11" }),
-      h("circle", { class: "mk-shine", cx: "20", cy: "19.6", r: "3.2" }),
-      h("path", { class: "mk-gap", d: front }),
-      h("path", { class: "mk-orbit", d: front }),
-      h("circle", { class: "mk-sat", cx: "36.4", cy: "29", r: "2.6" })));
+    h("defs", null,
+      grad("b", "mk-s-back1", "mk-s-back2"),
+      grad("f", "mk-s-front1", "mk-s-front2", "1", "0.4"),
+      grad("c", "mk-s-core1", "mk-s-core2", "0.6", "1")),
+    h("path", { class: "mk-back", d: "M8 16 28.6 5.4v7.4L18.6 18 18 32.4 8 37.2Z", fill: "url(#" + id + "b)" }),
+    h("path", { class: "mk-front", d: "M29.8 15 40 10.1v21.5L19.4 42.2v-7.4l10-4.9Z", fill: "url(#" + id + "f)" }),
+    h("path", { class: "mk-core", d: "M19.4 21.4 28.4 16.9v10.2L19.4 31.6Z", fill: "url(#" + id + "c)" }));
 }
 
 /** Wordmark lock-up used in the top bar and on the welcome screen. */
