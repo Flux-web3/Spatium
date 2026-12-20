@@ -87,7 +87,7 @@ test("046: non-scanner series are unaffected and the diagnostics report the dupl
   const diag = (await db.query("SELECT vie.storage_diagnostics() AS d")).rows[0].d;
   assert.equal(diag.mirrorTriggerPresent, false);
   assert.equal(diag.storedMirrorRowsDuplicatingScanBars, 0);
-  assert.equal(diag.freePlanQuotaBytes, 500 * 1024 * 1024);
+  assert.equal(diag.freePlanQuotaBytes, 500_000_000); // 050 replaces 046's MiB reading with the stricter decimal "500 MB"
   const bad = await db.query("UPDATE vie.scan_settings SET bar_retention_days = 8").then(() => null, e => e);
   assert.ok(bad && /scan_settings_bar_retention_covers_baseline_ck/.test(bad.message), "retention below the baseline window is refused");
 });
@@ -114,4 +114,72 @@ test("046: rights are not widened: a series without collection rights derives no
   assert.equal((await repo.loadCandles(await repo.getSeries(series_id))).length, 0);
   await db.query("UPDATE vie.scan_markets SET series_5m_id = NULL WHERE market_id = $1", [market_id]);
   assert.equal((await repo.scannerDerivedSeriesIds()).has(series_id), false);
+});
+
+// Build 23 (migration 050): redundant mirror rows written before 046 can be retired without
+// changing what the candle read path returns, and the operator command fails closed.
+test("050: retiring redundant mirror rows leaves the read path unchanged and is reversible", async () => {
+  await fresh();
+  const { market_id, series_id } = await scannerMarket();
+  const end = Math.floor((Date.now() - 3_600_000) / STEP) * STEP;
+  // Simulate pre-046 history: re-create the mirror by inserting stored copies identical to the bars.
+  await insertBars(market_id, 48, end);
+  await db.query(`SELECT vie.rematerialize_mirror_candles($1::uuid, now() - interval '2 days', 1000)`, [series_id]);
+  const repo = new CandleRepository(db);
+  const series = await repo.getSeries(series_id);
+  const before = await repo.loadCandles(series);
+  const stored = async () => Number((await db.query("SELECT count(*) FROM vie.market_candles WHERE series_id = $1", [series_id])).rows[0].count);
+  assert.equal(await stored(), 48);
+
+  const { collectStorageReport } = await import("../../apps/worker/dist/storage-diagnostics.js");
+  const report = await collectStorageReport(db, 10_000_000_000);
+  assert.equal(report.source, "vie.storage_diagnostics (050)");
+  assert.equal(report.mirrorTriggerPresent, false);
+
+  const dry = (await db.query("SELECT vie.retire_redundant_mirror_candles(1000, true) AS r")).rows[0].r;
+  assert.equal(dry.candidates, 48);
+  assert.equal(dry.deleted, 0);
+  assert.equal(await stored(), 48);
+  const applied = (await db.query("SELECT vie.retire_redundant_mirror_candles(1000, false) AS r")).rows[0].r;
+  assert.equal(applied.deleted, 48);
+  assert.equal(await stored(), 0);
+  const after = await repo.loadCandles(series);
+  assert.deepEqual(after, before, "the read path serves identical candles from scan_bars");
+
+  const restored = (await db.query(`SELECT vie.rematerialize_mirror_candles($1::uuid, now() - interval '2 days', 1000) AS r`, [series_id])).rows[0].r;
+  assert.equal(restored.inserted, 48);
+  assert.equal(await stored(), 48);
+  const audit = Number((await db.query("SELECT count(*) FROM vie.storage_cleanup_runs")).rows[0].count);
+  assert.equal(audit, 4, "two rematerialisations, one dry run and one apply are audited");
+});
+
+test("050: ops:storage-cleanup --apply fails closed outside an explicitly non-production environment", async () => {
+  await fresh();
+  const { runOperationsCommand } = await import("../../apps/worker/dist/operations-cli.js");
+  const printed = [];
+  const h = { required: (f, n) => { const v = f.get(n); if (v === undefined) throw new Error(`--${n} is required`); return v; }, print: (v) => printed.push(v), actor: "test", now: Date.now() };
+  const saved = { a: process.env.SPATIUM_ENVIRONMENT, b: process.env.VIE_ENVIRONMENT, c: process.env.SPATIUM_PRODUCT_ENVIRONMENT, d: process.env.SPATIUM_STORAGE_CLEANUP_APPROVED };
+  try {
+    delete process.env.SPATIUM_ENVIRONMENT; delete process.env.VIE_ENVIRONMENT; delete process.env.SPATIUM_PRODUCT_ENVIRONMENT; delete process.env.SPATIUM_STORAGE_CLEANUP_APPROVED;
+    const apply = new Map([["apply", "true"], ["authorized-by", "owner"]]);
+    await assert.rejects(runOperationsCommand({}, db, "ops:storage-cleanup", apply, h), /unset/);
+    process.env.SPATIUM_ENVIRONMENT = "production";
+    await assert.rejects(runOperationsCommand({}, db, "ops:storage-cleanup", apply, h), /production/);
+    // A dry run is always allowed and writes only its audit row.
+    assert.equal(await runOperationsCommand({}, db, "ops:storage-cleanup", new Map(), h), true);
+    assert.equal(printed.at(-1).dryRun, true);
+    process.env.SPATIUM_STORAGE_CLEANUP_APPROVED = "true";
+    assert.equal(await runOperationsCommand({}, db, "ops:storage-cleanup", apply, h), true);
+    assert.equal(printed.at(-1).dryRun, false);
+    // The read-only report sets an exit code but never writes.
+    const runsBefore = Number((await db.query("SELECT count(*) FROM vie.storage_cleanup_runs")).rows[0].count);
+    assert.equal(await runOperationsCommand({}, db, "ops:storage", new Map([["quota-mb", "100000"]]), h), true);
+    assert.equal(Number((await db.query("SELECT count(*) FROM vie.storage_cleanup_runs")).rows[0].count), runsBefore);
+    assert.ok(Array.isArray(printed.at(-1).model.scenarios) && printed.at(-1).procedure.length === 7);
+  } finally {
+    for (const [k, v] of [["SPATIUM_ENVIRONMENT", saved.a], ["VIE_ENVIRONMENT", saved.b], ["SPATIUM_PRODUCT_ENVIRONMENT", saved.c], ["SPATIUM_STORAGE_CLEANUP_APPROVED", saved.d]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    process.exitCode = 0;
+  }
 });

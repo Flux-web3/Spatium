@@ -16,6 +16,7 @@ import { connectionFromUrl } from "./backup/pg-tools.js";
 import type { WorkerConfig } from "./config.js";
 import { previewDelivery, runDeliveryPass } from "./notification-service.js";
 import { operationsStatus } from "./operations-health.js";
+import { PRODUCTION_MEASUREMENT_2026_12_20, STORAGE_SCENARIOS, cleanupProcedure, collectStorageReport, projectStorage } from "./storage-diagnostics.js";
 import { applyRetention, draftRetentionPolicy, planRetention, reconcileRetention } from "./retention-service.js";
 import { migrationsDirectory } from "./services.js";
 
@@ -28,6 +29,9 @@ import { migrationsDirectory } from "./services.js";
  */
 export const OPERATIONS_USAGE = `VIE-002 operational durability (SHADOW / SIMULATED; real delivery disabled unless fully configured)
   ops:health                                        Database health report (047); exit 2 failing, 1 degraded
+  ops:storage [--quota-mb n]                        Read-only storage report, capacity status and scenario forecast; exit 2 over quota/critical, 1 warning
+  ops:storage-sample                                Record today's storage sample (050; idempotent per UTC day)
+  ops:storage-cleanup [--apply true --limit n --authorized-by <name>]   Redundant mirror rows (050); dry run by default; apply in production needs SPATIUM_STORAGE_CLEANUP_APPROVED=true
   notifications:status | notifications:dead-letter [--limit n] | notifications:inspect --id <uuid>
   notifications:preview [--limit n]                 What a delivery pass would do (no claim, no send)
   notifications:drain [--execute true] [--batch n]  Dry run by default; --execute needs a ready Telegram adapter
@@ -93,6 +97,43 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
       const report = (await db.query<{ r: Record<string, unknown> }>("SELECT vie.operational_health() AS r")).rows[0]!.r;
       print(report);
       process.exitCode = report["status"] === "failing" ? 2 : report["status"] === "degraded" ? 1 : 0;
+      return true;
+    }
+    case "ops:storage": {
+      const quotaMb = flags.get("quota-mb") === undefined ? 500 : Number(flags.get("quota-mb"));
+      if (!Number.isFinite(quotaMb) || quotaMb <= 0) throw new Error("--quota-mb must be positive.");
+      const live = await collectStorageReport(db, quotaMb * 1_000_000);
+      const model = PRODUCTION_MEASUREMENT_2026_12_20;
+      print({ live, model: { measuredAt: model.measuredAt, source: model.source,
+        scenarios: STORAGE_SCENARIOS.map(sc => ({ id: sc.id, description: sc.description,
+          day0: projectStorage(model, sc, 0).logicalBytes, day7: projectStorage(model, sc, 7).logicalBytes, day30: projectStorage(model, sc, 30).logicalBytes,
+          steadyState: projectStorage(model, sc, 30).steadyStateBytes, unbounded: projectStorage(model, sc, 30).unboundedComponents })) },
+        procedure: cleanupProcedure() });
+      process.exitCode = live.capacity.status === "over_quota" || live.capacity.status === "critical" ? 2 : live.capacity.status === "warning" ? 1 : 0;
+      return true;
+    }
+    case "ops:storage-sample": {
+      const present = (await db.query<{ ok: boolean }>("SELECT to_regprocedure('vie.record_storage_sample(timestamptz)') IS NOT NULL AS ok")).rows[0]?.ok === true;
+      if (!present) throw new Error("Migration 050 (vie.record_storage_sample) is not applied.");
+      print((await db.query<{ r: unknown }>("SELECT vie.record_storage_sample() AS r")).rows[0]!.r);
+      return true;
+    }
+    case "ops:storage-cleanup": {
+      const present = (await db.query<{ ok: boolean }>("SELECT to_regprocedure('vie.retire_redundant_mirror_candles(integer,boolean)') IS NOT NULL AS ok")).rows[0]?.ok === true;
+      if (!present) throw new Error("Migration 050 (vie.retire_redundant_mirror_candles) is not applied.");
+      const apply = flags.get("apply") === "true";
+      const limit = int(flags, "limit", 50_000, 200_000);
+      if (apply) {
+        // Fail closed: deleting rows is allowed without the approval flag only where the
+        // environment is explicitly declared non-production.
+        const environment = env.SPATIUM_ENVIRONMENT ?? env.VIE_ENVIRONMENT ?? env.SPATIUM_PRODUCT_ENVIRONMENT ?? "";
+        const nonProduction = ["development", "test", "local", "ci"].includes(environment);
+        if (!nonProduction && env.SPATIUM_STORAGE_CLEANUP_APPROVED !== "true") {
+          throw new Error(`Refusing to delete rows in environment '${environment || "unset"}': set SPATIUM_STORAGE_CLEANUP_APPROVED=true only after owner approval.`);
+        }
+        required(flags, "authorized-by");
+      }
+      print((await db.query<{ r: unknown }>("SELECT vie.retire_redundant_mirror_candles($1::integer, $2::boolean) AS r", [limit, !apply])).rows[0]!.r);
       return true;
     }
     case "notifications:status":
