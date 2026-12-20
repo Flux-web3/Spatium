@@ -48,6 +48,7 @@ export function splash(): VNode {
     h("div", { class: "splash-glow", "aria-hidden": "true" }),
     h("div", { class: "boot-mark", "aria-hidden": "true" }, mark("mark xl")),
     h("p", { class: "splash-word", "aria-hidden": "true" }, "SPATIUM"),
+    // Provisional descriptor, not an approved tagline: replace once brand copy is signed off.
     h("p", { class: "splash-tag" }, "Crypto market intelligence"),
     h("div", { class: "splash-bar", "aria-hidden": "true" }, h("span", null)),
     h("p", { class: "visually-hidden", role: "status" }, "Signing in…"));

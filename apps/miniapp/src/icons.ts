@@ -48,8 +48,8 @@ export function icon(name: IconName, cls = "icon"): VNode {
 
 let markSeq = 0;
 /**
- * The SPATIUM mark: two offset glass planes (deep blue behind, teal in front)
- * locked together by an amber core. Gradient ids are unique per instance so
+ * The SPATIUM mark, traced from the approved monochrome artwork: two notched
+ * planes (deep blue, teal) interlocking around a separate amber core. Gradient ids are unique per instance so
  * several marks can share a page.
  */
 export function mark(cls = "mark"): VNode {
@@ -62,10 +62,9 @@ export function mark(cls = "mark"): VNode {
       grad("b", "mk-s-back1", "mk-s-back2"),
       grad("f", "mk-s-front1", "mk-s-front2", "1", "0.4"),
       grad("c", "mk-s-core1", "mk-s-core2", "0.6", "1")),
-    h("path", { class: "mk-back", d: "M5 15.5 25 5.5v24L5 39.5Z", fill: "url(#" + id + "b)" }),
-    h("path", { class: "mk-front", d: "M23 18.5 43 8.5v24L23 42.5Z", fill: "url(#" + id + "f)" }),
-    h("path", { class: "mk-core", d: "M16.5 22.2 30.5 15.2v12.6L16.5 34.8Z", fill: "url(#" + id + "c)" }),
-    h("path", { class: "mk-glint", d: "M5 15.5 25 5.5v3L5 18.5Z" }));
+    h("path", { class: "mk-back", d: "M8 16 28.6 5.4v7.4L18.6 18 18 32.4 8 37.2Z", fill: "url(#" + id + "b)" }),
+    h("path", { class: "mk-front", d: "M29.8 15 40 10.1v21.5L19.4 42.2v-7.4l10-4.9Z", fill: "url(#" + id + "f)" }),
+    h("path", { class: "mk-core", d: "M19.4 21.4 28.4 16.9v10.2L19.4 31.6Z", fill: "url(#" + id + "c)" }));
 }
 
 /** Wordmark lock-up used in the top bar and on the welcome screen. */
