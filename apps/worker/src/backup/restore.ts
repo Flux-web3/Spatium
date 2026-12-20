@@ -8,6 +8,7 @@ import { decryptFile, sha256File, type KeyProvider } from "./crypto.js";
 import type { BackupDestination } from "./destination.js";
 import { integritySummary, type IntegritySummary } from "./engine.js";
 import { connectionFromUrl, runTool, type PgConnection, type PgToolsConfig } from "./pg-tools.js";
+import { assertRestoreIsolated } from "./lifecycle.js";
 
 /**
  * Automated restore verification into a FRESH disposable PostgreSQL
@@ -41,6 +42,8 @@ export interface RestoreTestOptions {
   readonly keep?: boolean;
   readonly now?: () => number;
   readonly environment: string;
+  /** Hosts that are production databases (SPATIUM_PRODUCTION_DB_HOSTS); a restore target there is refused. */
+  readonly productionHosts?: readonly string[];
 }
 
 export interface RestoreReport {
@@ -88,7 +91,17 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
     // Artifact checksum, authenticated decryption, readability.
     const manifest = JSON.parse(await o.destination.readManifest(o.backupId + ".manifest.json")) as {
       artifact: { name: string; sha256: string; plaintextSha256: string }; migrations: { version: string; checksum: string | null }[];
-      integrity: IntegritySummary; requiredRoles: { name: string; login: boolean }[]; recordClass: string; schemas?: string[] };
+      integrity: IntegritySummary; requiredRoles: { name: string; login: boolean }[]; recordClass: string; schemas?: string[];
+      database?: { systemIdentifier?: string | number | null } };
+    // Source/target separation (Build 24): refuse production hosts, and in production refuse the source cluster.
+    const targetSysid = (await admin.query<{ id: string }>("SELECT system_identifier::text AS id FROM pg_control_system()")).rows[0]!.id;
+    const sourceSysid = manifest.database?.systemIdentifier === undefined || manifest.database.systemIdentifier === null ? null : String(manifest.database.systemIdentifier);
+    try {
+      const iso = assertRestoreIsolated({ environment: o.environment, adminUrl: o.adminUrl, sourceSystemIdentifier: sourceSysid, targetSystemIdentifier: targetSysid, productionHosts: o.productionHosts ?? [] });
+      checks["isolation"] = { ok: true, detail: iso.detail };
+    } catch (e) {
+      throw new RestoreRefusedError((e as Error).message);
+    }
     const local = path.join(work, "artifact");
     await o.destination.fetch(manifest.artifact.name, local);
     checks["artifact_checksum"] = { ok: (await sha256File(local)) === manifest.artifact.sha256, detail: "sha256 vs manifest" };

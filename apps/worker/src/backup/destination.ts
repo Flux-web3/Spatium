@@ -60,6 +60,14 @@ export class LocalDirectoryDestination implements BackupDestination {
     return readdirSync(this.dir).filter(f => !f.endsWith(".partial")).sort();
   }
 
+  /** Rotation only: delete a promoted artifact or manifest. Returns false when it was already gone. */
+  public async remove(name: string): Promise<boolean> {
+    const f = this.target(name);
+    if (!existsSync(f)) return false;
+    rmSync(f);
+    return true;
+  }
+
   /** Remove leftover partial files from an interrupted run (never a promoted artifact). */
   public cleanPartials(): number {
     let n = 0;

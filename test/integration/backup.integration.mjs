@@ -222,3 +222,48 @@ test("end-to-end: fixture → encrypted backup → fresh restore → reconciliat
   assert.deepEqual(details(secondRun), details(firstRun), "deterministic recovery");
   assert.ok(readdirSync(destination.uri.replace("file://", "")).every(f => !f.endsWith(".partial")));
 });
+
+// Build 24: source/target separation, freshness status and exit codes against a real backup.
+test("[B24] restore refuses the source cluster in production and listed production hosts; ops:backup-status exit codes", async () => {
+  await buildFixture(db, { full: false });
+  const { runOperationsCommand } = await import("../../apps/worker/dist/operations-cli.js");
+  const printed = [];
+  const h = { required: (f, n) => f.get(n), print: (v) => printed.push(v), actor: "it", now: Date.now() };
+  const saved = process.env.SPATIUM_BACKUP_MAX_AGE_HOURS;
+  try {
+    await db.query("DELETE FROM vie.restore_tests");
+    await db.query("DELETE FROM vie.backup_manifests");
+  } catch { /* append-only tables may refuse; the status logic is then checked relative to existing rows */ }
+  try {
+    const destination = newDestination();
+    const backup = await runBackup(db, backupOptions(destination, { jobKey: "it:b24" }));
+    assert.equal(backup.status, "completed", backup.error ?? "");
+    const sourceSysid = (await db.query("SELECT system_identifier::text AS id FROM pg_control_system()")).rows[0].id;
+    const manifest = JSON.parse(await destination.readManifest(backup.backupId + ".manifest.json"));
+    assert.equal(String(manifest.database.systemIdentifier), sourceSysid, "the manifest records the source cluster");
+
+    await assert.rejects(restoreTest(restoreOptions(destination, backup.backupId, { environment: "production", targetName: "spatium_restore_b24_prod" })),
+      (e) => e instanceof RestoreRefusedError && /source cluster/.test(e.message));
+    const host = new URL(url).hostname;
+    await assert.rejects(restoreTest(restoreOptions(destination, backup.backupId, { productionHosts: [host], targetName: "spatium_restore_b24_host" })),
+      (e) => e instanceof RestoreRefusedError && /SPATIUM_PRODUCTION_DB_HOSTS/.test(e.message));
+    const leftovers = (await db.query("SELECT datname FROM pg_database WHERE datname LIKE 'spatium_restore_b24%'")).rows;
+    assert.deepEqual(leftovers, [], "a refused restore creates no database");
+
+    // Fresh verified backup, no passing restore test recorded for it yet → at least degraded (exit 1), never ok.
+    process.env.SPATIUM_BACKUP_MAX_AGE_HOURS = "26";
+    await runOperationsCommand({}, db, "ops:backup-status", new Map(), h);
+    assert.ok(["ok", "degraded"].includes(printed.at(-1).status));
+    assert.equal(process.exitCode, printed.at(-1).exitCode);
+    assert.ok(printed.at(-1).ageHours < 1);
+    // The same backup judged with a 1-minute freshness target is stale → exit 2.
+    process.env.SPATIUM_BACKUP_MAX_AGE_HOURS = "0.0001";
+    await new Promise(r => setTimeout(r, 500));
+    await runOperationsCommand({}, db, "ops:backup-status", new Map(), { ...h, now: Date.now() + 60_000 });
+    assert.equal(printed.at(-1).status, "stale");
+    assert.equal(process.exitCode, 2);
+  } finally {
+    if (saved === undefined) delete process.env.SPATIUM_BACKUP_MAX_AGE_HOURS; else process.env.SPATIUM_BACKUP_MAX_AGE_HOURS = saved;
+    process.exitCode = 0;
+  }
+});

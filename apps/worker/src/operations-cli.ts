@@ -13,6 +13,8 @@ import { backupConfigFromEnv, backupReadiness, ensureDailyBackupJobs, resolveBac
 import { runBackup, verifyBackup } from "./backup/engine.js";
 import { restoreTest } from "./backup/restore.js";
 import { connectionFromUrl } from "./backup/pg-tools.js";
+import { LocalDirectoryDestination } from "./backup/destination.js";
+import { backupFreshness, planRotation } from "./backup/lifecycle.js";
 import type { WorkerConfig } from "./config.js";
 import { previewDelivery, runDeliveryPass } from "./notification-service.js";
 import { operationsStatus } from "./operations-health.js";
@@ -52,6 +54,8 @@ export const OPERATIONS_USAGE = `VIE-002 operational durability (SHADOW / SIMULA
   backup:verify --backup-id <id>
   backup:restore-test --backup-id <id> [--keep true]   Restore into a NEW disposable database and reconcile
   backup:reconcile                                  Destination artifacts vs recorded manifests and jobs
+  backup:rotate [--apply true]                      Retention rotation plan (dry run); --apply removes expired artifacts, never the newest verified ones
+  ops:backup-status                                 Backup freshness and RPO; exit 2 missing/stale, 1 degraded, 0 ok
   ops:status                                        Subsystem readiness (outbox, telegram, backup, retention)
 `;
 
@@ -255,6 +259,35 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
         target: "daily backups retained >= 7 days; point-in-time recovery where the provider supports it (provider not selected)" });
       return true;
     }
+    case "ops:backup-status": {
+      const c = backupConfigFromEnv(env);
+      const repo = new BackupRepository(db);
+      const st = await repo.status();
+      const records = (await repo.manifests(500)).map(m => ({ backupId: m.backupId, status: m.status, createdAt: m.createdAt }));
+      const report = backupFreshness({ records, nowMs: now, maxAgeHours: c.maxAgeHours, failedJobs: Number(st["failedJobs"] ?? 0),
+        lastRestoreTestResult: (st["lastRestoreTestResult"] as string | null) ?? null, readinessReasons: backupReadiness(c).reasons });
+      print({ ...report, lastRestoreTestAt: st["lastRestoreTestAt"], lastJobError: st["lastJobError"], scheduleEnabled: c.scheduleEnabled,
+        targets: { rpoHours: c.maxAgeHours, rtoMinutes: 60, retentionDays: c.retentionDays } });
+      process.exitCode = report.exitCode;
+      return true;
+    }
+    case "backup:rotate": {
+      const c = backupConfigFromEnv(env);
+      if (c.destinationDir === null) throw new Error("SPATIUM_BACKUP_DESTINATION_DIR is not configured.");
+      const records = (await new BackupRepository(db).manifests(500)).map(m => ({ backupId: m.backupId, status: m.status, createdAt: m.createdAt }));
+      const plan = planRotation(records, now, { retentionDays: c.retentionDays, minVerifiedKeep: 2 });
+      const apply = flags.get("apply") === "true";
+      const removed: string[] = [];
+      if (apply) {
+        if (c.environment === "production" && env.SPATIUM_BACKUP_ROTATION_APPROVED !== "true") throw new Error("Refusing to delete backups in production without SPATIUM_BACKUP_ROTATION_APPROVED=true (owner approval).");
+        const dest = new LocalDirectoryDestination(c.destinationDir);
+        for (const r of plan.remove) {
+          for (const name of [r.backupId + ".spatium-backup", r.backupId + ".manifest.json"]) if (await dest.remove(name)) removed.push(name);
+        }
+      }
+      print({ dryRun: !apply, ...plan, removedFiles: removed, note: "Manifest rows in vie.backup_manifests are kept as the audit record." });
+      return true;
+    }
     case "backup:list":
       print({ manifests: (await new BackupRepository(db).manifests()).map(m => ({ backupId: m.backupId, status: m.status, artifactUri: m.artifactUri, artifactSha256: m.artifactSha256, createdAt: m.createdAt })) });
       return true;
@@ -296,7 +329,7 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
       const restoreToolConnection = connectionFromUrl(env.SPATIUM_RESTORE_TOOL_DATABASE_URL ?? adminUrl);
       const report = await restoreTest({ backupId: required(flags, "backup-id"), destination: parts.destination, keys: parts.keys, tools: c.tools, adminUrl,
         toolConnection: parts.toolConnection, restoreToolConnection, source: db, sourceDatabaseName: source, migrationsDir: migrationsDirectory(), keep: flags.get("keep") === "true",
-        environment: c.environment });
+        environment: c.environment, productionHosts: c.productionHosts });
       print(report);
       // A failed restore test must fail the command, so no caller mistakes it for a verified backup.
       if ((report as { result?: string }).result !== "passed") process.exitCode = 1;
