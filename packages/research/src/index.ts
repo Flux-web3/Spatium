@@ -29,3 +29,5 @@ export * from "./sr01-event-outcomes.js";
 export * from "./sr01-placebos.js";
 export * from "./sr01-statistics.js";
 export * from "./research-framework.js";
+export * from "./intraday-strategies.js";
+export * from "./sr01-zone-lifecycle.js";

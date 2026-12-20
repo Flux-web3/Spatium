@@ -123,7 +123,7 @@ test("registry: S05-v1 immutable, successors separate and intraday, S01/S08/SR01
   assert.equal(by["s05-v1"].status, "IMMUTABLE_BASELINE");
   for (const id of ["s05-v2-intraday-donchian", "s05-v3-volume-confirmed", "s05-v4-adaptive-regime"]) {
     assert.match(id, S05_SUCCESSOR_VERSION_PATTERN);
-    assert.equal(by[id].status, "HYPOTHESIS_REGISTERED");
+    assert.equal(by[id].status, "RESEARCH_IMPLEMENTED"); // Build 25: executable research code exists; still not eligible
     assert.ok(by[id].falsification.length > 0);
   }
   assert.ok(by.s01.auditFindings.some(f => /4H/u.test(f) && /1D/u.test(f)));

@@ -352,17 +352,17 @@ export const RESEARCH_REGISTRY: readonly ResearchRegistryEntry[] = Object.freeze
     falsification: [], auditFindings: ["Uses 1d/4h: prohibited from trade decisions by the intraday policy; cannot be a production signal source."],
     preserved: "Pinned config/protocol/matrix hashes in s05-policy.ts (ADR 0017); historical records retained.",
     requiredBeforeProduction: ["Not eligible: production disabled permanently for v1."], productionEligible: false },
-  { id: "s05-v2-intraday-donchian", role: "ENTRY_STRATEGY", status: "HYPOTHESIS_REGISTERED",
+  { id: "s05-v2-intraday-donchian", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
     timeframePlan: { primaryDecisionTimeframe: "1h", contextTimeframes: [], executionTimeframe: "5m" },
     hypothesis: "A Donchian channel breakout on 1h bars, entered at the next eligible 5m open, has positive net expectancy after costs on liquid USDT pairs.",
     falsification: ["net expectancy ≤ 0 on walk-forward test folds", "fewer than 100 development trades", "Holm-adjusted p > 0.05 within the S05-successor family", "deflated Sharpe probability < 0.95"],
     auditFindings: [], preserved: null, requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
-  { id: "s05-v3-volume-confirmed", role: "ENTRY_STRATEGY", status: "HYPOTHESIS_REGISTERED",
+  { id: "s05-v3-volume-confirmed", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
     timeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m" },
     hypothesis: "Adding a point-in-time relative-volume confirmation to the v2 breakout improves net expectancy versus a matched ablation without the volume condition.",
     falsification: ["matched ablation (same entries without the volume filter) is not worse out of sample", "improvement not significant after Holm adjustment"],
     auditFindings: [], preserved: null, requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
-  { id: "s05-v4-adaptive-regime", role: "ENTRY_STRATEGY", status: "HYPOTHESIS_REGISTERED",
+  { id: "s05-v4-adaptive-regime", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
     timeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m", auxiliaryInputTimeframes: ["1h"] },
     hypothesis: "Gating the breakout by an intraday (≤1h) volatility/trend regime classifier, fitted only on development folds, reduces drawdown without destroying expectancy.",
     falsification: ["regime parameters change sign or rank across folds (unstable)", "drawdown not lower than v2 at equal exposure", "any regime input slower than 1h"],
@@ -374,11 +374,17 @@ export const RESEARCH_REGISTRY: readonly ResearchRegistryEntry[] = Object.freeze
     auditFindings: ["Documented S01 design used 4H trend and 1D context: both removed from decisions.", "Not implemented in code; no historical S01 run exists to preserve."],
     preserved: "Original documented definition kept unchanged in docs (RESEARCH-ENGINE §8) as the baseline description.",
     requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
-  { id: "s08", role: "ENTRY_STRATEGY", status: "AUDITED_REDESIGN_REQUIRED",
+  { id: "s08", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
     timeframePlan: { primaryDecisionTimeframe: "1h", contextTimeframes: [], executionTimeframe: "5m" },
     hypothesis: "After a 1h price/volume shock, short-horizon reversal has positive net expectancy.",
     falsification: ["net expectancy ≤ 0 after costs", "bucket-return correlation with S05 successors ≥ 0.7 (not a distinct return source)"],
-    auditFindings: ["Already 1h; compliant with the intraday ceiling.", "Correlation with S05 successors must be measured with evaluatePortfolio before any portfolio use.", "Not implemented in code."],
+    auditFindings: ["Already 1h; compliant with the intraday ceiling.", "Correlation with S05 successors must be measured with evaluatePortfolio before any portfolio use.", "Implemented as s08-shock-reversal-v1 (intraday-strategies.ts, Build 25): abnormal-return z-score, volatility expansion, volume shock, reversal confirmation, failed-reversal rejection, adaptive invalidation, max holding."],
+    preserved: null, requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
+  { id: "s01-intraday-v1", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
+    timeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m" },
+    hypothesis: "Intraday S01: 1h EMA trend + 15m momentum + relative volume + breakout-bar quality, structural invalidation below the breakout bar, R-multiple target, capped holding, has positive net expectancy after costs.",
+    falsification: ["net expectancy ≤ 0 on walk-forward test folds", "matched ablation without the RVOL condition is not worse out of sample", "Holm-adjusted p > 0.05 within the family"],
+    auditFindings: ["Separate strategy id; the documented historical S01 (4H/1D) entry above stays unchanged."],
     preserved: null, requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
   { id: "sr01-v2", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
     timeframePlan: { primaryDecisionTimeframe: "1h", contextTimeframes: [], executionTimeframe: "5m" },
@@ -390,7 +396,7 @@ export const RESEARCH_REGISTRY: readonly ResearchRegistryEntry[] = Object.freeze
     timeframePlan: { primaryDecisionTimeframe: "1h", contextTimeframes: [], executionTimeframe: "5m" },
     hypothesis: "An intraday realised-volatility overlay that scales or blocks exposure of entry strategies reduces tail losses at acceptable expectancy cost.",
     falsification: ["expected shortfall (5%) not reduced versus the un-overlaid strategy", "expectancy reduced by more than the drawdown improvement justifies (owner threshold)"],
-    auditFindings: ["R01 is a risk overlay, not an entry strategy: it may only reduce or block exposure and never emits entries."],
+    auditFindings: ["R01 is a risk overlay, not an entry strategy: it may only reduce or block exposure and never emits entries.", "Implemented as r01VolatilityOverlay (intraday-strategies.ts, Build 25): scale = min(1, target/realised vol); 0 when vol is unknown or above the block level."],
     preserved: null, requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
 ] satisfies readonly ResearchRegistryEntry[]);
 
@@ -404,7 +410,7 @@ export function validateResearchRegistry(entries: readonly ResearchRegistryEntry
       if (e.timeframePlan === null) throw new Error(e.id + ": a timeframe plan is required.");
       assertIntradayOnlyPlan(e.timeframePlan);
     }
-    if (e.status === "HYPOTHESIS_REGISTERED" && e.falsification.length === 0) throw new Error(e.id + ": hypotheses need pre-registered falsification criteria.");
+    if ((e.status === "HYPOTHESIS_REGISTERED" || (e.status === "RESEARCH_IMPLEMENTED" && e.role === "ENTRY_STRATEGY")) && e.falsification.length === 0) throw new Error(e.id + ": hypotheses need pre-registered falsification criteria.");
   }
 }
 validateResearchRegistry();
