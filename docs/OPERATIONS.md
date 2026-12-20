@@ -277,3 +277,8 @@ Production is the only environment for now, on free hosting only: one Render Fre
 - Pre-deploy command: `node apps/worker/dist/admin.js migrate`.
 - Overlapping deploys are safe: the second instance waits on the ingestion lease.
 - Region must be chosen after confirming that Binance and Bybit public endpoints are reachable and permitted from it. The exchanges block some jurisdictions (HTTP 403/451); the worker reports these as `unrecoverable`.
+
+## Unified health report and release certificate (B28)
+
+- `node apps/worker/dist/admin.js ops:health-report`: read-only report over the database, migrations, 047 checks, storage, backups, Telegram, fundamentals/strategy policy and an optional API probe (`SPATIUM_PRODUCT_HEALTH_URL`). Exit code 2 means failing; 1 means degraded or unchecked. Suitable for the owner-machine cron recommended in `runbooks/backup-and-dr.md`.
+- `bash scripts/ci-local.sh` writes `evidence.json` (class `local`). Then `node scripts/release-certificate.mjs --evidence <path>` prints the certificate. It fails closed without owner approvals for the exact commit. See `audits/security-health-release-b28.md`.

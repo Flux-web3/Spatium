@@ -18,6 +18,7 @@ import { backupFreshness, planRotation } from "./backup/lifecycle.js";
 import type { WorkerConfig } from "./config.js";
 import { previewDelivery, runDeliveryPass } from "./notification-service.js";
 import { operationsStatus } from "./operations-health.js";
+import { collectHealthReport } from "./health-report.js";
 import { PRODUCTION_MEASUREMENT_2026_12_20, STORAGE_SCENARIOS, cleanupProcedure, collectStorageReport, projectStorage } from "./storage-diagnostics.js";
 import { applyRetention, draftRetentionPolicy, planRetention, reconcileRetention } from "./retention-service.js";
 import { migrationsDirectory } from "./services.js";
@@ -31,6 +32,8 @@ import { migrationsDirectory } from "./services.js";
  */
 export const OPERATIONS_USAGE = `VIE-002 operational durability (SHADOW / SIMULATED; real delivery disabled unless fully configured)
   ops:health                                        Database health report (047); exit 2 failing, 1 degraded
+  ops:health-report                                 Unified health report (B28): database, migrations, 047 checks, storage,
+                                                    backups, Telegram, fundamentals and strategy policy, API probe; read-only
   ops:storage [--quota-mb n]                        Read-only storage report, capacity status and scenario forecast; exit 2 over quota/critical, 1 warning
   ops:storage-sample                                Record today's storage sample (050; idempotent per UTC day)
   ops:storage-cleanup [--apply true --limit n --authorized-by <name>]   Redundant mirror rows (050); dry run by default; apply in production needs SPATIUM_STORAGE_CLEANUP_APPROVED=true
@@ -101,6 +104,29 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
       const report = (await db.query<{ r: Record<string, unknown> }>("SELECT vie.operational_health() AS r")).rows[0]!.r;
       print(report);
       process.exitCode = report["status"] === "failing" ? 2 : report["status"] === "degraded" ? 1 : 0;
+      return true;
+    }
+    case "ops:health-report": {
+      const approvalsPath = env.SPATIUM_RELEASE_APPROVALS ?? path.resolve(process.cwd(), "release/approvals.json");
+      let approved = new Set<string>();
+      try {
+        const a = JSON.parse(readFileSync(approvalsPath, "utf8")) as { capabilities?: { id: string; approved?: boolean }[] };
+        approved = new Set((a.capabilities ?? []).filter(c => c.approved === true).map(c => c.id));
+      } catch {
+        // Fail closed: without the approvals record nothing counts as approved.
+      }
+      const healthUrl = env.SPATIUM_PRODUCT_HEALTH_URL;
+      const c = backupConfigFromEnv(env);
+      const report = await collectHealthReport({ db, nowMs: now, migrationsDir: migrationsDirectory(),
+        backupMaxAgeHours: c.maxAgeHours, backupReadinessReasons: backupReadiness(c).reasons,
+        telegram: telegramReadiness(telegram), approvedCapabilities: approved,
+        productHealth: healthUrl === undefined || healthUrl === "" ? undefined : async () => {
+          if (!healthUrl.startsWith("https://") && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//u.test(healthUrl)) throw new Error("SPATIUM_PRODUCT_HEALTH_URL must be https (or http on localhost).");
+          const r = await fetch(healthUrl, { signal: AbortSignal.timeout(5_000), redirect: "error" });
+          return { ok: r.ok, status: r.status };
+        } });
+      print(report);
+      process.exitCode = report.exitCode;
       return true;
     }
     case "ops:storage": {
