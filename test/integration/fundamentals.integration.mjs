@@ -223,6 +223,11 @@ test("[FI05] product read API over the views: rights-filtered events with keyset
     assert.equal(ex.value.directionalImpact, "NOT_INFERRED");
     assert.deepEqual(ex.value.events, []);
     assert.equal(ex.value.hiddenEventCount, 1);
+    // Migration 048: count-only market scope, public-audience surges only.
+    for (const k of ["sameInstrumentOtherVenues", "sameVenueOtherInstruments", "otherInstruments", "venuesWithSurges"]) {
+      assert.equal(typeof ex.value.marketConcurrency[k], "number", k);
+    }
+    assert.notEqual(ex.value.priceChangePct, undefined);
   } else {
     assert.equal(ex.value, null, "a market outside the public audience is never explained (audience=" + inv.audience + ")");
   }

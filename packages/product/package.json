@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@vie-mavi/persistence": "0.1.0"
+    "@vie-mavi/persistence": "0.1.0",
+    "@vie-mavi/fundamentals": "0.1.0"
   },
   "exports": {
     ".": {

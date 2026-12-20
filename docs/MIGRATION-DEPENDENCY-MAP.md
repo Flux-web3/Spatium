@@ -53,3 +53,4 @@ one created). Regenerate after adding a migration; CI fails if this file is stal
 | 045_bound_baseline_mirror_retention | 004_research_engine, 016_spatium_live_market_scan |
 | 046_derive_baseline_5m_from_scan_bars | 001_initial, 004_research_engine, 006_market_data_qualification, 016_spatium_live_market_scan, 045_bound_baseline_mirror_retention |
 | 047_operational_health | 001_initial, 007_operational_durability, 013_spatium_product, 016_spatium_live_market_scan |
+| 048_surge_market_scope | 001_initial, 016_spatium_live_market_scan, 042_fundamental_intelligence_foundation, 043_fundamental_surge_context |

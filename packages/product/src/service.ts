@@ -1,3 +1,4 @@
+import { classifyMove, explainSurge, parseConcurrency, type AttributedEvent } from "@vie-mavi/fundamentals";
 import { randomBytes } from "node:crypto";
 import type { Queryable } from "@vie-mavi/persistence";
 import {
@@ -12,7 +13,7 @@ import {
   effectiveTrialState, entitlementEndMs, firstMonthOffer, planInvoice, recurringEnabled, sellablePlanIds, startTrial, waiveTrial, type CommercialHistory, type CommercialTerms, type InvoiceQuote
 } from "./commercial.js";
 import { featureMap, PUBLIC_FLAGS, type NotificationDef, type ProductContract } from "./contract.js";
-import type { ProductData } from "./data.js";
+import type { ProductData, Provisioned } from "./data.js";
 import { verifyInitData } from "./init-data.js";
 import { dedupeKey, eligible, notBefore, renderNotification, renderVolumeSurgeGroup, signalTransitionEvent, volumeSurgeGroupKey, type GroupedVolumeAlert, type PreviousVolumeSurgeSummary, type ProductEvent, type RecipientFacts } from "./notifications.js";
 import { decidePreCheckout, matchPayment, orderFromQuote, starsInvoiceLinkParams, type PaymentProvider, type PreCheckoutQuery, type SuccessfulPayment } from "./payments.js";
@@ -490,10 +491,7 @@ export class ProductService {
     await this.requireFeature(u, "fundamentals.surge_context.view", flags);
     const r = this.data.surgeExplanation === undefined ? { provisioned: false as const } : await this.data.surgeExplanation(surgeEventId);
     const base = { surgeEventId, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED", label: FUNDAMENTALS_DISCLOSURE };
-    if (!r.provisioned) return { provisioned: false, investigated: false, events: [], hiddenEventCount: 0, ...base };
-    if (r.value === null) return { provisioned: true, investigated: false, events: [], hiddenEventCount: 0, ...base };
-    // The database pins both values; the API restates them so no client can render anything stronger.
-    return { provisioned: true, investigated: true, ...r.value, ...base };
+    return surgeExplanationResponse(r, base);
   }
 
   // -------------------------------------------------------------------------
@@ -1637,4 +1635,24 @@ function offerUsed(h: CommercialHistory): boolean {
 
 export function newRequestId(): string {
   return "req_" + randomBytes(8).toString("hex");
+}
+
+/**
+ * Assemble the surge-explanation API response (Build 18). Only displayable events (those the view
+ * returned) can explain a surge; hidden events are counted, never used. The raw 048 concurrency summary
+ * is replaced by the derived move classification. Causality/direction are restated last so nothing
+ * upstream can override them.
+ */
+export function surgeExplanationResponse(r: Provisioned<Record<string, unknown> | null>, base: Record<string, unknown>): Record<string, unknown> {
+  const notInvestigated = explainSurge({ investigated: false, events: [], move: classifyMove(null, null) });
+  if (!r.provisioned) return { provisioned: false, investigated: false, events: [], hiddenEventCount: 0, explanation: notInvestigated, ...base };
+  if (r.value === null) return { provisioned: true, investigated: false, events: [], hiddenEventCount: 0, explanation: notInvestigated, ...base };
+  const v = r.value;
+  const rawPct = v["priceChangePct"];
+  const pct = rawPct === null || rawPct === undefined ? null : Number(rawPct);
+  const events = Array.isArray(v["events"]) ? (v["events"] as AttributedEvent[]) : [];
+  const explanation = explainSurge({ investigated: true, events,
+    move: classifyMove(parseConcurrency(v["marketConcurrency"]), pct !== null && Number.isFinite(pct) ? pct : null) });
+  const { marketConcurrency: _raw, ...rest } = v;
+  return { provisioned: true, investigated: true, ...rest, explanation, ...base };
 }

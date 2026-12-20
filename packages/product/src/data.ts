@@ -248,7 +248,9 @@ export class PostgresProductData implements ProductData {
                 'windowMinutes', window_minutes, 'windowStart', window_start, 'windowEnd', window_end, 'multiple', multiple, 'severity', severity,
                 'assetSymbol', asset_symbol, 'assetName', asset_name, 'methodologyVersion', methodology_version, 'status', status,
                 'causality', causality, 'directionalImpact', directional_impact, 'attributionAsOf', attribution_as_of,
-                'events', events, 'hiddenEventCount', hidden_event_count) AS record
-         FROM vie_app.v_fi_surge_explanations WHERE surge_event_id = $1::uuid AND market_audience = 'public'`, [surgeEventId])).rows[0]?.record ?? null);
+                'events', events, 'hiddenEventCount', hidden_event_count,
+                -- Migration 048 columns, read through to_jsonb so this query also works before 048 (they are then null).
+                'priceChangePct', to_jsonb(e) -> 'price_change_pct', 'marketConcurrency', to_jsonb(e) -> 'market_concurrency') AS record
+         FROM vie_app.v_fi_surge_explanations e WHERE surge_event_id = $1::uuid AND market_audience = 'public'`, [surgeEventId])).rows[0]?.record ?? null);
   }
 }
