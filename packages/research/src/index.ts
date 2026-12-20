@@ -28,3 +28,4 @@ export * from "./sr01-approaches.js";
 export * from "./sr01-event-outcomes.js";
 export * from "./sr01-placebos.js";
 export * from "./sr01-statistics.js";
+export * from "./research-framework.js";
