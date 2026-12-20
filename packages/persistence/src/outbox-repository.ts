@@ -148,7 +148,7 @@ export class OutboxRepository {
       await setActor(c, workerId, "claimed");
       const rows = (await c.query<{ notification_id: string; lease_token: string; lease_expires_at: Date; notification_type: string; recipient_key: string;
         rendered_text: string | null; record_class: "production" | "test_only"; data_class: string | null; priority: string; retry_count: number; max_attempts: number;
-        rank: number; next_attempt_at: Date; created_at: Date }>(
+        rank: number; next_us: string; created_us: string }>(
         `UPDATE vie.notification_outbox o SET delivery_status = 'claimed', lease_token = gen_random_uuid(), lease_owner = $1,
                 lease_expires_at = now() + ($2 || ' milliseconds')::interval, claimed_at = now()
           WHERE o.notification_id IN (
@@ -157,11 +157,15 @@ export class OutboxRepository {
              ORDER BY ${PRIORITY_RANK}, next_attempt_at, created_at
              FOR UPDATE SKIP LOCKED LIMIT $3)
           RETURNING o.notification_id, o.lease_token, o.lease_expires_at, o.notification_type, o.recipient_key, o.rendered_text, o.record_class,
-                    o.data_class, o.priority, o.retry_count, o.max_attempts, (${PRIORITY_RANK.replace(/priority/gu, "o.priority")}) AS rank, o.next_attempt_at, o.created_at`,
+                    o.data_class, o.priority, o.retry_count, o.max_attempts, (${PRIORITY_RANK.replace(/priority/gu, "o.priority")}) AS rank,
+                    (extract(epoch FROM o.next_attempt_at) * 1000000)::bigint::text AS next_us, (extract(epoch FROM o.created_at) * 1000000)::bigint::text AS created_us`,
         [workerId, String(leaseMs), limit]
       )).rows;
       // UPDATE ... RETURNING does not preserve the subquery order: deliver in priority, due-time, creation order.
-      rows.sort((x, y) => x.rank - y.rank || x.next_attempt_at.getTime() - y.next_attempt_at.getTime() || x.created_at.getTime() - y.created_at.getTime()
+      // Compare PostgreSQL's microsecond timestamps exactly; JS Dates keep only milliseconds, so items created in the
+      // same millisecond would otherwise fall through to the random notification_id and be delivered out of order.
+      const us = (a: string, b: string): number => { const d = BigInt(a) - BigInt(b); return d < 0n ? -1 : d > 0n ? 1 : 0; };
+      rows.sort((x, y) => x.rank - y.rank || us(x.next_us, y.next_us) || us(x.created_us, y.created_us)
         || x.notification_id.localeCompare(y.notification_id));
       return rows.map(r => ({
         notificationId: r.notification_id, leaseToken: r.lease_token, leaseExpiresAtMs: r.lease_expires_at.getTime(), notificationType: r.notification_type,
