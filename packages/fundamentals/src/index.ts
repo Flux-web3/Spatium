@@ -11,3 +11,4 @@ export * from "./forecast.js";
 export * from "./official-feeds.js";
 export * from "./intelligence.js";
 export * from "./market-context.js";
+export * from "./event-report.js";
