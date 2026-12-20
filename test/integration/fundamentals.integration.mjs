@@ -231,6 +231,22 @@ test("[FI05] product read API over the views: rights-filtered events with keyset
   } else {
     assert.equal(ex.value, null, "a market outside the public audience is never explained (audience=" + inv.audience + ")");
   }
+  // Build 20 / migration 049: the volume dashboard feed is public-audience, last-48h, newest first, with the latest investigation status.
+  const feed = await data.recentSurges(50);
+  assert.equal(feed.provisioned, true);
+  const mine = feed.value.find(r => r.eventId === inv.surge_event_id);
+  if (inv.audience === "public") {
+    assert.ok(mine !== undefined, "a recent public surge is listed");
+    assert.equal(mine.symbol, "FITOKENUSDT");
+    assert.equal(typeof mine.multiple, "number");
+    assert.equal(typeof mine.windowMinutes, "number");
+    assert.equal(typeof mine.investigationStatus, "string", "the investigation status travels with the row");
+  } else {
+    assert.equal(mine, undefined, "a market outside the public audience is never listed");
+  }
+  for (let i = 1; i < feed.value.length; i++) assert.ok(feed.value[i - 1].detectedAt >= feed.value[i].detectedAt, "newest first");
+  assert.ok((await data.recentSurges(0)).value.length <= 1, "the limit is clamped");
+  assert.ok((await data.recentSurges(Number.NaN)).value.length <= 100);
 });
 
 test("[FI06] event studies: DERIVE rights gate, closed windows only, ≥20 same-venue/product controls, FIRST_SEEN anchor, idempotent (synthetic candles in a disposable DB)", async () => {

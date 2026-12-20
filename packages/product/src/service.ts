@@ -1,3 +1,4 @@
+import { groupSurgeFeed } from "./surge-feed.js";
 import { classifyMove, explainSurge, parseConcurrency, type AttributedEvent } from "@vie-mavi/fundamentals";
 import { randomBytes } from "node:crypto";
 import type { Queryable } from "@vie-mavi/persistence";
@@ -6,7 +7,7 @@ import {
   SESSION_ABSOLUTE_TTL_SECONDS, SESSION_IDLE_TTL_SECONDS, SESSION_TOKEN_PATTERN, type DataGates, type FeatureDef, type UserFacts
 } from "./access.js";
 import {
-  type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMyId, renderMarket, renderPaySupport, renderPlan, renderRefusal, renderReport,
+  type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMyId, renderMarket, renderSurgeFeed, renderPaySupport, renderPlan, renderRefusal, renderReport,
   renderCouponGift, renderNoPayments, renderRedeem, renderSettings, renderVolumeSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
 } from "./bot.js";
 import {
@@ -391,6 +392,26 @@ export class ProductService {
       eligibleInstruments: catalogue.length, lastSuccessfulCollectionAt: latestDataAt,
       state: catalogue.length === 0 ? "unavailable" : latestDataAt !== null && nowMs - Date.parse(latestDataAt) <= 30 * 60_000 ? "collecting" : "stale"
     }, pricesAvailable: live.prices.size > 0, priceFeed: { state: live.prices.size > 0 ? "live" : "unavailable", sourcesResponding: live.sources, refreshIntervalMs: MARKET_PRICE_CACHE_TTL_MS, asOf: live.asOf, binancePerpetualState: live.binancePerpetualState } };
+  }
+
+  /** Volume dashboard feed (Build 20): grouped public-audience surges with freshness; fundamental status only when surge context is enabled. */
+  public async surges(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "market.surges.view", flags);
+    const contextVisible = this.can(u, "fundamentals.surge_context.view", flags);
+    const label = "Scanner volume observations: each venue against its own baseline. Not a signal, forecast or recommendation.";
+    const base = { label, windowHours: 48, contextVisible, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED" };
+    const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
+    const scannerAt = catalogue.map(i => i.lastSuccessAt).filter((v): v is string => v !== null).sort().at(-1) ?? null;
+    const nowMs = this.now();
+    const scannerState = catalogue.length === 0 ? "unavailable" : scannerAt !== null && nowMs - Date.parse(scannerAt) <= 30 * 60_000 ? "collecting" : "stale";
+    const r = this.data.recentSurges === undefined ? { provisioned: false as const } : await this.data.recentSurges(300);
+    if (!r.provisioned) return { provisioned: false, groups: [], freshness: { latestSurgeAt: null, scannerLastCollectionAt: scannerAt, scannerState }, ...base };
+    const rows = contextVisible ? r.value : r.value.map(x => ({ ...x, investigationStatus: null }));
+    const groups = groupSurgeFeed(rows, { contextVisible, limit: 50 });
+    const latestSurgeAt = r.value.map(x => x.detectedAt).sort().at(-1) ?? null;
+    return { provisioned: true, groups, freshness: { latestSurgeAt, scannerLastCollectionAt: scannerAt, scannerState }, ...base };
   }
 
   public async instruments(u: UserRecord): Promise<Record<string, unknown>> {
@@ -1486,6 +1507,7 @@ export class ProductService {
           return { outcome: "signals" };
         }
         case "market": await send(renderMarket(await this.market(user) as Parameters<typeof renderMarket>[0], app), userId); return { outcome: "market" };
+        case "surges": await send(renderSurgeFeed(await this.surges(user) as Parameters<typeof renderSurgeFeed>[0], app), userId); return { outcome: "surges" };
         case "report": {
           const kind = REPORT_KIND_ALIASES[u.args.toLowerCase() || "daily"];
           if (kind === undefined) { await send({ text: "Usage: /report daily|week|month|quarter|year", buttons: [] }, userId); return { outcome: "report_usage" }; }

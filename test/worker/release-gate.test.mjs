@@ -1,6 +1,6 @@
 // Build 21: release gate and migration consistency checks (static; no database).
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -66,16 +66,19 @@ test("the checker catches a gap, an unlisted SECURITY DEFINER and an unreviewed 
   const dir = mkdtempSync(path.join(tmpdir(), "mig-check-"));
   for (const d of ["db", "test/postgres"]) cpSync(path.join(ROOT, d), path.join(dir, d), { recursive: true });
   const mig = path.join(dir, "db/migrations");
-  writeFileSync(path.join(mig, "048_bad.up.sql"), "CREATE FUNCTION vie.bad() RETURNS int LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$;\nDELETE FROM vie.signals;\nGRANT EXECUTE ON FUNCTION vie.bad() TO anon;\n");
-  writeFileSync(path.join(mig, "048_bad.down.sql"), "DROP FUNCTION vie.bad();\n");
+  // The bad migration takes the next free number, so this test does not go stale as migrations are added.
+  const latest = Math.max(...readdirSync(mig).filter(f => /^\d{3}_.*\.up\.sql$/u.test(f)).map(f => Number(f.slice(0, 3))));
+  const n = String(latest + 1).padStart(3, "0"), skip = String(latest + 2).padStart(3, "0");
+  writeFileSync(path.join(mig, n + "_bad.up.sql"), "CREATE FUNCTION vie.bad() RETURNS int LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$;\nDELETE FROM vie.signals;\nGRANT EXECUTE ON FUNCTION vie.bad() TO anon;\n");
+  writeFileSync(path.join(mig, n + "_bad.down.sql"), "DROP FUNCTION vie.bad();\n");
   const p = checkMigrations(dir).problems.join("\n");
-  assert.match(p, /048_bad.up.sql: not replayed/u);
-  assert.match(p, /missing test\/postgres\/smoke_048.sql/u);
+  assert.match(p, new RegExp(n + "_bad.up.sql: not replayed", "u"));
+  assert.match(p, new RegExp("missing test/postgres/smoke_" + n + ".sql", "u"));
   assert.match(p, /vie.bad is SECURITY DEFINER without SET search_path/u);
   assert.match(p, /not justified in db\/security\/definer-allowlist.json/u);
   assert.match(p, /deletes rows without/u);
   assert.match(p, /grants to PUBLIC\/anon\/authenticated/u);
-  renameSync(path.join(mig, "048_bad.up.sql"), path.join(mig, "049_bad.up.sql"));
-  assert.match(checkMigrations(dir).problems.join("\n"), /expected number 048/u);
+  renameSync(path.join(mig, n + "_bad.up.sql"), path.join(mig, skip + "_bad.up.sql"));
+  assert.match(checkMigrations(dir).problems.join("\n"), new RegExp("expected number " + n, "u"));
   assert.equal(createdObjects("CREATE OR REPLACE VIEW vie_pub.x AS SELECT 1").get("vie_pub.x"), "VIEW");
 });

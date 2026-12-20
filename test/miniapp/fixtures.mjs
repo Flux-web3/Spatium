@@ -1,12 +1,21 @@
 // Mini App test fixtures. API bodies are produced by the real view functions of @vie-mavi/product
 // from synthetic, clearly labelled records (FIXTURE, NOT EVIDENCE), so the client is tested against
 // the server's actual response shapes rather than hand-written guesses.
-import { DEFAULT_PREFERENCES, lifecycleTimeline, marketOverview, performanceBreakdown, performanceSummary, reportSnapshot, signalDetail, signalSummary } from "../../packages/product/dist/index.js";
+import { DEFAULT_PREFERENCES, groupSurgeFeed, lifecycleTimeline, surgeExplanationResponse, marketOverview, performanceBreakdown, performanceSummary, reportSnapshot, signalDetail, signalSummary } from "../../packages/product/dist/index.js";
 export { DEFAULT_PREFERENCES };
 import { ApiClient } from "../../apps/miniapp/build/api.js";
 
 export const LABEL = "SHADOW / SIMULATED — FIXTURE, NOT EVIDENCE";
 const T0 = Date.parse("2027-01-30T12:00:00Z");
+export const SURGE_ID = "00000000-0000-4000-8000-0000000000a1";
+const surgeRow = (eventId, venue, windowMinutes, start, end, multiple, investigationStatus) => ({ eventId, venue, productType: "spot", symbol: "SOLUSDT", windowMinutes,
+  windowStart: start, windowEnd: end, multiple, severity: multiple >= 5 ? "high" : "alert", priceChangePct: 1.8, windowTurnover: 1_000_000, detectedAt: end, investigationStatus });
+/** Synthetic: one SOL move seen on two venues in 5m and on one venue in 15m (FIXTURE, NOT EVIDENCE). */
+export const SURGE_ROWS = [
+  surgeRow(SURGE_ID, "binance", 5, "2027-01-30T11:50:00.000Z", "2027-01-30T11:55:00.000Z", 6.2, "NO_MATCHING_EVENT_CONTEXT"),
+  surgeRow("00000000-0000-4000-8000-0000000000a2", "bybit", 5, "2027-01-30T11:50:00.000Z", "2027-01-30T11:55:00.000Z", 4.1, "NO_MATCHING_EVENT_CONTEXT"),
+  surgeRow("00000000-0000-4000-8000-0000000000a3", "binance", 15, "2027-01-30T11:41:00.000Z", "2027-01-30T11:56:00.000Z", 3.4, null),
+];
 
 export function signalRecord(i, state) {
   const resolved = !["qualified", "active"].includes(state);
@@ -76,6 +85,17 @@ export function routes({ empty = false } = {}) {
       assets: [] }] },
     "GET /fundamentals/coverage": { provisioned: true, label: "fixture", displayableSources: empty ? 0 : 1, sources: [
       { sourceId: "fixture-source", displayName: "Fixture source", sourceClass: "SYNTHETIC_FIXTURE", enabled: !empty, ingestRefusal: null, displayRefusal: empty ? "rights_missing" : null, lastSuccessAt: null, lastFailureAt: null, observations7d: 0 }] },
+    // Synthetic surge fixtures (labelled, never served), shaped by the real groupSurgeFeed / surgeExplanationResponse.
+    "GET /surges": empty
+      ? { provisioned: true, groups: [], freshness: { latestSurgeAt: null, scannerLastCollectionAt: "2027-01-30T11:59:00.000Z", scannerState: "collecting" }, label: "fixture", windowHours: 48, contextVisible: true, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED" }
+      : { provisioned: true, groups: groupSurgeFeed(SURGE_ROWS, { contextVisible: true, limit: 30 }), freshness: { latestSurgeAt: "2027-01-30T11:56:00.000Z", scannerLastCollectionAt: "2027-01-30T11:59:00.000Z", scannerState: "collecting" },
+          label: "fixture", windowHours: 48, contextVisible: true, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED" },
+    ["GET /surges/" + SURGE_ID + "/explanation"]: surgeExplanationResponse(empty ? { provisioned: true, value: null } : { provisioned: true, value: {
+      surgeEventId: SURGE_ID, venue: "binance", productType: "spot", symbol: "SOLUSDT", windowMinutes: 5, windowStart: "2027-01-30T11:50:00.000Z", windowEnd: "2027-01-30T11:55:00.000Z",
+      multiple: 6.2, severity: "high", assetSymbol: "SOL", assetName: "Solana", methodologyVersion: "fixture", status: "NO_MATCHING_EVENT_CONTEXT", attributionAsOf: "2027-01-30T11:58:00.000Z",
+      events: [], hiddenEventCount: 0, priceChangePct: 1.8,
+      marketConcurrency: { sameInstrumentOtherVenues: 1, sameVenueOtherInstruments: 0, otherInstruments: 0, venuesWithSurges: 2, windowMinutes: 5, basis: "fixture" } } },
+      { label: "fixture", causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED" }),
   };
 }
 

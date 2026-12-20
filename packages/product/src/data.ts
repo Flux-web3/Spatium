@@ -1,3 +1,4 @@
+import type { SurgeFeedRow } from "./surge-feed.js";
 import type { Queryable } from "@vie-mavi/persistence";
 import type { Rec } from "./views.js";
 
@@ -51,6 +52,8 @@ export interface ProductData {
   fundamentalEvent?(eventId: string): Promise<Provisioned<Rec | null>>;
   fundamentalCoverage?(): Promise<Provisioned<readonly Rec[]>>;
   surgeExplanation?(surgeEventId: string): Promise<Provisioned<Rec | null>>;
+  /** Public-audience surges from the last 48 hours (migration 049); provisioned=false before 049. */
+  recentSurges?(limit: number): Promise<Provisioned<readonly SurgeFeedRow[]>>;
 }
 
 export interface FundamentalEventQuery {
@@ -121,6 +124,10 @@ export class ProductionPublicationsOnly implements ProductData {
   }
   public async surgeExplanation(surgeEventId: string): Promise<Provisioned<Rec | null>> {
     return this.inner.surgeExplanation === undefined ? { provisioned: false } : this.inner.surgeExplanation(surgeEventId);
+  }
+  // The surge feed is scanner market data gated by the scanner's own public audience (vie.market_alert_audience), like alerts.
+  public async recentSurges(limit: number): Promise<Provisioned<readonly SurgeFeedRow[]>> {
+    return this.inner.recentSurges === undefined ? { provisioned: false } : this.inner.recentSurges(limit);
   }
 }
 
@@ -252,5 +259,16 @@ export class PostgresProductData implements ProductData {
                 -- Migration 048 columns, read through to_jsonb so this query also works before 048 (they are then null).
                 'priceChangePct', to_jsonb(e) -> 'price_change_pct', 'marketConcurrency', to_jsonb(e) -> 'market_concurrency') AS record
          FROM vie_app.v_fi_surge_explanations e WHERE surge_event_id = $1::uuid AND market_audience = 'public'`, [surgeEventId])).rows[0]?.record ?? null);
+  }
+
+  public async recentSurges(limit: number): Promise<Provisioned<readonly SurgeFeedRow[]>> {
+    return provisioned(async () => (await this.db.query<{ event_id: string; venue: string; product_type: string; symbol: string; window_minutes: number;
+      window_start: Date; window_end: Date; multiple: string; severity: string; price_change_pct: string | null; detected_at: Date; investigation_status: string | null }>(
+      `SELECT event_id, venue, product_type, symbol, window_minutes, window_start, window_end, multiple, severity, price_change_pct, detected_at, investigation_status
+         FROM vie_app.v_public_volume_surges ORDER BY detected_at DESC, event_id LIMIT $1`, [Number.isFinite(limit) ? Math.max(1, Math.min(500, Math.floor(limit))) : 100])).rows.map(r => ({
+      eventId: r.event_id, venue: r.venue, productType: r.product_type, symbol: r.symbol, windowMinutes: Number(r.window_minutes),
+      windowStart: new Date(r.window_start).toISOString(), windowEnd: new Date(r.window_end).toISOString(), multiple: Number(r.multiple), severity: r.severity,
+      priceChangePct: r.price_change_pct === null ? null : Number(r.price_change_pct), detectedAt: new Date(r.detected_at).toISOString(),
+      investigationStatus: r.investigation_status })));
   }
 }

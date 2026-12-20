@@ -151,6 +151,20 @@
       "dataGate": "publication_rights"
     },
     {
+      "id": "market.surges.view",
+      "description": "Volume dashboard: recent public-audience scanner surges grouped per instrument across venues and intervals. Observations, not signals.",
+      "defaultEnabled": false,
+      "tiers": [
+        "free",
+        "pro"
+      ],
+      "requiresFlags": [
+        "product.enabled",
+        "market.publication.enabled"
+      ],
+      "dataGate": "publication_rights"
+    },
+    {
       "id": "signals.history.view",
       "description": "Resolved SPATIUM signals and their evidence-backed hypothetical outcomes",
       "defaultEnabled": false,
@@ -1083,6 +1097,23 @@
       "audit": false
     },
     {
+      "id": "surges.recent",
+      "method": "GET",
+      "path": "/api/app/v1/surges",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "market.surges.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "VolumeSurgeFeed",
+      "audit": false
+    },
+    {
       "id": "surges.explanation",
       "method": "GET",
       "path": "/api/app/v1/surges/{surgeEventId}/explanation",
@@ -1539,6 +1570,17 @@
       "directionalImpact": "NOT_INFERRED",
       "events": "{ eventId, version, tier, timing, relationship, linkConfidence, reasonCodes, firstPublishedAt, firstSeenAt, title, category, status, sourceConfidence }[]",
       "hiddenEventCount": "integer",
+      "label": "string",
+      "explanation": "{ version, status: EVENT_CONTEXT_CONFIRMED|POSSIBLE_EXPLANATION|NO_DRIVER_ESTABLISHED|NOT_INVESTIGATED, move: { scope, kind, reasons, thresholds }, primaryEventId, supportingEventIds, afterMoveEventIds, reasons, statement, causality, directionalImpact }"
+    },
+    "VolumeSurgeFeed": {
+      "provisioned": "boolean",
+      "groups": "{ groupId, symbol, productType, firstWindowStart, lastWindowEnd, latestDetectedAt, severity, venueCount, timeframes: { windowMinutes, venues: { venue, multiple, severity, priceChangePct, eventId, windowEnd }[] }[], primaryEventId, fundamentalContext: no_driver_established|context_available|not_checked|hidden }[]",
+      "freshness": "{ latestSurgeAt, scannerLastCollectionAt, scannerState: collecting|stale|unavailable }",
+      "windowHours": "integer",
+      "contextVisible": "boolean",
+      "causality": "NOT_ESTABLISHED",
+      "directionalImpact": "NOT_INFERRED",
       "label": "string"
     }
   },
@@ -1562,6 +1604,11 @@
       "command": "market",
       "description": "Market overview summary",
       "feature": "market.overview.view"
+    },
+    {
+      "command": "surges",
+      "description": "Recent volume surges grouped per pair across exchanges and intervals, with fundamental context status",
+      "feature": "market.surges.view"
     },
     {
       "command": "report",
@@ -1950,6 +1997,38 @@
         "offline"
       ],
       "description": "Fundamental events with their sources, timestamps (occurred, published, first seen) and asset links, plus honest source coverage. Labelled as context: never a trading signal, a forecast or a cause of a price move."
+    },
+    {
+      "id": "surges",
+      "route": "/surges",
+      "endpoints": [
+        "surges.recent"
+      ],
+      "feature": "market.surges.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Volume dashboard: recent public surges per instrument, each venue against its own baseline, grouped across scanner intervals, with scanner freshness and (when enabled) the fundamental context status. Never a signal."
+    },
+    {
+      "id": "surge_detail",
+      "route": "/surges/:surgeEventId",
+      "endpoints": [
+        "surges.explanation"
+      ],
+      "feature": "fundamentals.surge_context.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Surge explanation: move scope, the explanation tier (verified event context, possible context, no driver established, not checked) and the events considered. Causality NOT_ESTABLISHED, direction NOT_INFERRED."
     }
   ],
   "components": [

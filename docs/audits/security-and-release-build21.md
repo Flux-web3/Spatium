@@ -6,7 +6,7 @@ Labels: **verified (prod, read-only)**, **verified (local test)**, **code read**
 
 | # | Finding | Severity | Status |
 | --- | --- | --- | --- |
-| S1 | 24 SECURITY DEFINER functions after 047; all pin `search_path = pg_catalog, pg_temp`; exactly two belong to fundamentals (`vie.fi_source_rights_refusal`, `vie.fi_event_version_display_refusal`), whose necessity is recorded (product role has no USAGE on `vie`; INVOKER fails with "permission denied for schema vie", ADR 0016). No new DEFINER added by 045-047. | info | **verified (local test)**: `security-catalog.integration.mjs` |
+| S1 | 24 SECURITY DEFINER functions after 047; all pin `search_path = pg_catalog, pg_temp`; exactly two belong to fundamentals (`vie.fi_source_rights_refusal`, `vie.fi_event_version_display_refusal`), whose necessity is recorded (product role has no USAGE on `vie`; INVOKER fails with "permission denied for schema vie", ADR 0016). No new DEFINER added by 045-049 (048 and 049 are plain views). | info | **verified (local test)**: `security-catalog.integration.mjs` |
 | S2 | Four legacy DEFINER functions are EXECUTE-able by PUBLIC (`vie.market_alert_audience`, `scan_daily_fingerprint`, `scan_entitlement`, `scan_excluded_base`). In production `anon`/`authenticated` have no USAGE on `vie`, `vie_app` or `vie_pub`, so they cannot reach them. Defence-in-depth fix: `REVOKE EXECUTE … FROM PUBLIC` plus explicit grants to the callers. Not done here because callers (pg_cron as owner, `vie_engine`, triggers) must be mapped first. | low | **verified (prod, read-only)**; recorded as accepted in `db/security/definer-allowlist.json`; owner decision |
 | S3 | Restore test restored into the production cluster (pg_restore used the source connection). | medium (quota, data copy) | fixed (Build 16) **verified (local test)** |
 | S4 | Restore target name was interpolated into `CREATE DATABASE` without validation when supplied by a caller. Not reachable from the CLI (derived from the sanitised backup id). | low | fixed: identifier check |
@@ -22,7 +22,7 @@ Labels: **verified (prod, read-only)**, **verified (local test)**, **code read**
 - CI (`ci.yml`) runs both before `npm run verify`. **CI has not run**: Actions do not start ("recent account payments have failed or your spending limit needs to be increased").
 - `scripts/ci-local.sh` runs the same steps locally.
 
-## Migration sequence (040-047)
+## Migration sequence (040-049)
 
 | # | Purpose | Branch | Production |
 | --- | --- | --- | --- |
@@ -32,5 +32,7 @@ Labels: **verified (prod, read-only)**, **verified (local test)**, **code read**
 | 045 | bounded mirror and observation retention | #77 | pending |
 | 046 | derive 5m baseline from scan_bars; drop mirror trigger and duplicate index | builds 15-21 | pending |
 | 047 | operational health report | builds 15-21 | pending |
+| 048 | surge market scope: `price_change_pct` and count-only `market_concurrency` on `v_fi_surge_explanations` (public-audience surges only) | build 18 | pending |
+| 049 | `vie_app.v_public_volume_surges`: 48 h public-audience surge feed for the volume dashboard; SELECT to `vie_product_app` only | build 20 | pending |
 
 The full dependency map is in `docs/MIGRATION-DEPENDENCY-MAP.md`. 046 depends on 045 and checks for it.
