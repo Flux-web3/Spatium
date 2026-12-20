@@ -17,7 +17,8 @@
       "approver": null, "date": null, "evidence": "No fundamentals source has recorded commercial rights (docs/fundamentals/RELEASE-GATES.md)." }
   ],
   "migrations": {
-    "productionApplied": "040_strategy_neutral_evaluations",
+    "productionApplied": "039_volume_profile_baseline_ranges",
+    "productionAppliedEvidence": "Read-only query of vie.schema_migrations on spatium-prod, 20 Dec 2026 06:10 UTC: 39 rows, latest 039_volume_profile_baseline_ranges (applied 12 Dec 2026). Corrects the earlier record of 040.",
     "pendingApprovedForProduction": [],
     "note": "Migrations after productionApplied need an owner approval entry here (version, approver, date) before the database workflow may apply them."
   }
