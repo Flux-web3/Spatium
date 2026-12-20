@@ -47,8 +47,11 @@ test("[R1] policy registry: idempotent by hash, one hash per version, invariants
   await fresh();
   const repo = new BaselinePolicyRepository(db);
   const p = proposedBaselinePolicy();
-  assert.deepEqual(await repo.registerPolicy(p, "it"), { policyHash: baselinePolicyHash(p), status: "registered" });
+  // Migration 031 seeds the proposed V2 policy as provisional, so it is already registered with this exact hash.
   assert.deepEqual(await repo.registerPolicy(p, "it"), { policyHash: baselinePolicyHash(p), status: "already_registered" });
+  const fresh2 = { ...p, version: "vie-baseline-v2-it-1" };
+  assert.deepEqual(await repo.registerPolicy(fresh2, "it"), { policyHash: baselinePolicyHash(fresh2), status: "registered" });
+  assert.deepEqual(await repo.registerPolicy(fresh2, "it"), { policyHash: baselinePolicyHash(fresh2), status: "already_registered" });
   await assert.rejects(() => repo.registerPolicy({ ...p, minimumEligibleSamples: 6 }, "it"), err => err instanceof BaselineConflictError && err.code === "policy_version_conflict");
   const stored = await repo.getPolicy(p.version);
   assert.equal(stored.policyHash, baselinePolicyHash(p));
@@ -157,7 +160,7 @@ test("[R6] operator CLI: offline commands need no database; DB commands register
   assert.match(JSON.parse(offline.stdout).label, /PLAN ONLY/);
   const pol = cli("baseline:policy", "--register", "true");
   assert.equal(pol.status, 0, pol.err);
-  assert.equal(pol.json.registered.status, "registered");
+  assert.equal(pol.json.registered.status, "already_registered", "migration 031 seeds the proposed V2 policy");
   assert.match(pol.json.label, /PROVISIONAL/);
   const from = new Date(T0 + 9 * 86_400_000).toISOString();
   const to = new Date(T0 + 10 * 86_400_000).toISOString();
