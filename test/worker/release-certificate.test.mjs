@@ -14,7 +14,7 @@ const approvals = JSON.parse(readFileSync(path.join(ROOT, "release/approvals.jso
 const renderText = readFileSync(path.join(ROOT, "render.yaml"), "utf8");
 const { migrations } = checkMigrations(ROOT);
 const COMMIT = "a".repeat(40);
-const ciEvidence = { class: "ci", commit: COMMIT, steps: [{ name: "verify", pass: true }, { name: "postgres integration", pass: true }] };
+const ciEvidence = { class: "ci", complete: true, commit: COMMIT, steps: [{ name: "verify", pass: true }, { name: "postgres integration", pass: true }] };
 
 /** The repository's real approvals, plus every owner decision a release needs (fixture, not a real approval). */
 function fullyApproved() {
@@ -43,6 +43,7 @@ test("[RC02] each missing approval or condition alone blocks (fail closed)", () 
     ci_evidence_absent: { evidence: { ...ciEvidence, class: "local" } },
     test_evidence_missing: { evidence: null },
     test_evidence_wrong_commit: { evidence: { ...ciEvidence, commit: "b".repeat(40) } },
+    test_evidence_incomplete: { evidence: { ...ciEvidence, complete: false } },
     test_failed: { evidence: { ...ciEvidence, steps: [...ciEvidence.steps, { name: "e2e", pass: false }] } },
     working_tree_dirty: { dirty: true },
     commit_unknown: { commit: null },

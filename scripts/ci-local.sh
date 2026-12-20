@@ -15,10 +15,10 @@ started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 : > "$log/steps.tsv"
 write_evidence() {
   node -e '
-    const [file, commit, dirty, started, tsv] = process.argv.slice(1);
+    const [file, commit, dirty, started, tsv, complete] = process.argv.slice(1);
     const steps = require("fs").readFileSync(tsv, "utf8").split("\n").filter(Boolean).map(l => { const [name, result] = l.split("\t"); return { name, pass: result === "pass" }; });
-    require("fs").writeFileSync(file, JSON.stringify({ class: "local", commit, dirtyWorkingTree: dirty === "true", startedAt: started, finishedAt: new Date().toISOString(), node: process.version, steps }, null, 2) + "\n");
-  ' "$log/evidence.json" "$commit" "$dirty" "$started" "$log/steps.tsv"
+    require("fs").writeFileSync(file, JSON.stringify({ class: "local", complete: complete === "true", commit, dirtyWorkingTree: dirty === "true", startedAt: started, finishedAt: new Date().toISOString(), node: process.version, steps }, null, 2) + "\n");
+  ' "$log/evidence.json" "$commit" "$dirty" "$started" "$log/steps.tsv" "${completed:-false}"
   echo "evidence: $log/evidence.json"
 }
 trap write_evidence EXIT
@@ -31,4 +31,5 @@ step "validate postgres migrations" bash test/postgres/validate-migrations.sh
 step "postgres integration" bash test/postgres/run-integration.sh
 step "worker safe-mode smoke" node apps/worker/dist/main.js --once
 if [ "${1:-}" != "--no-e2e" ]; then step "mini app browser e2e" bash test/e2e/run-e2e.sh; fi
+completed=true
 echo "local CI equivalent passed (logs: $log)"

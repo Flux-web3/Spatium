@@ -8,7 +8,7 @@
 //   1. a clean working tree at a known commit;
 //   2. the release gate passes, including the migration approval check (--deploy-migrations);
 //   3. every migration after the production-applied one has an owner approval;
-//   4. test evidence exists for this exact commit, every step passed, and it is CI evidence, or the
+//   4. test evidence exists for this exact commit, the run completed, every step passed, and it is CI evidence, or the
 //      owner has recorded that local evidence is accepted for this commit (a local run is not CI);
 //   5. no research strategy is production-eligible and no unapproved strategy or source capability is on;
 //   6. an owner release approval names this exact commit.
@@ -45,6 +45,7 @@ export function certify({ commit, dirty, gate, migrations, approvals, evidence, 
   else {
     if (evidence.commit !== commit) block("test_evidence_wrong_commit", "Evidence is for " + String(evidence.commit) + ", not " + String(commit) + ".");
     if (steps.length === 0) block("test_evidence_empty", "The evidence lists no test steps.");
+    if (evidence.complete !== true) block("test_evidence_incomplete", "The test run did not reach its end (interrupted or failed); listed steps are not the whole suite.");
     for (const s of steps.filter(s => s.pass !== true)) block("test_failed:" + s.name, "Step did not pass.");
     if (evidence.class !== "ci") {
       const accepted = approvals?.release?.localEvidenceAcceptedFor === commit && typeof approvals?.release?.localEvidenceAcceptedBy === "string";
@@ -68,7 +69,7 @@ export function certify({ commit, dirty, gate, migrations, approvals, evidence, 
     commit, dirty,
     migrationState: { productionApplied: applied, latestInRepository: migrations.at(-1)?.version ?? null, pending, unapproved },
     tests: evidence === null || evidence === undefined ? null
-      : { class: evidence.class ?? null, commit: evidence.commit ?? null, startedAt: evidence.startedAt ?? null, finishedAt: evidence.finishedAt ?? null,
+      : { class: evidence.class ?? null, complete: evidence.complete === true, commit: evidence.commit ?? null, startedAt: evidence.startedAt ?? null, finishedAt: evidence.finishedAt ?? null,
           steps: steps.map(s => ({ name: s.name, pass: s.pass === true })) },
     gate: gate === null || gate === undefined ? null : { pass: gate.pass, checks: gate.checks },
     approvals: { capabilities: (approvals?.capabilities ?? []).map(c => ({ id: c.id, approved: c.approved === true, status: c.status ?? null })), release },

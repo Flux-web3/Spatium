@@ -57,7 +57,7 @@ Expected result on production today (not run; it would need the production conne
 1. A clean working tree.
 2. The release gate passes with `--deploy-migrations`.
 3. Every migration after `productionApplied` has an owner approval (version, approver, date).
-4. Test evidence for this commit, with every step passed. The evidence must be class `ci`, or the owner must have recorded `release.localEvidenceAcceptedFor = <commit>` and `localEvidenceAcceptedBy`. A local run is never upgraded to CI.
+4. Test evidence for this commit, from a run that completed (`complete: true`), with every step passed. The evidence must be class `ci`, or the owner must have recorded `release.localEvidenceAcceptedFor = <commit>` and `localEvidenceAcceptedBy`. A local run is never upgraded to CI.
 5. No research-registry entry is production-eligible, and no unapproved capability is on in `render.yaml`.
 6. `release.approvedCommit = <commit>`, together with `approvedBy` and `approvedAt`.
 
