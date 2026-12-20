@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { Database, PublicationRepository, applyMigrations, ensureProductLoginRole, loadMigrationFiles, scramSha256Verifier } from "../../packages/persistence/dist/index.js";
 import {
-  CONSENT_VERSION, DEFAULT_PREFERENCES, FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductService, SendPacer, loadProductContract, signInitDataForTest
+  CONSENT_VERSION, DEFAULT_PREFERENCES, DRIVER_EXPLANATION_FLAG, FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresProductStore, ProductService, SendPacer, loadProductContract, renderVolumeSurgeGroup, signInitDataForTest
 } from "../../packages/product/dist/index.js";
 import { BotApi, WEBHOOK_ALLOWED_UPDATES, createProductServer, deliver, holdSingleton, processUpdates, runOperator, verifyRuntimeRole, webhookUrl } from "../../apps/product/dist/index.js";
 
@@ -312,7 +312,7 @@ const call = async (base, method, p, { token, body, headers = {} } = {}) => {
   return { status: res.status, headers: res.headers, json: text.length > 0 ? JSON.parse(text) : null };
 };
 const SAMPLE = { publicId: "sg_" + "1".padStart(24, "0"), kind: "daily", label: "2027-01-30", watchlistId: "wl_" + "0".repeat(24), userId: "usr_" + "0".repeat(24), grantId: "gr_" + "0".repeat(24),
-  eventId: "00000000-0000-4000-8000-000000000000", surgeEventId: "00000000-0000-4000-8000-000000000000" };
+  eventId: "00000000-0000-4000-8000-000000000000", surgeEventId: "00000000-0000-4000-8000-000000000000", symbol: "BTCUSDT" };
 const pathOf = e => e.path.replace(/\{(\w+)\}/gu, (_, k) => SAMPLE[k]);
 
 test("[PI08] AC-AUTH-05 / AC-SEC-03: every endpoint except health, session.create and the webhook refuses a missing or forged session; headers are restrictive", async () => {
@@ -892,6 +892,54 @@ test("[PI15d] same-pair volume surges form a user-scoped four-hour thread across
   clock += 5 * 60 * 60_000;
   const isolated = await addAndFanOut(30, ["binance"], 8);
   assert.doesNotMatch(isolated.reply.text, /Earlier activity/u, "same-pair alerts outside the intraday context window stay standalone");
+});
+
+test("[PI15f] B27: the driver-explanation flag is owner-controlled; off leaves live surge alerts byte-identical and makes no lookup", async () => {
+  const { service, store } = await fresh();
+  const a = await consented(service, 9511);
+  const b = await consented(service, 9512);
+  await store.setChat("9511", "9511", clock);
+  await store.setChat("9512", "9512", clock);
+  const windowEnd = new Date(clock).toISOString();
+  const alert = venue => ({ venue, productType: "spot", symbol: "AAVEUSDT", audience: "public", severity: "high", payload: {
+    windowMinutes: 60, multiple: 7.5, turnover: 22_000_000, baseline: 2_900_000, baselineSamples: 14, windowStart: new Date(clock - 3_600_000).toISOString(), windowEnd,
+    detectedAt: new Date(clock - 60_000).toISOString(), baselineMode: "same_slot_daily", baselineLookbackDays: 14, sourceTimeframe: "5m",
+    priceOpen: 100, priceClose: 104, priceChangePct: 4, liquidity: QUALIFIED_LIQUIDITY, eventId: "00000000-0000-4000-8000-00000000b027" } });
+  const entries = [{ alertId: "b27-binance", alert: alert("binance") }, { alertId: "b27-bybit", alert: alert("bybit") }];
+  const lookups = [];
+  const original = service.data.surgeExplanation.bind(service.data);
+  service.data.surgeExplanation = async id => { lookups.push(id); return original(id); };
+  const lastText = async userId => (await db.query(
+    "SELECT body FROM vie_app.bot_messages WHERE user_id=$1 AND event='market.volume_surge' ORDER BY message_id DESC LIMIT 1", [userId])).rows[0].body.reply.text;
+
+  // Flag absent (contract default false): no lookup, no section, and exactly the pre-B27 renderer output.
+  assert.equal((await service.flags()).has(DRIVER_EXPLANATION_FLAG), false, "the flag defaults to off");
+  assert.deepEqual(await service.notifyVolumeAlertGroup(a.user.userId, entries), ["b27-binance", "b27-bybit"]);
+  const off = await lastText(a.user.userId);
+  assert.equal(lookups.length, 0, "flag off: the delivery path makes no fundamentals lookup");
+  assert.doesNotMatch(off, /fundamental driver|fundamental events|Fundamental context/iu);
+  assert.equal(off, renderVolumeSurgeGroup(entries, CONFIG.miniAppUrl, [], 240).text, "flag off: text equals the unchanged renderer output");
+
+  // Owner turns it on: the same alert for another user carries the section, the disclaimer stays last.
+  await store.setFlag(DRIVER_EXPLANATION_FLAG, true, "owner fixture: explain alerts without a driver", "test", clock);
+  assert.deepEqual(await service.notifyVolumeAlertGroup(b.user.userId, entries), ["b27-binance", "b27-bybit"]);
+  const on = await lastText(b.user.userId);
+  assert.deepEqual(lookups, ["00000000-0000-4000-8000-00000000b027"], "one lookup for the group");
+  assert.match(on, /Not checked against fundamental events yet, so no fundamental driver is established\./u,
+    "no investigation exists for this surge: it reads as not checked, never as 'no news'");
+  assert.equal(on.split("\n").at(-1), "Market-data alert only: not a trading signal and not financial advice.");
+  assert.doesNotMatch(on, /caused by|because of|bullish|bearish|due to/iu, "no causal or directional wording");
+  const onLines = on.split("\n");
+  const at = onLines.findIndex(line => line.startsWith("Not checked against fundamental events"));
+  assert.deepEqual(onLines.slice(at, at + 3).slice(1), ["This alert reports unusual trading volume only; it does not say why the market moved.", ""]);
+  onLines.splice(at, 3);
+  assert.deepEqual(onLines, off.split("\n"), "flag on changes nothing but the added section");
+
+  // A lookup failure is reported as not checked; delivery still succeeds.
+  service.data.surgeExplanation = async () => { throw new Error("fixture outage"); };
+  assert.deepEqual(await service.alertDriverLines("00000000-0000-4000-8000-00000000b027", false),
+    ["Not checked against fundamental events yet, so no fundamental driver is established.",
+      "This alert reports unusual trading volume only; it does not say why the market moved."]);
 });
 
 test("[PI16] product reads come from the current publication only and agree across API views (AC-DATA-01/02)", async () => {
@@ -1566,7 +1614,19 @@ test("[PI34] fundamentals API: off by default (feature_disabled); with its flag 
     const sx = await call(base, "GET", "/api/app/v1/surges/" + SAMPLE.surgeEventId + "/explanation", { token: a.token });
     assert.equal(sx.status, 200);
     assert.deepEqual([sx.json.investigated, sx.json.causality, sx.json.directionalImpact, sx.json.events], [false, "NOT_ESTABLISHED", "NOT_INFERRED", []]);
+    // B27 asset detail: served over the real views, context visible only with fundamentals publication on.
+    const asset = await call(base, "GET", "/api/app/v1/assets/BTCUSDT", { token: a.token });
+    assert.equal(asset.status, 200);
+    assert.deepEqual([asset.json.symbol, asset.json.surgeCount, asset.json.contextVisible, asset.json.causality, asset.json.directionalImpact, asset.json.driver.status],
+      ["BTCUSDT", 0, true, "NOT_ESTABLISHED", "NOT_INFERRED", "not_checked"]);
+    assert.equal((await call(base, "GET", "/api/app/v1/assets/BTCUSDT")).status, 401, "a session is required");
+    assert.notEqual((await call(base, "GET", "/api/app/v1/assets/btc-usdt", { token: a.token })).status, 200, "symbols outside the pattern are refused");
+    await ctx.store.setFlag("fundamentals.publication.enabled", false, "integration fixture", "test", clock);
+    const noContext = await call(base, "GET", "/api/app/v1/assets/BTCUSDT", { token: a.token });
+    assert.deepEqual([noContext.status, noContext.json.contextVisible, noContext.json.driver.status, noContext.json.driver.explanationEventId], [200, false, "hidden", null]);
+    await ctx.store.setFlag("fundamentals.publication.enabled", true, "integration fixture", "test", clock);
     await ctx.store.setFlag("market.publication.enabled", false, "integration fixture", "test", clock);
+    assert.equal((await call(base, "GET", "/api/app/v1/assets/BTCUSDT", { token: a.token })).status, 403, "asset detail needs market publication");
     assert.equal((await call(base, "GET", "/api/app/v1/surges/" + SAMPLE.surgeEventId + "/explanation", { token: a.token })).status, 403, "surge context also needs market publication");
     assert.equal((await call(base, "GET", "/api/app/v1/fundamentals/coverage", { token: a.token })).status, 200, "coverage does not");
   });

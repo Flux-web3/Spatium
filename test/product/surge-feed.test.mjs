@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CONTEXT_LABELS, groupSurgeFeed, normaliseSymbol, renderSurgeFeed } from "../../packages/product/dist/index.js";
+import { CONTEXT_LABELS, assetDetailView, groupSurgeFeed, normaliseSymbol, renderSurgeFeed } from "../../packages/product/dist/index.js";
 
 // Synthetic rows (FIXTURE, NOT EVIDENCE).
 const row = (eventId, venue, symbol, windowMinutes, start, end, multiple, investigationStatus = null, productType = "spot") => ({
@@ -64,4 +64,39 @@ test("[SF04] /surges Telegram reply: one block per group, unexplained surges say
   assert.equal(r.buttons.length, 1);
   assert.match(renderSurgeFeed({ provisioned: true, groups: [] }, null).text, /No public volume surges in the last 48 hours/u);
   assert.match(renderSurgeFeed({ provisioned: false }, null).text, /not available yet/u);
+});
+
+test("[SF-B27] asset detail: one symbol across venue spellings, latest per exchange, no pooling, context hidden unless visible", () => {
+  const rows = [
+    row("a", "binance", "SOLUSDT", 5, "2027-01-30T11:50:00Z", "2027-01-30T11:55:00Z", 6.2, "NO_MATCHING_EVENT_CONTEXT"),
+    row("b", "bybit", "SOL-USDT", 5, "2027-01-30T11:50:00Z", "2027-01-30T11:55:00Z", 4.1, "POTENTIAL_CATALYST_CANDIDATE"),
+    row("c", "binance", "SOLUSDT", 60, "2027-01-30T08:00:00Z", "2027-01-30T09:00:00Z", 3.4),
+    row("d", "binance", "ETHUSDT", 5, "2027-01-30T11:50:00Z", "2027-01-30T11:55:00Z", 9.9, "POTENTIAL_CATALYST_CANDIDATE"),
+    row("e", "binance", "SOLUSDT", 5, "2027-01-30T11:50:00Z", "2027-01-30T11:55:00Z", 5.5, null, "linear_perpetual"),
+  ];
+  const catalogue = [
+    { venue: "bybit", productType: "spot", symbol: "SOL/USDT", lastSuccessAt: "2027-01-30T11:59:00Z" },
+    { venue: "binance", productType: "spot", symbol: "SOLUSDT", lastSuccessAt: null },
+    { venue: "binance", productType: "spot", symbol: "ETHUSDT", lastSuccessAt: null },
+  ];
+  const v = assetDetailView("sol-usdt", catalogue, rows, { contextVisible: true });
+  assert.equal(v.symbol, "SOLUSDT");
+  assert.deepEqual(v.venues.map(x => x.venue + ":" + x.productType), ["binance:spot", "bybit:spot"], "other symbols excluded; spellings unified");
+  assert.equal(v.surgeCount, 4, "ETH rows never leak into the SOL view");
+  assert.deepEqual(v.latestByVenue.map(x => x.eventId), ["e", "a", "b"], "latest window per venue and product; the older 60m binance spot surge is history");
+  assert.ok(v.surgeHistory.every(g => g.symbol === "SOLUSDT"));
+  assert.ok(v.surgeHistory.length >= 2, "the 08:00 move is a separate historical group");
+  assert.equal(v.driver.status, "context_available");
+  assert.equal(v.driver.label, CONTEXT_LABELS.context_available);
+  assert.equal(v.driver.explanationEventId, "a", "the explanation opens the group that carries the context (spot), not the unchecked perp group");
+  assert.ok(!Object.keys(v.latestByVenue[0]).some(k => /turnover|baseline|price$/iu.test(k)), "no absolute turnover or price levels in the asset view");
+
+  const hidden = assetDetailView("SOLUSDT", catalogue, rows, { contextVisible: false });
+  assert.equal(hidden.driver.status, "hidden");
+  assert.equal(hidden.driver.label, "");
+  assert.equal(hidden.driver.explanationEventId, null);
+  assert.ok(hidden.surgeHistory.every(g => g.fundamentalContext === "hidden"), "investigation status is stripped when context is not visible");
+
+  const none = assetDetailView("DOGEUSDT", catalogue, rows, { contextVisible: true });
+  assert.deepEqual([none.venues.length, none.surgeCount, none.driver.status], [0, 0, "not_checked"]);
 });

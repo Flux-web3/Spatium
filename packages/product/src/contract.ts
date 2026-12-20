@@ -80,7 +80,9 @@ const PARAM_PATTERNS: Readonly<Record<string, RegExp>> = {
   userId: /^usr_[0-9a-f]{24}$/u,
   grantId: /^gr_[0-9a-f]{24}$/u,
   eventId: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
-  surgeEventId: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
+  surgeEventId: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+  /** Normalised exchange symbol (BTCUSDT): upper-case letters and digits only. */
+  symbol: /^[A-Z0-9]{2,24}$/u
 };
 
 /** Match a request against the contract's endpoint table. Path parameters are validated by name. */

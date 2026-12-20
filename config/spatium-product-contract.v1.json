@@ -484,6 +484,12 @@
       "default": false,
       "authorization": "publication",
       "description": "Fundamental events and surge context may be shown (ADR 0016). Each item is still filtered by its recorded source rights; no source is approved by default, so turning this on alone shows only an honest empty coverage state."
+    },
+    {
+      "id": "alerts.driver_explanation.enabled",
+      "default": false,
+      "authorization": "owner",
+      "description": "Volume-surge alerts in Telegram carry a short 'fundamental driver' section that says plainly when no driver is established (B27). Off: alert text is unchanged. Event details are shown only when fundamentals.publication.enabled is also on; causation is never claimed."
     }
   ],
   "subscription": {
@@ -1131,6 +1137,23 @@
       "audit": false
     },
     {
+      "id": "assets.detail",
+      "method": "GET",
+      "path": "/api/app/v1/assets/{symbol}",
+      "auth": "session",
+      "roles": [
+        "user",
+        "support",
+        "admin",
+        "owner"
+      ],
+      "feature": "market.surges.view",
+      "rateLimit": "read",
+      "request": null,
+      "response": "AssetDetail",
+      "audit": false
+    },
+    {
       "id": "watchlists.list",
       "method": "GET",
       "path": "/api/app/v1/watchlists",
@@ -1582,6 +1605,20 @@
       "causality": "NOT_ESTABLISHED",
       "directionalImpact": "NOT_INFERRED",
       "label": "string"
+    },
+    "AssetDetail": {
+      "provisioned": "boolean",
+      "symbol": "string",
+      "venues": "{ venue, productType, lastCollectionAt }[]",
+      "latestByVenue": "{ venue, productType, windowMinutes, multiple, severity, priceChangePct, windowEnd, eventId }[]",
+      "surgeHistory": "VolumeSurgeFeed.groups",
+      "surgeCount": "integer",
+      "driver": "{ status: no_driver_established|context_available|not_checked|hidden, label, explanationEventId }",
+      "notes": "string[]",
+      "contextVisible": "boolean",
+      "causality": "NOT_ESTABLISHED",
+      "directionalImpact": "NOT_INFERRED",
+      "label": "string"
     }
   },
   "botCommands": [
@@ -2029,6 +2066,22 @@
         "offline"
       ],
       "description": "Surge explanation: move scope, the explanation tier (verified event context, possible context, no driver established, not checked) and the events considered. Causality NOT_ESTABLISHED, direction NOT_INFERRED."
+    },
+    {
+      "id": "asset_detail",
+      "route": "/assets/:symbol",
+      "endpoints": [
+        "assets.detail"
+      ],
+      "feature": "market.surges.view",
+      "states": [
+        "loading",
+        "ready",
+        "empty",
+        "error",
+        "offline"
+      ],
+      "description": "Asset detail (B27): the venues collected for one symbol, the latest surge per exchange (each against its own baseline, price move inside the window only), the 48-hour surge history across intervals, and the fundamental driver status in the same vocabulary as /surges and the alerts. No absolute prices, no pooled turnover, never a signal."
     }
   ],
   "components": [

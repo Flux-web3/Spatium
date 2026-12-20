@@ -1,5 +1,5 @@
-import { groupSurgeFeed } from "./surge-feed.js";
-import { classifyMove, explainSurge, parseConcurrency, type AttributedEvent } from "@vie-mavi/fundamentals";
+import { assetDetailView, groupSurgeFeed } from "./surge-feed.js";
+import { classifyMove, explainSurge, parseConcurrency, type AttributedEvent, type SurgeExplanation } from "@vie-mavi/fundamentals";
 import { randomBytes } from "node:crypto";
 import type { Queryable } from "@vie-mavi/persistence";
 import {
@@ -16,7 +16,7 @@ import {
 import { featureMap, PUBLIC_FLAGS, type NotificationDef, type ProductContract } from "./contract.js";
 import type { ProductData, Provisioned } from "./data.js";
 import { verifyInitData } from "./init-data.js";
-import { dedupeKey, eligible, notBefore, renderNotification, renderVolumeSurgeGroup, signalTransitionEvent, volumeSurgeGroupKey, type GroupedVolumeAlert, type PreviousVolumeSurgeSummary, type ProductEvent, type RecipientFacts } from "./notifications.js";
+import { DRIVER_EXPLANATION_FLAG, dedupeKey, driverExplanationLines, eligible, notBefore, renderNotification, renderVolumeSurgeGroup, signalTransitionEvent, volumeSurgeGroupKey, type GroupedVolumeAlert, type PreviousVolumeSurgeSummary, type ProductEvent, type RecipientFacts } from "./notifications.js";
 import { decidePreCheckout, matchPayment, orderFromQuote, starsInvoiceLinkParams, type PaymentProvider, type PreCheckoutQuery, type SuccessfulPayment } from "./payments.js";
 import { AdminStore, normalizeCouponCode } from "./admin-store.js";
 import type { PostgresProductStore, UserRecord } from "./store.js";
@@ -412,6 +412,20 @@ export class ProductService {
     const groups = groupSurgeFeed(rows, { contextVisible, limit: 50 });
     const latestSurgeAt = r.value.map(x => x.detectedAt).sort().at(-1) ?? null;
     return { provisioned: true, groups, freshness: { latestSurgeAt, scannerLastCollectionAt: scannerAt, scannerState }, ...base };
+  }
+
+  /** Asset detail (B27): composed from the same rights-filtered rows as the surge feed; no new data path. */
+  public async assetDetail(u: UserRecord, symbol: string): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "market.surges.view", flags);
+    const contextVisible = this.can(u, "fundamentals.surge_context.view", flags);
+    const base = { contextVisible, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED",
+      label: "Scanner volume observations for one asset: each venue against its own baseline. Not a signal, forecast or recommendation." };
+    const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
+    const r = this.data.recentSurges === undefined ? { provisioned: false as const } : await this.data.recentSurges(500);
+    const view = assetDetailView(symbol, catalogue, r.provisioned ? r.value : [], { contextVisible });
+    return { provisioned: r.provisioned, ...view, ...base };
   }
 
   public async instruments(u: UserRecord): Promise<Record<string, unknown>> {
@@ -941,6 +955,23 @@ export class ProductService {
       owner: u.status === "active" && hasRole(this.facts(u), "owner") } };
   }
 
+  /**
+   * Driver section for one surge alert (B27). Any failure to look the surge up (not provisioned, not
+   * public, not a valid id, database error) reads as "not checked", never as "no news" and never as a cause.
+   */
+  public async alertDriverLines(surgeEventId: string, fundamentalsVisible: boolean): Promise<string[]> {
+    let explanation: SurgeExplanation | null = null;
+    if (surgeEventId !== "" && this.data.surgeExplanation !== undefined) {
+      try {
+        const response = surgeExplanationResponse(await this.data.surgeExplanation(surgeEventId), {});
+        explanation = response["investigated"] === true ? response["explanation"] as SurgeExplanation : null;
+      } catch {
+        explanation = null;
+      }
+    }
+    return driverExplanationLines(explanation, fundamentalsVisible);
+  }
+
   /** Enqueue one event for one user if eligible. Returns whether a new message was queued. */
   public async notifyUser(userId: string, e: ProductEvent, q?: Queryable): Promise<boolean> {
     const def = this.notificationDefs.get(e.event);
@@ -1044,6 +1075,12 @@ export class ProductService {
     const priority = critical ? "critical" as const : def.priority;
     const notBeforeMs = critical ? this.now() : notBefore(def, r.facts.preferences, this.now());
 
+    // B27: the fundamental-driver section is added only when the owner has turned its flag on.
+    // Flag off (the default): no lookup is made and the alert text is exactly as before.
+    const driver = flags.has(DRIVER_EXPLANATION_FLAG)
+      ? await this.alertDriverLines(String(first.payload["eventId"] ?? ""), this.can(r.user, "fundamentals.surge_context.view", flags))
+      : undefined;
+
     const run = async (client: Queryable): Promise<readonly string[]> => {
       const nowMs = this.now();
       const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
@@ -1129,7 +1166,7 @@ export class ProductService {
         });
       }
 
-      const reply = renderVolumeSurgeGroup(eligibleEntries, this.config.miniAppUrl, previousSurges, contextWindowMinutes);
+      const reply = renderVolumeSurgeGroup(eligibleEntries, this.config.miniAppUrl, previousSurges, contextWindowMinutes, driver);
       const message = {
         dedupeKey: dedupe,
         userId, chatId: r.facts.chatId!, event: "market.volume_surge", feature: def.feature, priority,

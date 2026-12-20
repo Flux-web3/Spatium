@@ -16,14 +16,14 @@ import { ACCESS, DEFAULT_PREFERENCES, ME, PLANS, fakeFetch, makeCtx, routes } fr
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const contract = JSON.parse(readFileSync(path.join(ROOT, "config/spatium-product-contract.v1.json"), "utf8"));
-const SAMPLE_PARAMS = { signal_detail: { publicId: "sg_" + "3".padStart(24, "0") }, surge_detail: { surgeEventId: "00000000-0000-4000-8000-0000000000a1" } };
+const SAMPLE_PARAMS = { signal_detail: { publicId: "sg_" + "3".padStart(24, "0") }, surge_detail: { surgeEventId: "00000000-0000-4000-8000-0000000000a1" }, asset_detail: { symbol: "SOLUSDT" } };
 const routeFor = id => {
-  const p = SCREEN_ROUTES[id].replace(":publicId", SAMPLE_PARAMS.signal_detail.publicId).replace(":surgeEventId", SAMPLE_PARAMS.surge_detail.surgeEventId);
+  const p = SCREEN_ROUTES[id].replace(":publicId", SAMPLE_PARAMS.signal_detail.publicId).replace(":surgeEventId", SAMPLE_PARAMS.surge_detail.surgeEventId).replace(":symbol", SAMPLE_PARAMS.asset_detail.symbol);
   return parseRoute("#" + p);
 };
 
-test("[M01] the 14 contract screens are implemented with the contract's routes and states (the admin panel is a separate website since Stage 12)", () => {
-  assert.equal(contract.screens.length, 14);
+test("[M01] the 15 contract screens are implemented with the contract's routes and states (the admin panel is a separate website since Stage 12)", () => {
+  assert.equal(contract.screens.length, 15);
   assert.equal(SCREENS.admin, undefined);
   for (const s of contract.screens) {
     assert.ok(SCREENS[s.id] !== undefined, "screen " + s.id);
@@ -100,7 +100,7 @@ test("[M04] API client: token in memory only, Bearer auth, failures classified; 
 });
 
 /** AC-UI-04: every screen renders all five states (0 of 11 missing). */
-test("[M05] AC-UI-04: each of the 14 screens renders loading, ready, empty, error and offline", async () => {
+test("[M05] AC-UI-04: each of the 15 screens renders loading, ready, empty, error and offline", async () => {
   const covered = new Map();
   for (const s of contract.screens) {
     const def = SCREENS[s.id];
@@ -142,7 +142,7 @@ test("[M05] AC-UI-04: each of the 14 screens renders loading, ready, empty, erro
   }
   const missing = [...covered.entries()].filter(([, st]) => st.length !== 5);
   assert.deepEqual(missing, [], "screens missing a state");
-  assert.equal(covered.size, 14);
+  assert.equal(covered.size, 15);
 });
 
 test("[M06] every data screen shows the SHADOW / SIMULATED label in its ready state; signal detail carries the not-advice line", async () => {

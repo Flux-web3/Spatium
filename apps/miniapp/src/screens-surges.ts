@@ -13,9 +13,10 @@ type R = Readonly<Record<string, unknown>>;
 
 export const SURGE_NOTICE = "Volume observations, not signals. Each venue is compared with its own baseline. Context never means an event caused the move, and no direction is inferred.";
 
-const CONTEXT_TEXT: Readonly<Record<string, string>> = {
+/** Same wording as the bot's CONTEXT_LABELS (packages/product/src/surge-feed.ts); a parity test keeps them equal. */
+export const CONTEXT_TEXT: Readonly<Record<string, string>> = {
   no_driver_established: "No fundamental driver established",
-  context_available: "Fundamental context available — not a cause",
+  context_available: "Fundamental context available (not a cause)",
   not_checked: "Not checked against fundamental events",
 };
 
@@ -48,7 +49,9 @@ function groupCard(g: R, ctx: { navigate(p: string): void }, tz: string, context
       h("span", { class: "badge muted" }, tfLabel(Number(t["windowMinutes"]))),
       h("span", null, arr(t["venues"]).map(v => venueLabel(v["venue"]) + " " + multipleText(v["multiple"])).join(" · "))))),
     contextVisible && CONTEXT_TEXT[ctxKey] !== undefined ? h("p", { class: "fine" }, CONTEXT_TEXT[ctxKey]) : null,
-    contextVisible ? h("button", { class: "btn small", type: "button", onclick: () => ctx.navigate("/surges/" + str(g["primaryEventId"])) }, "Explanation") : null);
+    h("div", { class: "row" },
+      h("button", { class: "btn small", type: "button", onclick: () => ctx.navigate("/assets/" + encodeURIComponent(str(g["symbol"]))) }, "Asset"),
+      contextVisible ? h("button", { class: "btn small", type: "button", onclick: () => ctx.navigate("/surges/" + str(g["primaryEventId"])) }, "Explanation") : null));
 }
 
 export const surges: ScreenDef<R> = {
@@ -70,7 +73,7 @@ export const surges: ScreenDef<R> = {
   }
 };
 
-const EXPLANATION_TITLES: Readonly<Record<string, string>> = {
+export const EXPLANATION_TITLES: Readonly<Record<string, string>> = {
   EVENT_CONTEXT_CONFIRMED: "Verified event context",
   POSSIBLE_EXPLANATION: "Possible context",
   NO_DRIVER_ESTABLISHED: "No driver established",
@@ -117,6 +120,43 @@ export const surgeDetail: ScreenDef<R> = {
         h("h3", null, str(ev["title"])),
         h("p", { class: "fine" }, "First seen " + dateTime(ev["firstSeenAt"], tz) + (ev["firstPublishedAt"] ? " · published " + dateTime(ev["firstPublishedAt"], tz) : ""))))),
       Number(d["hiddenEventCount"] ?? 0) > 0 ? h("p", { class: "fine" }, d["hiddenEventCount"] + " further event(s) cannot be shown under their sources' terms; they are not used as explanations.") : null,
+      h("p", { class: "fine" }, "Causality: not established. Direction: not inferred."),
+      h("p", { class: "fine" }, NOT_ADVICE));
+  }
+};
+
+const pctMove = (v: unknown): string => { const n = num(v); return n === null ? "—" : (n > 0 ? "+" : "") + n.toFixed(2) + "%"; };
+
+/** Asset detail (/assets/:symbol), B27. Same driver vocabulary as the feed and the Telegram alerts. */
+export const assetDetail: ScreenDef<R> = {
+  id: "asset_detail",
+  title: "Asset",
+  load: async (ctx, route) => must(await ctx.api.get<R>("/assets/" + encodeURIComponent(route.params["symbol"] ?? ""))),
+  isEmpty: d => arr(d["venues"]).length === 0 && Number(d["surgeCount"] ?? 0) === 0,
+  empty: d => h("div", { class: "stack" }, notice(),
+    d["provisioned"] === false
+      ? emptyNote("Asset data not available yet", "The surge feed has not been set up on this deployment.")
+      : emptyNote("Nothing to show for " + str(d["symbol"]), "This symbol is not collected on a public market, or had no surge in the last 48 hours."),
+    h("p", { class: "fine" }, NOT_ADVICE)),
+  view: (d, ctx) => {
+    const tz = ctx.local["tz"] ?? "UTC";
+    const driver = obj(d["driver"]);
+    const explanationId = str(driver["explanationEventId"]);
+    return h("div", { class: "stack" }, notice(),
+      h("div", { class: "card" },
+        h("h2", null, str(d["symbol"])),
+        h("p", { class: "fine" }, arr(d["venues"]).map(v => venueLabel(v["venue"]) + " " + productLabel(v["productType"])).join(" · ") || "Not collected on a public market"),
+        str(driver["label"]) === "" ? null : h("p", null, h("span", { class: "badge muted" }, str(driver["label"]))),
+        explanationId === "" ? null : h("button", { class: "btn small", type: "button", onclick: () => ctx.navigate("/surges/" + explanationId) }, "Explanation")),
+      arr(d["latestByVenue"]).length === 0 ? null : sectionHead("Latest surge per exchange"),
+      arr(d["latestByVenue"]).length === 0 ? null : h("ul", { class: "list cards" }, arr(d["latestByVenue"]).map(v => h("li", { class: "card row" },
+        h("span", { class: "badge muted" }, tfLabel(Number(v["windowMinutes"]))),
+        h("span", null, venueLabel(v["venue"]) + " " + productLabel(v["productType"]) + " · " + multipleText(v["multiple"]) + " its own baseline · price move " + pctMove(v["priceChangePct"])),
+        h("span", { class: "fine" }, dateTime(v["windowEnd"], tz))))),
+      sectionHead("Surge history (48 h)"),
+      arr(d["surgeHistory"]).length === 0 ? h("p", { class: "fine" }, "No public surges in the last 48 hours.")
+        : h("ul", { class: "list cards" }, arr(d["surgeHistory"]).map(g => groupCard(g, ctx, tz, d["contextVisible"] === true))),
+      ...arr<string>(d["notes"]).map(n => h("p", { class: "fine" }, n)),
       h("p", { class: "fine" }, "Causality: not established. Direction: not inferred."),
       h("p", { class: "fine" }, NOT_ADVICE));
   }

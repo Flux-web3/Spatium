@@ -1,7 +1,7 @@
 // Mini App test fixtures. API bodies are produced by the real view functions of @vie-mavi/product
 // from synthetic, clearly labelled records (FIXTURE, NOT EVIDENCE), so the client is tested against
 // the server's actual response shapes rather than hand-written guesses.
-import { DEFAULT_PREFERENCES, groupSurgeFeed, lifecycleTimeline, surgeExplanationResponse, marketOverview, performanceBreakdown, performanceSummary, reportSnapshot, signalDetail, signalSummary } from "../../packages/product/dist/index.js";
+import { DEFAULT_PREFERENCES, assetDetailView, groupSurgeFeed, lifecycleTimeline, surgeExplanationResponse, marketOverview, performanceBreakdown, performanceSummary, reportSnapshot, signalDetail, signalSummary } from "../../packages/product/dist/index.js";
 export { DEFAULT_PREFERENCES };
 import { ApiClient } from "../../apps/miniapp/build/api.js";
 
@@ -90,6 +90,8 @@ export function routes({ empty = false } = {}) {
       ? { provisioned: true, groups: [], freshness: { latestSurgeAt: null, scannerLastCollectionAt: "2027-01-30T11:59:00.000Z", scannerState: "collecting" }, label: "fixture", windowHours: 48, contextVisible: true, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED" }
       : { provisioned: true, groups: groupSurgeFeed(SURGE_ROWS, { contextVisible: true, limit: 30 }), freshness: { latestSurgeAt: "2027-01-30T11:56:00.000Z", scannerLastCollectionAt: "2027-01-30T11:59:00.000Z", scannerState: "collecting" },
           label: "fixture", windowHours: 48, contextVisible: true, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED" },
+    "GET /assets/SOLUSDT": { provisioned: true, ...assetDetailView("SOLUSDT", empty ? [] : [{ venue: "binance", productType: "spot", symbol: "SOLUSDT", lastSuccessAt: "2027-01-30T11:59:00.000Z" }],
+      empty ? [] : SURGE_ROWS, { contextVisible: true }), contextVisible: true, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED", label: "fixture" },
     ["GET /surges/" + SURGE_ID + "/explanation"]: surgeExplanationResponse(empty ? { provisioned: true, value: null } : { provisioned: true, value: {
       surgeEventId: SURGE_ID, venue: "binance", productType: "spot", symbol: "SOLUSDT", windowMinutes: 5, windowStart: "2027-01-30T11:50:00.000Z", windowEnd: "2027-01-30T11:55:00.000Z",
       multiple: 6.2, severity: "high", assetSymbol: "SOL", assetName: "Solana", methodologyVersion: "fixture", status: "NO_MATCHING_EVENT_CONTEXT", attributionAsOf: "2027-01-30T11:58:00.000Z",

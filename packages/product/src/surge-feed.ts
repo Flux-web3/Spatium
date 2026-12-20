@@ -114,3 +114,58 @@ export const CONTEXT_LABELS: Readonly<Record<FundamentalContextSummary, string>>
   not_checked: "Not checked against fundamental events",
   hidden: "",
 };
+
+/**
+ * Asset detail (B27): everything SPATIUM may show about one symbol, composed only from rows that are
+ * already rights-filtered (the public surge view and the market catalogue). No absolute prices: those
+ * need market-data publication rights per instrument, so only the percentage move inside each surge
+ * window is shown. Exchange differences are each venue against its own baseline; turnover is never
+ * pooled or ranked across venues. The driver line uses the same vocabulary as the feed and the alerts.
+ */
+export interface AssetDetailView {
+  readonly symbol: string;
+  readonly venues: ReadonlyArray<{ readonly venue: string; readonly productType: string; readonly lastCollectionAt: string | null }>;
+  readonly latestByVenue: ReadonlyArray<{ readonly venue: string; readonly productType: string; readonly windowMinutes: number; readonly multiple: number;
+    readonly severity: string; readonly priceChangePct: number | null; readonly windowEnd: string; readonly eventId: string }>;
+  readonly surgeHistory: readonly SurgeFeedGroup[];
+  readonly surgeCount: number;
+  readonly driver: { readonly status: FundamentalContextSummary; readonly label: string; readonly explanationEventId: string | null };
+  readonly notes: readonly string[];
+}
+
+export function assetDetailView(symbol: string, catalogue: ReadonlyArray<{ readonly venue: string; readonly productType: string; readonly symbol: string; readonly lastSuccessAt: string | null }>,
+  rows: readonly SurgeFeedRow[], opts: { readonly contextVisible: boolean }): AssetDetailView {
+  const target = normaliseSymbol(symbol);
+  const mine = rows.filter(r => normaliseSymbol(r.symbol) === target).map(r => (opts.contextVisible ? r : { ...r, investigationStatus: null }));
+  const groups = groupSurgeFeed(mine, { contextVisible: opts.contextVisible, limit: 100 });
+  const latest = new Map<string, SurgeFeedRow>();
+  for (const r of mine) {
+    const key = r.venue + "|" + r.productType;
+    const prev = latest.get(key);
+    if (prev === undefined || r.windowEnd > prev.windowEnd || (r.windowEnd === prev.windowEnd && r.windowMinutes < prev.windowMinutes)) latest.set(key, r);
+  }
+  // The asset's latest move = every group (spot, perp, any interval) overlapping the newest group.
+  // Its driver status is the most informative one among them; the explanation opens that group.
+  const newest = groups[0];
+  const current = newest === undefined ? [] : groups.filter(g => g.lastWindowEnd > newest.firstWindowStart && g.firstWindowStart < newest.lastWindowEnd);
+  const rank: Readonly<Record<FundamentalContextSummary, number>> = { context_available: 3, no_driver_established: 2, not_checked: 1, hidden: 0 };
+  const chosen = current.reduce<SurgeFeedGroup | undefined>((best, g) => (best === undefined || rank[g.fundamentalContext] > rank[best.fundamentalContext] ? g : best), undefined);
+  const status: FundamentalContextSummary = chosen?.fundamentalContext ?? (opts.contextVisible ? "not_checked" : "hidden");
+  return {
+    symbol: target,
+    venues: catalogue.filter(c => normaliseSymbol(c.symbol) === target)
+      .map(c => ({ venue: c.venue, productType: c.productType, lastCollectionAt: c.lastSuccessAt }))
+      .sort((a, b) => a.venue.localeCompare(b.venue) || a.productType.localeCompare(b.productType)),
+    latestByVenue: [...latest.values()].sort((a, b) => a.venue.localeCompare(b.venue) || a.productType.localeCompare(b.productType))
+      .map(r => ({ venue: r.venue, productType: r.productType, windowMinutes: r.windowMinutes, multiple: r.multiple, severity: r.severity,
+        priceChangePct: r.priceChangePct, windowEnd: r.windowEnd, eventId: r.eventId })),
+    surgeHistory: groups,
+    surgeCount: new Set(mine.map(r => r.eventId)).size,
+    driver: { status, label: CONTEXT_LABELS[status], explanationEventId: opts.contextVisible && chosen !== undefined ? chosen.primaryEventId : null },
+    notes: [
+      "Each exchange is measured against its own history; turnover is not pooled or compared across venues.",
+      "Price levels are not shown; the price move is the change inside each surge window.",
+      "Surge history covers the scanner's public 48-hour window."
+    ]
+  };
+}
