@@ -1,6 +1,6 @@
 /** Watchlists, settings and the profile/access screens (plans, trial and Stars purchases appear only once payments are released). */
 import { must, type Result } from "./api.js";
-import { emptyNote, shadowBanner, type Ctx, type Me, type ScreenDef } from "./app.js";
+import { emptyNote, isThemePref, shadowBanner, type Ctx, type Me, type ScreenDef, type ThemePref } from "./app.js";
 import { arr, dateOnly, dateTime, num, obj, productLabel, stars, str, venueLabel } from "./format.js";
 import { icon } from "./icons.js";
 import { href } from "./router.js";
@@ -87,6 +87,8 @@ function editor(d: WatchData, ctx: Ctx, current: R | null): VNode {
 // ---------------------------------------------------------------------------
 // Settings (/settings)
 // ---------------------------------------------------------------------------
+const THEMES: readonly (readonly [ThemePref, string])[] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+const themeOf = (v: string): ThemePref => (isThemePref(v) ? v : "system");
 const TIMEZONES = ["UTC", "Europe/London", "Europe/Berlin", "Europe/Istanbul", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "America/New_York", "America/Chicago", "America/Los_Angeles", "America/Sao_Paulo"];
 export const settings: ScreenDef<R> = {
   id: "settings",
@@ -125,7 +127,7 @@ export const settings: ScreenDef<R> = {
       }));
       ctx.act("Settings saved.", () => ctx.api.send("PUT", "/preferences", {
         alerts: { signalLifecycle: checked("a-signals"), reports: checked("a-reports"), volumeSurges: checked("a-volume"), watchlistOnly: checked("a-watch"), quietHoursUtc: q, volumeTargets, maxVolumeAlertsPerHour: Number(val("v-max-hour")) },
-        display: { timezone: val("d-tz"), compact: checked("d-compact") }
+        display: { timezone: val("d-tz"), compact: checked("d-compact"), theme: themeOf(val("d-theme")) }
       }), () => { ctx.setLocal({ tz: val("d-tz") }, true); });
     };
     const toggle = (id: string, label: string, on: boolean, hint?: string): VNode => h("label", { class: "check switch", for: id },
@@ -169,6 +171,15 @@ export const settings: ScreenDef<R> = {
           h("label", { class: "field", for: "quiet-end" }, h("span", null, "To"), h("select", { id: "quiet-end", name: "quiet-end" }, hours.map(x => h("option", { value: String(x), selected: x === (num(quiet?.["end"]) ?? 7) }, String(x).padStart(2, "0") + ":00")))))),
       h("fieldset", { class: "card" }, h("legend", null, icon("settings", "icon sm"), "Display"),
         h("label", { class: "field", for: "d-tz" }, h("span", null, "Time zone"), h("select", { id: "d-tz", name: "d-tz" }, (TIMEZONES.includes(str(d["timezone"])) ? TIMEZONES : [str(d["timezone"]), ...TIMEZONES]).map(z => h("option", { value: z, selected: z === str(d["timezone"]) }, z)))),
+        h("div", { class: "field" }, h("span", { id: "d-theme-label" }, "Appearance"),
+          h("div", { class: "theme-picker", role: "radiogroup", "aria-labelledby": "d-theme-label" }, THEMES.map(([v, label]) => {
+            const on = (ctx.theme ?? themeOf(str(d["theme"]))) === v;
+            return h("label", { class: on ? "theme-opt on" : "theme-opt", for: "d-theme-" + v },
+              h("input", { type: "radio", id: "d-theme-" + v, name: "d-theme", value: v, checked: on, onchange: () => ctx.setTheme?.(v) }),
+              h("span", { class: "theme-swatch t-" + v, "aria-hidden": "true" }, h("span", null), h("span", null), h("span", null)),
+              h("span", { class: "theme-name" }, label));
+          })),
+          h("span", { class: "muted" }, "System follows your Telegram theme.")),
         toggle("d-compact", "Compact lists", d["compact"] === true)),
       h("button", { class: "btn primary block-btn", type: "submit", id: "settings-save", disabled: ctx.busy }, "Save"),
       h("p", { class: "fine" }, "You can also stop all alerts from the bot with /stop."));

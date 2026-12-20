@@ -184,6 +184,10 @@ test("[P-NOT-02b] market alerts: owner-only stays with the owner; public alerts 
   const legacy = { alerts: { signalLifecycle: true, reports: true, watchlistOnly: false, quietHoursUtc: null }, display: DEFAULT_PREFERENCES.display };
   assert.equal(parsePreferences(legacy).alerts.volumeSurges, true);
   assert.equal(parsePreferences({ ...legacy, alerts: { ...legacy.alerts, volumeSurges: false } }).alerts.volumeSurges, false);
+  // Mini App appearance: optional, account-level, enum-checked; legacy bodies without it stay valid.
+  assert.equal(parsePreferences(legacy).display.theme, undefined);
+  for (const theme of ["system", "light", "dark"]) assert.equal(parsePreferences({ ...legacy, display: { ...legacy.display, theme } }).display.theme, theme);
+  for (const theme of ["sepia", "", 1, null]) assert.throws(() => parsePreferences({ ...legacy, display: { ...legacy.display, theme } }));
   assert.throws(() => parsePreferences({ ...legacy, alerts: { ...legacy.alerts, volumeSurges: "yes" } }));
 });
 

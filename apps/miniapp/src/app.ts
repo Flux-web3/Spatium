@@ -30,7 +30,13 @@ export interface Ctx {
   act<T>(done: string, fn: () => Promise<Result<T>>, after?: (data: T) => void): void;
   setMe(me: Me): void;
   readonly busy: boolean;
+  /** Appearance currently in effect ("system" follows Telegram); `setTheme` previews it instantly. */
+  readonly theme?: ThemePref;
+  setTheme?(pref: ThemePref): void;
 }
+
+export type ThemePref = "system" | "light" | "dark";
+export const isThemePref = (v: unknown): v is ThemePref => v === "system" || v === "light" || v === "dark";
 
 export interface ScreenDef<D> {
   readonly id: ScreenId;
