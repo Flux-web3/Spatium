@@ -46,20 +46,26 @@ export function icon(name: IconName, cls = "icon"): VNode {
     }));
 }
 
+let markSeq = 0;
 /**
- * The SPATIUM orbit mark: a planet crossed by a tilted orbit, with one
- * satellite. The back half of the orbit passes behind the planet.
+ * The SPATIUM mark: two offset glass planes (deep blue behind, teal in front)
+ * locked together by an amber core. Gradient ids are unique per instance so
+ * several marks can share a page.
  */
 export function mark(cls = "mark"): VNode {
-  const back = "M2.5 24A21.5 6.2 0 0 1 45.5 24", front = "M45.5 24A21.5 6.2 0 0 1 2.5 24";
+  const id = "mk" + String(++markSeq);
+  const grad = (gid: string, a: string, b: string, x2 = "1", y2 = "1"): VNode =>
+    h("linearGradient", { id: id + gid, x1: "0", y1: "0", x2, y2 },
+      h("stop", { offset: "0", class: a }), h("stop", { offset: "1", class: b }));
   return h("svg", { class: cls, viewBox: "0 0 48 48", width: "48", height: "48", "aria-hidden": "true", focusable: "false" },
-    h("g", { transform: "rotate(-22 24 24)" },
-      h("path", { class: "mk-orbit back", d: back }),
-      h("circle", { class: "mk-core", cx: "24", cy: "24", r: "11" }),
-      h("circle", { class: "mk-shine", cx: "20", cy: "19.6", r: "3.2" }),
-      h("path", { class: "mk-gap", d: front }),
-      h("path", { class: "mk-orbit", d: front }),
-      h("circle", { class: "mk-sat", cx: "36.4", cy: "29", r: "2.6" })));
+    h("defs", null,
+      grad("b", "mk-s-back1", "mk-s-back2"),
+      grad("f", "mk-s-front1", "mk-s-front2", "1", "0.4"),
+      grad("c", "mk-s-core1", "mk-s-core2", "0.6", "1")),
+    h("path", { class: "mk-back", d: "M5 15.5 25 5.5v24L5 39.5Z", fill: "url(#" + id + "b)" }),
+    h("path", { class: "mk-front", d: "M23 18.5 43 8.5v24L23 42.5Z", fill: "url(#" + id + "f)" }),
+    h("path", { class: "mk-core", d: "M16.5 22.2 30.5 15.2v12.6L16.5 34.8Z", fill: "url(#" + id + "c)" }),
+    h("path", { class: "mk-glint", d: "M5 15.5 25 5.5v3L5 18.5Z" }));
 }
 
 /** Wordmark lock-up used in the top bar and on the welcome screen. */

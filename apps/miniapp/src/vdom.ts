@@ -15,7 +15,7 @@ export interface Props {
 export interface VNode { readonly tag: string; readonly props: Props; readonly children: readonly (VNode | string)[] }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const SVG_TAGS: ReadonlySet<string> = new Set(["svg", "rect", "line", "path", "g", "text", "title", "polyline", "circle", "ellipse", "polygon"]);
+const SVG_TAGS: ReadonlySet<string> = new Set(["svg", "rect", "line", "path", "g", "text", "title", "polyline", "circle", "ellipse", "polygon", "defs", "linearGradient", "radialGradient", "stop"]);
 const VOID: ReadonlySet<string> = new Set(["br", "hr", "img", "input", "meta", "link"]);
 const URL_ATTRS: ReadonlySet<string> = new Set(["href", "src", "action"]);
 

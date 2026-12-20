@@ -37,9 +37,18 @@ export function fatal(kind: "outside_telegram" | "session", failure: Failure | n
     h("div", { class: "notice", role: "alert" }, h("h2", null, m.title), h("p", null, m.body)));
 }
 
-/** Splash while the session is created. */
+/**
+ * Splash while the session is created: the two planes slide together, the
+ * amber core lands, the wordmark resolves, then an indeterminate progress line.
+ * The same structure is pre-rendered in index.html so there is no blank frame
+ * before JavaScript runs.
+ */
 export function splash(): VNode {
-  return h("section", { class: "screen boot", "data-screen": "boot", "data-state": "loading", "aria-busy": "true" },
-    h("div", { class: "boot-mark pulse", "aria-hidden": "true" }, mark("mark xl")),
-    h("p", { class: "muted", role: "status" }, "Signing in…"));
+  return h("section", { class: "screen boot splash", "data-screen": "boot", "data-state": "loading", "aria-busy": "true" },
+    h("div", { class: "splash-glow", "aria-hidden": "true" }),
+    h("div", { class: "boot-mark", "aria-hidden": "true" }, mark("mark xl")),
+    h("p", { class: "splash-word", "aria-hidden": "true" }, "SPATIUM"),
+    h("p", { class: "splash-tag" }, "Crypto market intelligence"),
+    h("div", { class: "splash-bar", "aria-hidden": "true" }, h("span", null)),
+    h("p", { class: "visually-hidden", role: "status" }, "Signing in…"));
 }
