@@ -762,7 +762,8 @@ test("[PI15b] per-user volume rules, cooldowns, hourly caps and digests remain i
 });
 
 test("[PI15e] restricted volume surges are suppressed and stale queued revisions are replaced by liquidity corrections", async () => {
-  const { service, store, db } = await fresh();
+  // fresh() does not return db; destructuring it shadowed the module-level pool with undefined.
+  const { service, store } = await fresh();
   const u = await consented(service, 9499);
   await store.setChat("9499", "9499", clock);
   const windowStart = new Date(clock - 60 * 60_000).toISOString();

@@ -26,6 +26,20 @@ run_psql() {
   echo "<== PostgreSQL completed: ${label}"
 }
 
+# Migration 036 (up and down) opens its own BEGIN without a COMMIT. Production applies every file through
+# packages/persistence/src/migrations.ts inside one transaction that is then committed, so the
+# file is correct there; it cannot be edited because applied-migration checksums are enforced.
+# Apply it here the same way: the file followed by COMMIT in one psql session.
+run_psql_committed() {
+  local label="$1"
+  local file="$2"
+  echo "==> PostgreSQL: ${label}"
+  docker exec "${CONTAINER_NAME}" psql \
+    --username vie_test --dbname vie_test --set ON_ERROR_STOP=1 \
+    --file "${file}" --command "COMMIT"
+  echo "<== PostgreSQL completed: ${label}"
+}
+
 docker run --detach --rm \
   --name "${CONTAINER_NAME}" \
   --env POSTGRES_USER=vie_test \
@@ -130,6 +144,15 @@ docker cp test/postgres/smoke_027.sql "${CONTAINER_NAME}:/tmp/smoke_027.sql"
 docker cp db/migrations/028_orderbook_response_time_and_retry.up.sql "${CONTAINER_NAME}:/tmp/028_orderbook_response_time_and_retry.up.sql"
 docker cp db/migrations/028_orderbook_response_time_and_retry.down.sql "${CONTAINER_NAME}:/tmp/028_orderbook_response_time_and_retry.down.sql"
 docker cp test/postgres/smoke_028.sql "${CONTAINER_NAME}:/tmp/smoke_028.sql"
+# Migrations 029–035 run in production before 036; apply them so later smokes see the production schema
+# (their own smoke files were never part of this gate and are not wired in here).
+docker cp db/migrations/029_bounded_orderbook_clock_skew.up.sql "${CONTAINER_NAME}:/tmp/029_bounded_orderbook_clock_skew.up.sql"
+docker cp db/migrations/030_orderbook_retry_budget.up.sql "${CONTAINER_NAME}:/tmp/030_orderbook_retry_budget.up.sql"
+docker cp db/migrations/031_live_5m_baseline_series.up.sql "${CONTAINER_NAME}:/tmp/031_live_5m_baseline_series.up.sql"
+docker cp db/migrations/032_baseline_engine_table_grants.up.sql "${CONTAINER_NAME}:/tmp/032_baseline_engine_table_grants.up.sql"
+docker cp db/migrations/033_bybit_rate_limit_adaptation.up.sql "${CONTAINER_NAME}:/tmp/033_bybit_rate_limit_adaptation.up.sql"
+docker cp db/migrations/034_dynamic_liquidity_reassessment.up.sql "${CONTAINER_NAME}:/tmp/034_dynamic_liquidity_reassessment.up.sql"
+docker cp db/migrations/035_liquidity_refresh_payload_clock_age.up.sql "${CONTAINER_NAME}:/tmp/035_liquidity_refresh_payload_clock_age.up.sql"
 docker cp db/migrations/036_forward_shadow_daily_priority_and_surge_profiles.up.sql "${CONTAINER_NAME}:/tmp/036_forward_shadow_daily_priority_and_surge_profiles.up.sql"
 docker cp db/migrations/036_forward_shadow_daily_priority_and_surge_profiles.down.sql "${CONTAINER_NAME}:/tmp/036_forward_shadow_daily_priority_and_surge_profiles.down.sql"
 docker cp test/postgres/smoke_036.sql "${CONTAINER_NAME}:/tmp/smoke_036.sql"
@@ -259,11 +282,18 @@ run_psql "migration 028 response timestamp and retry smoke" "/tmp/smoke_028.sql"
 run_psql "migration 028 down (with data)" "/tmp/028_orderbook_response_time_and_retry.down.sql"
 run_psql "migration 028 re-apply" "/tmp/028_orderbook_response_time_and_retry.up.sql"
 run_psql "migration 028 re-apply smoke" "/tmp/smoke_028.sql"
-run_psql "migration 036 daily-priority scanner and surge profiles" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.up.sql"
+run_psql "migration 029 bounded orderbook clock skew" "/tmp/029_bounded_orderbook_clock_skew.up.sql"
+run_psql "migration 030 orderbook retry budget" "/tmp/030_orderbook_retry_budget.up.sql"
+run_psql "migration 031 live 5m baseline series" "/tmp/031_live_5m_baseline_series.up.sql"
+run_psql "migration 032 baseline engine table grants" "/tmp/032_baseline_engine_table_grants.up.sql"
+run_psql "migration 033 bybit rate limit adaptation" "/tmp/033_bybit_rate_limit_adaptation.up.sql"
+run_psql "migration 034 dynamic liquidity reassessment" "/tmp/034_dynamic_liquidity_reassessment.up.sql"
+run_psql "migration 035 liquidity refresh payload clock age" "/tmp/035_liquidity_refresh_payload_clock_age.up.sql"
+run_psql_committed "migration 036 daily-priority scanner and surge profiles" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.up.sql"
 run_psql "migration 036 profile/admin/scheduler smoke" "/tmp/smoke_036.sql"
-run_psql "migration 036 down (with data)" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.down.sql"
+run_psql_committed "migration 036 down (with data)" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.down.sql"
 run_psql "migration 036 rollback smoke" "/tmp/smoke_036_down.sql"
-run_psql "migration 036 re-apply" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.up.sql"
+run_psql_committed "migration 036 re-apply" "/tmp/036_forward_shadow_daily_priority_and_surge_profiles.up.sql"
 run_psql "migration 036 re-apply smoke" "/tmp/smoke_036.sql"
 run_psql "migration 037 intraday sample completeness" "/tmp/037_intraday_same_slot_sample_completeness.up.sql"
 run_psql "migration 037 sample completeness smoke" "/tmp/smoke_037.sql"
