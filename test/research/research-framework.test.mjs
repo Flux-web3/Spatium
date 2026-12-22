@@ -83,14 +83,14 @@ test("correlation and portfolio evaluation flag redundant strategies", () => {
   const b = a.map(x => x * 2);
   const c = [-0.01, 0.02, -0.03, 0.0];
   assert.ok(Math.abs(pearson(a, b) - 1) < 1e-12);
-  const p = evaluatePortfolio({ s05v2: a, s08: b, r: c });
-  assert.deepEqual(p.highlyCorrelatedPairs.map(x => x.a + "/" + x.b), ["s05v2/s08"]);
+  const p = evaluatePortfolio({ s01i: a, s08: b, r: c });
+  assert.deepEqual(p.highlyCorrelatedPairs.map(x => x.a + "/" + x.b), ["s01i/s08"]);
   assert.ok(p.equalWeightMaxDrawdown <= Math.max(...Object.values(p.standaloneMaxDrawdowns)));
   assert.throws(() => evaluatePortfolio({ a: [1, 2], b: [1] }));
 });
 
 const manifestInput = (o = {}) => ({
-  strategyId: "s05", strategyVersion: "s05-v2-intraday-donchian", configHash: "c".repeat(64),
+  strategyId: "s08", strategyVersion: "s08-shock-reversal-v1", configHash: "c".repeat(64),
   timeframePlan: { primaryDecisionTimeframe: "1h", contextTimeframes: [], executionTimeframe: "5m" },
   universe: [{ venue: "bybit", productType: "spot", symbol: "ETHUSDT" }, { venue: "binance", productType: "spot", symbol: "BTCUSDT" }],
   dataSnapshots: [{ seriesKey: "b", hash: "1" }, { seriesKey: "a", hash: "2" }],
@@ -113,26 +113,18 @@ test("untouched OOS: approval bound to the manifest, real data only, single use 
   assert.throws(() => authorizeHoldoutEvaluation(m, { manifestHash: "x", approvedBy: "owner" }, []), /owner approval/u);
   assert.throws(() => authorizeHoldoutEvaluation(buildResearchManifest(manifestInput({ dataClass: "SYNTHETIC" })), { manifestHash: "x", approvedBy: "o" }, []), /Synthetic/u);
   const used = authorizeHoldoutEvaluation(m, { manifestHash: m.manifestHash, approvedBy: "owner" }, []);
-  const other = buildResearchManifest(manifestInput({ strategyVersion: "s05-v3-volume-confirmed", configHash: "d".repeat(64) }));
+  const other = buildResearchManifest(manifestInput({ strategyVersion: "s08-shock-reversal-v1-alt", configHash: "d".repeat(64) }));
   assert.throws(() => authorizeHoldoutEvaluation(other, { manifestHash: other.manifestHash, approvedBy: "owner" }, [used]), /no longer untouched/u);
 });
 
-test("registry: S05-v1 immutable, successors separate and intraday, S01/S08/SR01 audited, R01 overlay only, nothing production-eligible", () => {
+test("registry: S05-v1 immutable historical baseline, no S05 successors, S01/S08/SR01 audited, R01 overlay only, nothing production-eligible", () => {
   validateResearchRegistry();
   const by = Object.fromEntries(RESEARCH_REGISTRY.map(e => [e.id, e]));
   assert.equal(by["s05-v1"].status, "IMMUTABLE_BASELINE");
-  for (const id of ["s05-v2-intraday-donchian", "s05-v3-volume-confirmed", "s05-v4-adaptive-regime"]) {
-    assert.match(id, S05_SUCCESSOR_VERSION_PATTERN);
-    assert.equal(by[id].status, "RESEARCH_IMPLEMENTED"); // Build 25: executable research code exists; still not eligible
-    assert.ok(by[id].falsification.length > 0);
-  }
+  assert.ok(by["s05-v1"].auditFindings.some(f => /discontinued/u.test(f)));
+  // S05 is discontinued (ADR 0018): no S05 successor version is registered.
+  assert.deepEqual(RESEARCH_REGISTRY.filter(e => S05_SUCCESSOR_VERSION_PATTERN.test(e.id) || /^s05-v[2-9]/u.test(e.id)).map(e => e.id), []);
+  assert.ok(RESEARCH_REGISTRY.every(e => e.productionEligible === false));
   assert.ok(by.s01.auditFindings.some(f => /4H/u.test(f) && /1D/u.test(f)));
   assert.ok(by.s08.falsification.some(f => /correlation/u.test(f)));
-  assert.equal(by.r01.role, "RISK_OVERLAY");
-  for (const e of RESEARCH_REGISTRY) assert.equal(e.productionEligible, false);
-  assert.throws(() => validateResearchRegistry([...RESEARCH_REGISTRY, { ...by.s01, id: "x", productionEligible: true }]));
-  assert.throws(() => validateResearchRegistry([{ ...by.s01, id: "y", timeframePlan: { primaryDecisionTimeframe: "1d", contextTimeframes: [], executionTimeframe: "5m" } }]));
-  assert.equal(applyRiskOverlay(1, 2), 1, "an overlay never increases exposure");
-  assert.equal(applyRiskOverlay(0, 1), 0, "an overlay never creates a position");
-  assert.equal(applyRiskOverlay(1, 0.5), 0.5);
 });

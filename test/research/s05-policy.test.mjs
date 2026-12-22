@@ -34,29 +34,22 @@ test("S05-v1 baseline identity is pinned: configs, frozen protocol file and pre-
   assert.equal(matrixHash(buildS05ExperimentMatrix(v1)), S05_V1_BASELINE.matrixHash);
 });
 
-test("S05-v1 cannot be edited in place; changed parameters must declare a successor version", () => {
+test("S05-v1 cannot be edited in place, and every other S05 version is refused: S05 is discontinued", () => {
   assert.deepEqual(classifyS05Config(defaultS05Config("1d")), { kind: "baseline", strategyVersion: "s05-v1" });
-  assert.throws(() => classifyS05Config({ ...defaultS05Config("1d"), entryScoreThreshold: "0.7" }), S05PolicyError);
-  assert.throws(() => classifyS05Config({ ...defaultS05Config("1d"), version: "s05-v1-research-lb20" }), /reserved for the baseline/u);
+  assert.throws(() => classifyS05Config({ ...defaultS05Config("1d"), entryScoreThreshold: "0.7" }), /immutable research baseline/u);
+  assert.throws(() => classifyS05Config({ ...defaultS05Config("1d"), version: "s05-v1-research-lb20" }), S05PolicyError);
   for (const bad of ["s05-v0", "s05-v1b", "s05-v2_x", "S05-V2", "s05-v02"]) assert.throws(() => classifyS05Config({ ...defaultS05Config("1d"), version: bad }), S05PolicyError, bad);
-  for (const ok of ["s05-v2", "s05-v12", "s05-v3-breakout.a"]) {
-    assert.deepEqual(classifyS05Config({ ...defaultS05Config("1d"), version: ok, entryScoreThreshold: "0.7" }), { kind: "successor_candidate", strategyVersion: ok });
+  for (const formerSuccessor of ["s05-v2", "s05-v12", "s05-v3-breakout.a", "s05-v4-adaptive-regime"]) {
+    assert.throws(() => classifyS05Config({ ...defaultS05Config("1d"), version: formerSuccessor, entryScoreThreshold: "0.7" }), /discontinued/u, formerSuccessor);
   }
 });
 
-test("a changed protocol is a successor protocol with its own id; its experiments never collide with the baseline's", () => {
+test("only the frozen S05-v1 protocol is accepted; any changed or successor protocol is refused", () => {
   assert.equal(classifyS05Protocol(v1).kind, "baseline");
-  assert.throws(() => classifyS05Protocol({ ...v1, grid: [...v1.grid, { entryScoreThreshold: "0.65" }] }), /successor protocol/u);
-  const sameId = { ...v1, baseConfig: { ...v1.baseConfig, version: "s05-v2-x" } };
-  assert.throws(() => classifyS05Protocol(sameId), /its own protocolId/u);
-  const successor = { ...sameId, protocolId: "s05-v2-x-real-data" };
-  assert.deepEqual(classifyS05Protocol(successor), { kind: "successor_candidate", strategyVersion: "s05-v2-x" });
-  const baselineIds = new Set(buildS05ExperimentMatrix(v1).map(m => m.experimentId));
-  const successorMatrix = buildS05ExperimentMatrix(successor);
-  assert.ok(successorMatrix.every(m => !baselineIds.has(m.experimentId) && m.experimentId.startsWith("s05.s05-v2-x.")));
-  assert.ok(successorMatrix.every(m => !m.strategyVersion.startsWith("s05-v1")), "successor diagnostics never use the baseline's reserved names");
-  const families = m => new Set(m.map(x => x.family));
-  assert.deepEqual(families(successorMatrix), families(buildS05ExperimentMatrix(v1)), "families are shared so trial counts accumulate");
+  assert.throws(() => classifyS05Protocol({ ...v1, grid: [...v1.grid, { entryScoreThreshold: "0.65" }] }), /discontinued/u);
+  const successor = { ...v1, protocolId: "s05-v2-x-real-data", baseConfig: { ...v1.baseConfig, version: "s05-v2-x" } };
+  assert.throws(() => classifyS05Protocol(successor), /discontinued/u);
+  assert.equal(buildS05ExperimentMatrix(v1).length > 0, true, "the baseline's pre-registered matrix is preserved as evidence");
 });
 
 test("S05 research refuses a production environment", () => {
@@ -64,14 +57,10 @@ test("S05 research refuses a production environment", () => {
   for (const env of [undefined, "research", "development", "test"]) assert.doesNotThrow(() => assertS05ResearchEnvironment(env));
 });
 
-test("a successor runs under its own registered research definition; S05-v1 keeps the original definition", async () => {
-  const { s05ResearchStrategy, s05ResearchStrategyFor, validateResearchStrategyConfig } = await import("../../packages/research/dist/index.js");
+test("no successor research definition exists; S05-v1 keeps the original definition", async () => {
+  const { s05ResearchStrategy, s05ResearchStrategyFor } = await import("../../packages/research/dist/index.js");
   assert.equal(s05ResearchStrategyFor(defaultS05Config("1d")), s05ResearchStrategy);
-  const successor = { ...defaultS05Config("1d"), version: "s05-v2-x", entryScoreThreshold: "0.7" };
-  const definition = s05ResearchStrategyFor(successor);
-  assert.equal(definition.strategyVersion, "s05-v2-x");
-  assert.equal(s05ResearchStrategyFor(successor), definition, "one definition per successor version");
-  assert.equal(definition.registration(validateResearchStrategyConfig(definition, successor)).strategyVersion, "s05-v2-x");
-  assert.throws(() => validateResearchStrategyConfig(s05ResearchStrategy, successor), /does not match/u, "a successor is never evaluated as S05-v1");
-  assert.throws(() => s05ResearchStrategyFor({ version: "s05-v1-research-lb20" }), /neither the S05-v1 baseline nor a declared successor/u);
+  for (const version of ["s05-v2-x", "s05-v3", "s05-v1-research-lb20"]) {
+    assert.throws(() => s05ResearchStrategyFor({ version }), /discontinued/u, version);
+  }
 });

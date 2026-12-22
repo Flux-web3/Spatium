@@ -2,10 +2,35 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  s05v2Donchian, s05v3VolumeConfirmed, s05v4AdaptiveRegime, s01IntradayMomentum, s08ShockReversal, r01VolatilityOverlay,
-  S05_V3_DEFAULTS, S08_DEFAULTS, completedHigherCloses, replayIntradayStrategy, walkForwardExperiment, compareExperiments,
+  s01IntradayMomentum, s08ShockReversal, r01VolatilityOverlay,
+  S08_DEFAULTS, completedHigherCloses, highest, lowest, atr, replayIntradayStrategy, walkForwardExperiment, compareExperiments,
   meanReturnPValue, assertIntradayOnlyPlan, RESEARCH_REGISTRY, validateResearchRegistry, S05_V1_BASELINE,
 } from "../../packages/research/dist/index.js";
+import { createHash } from "node:crypto";
+
+/**
+ * Test-only 1h channel-breakout fixture used to exercise the replay engine's mechanics (fills, costs, barriers,
+ * funding, walk-forward selection). It is not a registered strategy and not S05: S05 is discontinued (ADR 0018)
+ * and its v2/v3/v4 implementations were removed before release.
+ */
+const FIXTURE_DEFAULTS = { channel: 20, atrPeriod: 14, stopAtr: 1.5, targetAtr: 3, maxHoldBars: 24, allowShort: true };
+function fixtureBreakout(p = FIXTURE_DEFAULTS) {
+  const params = Object.freeze({ ...p });
+  return Object.freeze({
+    id: "test-fixture-breakout", version: "fixture.1", decisionTimeframe: "1h",
+    timeframePlan: { primaryDecisionTimeframe: "1h", contextTimeframes: [], executionTimeframe: "5m" },
+    params, paramsHash: createHash("sha256").update(JSON.stringify(params)).digest("hex"),
+    warmupBars: Math.max(p.channel, p.atrPeriod) + 1,
+    decide(bars, i) {
+      const a = atr(bars, i, p.atrPeriod);
+      if (a === null || a <= 0 || i < p.channel) return null;
+      const c = bars[i].close;
+      if (c > highest(bars, i - p.channel, i - 1)) return { side: "long", stopDistance: p.stopAtr * a, targetDistance: p.targetAtr * a, maxHoldBars: p.maxHoldBars, reason: "breakout_up" };
+      if (p.allowShort && c < lowest(bars, i - p.channel, i - 1)) return { side: "short", stopDistance: p.stopAtr * a, targetDistance: p.targetAtr * a, maxHoldBars: p.maxHoldBars, reason: "breakout_down" };
+      return null;
+    },
+  });
+}
 
 const M5 = 300_000, M15 = 900_000, H1 = 3_600_000;
 const T0 = Date.UTC(2026, 0, 1);
@@ -46,16 +71,14 @@ const costs = { feeBpsPerSide: 5.5, halfSpreadBps: 1, slippageBpsPerSide: 2, lab
 const zero = { feeBpsPerSide: 0, halfSpreadBps: 0, slippageBpsPerSide: 0, label: "zero (sensitivity only)" };
 const window = { startMs: T0, endMs: T0 + 60 * 86_400_000 };
 const all = [
-  [s05v2Donchian(), h1], [s05v3VolumeConfirmed(), m15], [s05v4AdaptiveRegime(), m15], [s01IntradayMomentum(), m15], [s08ShockReversal(), h1],
+  [s01IntradayMomentum(), m15], [s08ShockReversal(), h1],
 ];
 
 test("every strategy is independent: own id, version, params hash and an intraday plan; S05-v1 is untouched", () => {
   const ids = new Set(all.map(([s]) => s.id)), hashes = new Set(all.map(([s]) => s.paramsHash));
   assert.equal(ids.size, all.length); assert.equal(hashes.size, all.length);
   for (const [s] of all) { assertIntradayOnlyPlan(s.timeframePlan); assert.ok(Object.isFrozen(s.params)); }
-  const ablation = s05v3VolumeConfirmed({ ...S05_V3_DEFAULTS, volumeConfirmation: false });
-  assert.notEqual(ablation.id, s05v3VolumeConfirmed().id, "the matched ablation is a separate identity");
-  assert.notEqual(s05v2Donchian({ ...s05v2Donchian().params, channel: 21 }).paramsHash, s05v2Donchian().paramsHash);
+  assert.notEqual(s08ShockReversal({ ...S08_DEFAULTS, returnWindow: 49 }).paramsHash, s08ShockReversal().paramsHash);
   assert.ok(Object.isFrozen(S05_V1_BASELINE));
   validateResearchRegistry();
   const reg = Object.fromEntries(RESEARCH_REGISTRY.map(e => [e.id, e]));
@@ -94,7 +117,7 @@ test("higher-timeframe context only contains fully closed hours", () => {
 
 test("execution: next eligible 5m open after decision close + latency, costs against the trader, one position at a time", () => {
   const latency = 60_000;
-  const res = replayIntradayStrategy(s05v2Donchian(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: latency, funding: { status: "not_applicable" } });
+  const res = replayIntradayStrategy(fixtureBreakout(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: latency, funding: { status: "not_applicable" } });
   assert.ok(res.trades.length > 0, "the synthetic walk produces breakouts");
   const byOpen = new Map(exec.map(b => [b.openTimeMs, b]));
   const adverse = (costs.halfSpreadBps + costs.slippageBpsPerSide) / 10_000;
@@ -107,14 +130,14 @@ test("execution: next eligible 5m open after decision close + latency, costs aga
     assert.ok(t.entryMs >= prevExit, "no overlapping positions");
     prevExit = t.exitMs;
   }
-  const free = replayIntradayStrategy(s05v2Donchian(), { decisionBars: h1, executionBars: exec, window, costs: zero, latencyMs: latency, funding: { status: "not_applicable" } });
+  const free = replayIntradayStrategy(fixtureBreakout(), { decisionBars: h1, executionBars: exec, window, costs: zero, latencyMs: latency, funding: { status: "not_applicable" } });
   assert.equal(free.trades.length, res.trades.length);
   for (let k = 0; k < res.trades.length; k++) if (free.trades[k].exit === res.trades[k].exit) assert.ok(res.trades[k].netReturn < free.trades[k].netReturn, "costs always reduce the net return");
 });
 
 test("stop/target precedence is adverse-first and time exits are capped", () => {
   // A bar that touches both barriers resolves as a stop: build one directly after a forced breakout.
-  const res = replayIntradayStrategy(s05v2Donchian({ channel: 5, atrPeriod: 5, stopAtr: 0.01, targetAtr: 0.01, maxHoldBars: 1, allowShort: true }),
+  const res = replayIntradayStrategy(fixtureBreakout({ channel: 5, atrPeriod: 5, stopAtr: 0.01, targetAtr: 0.01, maxHoldBars: 1, allowShort: true }),
     { decisionBars: h1, executionBars: exec, window, costs, latencyMs: 0, funding: { status: "not_applicable" } });
   assert.ok(res.trades.length > 0);
   for (const t of res.trades) {
@@ -127,7 +150,7 @@ test("stop/target precedence is adverse-first and time exits are capped", () => 
 
 test("funding: longs pay positive rates, shorts receive; spot cannot take funding; perps must state it", () => {
   const rates = []; for (let t = T0; t < window.endMs; t += 8 * H1) rates.push({ timeMs: t, rate: 0.0001 });
-  const run = (funding) => replayIntradayStrategy(s05v2Donchian(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: 0, funding });
+  const run = (funding) => replayIntradayStrategy(fixtureBreakout(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: 0, funding });
   const withF = run({ status: "available", rates }), without = run({ status: "unavailable", reason: "no licensed funding history" });
   assert.equal(without.diagnostics.fundingApplied, false);
   for (let k = 0; k < withF.trades.length; k++) {
@@ -137,26 +160,26 @@ test("funding: longs pay positive rates, shorts receive; spot cannot take fundin
   }
   const ds = (productType, funding) => ({ dataClass: "SYNTHETIC", seriesKey: "x", productType, decisionBars: h1, executionBars: exec, snapshotHash: "h", funding });
   const spec = { startMs: T0, endMs: window.endMs, trainMs: 20 * 86_400_000, testMs: 10 * 86_400_000, minTrainTrades: 1 };
-  assert.throws(() => walkForwardExperiment([s05v2Donchian()], ds("spot", { status: "available", rates }), spec, costs, 0), /spot/);
-  assert.throws(() => walkForwardExperiment([s05v2Donchian()], ds("linear_perpetual", { status: "not_applicable" }), spec, costs, 0), /perpetual/);
+  assert.throws(() => walkForwardExperiment([fixtureBreakout()], ds("spot", { status: "available", rates }), spec, costs, 0), /spot/);
+  assert.throws(() => walkForwardExperiment([fixtureBreakout()], ds("linear_perpetual", { status: "not_applicable" }), spec, costs, 0), /perpetual/);
 });
 
 test("missing real data is an explicit BLOCKED result; synthetic data is labelled mechanics-only", () => {
   const spec = { startMs: T0, endMs: window.endMs, trainMs: 20 * 86_400_000, testMs: 10 * 86_400_000, minTrainTrades: 3 };
-  const blocked = walkForwardExperiment([s05v2Donchian()], null, spec, costs, 60_000);
+  const blocked = walkForwardExperiment([fixtureBreakout()], null, spec, costs, 60_000);
   assert.equal(blocked.status, "BLOCKED"); assert.match(blocked.blockedReason, /real_market_data_unavailable/);
   assert.equal(blocked.metrics, null); assert.equal(blocked.testTrades.length, 0);
   const report = compareExperiments([blocked]);
   assert.ok(report.conclusions.some(c => /No performance claim/.test(c)));
   assert.equal(report.productionEligible, false);
-  const syn = walkForwardExperiment([s05v2Donchian()], { dataClass: "SYNTHETIC", seriesKey: "syn", productType: "spot", decisionBars: h1, executionBars: exec, snapshotHash: "seed7", funding: { status: "not_applicable" } }, spec, costs, 60_000);
+  const syn = walkForwardExperiment([fixtureBreakout()], { dataClass: "SYNTHETIC", seriesKey: "syn", productType: "spot", decisionBars: h1, executionBars: exec, snapshotHash: "seed7", funding: { status: "not_applicable" } }, spec, costs, 60_000);
   assert.equal(syn.status, "SYNTHETIC_MECHANICS_ONLY");
   assert.equal(syn.profitabilityEvidence, false);
-  assert.throws(() => walkForwardExperiment([s05v2Donchian(), s08ShockReversal()], null, spec, costs, 0), /one strategy/);
+  assert.throws(() => walkForwardExperiment([fixtureBreakout(), s08ShockReversal()], null, spec, costs, 0), /one strategy/);
 });
 
 test("walk-forward selection never sees test data", () => {
-  const grid = [10, 20, 30].map(channel => s05v2Donchian({ ...s05v2Donchian().params, channel }));
+  const grid = [10, 20, 30].map(channel => fixtureBreakout({ ...FIXTURE_DEFAULTS, channel }));
   const spec = { startMs: T0, endMs: window.endMs, trainMs: 20 * 86_400_000, testMs: 10 * 86_400_000, minTrainTrades: 2 };
   const ds = (h, e) => ({ dataClass: "SYNTHETIC", seriesKey: "syn", productType: "spot", decisionBars: h, executionBars: e, snapshotHash: "s", funding: { status: "not_applicable" } });
   const base = walkForwardExperiment(grid, ds(h1, exec), spec, costs, 60_000);
@@ -175,8 +198,8 @@ test("R01 only shrinks or blocks exposure and scales outcomes exactly", () => {
   const o = r01VolatilityOverlay();
   for (let i = 0; i < h1.length; i += 7) { const s = o.scale(h1, i); assert.ok(s >= 0 && s <= 1); }
   assert.equal(o.scale(h1, 3), 0, "unknown volatility (warm-up) blocks");
-  const plain = replayIntradayStrategy(s05v2Donchian(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: 0, funding: { status: "not_applicable" } });
-  const overlaid = replayIntradayStrategy(s05v2Donchian(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: 0, funding: { status: "not_applicable" }, overlay: o });
+  const plain = replayIntradayStrategy(fixtureBreakout(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: 0, funding: { status: "not_applicable" } });
+  const overlaid = replayIntradayStrategy(fixtureBreakout(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: 0, funding: { status: "not_applicable" }, overlay: o });
   const byEntry = new Map(plain.trades.map(t => [t.entryMs, t]));
   for (const t of overlaid.trades) {
     const p = byEntry.get(t.entryMs);
@@ -185,7 +208,7 @@ test("R01 only shrinks or blocks exposure and scales outcomes exactly", () => {
   }
   assert.ok(overlaid.trades.length + overlaid.diagnostics.overlayBlocked >= 1);
   const strict = r01VolatilityOverlay({ volWindow: 24, targetVolatility: 1e-6, blockVolatility: 2e-6 });
-  assert.equal(replayIntradayStrategy(s05v2Donchian(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: 0, funding: { status: "not_applicable" }, overlay: strict }).trades.length, 0);
+  assert.equal(replayIntradayStrategy(fixtureBreakout(), { decisionBars: h1, executionBars: exec, window, costs, latencyMs: 0, funding: { status: "not_applicable" }, overlay: strict }).trades.length, 0);
 });
 
 test("S08 trades confirmed reversals against the shock and rejects failed reversals", () => {
@@ -208,12 +231,12 @@ test("S08 trades confirmed reversals against the shock and rejects failed revers
 test("comparison report: Holm-adjusted p-values, correlation-based S08 complement check, deterministic hash", () => {
   const spec = { startMs: T0, endMs: window.endMs, trainMs: 20 * 86_400_000, testMs: 10 * 86_400_000, minTrainTrades: 1 };
   const ds = (h) => ({ dataClass: "SYNTHETIC", seriesKey: "syn", productType: "spot", decisionBars: h, executionBars: exec, snapshotHash: "s", funding: { status: "not_applicable" } });
-  const results = [walkForwardExperiment([s05v2Donchian()], ds(h1), spec, costs, 60_000), walkForwardExperiment([s08ShockReversal()], ds(h1), spec, costs, 60_000),
+  const results = [walkForwardExperiment([fixtureBreakout()], ds(h1), spec, costs, 60_000), walkForwardExperiment([s08ShockReversal()], ds(h1), spec, costs, 60_000),
     walkForwardExperiment([s01IntradayMomentum()], null, spec, costs, 60_000)];
   const a = compareExperiments(results), b = compareExperiments(results);
   assert.equal(a.reportHash, b.reportHash);
   for (const row of a.rows) if (row.rawPValue !== null && row.holmPValue !== null) assert.ok(row.holmPValue >= row.rawPValue);
-  assert.ok(["yes", "no", "unknown"].includes(a.s08ComplementsS05));
+  assert.equal("s08ComplementsS05" in a, false, "the S05-centric complement check was removed with S05");
   assert.equal(a.rows.find(r => r.strategyId === "s01-intraday-v1").status, "BLOCKED");
 });
 

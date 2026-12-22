@@ -4,8 +4,10 @@
  * - S05-v1 is an immutable research baseline. Its identity is pinned below: the default 1d/4h
  *   configurations, the frozen real-data protocol and its pre-registered experiment matrix. Any change to
  *   those definitions changes a hash and fails the policy test. S05-v1 cannot be edited in place.
- * - S05 successor candidates may be developed and tested independently, under their own declared version
- *   (`s05-v2`, `s05-v3-<name>`, ...) and, for real data, their own frozen protocol.
+ * - S05 is discontinued (owner decision, 22 Dec 2026; docs/DECISIONS/0018-s05-discontinued.md). The
+ *   successor-candidate path that ADR 0017 opened is closed: every version other than the unchanged
+ *   S05-v1 baseline is refused, so S05 cannot return under a new version number. S05-v1 stays only as
+ *   historical research evidence.
  * - S05 is disabled in production. Nothing here issues, publishes or activates a signal. The one-shot
  *   final out-of-sample evaluation stays behind a recorded owner decision.
  *
@@ -40,12 +42,14 @@ export const S05_V1_BASELINE = Object.freeze({
   matrixHash: "10ec3ed06120b18cae37a65464a19cc4d3e78c03e0ac1c1607ae2fa21340414d"
 });
 
-/** s05-v2, s05-v12, s05-v3-breakout.a … (never s05-v1 or the baseline's reserved s05-v1-* diagnostics). */
+/** Names the former successor path used (s05-v2, s05-v3-<name>, ...). They are now refused as discontinued. */
 export const S05_SUCCESSOR_VERSION_PATTERN = S05_SUCCESSOR_STRATEGY_VERSION;
 
-export type S05ResearchRole =
-  | { readonly kind: "baseline"; readonly strategyVersion: typeof S05_BASELINE_VERSION }
-  | { readonly kind: "successor_candidate"; readonly strategyVersion: string };
+export type S05ResearchRole = { readonly kind: "baseline"; readonly strategyVersion: typeof S05_BASELINE_VERSION };
+
+export const S05_DISCONTINUED_REASON =
+  "S05 is discontinued (owner decision, 22 Dec 2026; ADR 0018). Only the unchanged S05-v1 baseline can be replayed, " +
+  "as historical research evidence; successor versions (s05-v2, s05-v3-<name>, ...) are refused.";
 
 export class S05PolicyError extends Error {
   public constructor(message: string) {
@@ -55,38 +59,35 @@ export class S05PolicyError extends Error {
 }
 
 export const S05_PRODUCTION_DISABLED_REASON =
-  "S05 is disabled in production. S05-v1 is an immutable research baseline and S05 successors are research candidates; " +
-  "none is approved, and no S05 run issues or publishes a signal.";
+  "S05 is disabled in production and discontinued. S05-v1 is an immutable historical research baseline; " +
+  "it is not approved, and no S05 run issues or publishes a signal.";
 
 export const S05_FINAL_OOS_REFUSAL =
   "The one-shot final out-of-sample evaluation consumes the protocol's holdout permanently and requires a recorded owner decision. " +
   "It is not available from this build.";
 
 /**
- * Role of a single configuration. S05-v1 must match its pinned hash exactly. Any modified parameter set must
- * be declared as a successor version.
+ * Role of a single configuration. S05-v1 must match its pinned hash exactly. Any other version, or a modified
+ * S05-v1 parameter set, is refused: S05 is discontinued.
  */
 export function classifyS05Config(config: S05Config): S05ResearchRole {
   if (config.version === S05_BASELINE_VERSION) {
     const pinned = (S05_V1_BASELINE.configHashes as Record<string, string>)[config.timeframe];
     if (pinned === undefined || s05ConfigHash(config) !== pinned) {
       throw new S05PolicyError(
-        "S05-v1 is an immutable research baseline: its parameters cannot change. Declare a successor version " +
-        "(for example \"version\": \"s05-v2-<name>\") for a modified configuration.");
+        "S05-v1 is an immutable research baseline: its parameters cannot change. " + S05_DISCONTINUED_REASON);
     }
     return { kind: "baseline", strategyVersion: S05_BASELINE_VERSION };
   }
-  if (!S05_SUCCESSOR_VERSION_PATTERN.test(config.version)) {
-    throw new S05PolicyError(
-      "Unrecognised S05 version \"" + config.version + "\". Use s05-v1 (the unchanged baseline) or a successor version " +
-      "matching s05-vN[-name] with N >= 2. The s05-v1-* names are reserved for the baseline's pre-registered diagnostics.");
+  if (S05_SUCCESSOR_VERSION_PATTERN.test(config.version)) {
+    throw new S05PolicyError("S05 version \"" + config.version + "\" refused. " + S05_DISCONTINUED_REASON);
   }
-  return { kind: "successor_candidate", strategyVersion: config.version };
+  throw new S05PolicyError("Unrecognised S05 version \"" + config.version + "\". " + S05_DISCONTINUED_REASON);
 }
 
 /**
- * Role of a frozen protocol. The pinned v1 protocol (and its pre-registered matrix) is the baseline. Any other
- * protocol is a successor protocol, and it must declare a successor version and its own protocol id.
+ * Role of a frozen protocol. Only the pinned v1 protocol (and its pre-registered matrix) is accepted; any other
+ * protocol is refused because S05 is discontinued.
  */
 export function classifyS05Protocol(protocol: S05Protocol): S05ResearchRole {
   if (protocolHash(protocol) === S05_V1_BASELINE.protocolHash) {
@@ -95,22 +96,12 @@ export function classifyS05Protocol(protocol: S05Protocol): S05ResearchRole {
     }
     return { kind: "baseline", strategyVersion: S05_BASELINE_VERSION };
   }
-  const role = classifyS05Config(protocol.baseConfig);
-  if (role.kind !== "successor_candidate") {
-    throw new S05PolicyError(
-      "This protocol differs from the frozen S05-v1 protocol but declares version s05-v1. A changed protocol is a successor " +
-      "protocol: set baseConfig.version to a successor version and give it its own protocolId.");
-  }
-  if (protocol.protocolId === S05_V1_BASELINE.protocolId) {
-    throw new S05PolicyError("A successor protocol needs its own protocolId (not " + S05_V1_BASELINE.protocolId + ").");
-  }
-  return role;
+  classifyS05Config(protocol.baseConfig);
+  throw new S05PolicyError("This protocol differs from the frozen S05-v1 protocol. " + S05_DISCONTINUED_REASON);
 }
 
-export function s05RoleLabel(role: S05ResearchRole): string {
-  return role.kind === "baseline"
-    ? "S05-v1 RESEARCH BASELINE — immutable; research only; disabled in production; not approved for trading"
-    : "S05 SUCCESSOR CANDIDATE " + role.strategyVersion + " — research only; not validated; not approved; disabled in production";
+export function s05RoleLabel(_role: S05ResearchRole): string {
+  return "S05-v1 RESEARCH BASELINE — historical evidence only; S05 discontinued; disabled in production; not approved for trading";
 }
 
 /** Persisted S05 research writes refuse a production database: S05 stays out of production entirely. */

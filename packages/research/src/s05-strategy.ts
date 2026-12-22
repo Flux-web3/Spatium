@@ -52,31 +52,16 @@ function defineS05Strategy(strategyVersion: string, description: string, registr
   return definition;
 }
 
-/** Successor version names (re-exported by s05-policy.ts as S05_SUCCESSOR_VERSION_PATTERN). */
+/** Version names of the former S05 successor path (ADR 0017). Refused since S05 was discontinued (ADR 0018). */
 export const S05_SUCCESSOR_STRATEGY_VERSION = /^s05-v(?:[2-9]|[1-9][0-9]+)(?:-[a-z0-9][a-z0-9.-]{0,47})?$/u;
-const successorDefinitions = new Map<string, typeof s05ResearchStrategy>();
 
 /**
- * The research definition for an S05 config (ADR 0017). S05-v1 is the baseline definition. A successor
- * candidate (s05-vN[-name], N >= 2) runs the same S05 rule implementation under its own declared version, so
- * its runs, evaluations and registered strategy version are never recorded as S05-v1. A successor that
- * changes the rules themselves needs its own evaluator and definition.
+ * The research definition for an S05 config. Only the S05-v1 baseline exists: S05 is discontinued (owner
+ * decision, 22 Dec 2026; ADR 0018), so no successor definition is created.
  */
 export function s05ResearchStrategyFor(config: Pick<S05Config, "version">): typeof s05ResearchStrategy {
   if (config.version === "s05-v1") return s05ResearchStrategy;
-  if (!S05_SUCCESSOR_STRATEGY_VERSION.test(config.version)) {
-    throw new TypeError("S05 config version " + String(config.version) + " is neither the S05-v1 baseline nor a declared successor (s05-vN[-name], N >= 2).");
-  }
-  let definition = successorDefinitions.get(config.version);
-  if (definition === undefined) {
-    definition = defineS05Strategy(
-      config.version,
-      "VIE-S05 successor candidate " + config.version + " (S05 rule implementation; research only; not validated; not approved).",
-      "VIE-S05 successor candidate " + config.version + " (research only; not approved)"
-    );
-    successorDefinitions.set(config.version, definition);
-  }
-  return definition;
+  throw new TypeError("S05 config version " + String(config.version) + " refused: S05 is discontinued (ADR 0018); only the S05-v1 baseline can be replayed.");
 }
 
 export function s05RuleSpecification(): Record<string, unknown> {

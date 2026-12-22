@@ -16,6 +16,7 @@ import { CandleRepository, ResearchRepository, type CandleSourceKind } from "@vi
 import { loadConfig, type WorkerConfig } from "./config.js";
 import { computeAndStoreBaseline, runPersistedBacktest, runPersistedWalkForward, seriesLabel } from "./research-service.js";
 import {
+  S05_DISCONTINUED_REASON,
   S05_FINAL_OOS_REFUSAL,
   S05_PRODUCTION_DISABLED_REASON,
   S05PolicyError,
@@ -79,10 +80,10 @@ const USAGE = `VIE operator CLI (read-only exchange access; writes only to the V
   baseline:compute --series-id <id> --at <iso> [--persist true]
   research:s05 --series-id <id> --from <iso> --to <iso> [--config <json>] [--split 0.6,0.2] [--protocol <frozen.json>]
               (--fee-bps <n> --half-spread-bps <n> --slippage-bps <n> [--cost-label <text>] | --no-costs true)
-              (S05 RESEARCH ONLY: S05-v1 is the immutable baseline; a changed --config must declare a successor version
-               such as "s05-v2-<name>". Disabled in production; the one-shot final OOS needs a recorded owner decision.)
-  research:walk-forward --series-id <id> --from <iso> --to <iso> (--protocol <frozen.json> | --config <successor.json> --grid <json-array-of-config-overrides>
-              --train-days <n> --test-days <n> [--min-train-trades 5] --fee-bps <n> --half-spread-bps <n> --slippage-bps <n>)
+              (S05 RESEARCH ONLY: S05 is discontinued; only the unchanged S05-v1 baseline replays, as historical evidence.
+               Successor versions are refused. Disabled in production; the one-shot final OOS needs a recorded owner decision.)
+  research:walk-forward --series-id <id> --from <iso> --to <iso> --protocol <frozen-s05-v1.json>
+              (ad-hoc --config/--grid walk-forwards are refused: they would tune a discontinued S05 successor)
               (real-data series: --protocol is required; windows ending after the protocol's validation end are refused)
   research:report --run-key <key>
   forward:run (refused: S05 is disabled in production and no intraday strategy has passed the deployment gate)
@@ -406,15 +407,8 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
         role = classifyS05Protocol(wfProtocol);
         grid = (wfProtocol.grid as unknown[]).map(override => resolveS05ConfigObject(wfProtocol.baseConfig, override));
       } else {
-        // An ad-hoc grid varies parameters, so it is successor research: S05-v1 itself cannot be re-tuned.
-        if (!flags.has("config")) throw new S05PolicyError("An ad-hoc --grid varies S05 parameters, so it needs a successor base: pass --config <json> declaring a successor version (for example \"s05-v2-<name>\"). S05-v1 is an immutable baseline.");
-        const base = resolveS05Config(required(flags, "config"), timeframe);
-        role = classifyS05Config(base);
-        if (role.kind !== "successor_candidate") throw new S05PolicyError("An ad-hoc --grid needs a successor base configuration; S05-v1 is an immutable baseline.");
-        const overrides = JSON.parse(readFileSync(required(flags, "grid"), "utf8")) as unknown[];
-        if (!Array.isArray(overrides) || overrides.length === 0) throw new Error("--grid must be a non-empty JSON array.");
-        if (overrides.some(o => typeof o === "object" && o !== null && "version" in o)) throw new S05PolicyError("Grid entries inherit the successor version from --config; they may not set \"version\".");
-        grid = overrides.map(override => resolveS05ConfigObject(base, override));
+        // An ad-hoc grid varies parameters: that is successor research, and S05 is discontinued (ADR 0018).
+        throw new S05PolicyError("An ad-hoc --grid varies S05 parameters. " + S05_DISCONTINUED_REASON);
       }
       const scenario = wfProtocol?.costs.scenarios.find(c => c.label === wfProtocol.selection.costScenario);
       const costs = scenario !== undefined

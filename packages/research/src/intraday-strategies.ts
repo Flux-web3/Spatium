@@ -9,10 +9,12 @@ import {
  * Build 25: executable intraday research strategies on the Build 19 framework.
  *
  * Each strategy is an independent hypothesis with its own id, version, parameters, parameter hash and
- * timeframe plan; none shares parameters or state with another, and S05-v1 (s05.ts / s05-policy.ts) is
- * not touched. Every input a decision reads is a completed bar at or before the decision bar (point in
- * time); higher-timeframe context is aggregated only from fully closed lower bars. Entries fill at the
- * first 5m open after decision close + latency, stops and targets use the adverse-first barrier rule,
+ * timeframe plan; none shares parameters or state with another. S05 is discontinued (owner decision,
+ * 22 Dec 2026): the S05-v2/v3/v4 implementations that Build 25 added here were removed before release,
+ * and S05-v1 (s05.ts / s05-policy.ts) remains only as immutable historical research evidence.
+ *
+ * Every input a decision reads is a completed bar at or before the decision bar (point in time);
+ * higher-timeframe context is aggregated only from fully closed lower bars. Entries fill at the first 5m open after decision close + latency, stops and targets use the adverse-first barrier rule,
  * and costs/funding are always applied or the result says why not.
  *
  * Nothing here is evidence of profitability. Without real-market data an experiment returns BLOCKED;
@@ -170,107 +172,6 @@ function make<P extends Record<string, number | boolean>>(s: Omit<IntradayStrate
 
 function positive(name: string, v: number, integer = false): void {
   if (!(v > 0) || (integer && !Number.isInteger(v))) throw new RangeError(name + " must be a positive" + (integer ? " integer" : " number") + ".");
-}
-
-// ---------------------------------------------------------------------------------------------------
-// S05-v2: 1h Donchian breakout
-// ---------------------------------------------------------------------------------------------------
-
-export interface S05V2Params extends Record<string, number | boolean> { channel: number; atrPeriod: number; stopAtr: number; targetAtr: number; maxHoldBars: number; allowShort: boolean }
-export const S05_V2_DEFAULTS: S05V2Params = { channel: 20, atrPeriod: 14, stopAtr: 1.5, targetAtr: 3, maxHoldBars: 24, allowShort: true };
-
-export function s05v2Donchian(p: S05V2Params = S05_V2_DEFAULTS): IntradayStrategy<S05V2Params> {
-  positive("channel", p.channel, true); positive("atrPeriod", p.atrPeriod, true); positive("stopAtr", p.stopAtr); positive("targetAtr", p.targetAtr); positive("maxHoldBars", p.maxHoldBars, true);
-  return make({
-    id: "s05-v2-intraday-donchian", version: "s05-v2.0", decisionTimeframe: "1h",
-    timeframePlan: { primaryDecisionTimeframe: "1h", contextTimeframes: [], executionTimeframe: "5m" },
-    params: p, warmupBars: Math.max(p.channel, p.atrPeriod) + 1,
-    decide(bars, i) {
-      const a = atr(bars, i, p.atrPeriod);
-      if (a === null || a <= 0 || i < p.channel) return null;
-      const c = bar(bars, i).close;
-      if (c > highest(bars, i - p.channel, i - 1)) return { side: "long", stopDistance: p.stopAtr * a, targetDistance: p.targetAtr * a, maxHoldBars: p.maxHoldBars, reason: "donchian_breakout_up" };
-      if (p.allowShort && c < lowest(bars, i - p.channel, i - 1)) return { side: "short", stopDistance: p.stopAtr * a, targetDistance: p.targetAtr * a, maxHoldBars: p.maxHoldBars, reason: "donchian_breakout_down" };
-      return null;
-    },
-  });
-}
-
-// ---------------------------------------------------------------------------------------------------
-// S05-v3: 15m breakout with relative-volume confirmation and a 1h trend context
-// ---------------------------------------------------------------------------------------------------
-
-export interface S05V3Params extends Record<string, number | boolean> { channel: number; atrPeriod: number; rvolPeriod: number; minRvol: number; trendEma: number; stopAtr: number; targetAtr: number; maxHoldBars: number; volumeConfirmation: boolean }
-export const S05_V3_DEFAULTS: S05V3Params = { channel: 32, atrPeriod: 14, rvolPeriod: 32, minRvol: 1.8, trendEma: 24, stopAtr: 1.5, targetAtr: 3, maxHoldBars: 32, volumeConfirmation: true };
-
-/** `volumeConfirmation: false` is the matched ablation required by the hypothesis; it has its own hash. */
-export function s05v3VolumeConfirmed(p: S05V3Params = S05_V3_DEFAULTS): IntradayStrategy<S05V3Params> {
-  positive("channel", p.channel, true); positive("rvolPeriod", p.rvolPeriod, true); positive("minRvol", p.minRvol); positive("trendEma", p.trendEma, true);
-  return make({
-    id: p.volumeConfirmation ? "s05-v3-volume-confirmed" : "s05-v3-volume-confirmed-ablation", version: "s05-v3.0", decisionTimeframe: "15m",
-    timeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m" },
-    params: p, warmupBars: Math.max(p.channel, p.atrPeriod, p.rvolPeriod) + 1,
-    decide(bars, i) {
-      const a = atr(bars, i, p.atrPeriod);
-      if (a === null || a <= 0 || i < p.channel) return null;
-      const hourly = completedHigherCloses(bars, i, "15m", "1h");
-      const trend = ema(hourly, p.trendEma);
-      if (trend === null) return null;
-      if (p.volumeConfirmation) {
-        const rv = relativeVolume(bars, i, p.rvolPeriod);
-        if (rv === null || rv < p.minRvol) return null;
-      }
-      const c = bar(bars, i).close, lastHour = hourly[hourly.length - 1]!;
-      if (c > highest(bars, i - p.channel, i - 1) && lastHour > trend) return { side: "long", stopDistance: p.stopAtr * a, targetDistance: p.targetAtr * a, maxHoldBars: p.maxHoldBars, reason: "breakout_up_trend_confirmed" };
-      if (c < lowest(bars, i - p.channel, i - 1) && lastHour < trend) return { side: "short", stopDistance: p.stopAtr * a, targetDistance: p.targetAtr * a, maxHoldBars: p.maxHoldBars, reason: "breakout_down_trend_confirmed" };
-      return null;
-    },
-  });
-}
-
-// ---------------------------------------------------------------------------------------------------
-// S05-v4: breakout gated by an intraday regime (volatility percentile and 1h efficiency ratio)
-// ---------------------------------------------------------------------------------------------------
-
-export interface S05V4Params extends Record<string, number | boolean> { channel: number; atrPeriod: number; volWindow: number; volLookback: number; maxVolPercentile: number; minVolPercentile: number; erPeriod: number; minEfficiency: number; stopAtr: number; targetAtr: number; maxHoldBars: number }
-export const S05_V4_DEFAULTS: S05V4Params = { channel: 32, atrPeriod: 14, volWindow: 16, volLookback: 192, maxVolPercentile: 0.9, minVolPercentile: 0.2, erPeriod: 12, minEfficiency: 0.3, stopAtr: 1.5, targetAtr: 3, maxHoldBars: 32 };
-
-export type Regime = "trending" | "ranging" | "volatility_extreme" | "volatility_dead" | "unknown";
-
-/** Point-in-time regime at bars[i]; thresholds are parameters, chosen on development folds only. */
-export function classifyRegime(bars: readonly ResearchBar[], i: number, p: S05V4Params): Regime {
-  const v = realizedVolatility(bars, i, p.volWindow);
-  if (v === null || i < p.volLookback + p.volWindow) return "unknown";
-  let below = 0, total = 0;
-  for (let k = i - p.volLookback; k < i; k++) { const h = realizedVolatility(bars, k, p.volWindow); if (h !== null) { total++; if (h <= v) below++; } }
-  if (total === 0) return "unknown";
-  const pct = below / total;
-  if (pct > p.maxVolPercentile) return "volatility_extreme";
-  if (pct < p.minVolPercentile) return "volatility_dead";
-  const er = efficiencyRatio(completedHigherCloses(bars, i, "15m", "1h"), p.erPeriod);
-  if (er === null) return "unknown";
-  return er >= p.minEfficiency ? "trending" : "ranging";
-}
-
-export function s05v4AdaptiveRegime(p: S05V4Params = S05_V4_DEFAULTS): IntradayStrategy<S05V4Params> {
-  positive("volLookback", p.volLookback, true); positive("erPeriod", p.erPeriod, true);
-  if (!(p.minVolPercentile >= 0 && p.minVolPercentile < p.maxVolPercentile && p.maxVolPercentile <= 1)) throw new RangeError("volatility percentile band is invalid.");
-  return make({
-    id: "s05-v4-adaptive-regime", version: "s05-v4.0", decisionTimeframe: "15m",
-    timeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m", auxiliaryInputTimeframes: ["1h"] },
-    params: p, warmupBars: p.volLookback + p.volWindow + 1,
-    decide(bars, i) {
-      if (i < p.channel) return null;
-      const a = atr(bars, i, p.atrPeriod);
-      if (a === null || a <= 0) return null;
-      const c = bar(bars, i).close;
-      const up = c > highest(bars, i - p.channel, i - 1), down = c < lowest(bars, i - p.channel, i - 1);
-      if (!up && !down) return null;
-      const regime = classifyRegime(bars, i, p);
-      if (regime !== "trending") return { rejected: "regime_" + regime };
-      return { side: up ? "long" : "short", stopDistance: p.stopAtr * a, targetDistance: p.targetAtr * a, maxHoldBars: p.maxHoldBars, reason: "breakout_in_trending_regime" };
-    },
-  });
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -643,8 +544,6 @@ export interface ExperimentComparison {
     readonly rawPValue: number | null; readonly holmPValue: number | null; readonly positiveFoldFraction: number | null; readonly trialsExamined: number;
   }[];
   readonly portfolio: PortfolioEvaluation | null;
-  /** S08 is a candidate complement to the S05 successors only when its bucket-return correlation is below the threshold. */
-  readonly s08ComplementsS05: "yes" | "no" | "unknown";
   readonly conclusions: readonly string[];
   readonly productionEligible: false;
 }
@@ -655,7 +554,6 @@ export function compareExperiments(results: readonly IntradayExperimentResult[],
   const holm = holmAdjust(pIdx.map(x => x[1]));
   const holmById = new Map(pIdx.map(([k], j) => [evaluated[k]!.strategyId, holm[j]!]));
   let portfolio: PortfolioEvaluation | null = null;
-  let complement: "yes" | "no" | "unknown" = "unknown";
   const withTrades = evaluated.filter(r => r.testTrades.length > 0);
   if (withTrades.length >= 2) {
     const start = Math.min(...withTrades.flatMap(r => r.testTrades.map(t => t.entryMs)));
@@ -663,13 +561,6 @@ export function compareExperiments(results: readonly IntradayExperimentResult[],
     const series: Record<string, number[]> = {};
     for (const r of withTrades) series[r.strategyId] = bucketReturns(r.testTrades, Math.floor(start / bucketMs) * bucketMs, end, bucketMs);
     portfolio = evaluatePortfolio(series, highCorrelation);
-    const s08 = withTrades.find(r => r.strategyId.startsWith("s08"));
-    const s05 = withTrades.filter(r => r.strategyId.startsWith("s05-v"));
-    if (s08 !== undefined && s05.length > 0) {
-      const s08Row = portfolio.correlation[s08.strategyId] ?? {};
-      const cs = s05.map(r => s08Row[r.strategyId]).filter((x): x is number => typeof x === "number");
-      complement = cs.length === 0 ? "unknown" : cs.every(c => c < highCorrelation) ? "yes" : "no";
-    }
   }
   const rows = results.map(r => ({
     strategyId: r.strategyId, status: r.status, blockedReason: r.blockedReason, trades: r.testTrades.length,
@@ -681,6 +572,6 @@ export function compareExperiments(results: readonly IntradayExperimentResult[],
   if (results.some(r => r.status === "SYNTHETIC_MECHANICS_ONLY")) conclusions.push("Synthetic results test mechanics only and are not evidence of profitability.");
   if (results.some(r => r.status === "DEVELOPMENT_EVALUATED")) conclusions.push("Development-window results only; the untouched holdout requires an owner-approved manifest (authorizeHoldoutEvaluation).");
   conclusions.push("No strategy is production-eligible from this report.");
-  const body = { frameworkVersion: INTRADAY_STRATEGY_FRAMEWORK_VERSION, rows, portfolio, s08ComplementsS05: complement, conclusions };
+  const body = { frameworkVersion: INTRADAY_STRATEGY_FRAMEWORK_VERSION, rows, portfolio, conclusions };
   return { ...body, reportHash: sha256(canonicalJson(body)), productionEligible: false };
 }

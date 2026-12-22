@@ -1,6 +1,6 @@
 # ADR 0017 — S05-v1 immutable research baseline; successors researchable; S05 disabled in production
 
-**Status:** accepted (owner instruction, 13 December 2026) · supersedes the S05 *retirement* restrictions from 12 December 2026 (commits 7db1c35, d344d3e, 23824ac, 5310dad)
+**Status:** accepted (owner instruction, 13 December 2026) · supersedes the S05 *retirement* restrictions from 12 December 2026 (commits 7db1c35, d344d3e, 23824ac, 5310dad) · **successor part superseded by [ADR 0018](0018-s05-discontinued.md) (22 Dec 2026): S05 discontinued**
 
 ## Context
 

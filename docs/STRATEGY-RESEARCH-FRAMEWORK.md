@@ -36,12 +36,9 @@ Module: `packages/research/src/research-framework.ts` (`spatium-research-framewo
 ## Strategy status (`RESEARCH_REGISTRY`)
 | ID | Status | Notes |
 |---|---|---|
-| s05-v1 | Immutable baseline | Uses 1d and 4h. Disabled in production permanently. Hashes are pinned (ADR 0017), records are preserved, and the final OOS is refused without approval. |
-| s05-v2-intraday-donchian | Hypothesis registered | 1h Donchian breakout with 5m execution. Falsification criteria are pre-registered. Not implemented. |
-| s05-v3-volume-confirmed | Hypothesis registered | Must beat a matched ablation. Not implemented. |
-| s05-v4-adaptive-regime | Hypothesis registered | Regime inputs must be 1h or faster. Not implemented. |
+| s05-v1 | Immutable baseline (historical) | S05 is discontinued (ADR 0018); no successor versions. Uses 1d and 4h. Disabled in production permanently. Hashes are pinned (ADR 0017), records are preserved, and the final OOS is refused without approval. |
 | s01 | Audited; redesign required | 4H and 1D removed from decisions. The original documented definition is preserved. Not implemented, so there is no historical run. |
-| s08 | Audited; redesign required | Already 1h. Correlation with the S05 successors must be measured. Not implemented. |
+| s08 | Audited; redesign required | Already 1h. Correlation with the other registered entry strategies must be measured. Not implemented. |
 | sr01-v2 | Research implemented (event study) | 4h removed in v2. No entries or trades. |
 | r01 | Overlay design | A risk overlay only: `applyRiskOverlay` can only reduce exposure. |
 

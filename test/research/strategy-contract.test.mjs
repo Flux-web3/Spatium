@@ -44,7 +44,7 @@ test("strategy contract refuses config identity mismatches before evaluation", (
   const base = defaultS05Config("1d");
 
   assert.throws(
-    () => validateResearchStrategyConfig(s05ResearchStrategy, { ...base, version: "s05-v2" }),
+    () => validateResearchStrategyConfig(s05ResearchStrategy, { ...base, version: "test-v2" }),
     /does not match definition/u
   );
   assert.throws(
@@ -62,7 +62,7 @@ test("registry resolves exact strategy versions and lists entries deterministica
   const found = registry.get("VIE-S05", "s05-v1");
 
   assert.equal(found, s05ResearchStrategy);
-  assert.equal(registry.get("VIE-S05", "s05-v2"), undefined);
+  assert.equal(registry.get("VIE-S05", "test-v2"), undefined);
   assert.deepEqual(registry.list(), [{
     strategyId: "VIE-S05",
     strategyVersion: "s05-v1",
@@ -73,15 +73,16 @@ test("registry resolves exact strategy versions and lists entries deterministica
 });
 
 test("registry can hold distinct versions without silently overwriting an existing version", () => {
+  // Generic registry mechanics with a test-only version; S05 itself is discontinued (ADR 0018).
   const nextVersion = defineResearchStrategy({
     ...s05ResearchStrategy,
-    strategyVersion: "s05-v2"
+    strategyVersion: "test-v2"
   });
   const registry = createResearchStrategyRegistry([s05ResearchStrategy, nextVersion]);
 
   assert.equal(registry.list().length, 2);
   assert.equal(registry.get("VIE-S05", "s05-v1"), s05ResearchStrategy);
-  assert.equal(registry.get("VIE-S05", "s05-v2"), nextVersion);
+  assert.equal(registry.get("VIE-S05", "test-v2"), nextVersion);
 });
 
 test("strategy definitions reject malformed identity and ambiguous timeframes", () => {

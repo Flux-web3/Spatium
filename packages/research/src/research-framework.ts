@@ -320,7 +320,7 @@ export function authorizeHoldoutEvaluation(manifest: ResearchManifest, approval:
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Research registry: hypotheses and audits (S05 successors, S01, S08, SR01, R01)
+// Research registry: hypotheses and audits (S05-v1 historical baseline, S01, S08, SR01, R01)
 // ---------------------------------------------------------------------------------------------------
 
 export type ResearchStatus = "IMMUTABLE_BASELINE" | "HYPOTHESIS_REGISTERED" | "AUDITED_REDESIGN_REQUIRED" | "RESEARCH_IMPLEMENTED" | "OVERLAY_DESIGN";
@@ -349,24 +349,9 @@ const PRODUCTION_PREREQUISITES = Object.freeze([
 export const RESEARCH_REGISTRY: readonly ResearchRegistryEntry[] = Object.freeze([
   { id: "s05-v1", role: "ENTRY_STRATEGY", status: "IMMUTABLE_BASELINE", timeframePlan: null,
     hypothesis: "Original S05 broad price benchmark (1d/4h). Research baseline only.",
-    falsification: [], auditFindings: ["Uses 1d/4h: prohibited from trade decisions by the intraday policy; cannot be a production signal source."],
+    falsification: [], auditFindings: ["Uses 1d/4h: prohibited from trade decisions by the intraday policy; cannot be a production signal source.", "S05 discontinued by owner decision (22 Dec 2026, ADR 0018): no successor versions are researched or registered; v1 is kept only as historical evidence."],
     preserved: "Pinned config/protocol/matrix hashes in s05-policy.ts (ADR 0017); historical records retained.",
     requiredBeforeProduction: ["Not eligible: production disabled permanently for v1."], productionEligible: false },
-  { id: "s05-v2-intraday-donchian", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
-    timeframePlan: { primaryDecisionTimeframe: "1h", contextTimeframes: [], executionTimeframe: "5m" },
-    hypothesis: "A Donchian channel breakout on 1h bars, entered at the next eligible 5m open, has positive net expectancy after costs on liquid USDT pairs.",
-    falsification: ["net expectancy ≤ 0 on walk-forward test folds", "fewer than 100 development trades", "Holm-adjusted p > 0.05 within the S05-successor family", "deflated Sharpe probability < 0.95"],
-    auditFindings: [], preserved: null, requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
-  { id: "s05-v3-volume-confirmed", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
-    timeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m" },
-    hypothesis: "Adding a point-in-time relative-volume confirmation to the v2 breakout improves net expectancy versus a matched ablation without the volume condition.",
-    falsification: ["matched ablation (same entries without the volume filter) is not worse out of sample", "improvement not significant after Holm adjustment"],
-    auditFindings: [], preserved: null, requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
-  { id: "s05-v4-adaptive-regime", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
-    timeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m", auxiliaryInputTimeframes: ["1h"] },
-    hypothesis: "Gating the breakout by an intraday (≤1h) volatility/trend regime classifier, fitted only on development folds, reduces drawdown without destroying expectancy.",
-    falsification: ["regime parameters change sign or rank across folds (unstable)", "drawdown not lower than v2 at equal exposure", "any regime input slower than 1h"],
-    auditFindings: [], preserved: null, requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
   { id: "s01", role: "ENTRY_STRATEGY", status: "AUDITED_REDESIGN_REQUIRED",
     timeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m" },
     hypothesis: "RVOL-confirmed intraday momentum; the volume condition must beat a matched ablation.",
@@ -377,8 +362,8 @@ export const RESEARCH_REGISTRY: readonly ResearchRegistryEntry[] = Object.freeze
   { id: "s08", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
     timeframePlan: { primaryDecisionTimeframe: "1h", contextTimeframes: [], executionTimeframe: "5m" },
     hypothesis: "After a 1h price/volume shock, short-horizon reversal has positive net expectancy.",
-    falsification: ["net expectancy ≤ 0 after costs", "bucket-return correlation with S05 successors ≥ 0.7 (not a distinct return source)"],
-    auditFindings: ["Already 1h; compliant with the intraday ceiling.", "Correlation with S05 successors must be measured with evaluatePortfolio before any portfolio use.", "Implemented as s08-shock-reversal-v1 (intraday-strategies.ts, Build 25): abnormal-return z-score, volatility expansion, volume shock, reversal confirmation, failed-reversal rejection, adaptive invalidation, max holding."],
+    falsification: ["net expectancy ≤ 0 after costs", "bucket-return correlation with another registered entry strategy ≥ 0.7 (not a distinct return source)"],
+    auditFindings: ["Already 1h; compliant with the intraday ceiling.", "Correlation with the other registered entry strategies must be measured with evaluatePortfolio before any portfolio use.", "Implemented as s08-shock-reversal-v1 (intraday-strategies.ts, Build 25): abnormal-return z-score, volatility expansion, volume shock, reversal confirmation, failed-reversal rejection, adaptive invalidation, max holding."],
     preserved: null, requiredBeforeProduction: PRODUCTION_PREREQUISITES, productionEligible: false },
   { id: "s01-intraday-v1", role: "ENTRY_STRATEGY", status: "RESEARCH_IMPLEMENTED",
     timeframePlan: { primaryDecisionTimeframe: "15m", contextTimeframes: ["1h"], executionTimeframe: "5m" },

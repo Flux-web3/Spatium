@@ -15,14 +15,13 @@ Status:
 - If 1m is approved, it needs a **native 1m source**. 1m can never be derived from 5m. It also needs
   a new policy version, not an edit to v2.
 
+> **22 Dec 2026: S05 discontinued (ADR 0018).** The S05-v2/v3/v4 implementations this build added were removed before release, and so was the S05 successor path. S05-v1 remains as immutable historical evidence. The rows below show what remains.
+
 ## What exists now (`packages/research/src/intraday-strategies.ts`, `sr01-zone-lifecycle.ts`)
 
 | Id | Decision / context | Mechanics | Registry status |
 |---|---|---|---|
 | `s05-v1` | 1d/4h | unchanged (frozen manifests, production disabled, no forward run, no final OOS without approval) | IMMUTABLE_BASELINE |
-| `s05-v2-intraday-donchian` | 1h / – | Donchian(N) breakout; ATR stop and target; time cap | RESEARCH_IMPLEMENTED |
-| `s05-v3-volume-confirmed` (+ `…-ablation`) | 15m / 1h | 15m breakout + RVOL ≥ k + 1h EMA trend. The matched ablation (no volume) is a separate identity. | RESEARCH_IMPLEMENTED |
-| `s05-v4-adaptive-regime` | 15m / 1h aux | Breakout gated by a point-in-time regime: volatility percentile band and 1h efficiency ratio. Rejections are recorded by regime. | RESEARCH_IMPLEMENTED |
 | `s01-intraday-v1` | 15m / 1h | 1h EMA trend, 15m ROC momentum, RVOL, breakout-bar quality (range in an ATR band, close location). Stop below the breakout bar plus an ATR buffer; R-multiple target; time cap. Historical `s01` is untouched. | RESEARCH_IMPLEMENTED |
 | `s08-shock-reversal-v1` | 1h / – | Shock = return z-score + volatility expansion + volume shock. Confirmed reversal trades against the shock. A failed reversal is rejected. Adaptive stop beyond the shock extreme; retrace target; max holding. | RESEARCH_IMPLEMENTED |
 | `sr01-v2` + lifecycle | 1h zones / 15m | The existing causal detector, plus: touch, reaction or failed reaction, breakout, retest held or failed, expiry, and a point-in-time strength score (members, reactions, age decay). | RESEARCH_IMPLEMENTED |

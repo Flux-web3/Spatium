@@ -50,7 +50,7 @@ test("persisted chronological split and walk-forward runs keep segments separate
   assert.ok(wf.folds.every(f => f.persisted === null || f.persisted === "created"));
 });
 
-test("operator CLI: fixture series, CSV import; S05-v1 baseline and successor research runs; production and final-OOS gates", async () => {
+test("operator CLI: fixture series, CSV import; S05-v1 baseline run; S05 successors refused (discontinued); production and final-OOS gates", async () => {
   await fresh();
   const dir = mkdtempSync(path.join(tmpdir(), "vie-cli-"));
   const csv = path.join(dir, "BTCUSDT-1d.csv");
@@ -90,27 +90,21 @@ test("operator CLI: fixture series, CSV import; S05-v1 baseline and successor re
   const editInPlace = raw("research:s05", "--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, "--config", tuned, ...COSTS);
   assert.notEqual(editInPlace.status, 0);
   assert.match(editInPlace.stderr, /immutable research baseline/);
-  // A successor candidate under its own version is researchable and labelled as such.
+  // S05 is discontinued (ADR 0018): a successor version is refused and stores nothing.
   const successor = path.join(dir, "s05-v2.json");
   writeFileSync(successor, JSON.stringify({ version: "s05-v2-it", entryScoreThreshold: "0.7" }));
-  const successorRun = cli("research:s05", "--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, "--config", successor, ...COSTS);
-  assert.equal(successorRun[0].s05Role, "successor_candidate");
-  assert.match(successorRun[0].s05Label, /SUCCESSOR CANDIDATE s05-v2-it .*disabled in production/);
-  assert.ok(successorRun[0].runKey.includes(":s05-v2-it:"), "successor runs are keyed apart from the baseline");
-  // An ad-hoc walk-forward grid needs a successor base; grid entries cannot change the version.
+  const successorRun = raw("research:s05", "--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, "--config", successor, ...COSTS);
+  assert.notEqual(successorRun.status, 0);
+  assert.match(successorRun.stderr, /discontinued/);
+  // An ad-hoc walk-forward grid would tune a discontinued successor: refused with or without --config.
   const gridFile = path.join(dir, "grid.json");
   writeFileSync(gridFile, JSON.stringify([{}, { entryScoreThreshold: "0.6" }]));
   const WF = ["--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, "--grid", gridFile, "--train-days", "120", "--test-days", "60", ...COSTS];
-  const v1Grid = raw("research:walk-forward", ...WF);
-  assert.notEqual(v1Grid.status, 0);
-  assert.match(v1Grid.stderr, /successor base/);
-  const badGrid = path.join(dir, "bad-grid.json");
-  writeFileSync(badGrid, JSON.stringify([{ version: "s05-v1" }]));
-  const versionInGrid = raw("research:walk-forward", ...WF.map(a => a === gridFile ? badGrid : a), "--config", successor);
-  assert.notEqual(versionInGrid.status, 0);
-  assert.match(versionInGrid.stderr, /may not set "version"/);
-  const wf = cli("research:walk-forward", ...WF, "--config", successor);
-  assert.equal(wf.s05Role, "successor_candidate");
+  for (const extra of [[], ["--config", successor]]) {
+    const adHoc = raw("research:walk-forward", ...WF, ...extra);
+    assert.notEqual(adHoc.status, 0);
+    assert.match(adHoc.stderr, /discontinued/);
+  }
   // Gates kept: final OOS needs a recorded owner decision; persisted runs refuse production; forward:run stays refused.
   const finalOos = raw("research:s05", "--series-id", created.seriesId, "--from", fullFrom, "--to", fullTo, "--final-oos", "true", ...COSTS);
   assert.notEqual(finalOos.status, 0);
@@ -123,7 +117,8 @@ test("operator CLI: fixture series, CSV import; S05-v1 baseline and successor re
   assert.notEqual(forward.status, 0);
   assert.match(forward.stderr, /disabled in production/);
   const runsAfterGates = (await db.query("SELECT count(*)::int AS n FROM vie.research_runs")).rows[0].n;
-  assert.ok(runsAfterGates >= 2, "the baseline and successor runs were stored");
+  assert.ok(runsAfterGates >= 1, "the S05-v1 baseline run was stored");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.research_runs WHERE run_key LIKE '%s05-v2%'")).rows[0].n, 0, "no S05 successor run was stored");
   // Backtest trades are simulated signal records bound to their research run; publication reads forward_shadow only.
   assert.equal((await db.query("SELECT count(*)::int AS n FROM vie.signals WHERE record_class <> 'backtest' OR research_run_id IS NULL")).rows[0].n, 0,
     "S05 research writes only backtest records, never a forward/production signal");
