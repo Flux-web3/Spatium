@@ -5,7 +5,7 @@ Status: **proposed, not run.** Merging and dispatching are separate owner approv
 ## What it does
 
 1. **Checks the target and connection mode.** The source must use **port 5432**: the shared session pooler (`<region>.pooler.supabase.com`, user `postgres.<ref>`) or a direct connection (`db.<ref>.supabase.co`). Port 6543 is refused on either host, because the shared Supavisor and the dedicated PgBouncer both run in transaction mode there and cannot share a snapshot with `pg_dump` (`test/product/full-backup-target.test.mjs`). The log states `session pooler` or `direct connection`.
-    The source URL must name Supabase project `xvlahjereqrwamjhnqhc`, either as session-pooler user `postgres.<ref>` on `*.pooler.supabase.com` or as direct host `db.<ref>.supabase.co`. Anything else is refused. TLS is `verify-full` against the committed Supabase root CA.
+    The source URL must name Supabase project `xvlahjereqrwamjhnqhc`, as session-pooler user `postgres.<ref>` on `*.pooler.supabase.com`, port 5432. Port 6543 is refused. The direct host `db.<ref>.supabase.co` passes the name check, but it has no IPv4 address without Supabase's paid add-on, and GitHub-hosted runners are IPv4-only, so the script refuses it before connecting. Anything else is refused. Error output in the (public) log is reduced to error lines with values removed. TLS is `verify-full` against the committed Supabase root CA.
 2. **Opens a read-only source session.**
    - It sets `default_transaction_read_only = on` and `statement_timeout = 0`.
    - It reads everything inside one `REPEATABLE READ, READ ONLY` transaction and exports that transaction's snapshot.
