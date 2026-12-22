@@ -52,7 +52,7 @@ export const OPERATIONS_USAGE = `VIE-002 operational durability (SHADOW / SIMULA
   retention:apply --policy <id@v> --authorized-by <name> --authorization-ref <ref> --archive-dir <dir>
   retention:reconcile
   backup:status | backup:list
-  backup:run [--job-key <key>]                      Needs SPATIUM_BACKUP_* configuration; refused in production in this build
+  backup:run [--job-key <key>] [--coverage operational|complete]  Needs SPATIUM_BACKUP_* configuration. complete = every row incl. scan_bars/scan_requests + cron.job definitions (required before production migrations)
   backup:schedule                                   Create today's and missed daily jobs (durable); runs only when scheduling is enabled
   backup:verify --backup-id <id>
   backup:restore-test --backup-id <id> [--keep true]   Restore into a NEW disposable database and reconcile
@@ -334,8 +334,10 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
       const c = backupConfigFromEnv(env);
       const parts = resolveBackupComponents(c, env);
       const jobKey = flags.get("job-key");
+      const coverage = flags.get("coverage") ?? "operational";
+      if (coverage !== "operational" && coverage !== "complete") throw new Error("--coverage must be operational or complete");
       print(await runBackup(db, { ...parts, keyReference: c.keyReference!, tools: c.tools, migrationsDir: migrationsDirectory(), workerId: actor + ":" + process.pid,
-        recordClass: c.environment === "production" ? "production" : "test_only", buildCommit: env.SPATIUM_BUILD_COMMIT ?? "unknown", ...(jobKey === undefined ? {} : { jobKey }) }));
+        recordClass: c.environment === "production" ? "production" : "test_only", buildCommit: env.SPATIUM_BUILD_COMMIT ?? "unknown", coverage, ...(jobKey === undefined ? {} : { jobKey }) }));
       return true;
     }
     case "backup:verify": {

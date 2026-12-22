@@ -267,3 +267,76 @@ test("[B24] restore refuses the source cluster in production and listed producti
     process.exitCode = 0;
   }
 });
+
+test("[P1] complete coverage: scan_bars and scan_requests rows and cron.job definitions are backed up, restored and reconciled", async () => {
+  await buildFixture(db, { full: true });
+  const venue = (await db.query("SELECT venue, product_type FROM vie.scan_venues ORDER BY 1, 2 LIMIT 1")).rows[0];
+  assert.ok(venue, "migration 016 seeds a scan venue");
+  // Scanner working set (written as the scanner writes it; triggers bypassed only to avoid needing a live entitlement).
+  await db.withSessionClient(async c => {
+    await c.query("SET session_replication_role = replica");
+    try {
+      const m = (await c.query(`INSERT INTO vie.scan_markets (venue, product_type, symbol, base_asset, active) VALUES ($1, $2, 'P1TESTUSDT', 'P1TEST', true)
+                                ON CONFLICT (venue, product_type, symbol) DO UPDATE SET active = true RETURNING market_id`, [venue.venue, venue.product_type])).rows[0].market_id;
+      await c.query(`INSERT INTO vie.scan_bars (market_id, open_time, open_price, high_price, low_price, close_price, base_volume, quote_volume, trade_count, fetched_at)
+                     SELECT $1, to_timestamp(1767225600 + g * 300), 1, 1.2, 0.9, 1.1, 10 + g, 11 + g, g, to_timestamp(1767225600 + g * 300 + 360)
+                       FROM generate_series(0, 299) g ON CONFLICT DO NOTHING`, [m]);
+      await c.query(`INSERT INTO vie.scan_requests (request_id, venue, product_type, kind, market_id, start_ms, end_ms, url)
+                     VALUES (990001, $1, $2, 'kline_5m', $3, 1767225600000, 1767225900000, 'https://example.invalid/k') ON CONFLICT DO NOTHING`, [venue.venue, venue.product_type, m]);
+    } finally {
+      await c.query("SET session_replication_role = origin");
+    }
+  });
+  const sourceBars = Number((await db.query("SELECT count(*) FROM vie.scan_bars")).rows[0].count);
+  const sourceRequests = Number((await db.query("SELECT count(*) FROM vie.scan_requests")).rows[0].count);
+  assert.ok(sourceBars >= 300 && sourceRequests >= 1);
+  // A stand-in for pg_cron's job table (the test server has no pg_cron); dropped again below.
+  await db.query("CREATE SCHEMA IF NOT EXISTS cron");
+  await db.query("CREATE TABLE IF NOT EXISTS cron.job (jobid bigserial PRIMARY KEY, schedule text NOT NULL, command text NOT NULL, jobname text, active boolean NOT NULL DEFAULT true)");
+  await db.query("INSERT INTO cron.job (schedule, command, jobname) VALUES ('37 * * * *', 'SELECT vie.scan_prune()', 'spatium-market-prune'), ('* * * * *', 'SELECT 1', 'spatium-wake-backstop')");
+  try {
+    const destination = newDestination();
+    const operational = await runBackup(db, backupOptions(destination, { jobKey: "it:p1-operational" }));
+    assert.equal(operational.status, "completed", operational.error ?? "");
+    assert.deepEqual(operational.manifest.dataExcluded, ["vie.scan_bars", "vie.scan_requests"], "the routine backup still leaves the scanner working set out");
+    assert.equal(operational.manifest.integrity.tables["vie.scan_bars"].md5, "data-excluded");
+
+    const complete = await runBackup(db, backupOptions(destination, { jobKey: "it:p1-complete", coverage: "complete" }));
+    assert.equal(complete.status, "completed", complete.error ?? "");
+    const m = complete.manifest;
+    assert.equal(m.coverage, "complete");
+    assert.deepEqual(m.dataExcluded, []);
+    assert.equal(m.integrity.tables["vie.scan_bars"].rows, sourceBars);
+    assert.equal(m.integrity.tables["vie.scan_requests"].rows, sourceRequests);
+    assert.notEqual(m.integrity.tables["vie.scan_bars"].md5, "data-excluded");
+    assert.equal(m.cronJobs.status, "captured");
+    assert.equal(m.cronJobs.count, 2);
+    assert.ok(m.cronJobs.jobs.every(j => /^[0-9a-f]{64}$/u.test(j.command_sha256) && !("command" in j)), "cron commands appear only as hashes in the manifest");
+    assert.ok(!JSON.stringify(m).includes("scan_prune()"), "no cron command text in the clear");
+    const files = readdirSync(destination.uri.replace(/^file:\/\//u, ""));
+    assert.ok(files.includes(complete.backupId + ".cron.spatium-backup"), "the cron definitions are a second encrypted artifact");
+    assert.ok((await verifyBackup({ destination, keys, tools, toolConnection, backupId: complete.backupId })).ok);
+
+    const report = await restoreTest(restoreOptions(destination, complete.backupId, { targetName: "spatium_restore_p1_complete", keep: true }));
+    const failed = Object.entries(report.checks).filter(([, v]) => v.ok !== true);
+    assert.deepEqual(failed, [], JSON.stringify(failed));
+    assert.equal(report.result, "passed");
+    assert.match(report.checks["coverage"].detail, /^complete; data excluded: none/u);
+    assert.equal(report.checks["cron_job_definitions"].ok, true);
+    assert.match(report.checks["table_integrity"].detail, /tables reconcile/u);
+    // Independent of the source: the restored copy has the scanner rows, and changing the copy leaves the source untouched.
+    const restoredUrl = new URL(url); restoredUrl.pathname = "/spatium_restore_p1_complete";
+    const restored = new Database({ connectionString: restoredUrl.toString(), sslMode: "disable", maxConnections: 1 });
+    try {
+      assert.equal(Number((await restored.query("SELECT count(*) FROM vie.scan_bars")).rows[0].count), sourceBars);
+      assert.equal(Number((await restored.query("SELECT count(*) FROM vie.scan_requests")).rows[0].count), sourceRequests);
+      await restored.query("DELETE FROM vie.scan_requests");
+      assert.equal(Number((await db.query("SELECT count(*) FROM vie.scan_requests")).rows[0].count), sourceRequests, "the source is independent of the restored copy");
+    } finally {
+      await restored.close();
+    }
+    await db.query("DROP DATABASE IF EXISTS spatium_restore_p1_complete WITH (FORCE)").catch(() => undefined);
+  } finally {
+    await db.query("DROP SCHEMA cron CASCADE");
+  }
+});

@@ -17,7 +17,9 @@
 # Production (SPATIUM_ENVIRONMENT=production) additionally needs:
 #   SPATIUM_BACKUP_PG_BIN_DIR             local PostgreSQL 17 client tools (docker tools are refused)
 #   SPATIUM_BACKUP_PRODUCTION_DESTINATION_APPROVED=true   owner approval of destination and key custody
-# Optional: SPATIUM_RESTORE_PORT (default 55433), SPATIUM_BACKUP_RETENTION_DAYS (default 30)
+# Optional: SPATIUM_RESTORE_PORT (default 55433), SPATIUM_BACKUP_RETENTION_DAYS (default 30),
+#           SPATIUM_BACKUP_COVERAGE (default complete: every row incl. vie.scan_bars/vie.scan_requests, plus
+#           cron.job definitions where pg_cron exists; "operational" reproduces the Build 24 daily backup)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -53,7 +55,8 @@ fi
 job="local:$(date -u +%Y%m%dT%H%M%SZ)"
 out="$SPATIUM_BACKUP_DESTINATION_DIR/$job"
 out="${out//:/_}"
-node apps/worker/dist/admin.js backup:run --job-key "$job" > "$out.backup.json"
+coverage="${SPATIUM_BACKUP_COVERAGE:-complete}"
+node apps/worker/dist/admin.js backup:run --job-key "$job" --coverage "$coverage" > "$out.backup.json"
 id="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if (r.status!=="completed"||!r.backupId) { console.error("backup failed: "+(r.error??"unknown")); process.exit(1) } console.log(r.backupId)' "$out.backup.json")"
 set +e
 node apps/worker/dist/admin.js backup:restore-test --backup-id "$id" > "$out.restore.json"
