@@ -13,8 +13,8 @@ on:
         type: choice
         options: [status, migrate, backup]
         default: status
-  schedule:
-    - cron: "17 3 * * *" # daily backup + restore test (UTC)
+  # No schedule: the daily backup stays off until its restore test no longer runs on the production cluster
+  # (it creates a scratch database there, on a nearly full 1 GB disk). Run "backup" manually meanwhile.
 
 permissions:
   contents: read
@@ -150,7 +150,7 @@ jobs:
           mkdir -p "$SPATIUM_BACKUP_DESTINATION_DIR"
           if ! node apps/worker/dist/admin.js backup:run --job-key "gha:${{ github.run_id }}" > "$RUNNER_TEMP/backup.json" 2> "$RUNNER_TEMP/backup.stderr"; then
             cat "$RUNNER_TEMP/backup.stderr" >&2 || true
-            cat "$RUNNER_TEMP/backup.json" >&2 || true
+            jq -c '{status, backupId, error}' "$RUNNER_TEMP/backup.json" >&2 || true
             exit 1
           fi
           if [ -s "$RUNNER_TEMP/backup.stderr" ]; then cat "$RUNNER_TEMP/backup.stderr" >&2; fi
@@ -163,7 +163,7 @@ jobs:
           fi
           if [ -s "$RUNNER_TEMP/restore.stderr" ]; then cat "$RUNNER_TEMP/restore.stderr" >&2 || true; fi
           if [ "$restore_status" -ne 0 ]; then
-            cat "$RUNNER_TEMP/restore.json" >&2 || true
+            jq -c '{backupId, result, failed: ((.checks // {}) | to_entries | map(select(.value.ok != true) | .key))}' "$RUNNER_TEMP/restore.json" >&2 || true
             exit "$restore_status"
           fi
           jq -e '
@@ -174,11 +174,26 @@ jobs:
             end
           ' "$RUNNER_TEMP/restore.json"
 
-      - name: Keep the encrypted artifact and restore report (30 days)
+      - name: Encrypt the manifest and restore report (the repository is public)
+        id: seal
         if: ${{ always() && env.OPERATION == 'backup' }}
+        env:
+          SPATIUM_BACKUP_KEY_PRODUCTION: ${{ secrets.SPATIUM_BACKUP_KEY_PRODUCTION }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/spatium-backups"
+          if [ -d "$dir" ] && [ -n "$(ls -A "$dir")" ]; then
+            node scripts/ops/encrypt-backup-sidecars.mjs "$dir"
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nothing to upload"
+          fi
+
+      - name: Keep the encrypted artifact, manifest and restore report (30 days; ciphertext only)
+        if: ${{ always() && env.OPERATION == 'backup' && steps.seal.outputs.upload == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spatium-backup-${{ github.run_id }}
           path: ${{ runner.temp }}/spatium-backups
           retention-days: 30
-          if-no-files-found: warn
+          if-no-files-found: error
