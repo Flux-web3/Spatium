@@ -248,3 +248,32 @@ test("the real plan is refused if the deploy is moved before the last migration"
   assert.ok(r.findings.some(f => f.code === "deploy_before_migration" && f.severity === "error"));
   assert.equal(r.ok, false);
 });
+
+// Every single-step move of the real release plan: the validator must refuse each unsafe order, and the only orders
+// it accepts are the known-safe ones (retention enabled later, mirror retirement after it, the deploy any time after
+// the last migration). A new accepted order fails this test until it is reviewed.
+test("the real plan: every single-step move is refused unless it is a reviewed safe order", () => {
+  const base = JSON.parse(readFileSync(new URL("../../release/release-plan.json", import.meta.url), "utf8"));
+  const safe = new Set([
+    "A0>C1>M1>M2>M3>RET>R1>V1>D5>H1", "A0>C1>M1>M2>M3>R1>RET>V1>D5>H1", "A0>C1>M1>M2>M3>R1>V1>RET>D5>H1",
+    "A0>C1>M1>M2>M3>R1>V1>D5>RET>H1", "A0>C1>M1>M2>RET>M3>R1>D5>V1>H1", "A0>C1>M1>M2>RET>M3>D5>R1>V1>H1"
+  ]);
+  const accepted = new Set();
+  const ids = base.steps.map(s => s.id);
+  for (let i = 0; i < ids.length; i++) for (let j = 0; j < ids.length; j++) {
+    if (i === j || j === i + 1) continue;
+    const steps = [...base.steps];
+    const [s] = steps.splice(i, 1);
+    steps.splice(j > i ? j - 1 : j, 0, s);
+    if (runValidator({ plan: { ...base, steps } }).ok) accepted.add(steps.map(x => x.id).join(">"));
+  }
+  assert.deepEqual([...accepted].filter(o => !safe.has(o)), [], "unreviewed orders accepted");
+  const codesFor = order => { const steps = order.split(">").map(id => base.steps.find(s => s.id === id)); return codes(runValidator({ plan: { ...base, steps } }).findings.filter(f => f.severity === "error")); };
+  assert.ok(codesFor("A0>C1>M1>RET>M2>M3>R1>V1>D5>H1").includes("step_before_its_migration"), "retention before 045 exists");
+  assert.ok(codesFor("A0>C1>M1>M2>RET>R1>M3>V1>D5>H1").includes("step_before_its_migration"), "retirement before 050 exists");
+  assert.ok(codesFor("A0>C1>M1>M2>RET>M3>V1>R1>D5>H1").includes("vacuum_before_retirement"));
+  assert.ok(codesFor("A0>C1>M1>M2>RET>M3>R1>V1>H1>D5").includes("verify_before_deploy"));
+  assert.ok(codesFor("C1>A0>M1>M2>RET>M3>R1>V1>D5>H1").includes("reconcile_before_backup"));
+  assert.ok(codesFor("A0>M1>C1>M2>RET>M3>R1>V1>D5>H1").includes("migrate_with_ledger_drift"));
+  assert.ok(codesFor("A0>C1>M1>M2>RET>D5>M3>R1>V1>H1").includes("deploy_before_migration"));
+});

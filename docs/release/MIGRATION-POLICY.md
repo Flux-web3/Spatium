@@ -75,13 +75,17 @@ it never connects to a database, applies a migration or deploys.
    | `missing_rollback_plan` | A step has no rollback plan. |
    | `step_without_approval_gate` | A step has no approval gate. |
    | `app_rollback_degraded` | Rolling back the application leaves it degraded. |
-   | `retention_before_deploy` | Retention is enabled before the deploy. |
-| `retention_without_decision` | Retention is enabled without the owner's retention decision. |
-| `vacuum_full_without_window` / `vacuum_full_blocks_table` | A table rewrite without a declared window, or with one not yet acknowledged. |
+   | `retention_without_decision` | Retention is enabled without the owner's retention decision. |
+   | `step_before_its_migration` | An owner operation calls a function its migration has not yet created (RET needs 045, R1 needs 050). |
+   | `vacuum_full_without_window` / `vacuum_full_blocks_table` | A table rewrite without a declared window, or with one not yet acknowledged. |
+   | `vacuum_before_retirement` | VACUUM FULL is scheduled before the retirement whose space it is meant to reclaim. |
+   | `verify_before_deploy` | The release verification is placed before the deploy. |
    | `recovery_evidence_missing` | Recovery evidence is missing. |
    | `plan_incomplete` | The plan does not reach the candidate's latest migration. |
 
-   It also lists the maintenance windows the plan needs.
+   It also lists the maintenance windows the plan needs. `test/release/compat-validator.test.mjs` moves every step
+   of the real plan to every other position: each unsafe order is refused, and only six reviewed safe orders are
+   accepted (retention enabled later, the deploy any time after the last migration, V1 after the deploy).
    - **Errors cannot be acknowledged.**
    - **A warning** passes only when the plan names it (`code:step`) with a reason of at least 20 characters.
    - **An acknowledgement** that matches nothing is itself an error.

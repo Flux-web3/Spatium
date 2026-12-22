@@ -24,6 +24,8 @@ export const CLASSES = ["expand", "migrate", "contract", "operational"];
 export const OLD_APP = ["compatible", "degraded", "incompatible"];
 export const REVERSIBILITY = ["lossless", "schema_only", "irreversible_data"];
 export const DELETION_GATES = ["owner_retention_policy", "owner_run_function"];
+// Owner operations and the function each one calls (created by a release migration).
+export const STEP_FUNCTIONS = { enable_retention: "vie.set_retention_policy", retire_mirror: "vie.retire_redundant_mirror_candles" };
 export const STEP_KINDS = ["backup", "ledger_reconcile", "migrate", "deploy", "enable_retention", "retire_mirror", "vacuum", "verify"];
 const DESTRUCTIVE_STEPS = new Set(["enable_retention", "retire_mirror", "vacuum"]);
 
@@ -266,7 +268,9 @@ export function evaluatePlan({ plan, manifest, migrations, production, fileExist
   const windows = [];
   const seen = new Set();
   if (!shipped.includes(plan.productionLedger)) out.push(finding("error", "plan_unknown_ledger", plan.productionLedger, "productionLedger is not a shipped migration"));
-  for (const step of plan.steps) {
+  // An owner operation calls a function that a migration creates: it cannot run before that migration is applied.
+  const createdBy = fn => migrations.find(m => new RegExp(`CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${fn.replace(".", "\\.")}\\s*\\(`, "iu").test(stripSqlComments(m.sql)))?.version ?? null;
+  for (const [index, step] of plan.steps.entries()) {
     if (seen.has(step.id)) out.push(finding("error", "plan_duplicate_step", step.id, "step ids are unique"));
     seen.add(step.id);
     if (!STEP_KINDS.includes(step.kind)) { out.push(finding("error", "plan_bad_step_kind", step.id, String(step.kind))); continue; }
@@ -315,6 +319,17 @@ export function evaluatePlan({ plan, manifest, migrations, production, fileExist
       }
       serving = "candidate";
     }
+    if (STEP_FUNCTIONS[step.kind]) {
+      const fn = STEP_FUNCTIONS[step.kind];
+      const by = createdBy(fn);
+      if (by === null) out.push(finding("error", "step_function_missing", step.id, `no shipped migration creates ${fn}`));
+      else if (applied < by) out.push(finding("error", "step_before_its_migration", step.id, `${step.kind} calls ${fn}, which ${by} creates; the plan has applied only through ${applied}`));
+    }
+    if (step.kind === "vacuum" && step.mode === "full") {
+      const later = plan.steps.slice(index + 1).find(s => s.kind === "retire_mirror");
+      if (later) out.push(finding("error", "vacuum_before_retirement", step.id, `${later.id} deletes rows afterwards: this ACCESS EXCLUSIVE window would reclaim nothing it is meant to; schedule it after ${later.id}`));
+    }
+    if (step.kind === "verify" && serving !== "candidate") out.push(finding("error", "verify_before_deploy", step.id, "the release health verification can only follow the deploy of the candidate"));
     if (DESTRUCTIVE_STEPS.has(step.kind)) {
       if (!backupVerified) out.push(finding("error", "destructive_without_backup", step.id, `${step.kind} deletes or rewrites data; a verified backup must come first`));
       if (step.kind === "vacuum" && step.mode === "full") {
