@@ -1,6 +1,6 @@
 # SPATIUM — Release-readiness report (canonical)
 
-Prepared 22 Dec 2026, 18:00–18:40 UTC; compatibility and orchestration sections updated for PR #80 `bcc51ed`. **Nothing in this report was executed in production.**
+Prepared 22 Dec 2026, 18:00–18:40 UTC; compatibility and orchestration sections updated for PR #80 `bcc51ed`; **production preflight re-established from live read-only evidence at 22:33–22:50 UTC (§0)**. **Nothing in this report was executed in production.**
 
 - **Production facts** come from read-only queries (`BEGIN READ ONLY … ROLLBACK`) and the Render and GitHub read APIs.
 - **Recovery and C1 results** come from disposable PostgreSQL 17 containers. They are evidence about the scripts, not about production.
@@ -8,7 +8,62 @@ Prepared 22 Dec 2026, 18:00–18:40 UTC; compatibility and orchestration section
 This report supersedes the status sections of earlier reports where they disagree. Detailed per-migration figures
 remain in `docs/release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md` on PR #80.
 
-## 1. Starting state
+## 0. Production preflight (22 Dec 2026, 22:50 UTC)
+
+The operator checklist is `docs/release/PRODUCTION-PREFLIGHT.md`. It holds:
+- the live state;
+- the merge order;
+- the A0′ controls;
+- the Render sequence;
+- the A0′–D5 approval matrix.
+
+Run the checklist with `node scripts/release/preflight.mjs --ref origin/main --evidence <file>`. It is evaluated
+against `docs/release/evidence/preflight-evidence-20261222.json`.
+
+**Verdict for A0′: NOT READY (FAIL).** Every blocker is an owner-only, reversible action:
+1. Set Render *Auto-Deploy* to **Off** in the dashboard. It is live **on** (`checksPass`) today.
+2. Merge #83, then #84, then #82. On a local merge onto `8801c02`, all six repository checks pass.
+3. Confirm that the Blueprint synced after #83 (`lastSync` later than the merge).
+4. Add a required reviewer to `spatium-production`, or record a written acceptance of none. Inferred today: **none**.
+   Scheduled environment jobs start about 7 s after creation, with no `waiting` state.
+5. Attest that `SPATIUM_DATABASE_URL` is the session pooler on port 5432. The direct host has no IPv4 address, and
+   A0′ now refuses it before connecting.
+6. Attest that the backup key is 32 bytes and has an offline copy.
+
+**Verified live, read-only:**
+- The ledger still equals what C1 expects: 32/32 checksums match the repository, the 7 drifted values equal C1's
+  "recorded" values, and there are 0 unknown versions.
+- Database **758.8 MB** (it was 755.0 MB at 18:20 UTC).
+- Render suspended (`billing`); health path `/api/app/v1/health`.
+- The nightly backup on `main` has failed every day since 12 Dec.
+
+**Fixed this round:**
+- **PR #82:** the A0′ script printed up to 2,000 characters of raw `pg_restore`/`pg_dump` stderr to the public
+  Actions log. A failed `COPY` quotes row data there. The log now gets only error lines, with values removed.
+  - It also refuses an IPv4-less source host.
+  - The preflight script and its tests were added.
+- **PR #80:** the validator accepted:
+  - RET before 045;
+  - R1 before 050;
+  - VACUUM FULL before R1;
+  - verification before the deploy.
+
+  These orders are now refused. Every single-step move of the plan is tested.
+- **PR #83:** the runbook now describes the release candidate's schema gate, and adds a post-merge "no deploy
+  started" check.
+
+**Local evidence (not CI, not production).**
+- The integration merge of `8801c02` + #83 + #84 + #82 + #80 has no conflicts.
+- On that tree:
+  - unit 858/858;
+  - `check-migrations` + `release-gate`, including `migrations:release_compatibility`;
+  - `validate-migrations` exit 0;
+  - PostgreSQL 17 integration: 167 pass, 0 fail (5 old-build tests skip);
+  - Mini App E2E 16/16.
+- Recovery rehearsal A–K against the modified backup script and that release tree: **REHEARSAL PASSED** (26/26
+  restore checks; C1 apply, rollback and re-apply).
+
+## 1. Starting state (18:20 UTC; superseded by §0 where they differ)
 
 | Item | Value |
 |---|---|
@@ -178,9 +233,9 @@ No cleanup and no paid upgrade were performed.
 
 ## 9. Unresolved or unverifiable
 
-1. **`spatium-production` required reviewers: UNRESOLVED** (API 403). The owner must check this in GitHub settings before A0.
+1. **`spatium-production` required reviewers: inferred NONE** (API 403; scheduled environment jobs show no `waiting` state). The owner must add one or record acceptance before A0′ (preflight `live.github_environment_reviewer`).
 2. **The live Render setting is still `checksPass`.** It changes only when PR #83 merges and the Blueprint syncs; the owner confirms in the dashboard.
-3. **Port of the `SPATIUM_DATABASE_URL` secret: unknown.** The script refuses anything other than 5432 at run time.
+3. **Port of the `SPATIUM_DATABASE_URL` secret: unknown.** It is not the direct host: the secret reached production from a GitHub-hosted runner on 22 Dec, and the direct host has no IPv4 address. The script refuses any port other than 5432, and any host without IPv4, before connecting.
 4. **Free space inside `market_candles`: unknown**, so the date when fast growth resumes is unknown.
 5. **The Render quota cause** shows on the owner's billing page (D6).
 6. **Rehearsal limits:** production data volume, Supabase-managed roles and runner duration are only measured by the real run.
@@ -201,10 +256,12 @@ Each step needs its own owner approval. A later step never authorises an earlier
 
 | # | ID | Action | Who and where | Gate to proceed |
 |---|---|---|---|---|
-| 1 | — | Merge **PR #83** | Owner, GitHub | CI green |
-| 2 | — | Confirm auto-deploy **Off** on `spatium-mbym` | Owner, Render dashboard | Setting shows Off |
+| 0 | — | Set auto-deploy **Off** on `spatium-mbym` *before* any merge (removes the race between the merge commit's `checksPass` evaluation and the Blueprint sync) | Owner, Render dashboard | API `autoDeploy: no` |
+| 1 | — | Merge **PR #83** | Owner, GitHub | CI green; step 0 done |
+| 2 | — | Confirm the Blueprint synced after the merge and auto-deploy is still **Off**; no `deploy_started` for the merge commit | Owner, Render dashboard | `lastSync` > merge time |
 | 3 | — | Configure a required reviewer on `spatium-production`, or accept none explicitly | Owner, GitHub settings | Decision recorded |
 | 4 | — | Merge **PR #84**, then **PR #82** (no deploy, because of step 2) | Owner | CI green |
+| 4a | — | `node scripts/release/preflight.mjs --ref origin/main --evidence <fresh file>` | Owner | **READY** (exit 0) |
 | 5 | **A0** | Dispatch "SPATIUM one-off full production backup" with the confirmation string | Owner | Log `result: passed (26/26 checks)`; artifacts downloaded; key stored apart from them |
 | 6 | **C1** | `c1-reconcile-019-025.sql` in the Supabase SQL editor, then the post-check | Owner | Post-check 7/7; `schema-status` ok |
 | 7 | **D1, D2** | Product decisions: 5m history window; observation retention | Owner | Recorded |
