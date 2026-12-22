@@ -33,6 +33,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createReadStream, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync, openSync, readSync, closeSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { promises as dns } from "node:dns";
+import { publicToolError, redactPublic } from "./lib/public-error.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -108,8 +110,7 @@ function tool(name, args, pgenv, { stdout } = {}) {
     child.on("error", reject);
     child.on("close", code => {
       if (sink !== null) closeSync(sink);
-      const clean = err.split(decodeURIComponent(src.password)).join("***");
-      code === 0 ? resolve(out) : reject(new Error(name + " exited " + code + ": " + clean.slice(0, 2000)));
+      code === 0 ? resolve(out) : reject(new Error(publicToolError(name, code, err, [decodeURIComponent(src.password)])));
     });
   });
 }
@@ -158,6 +159,15 @@ async function writeEvidence(c) {
     (SELECT count(*) FROM vie.restore_tests)::text AS restores, (SELECT count(*) FROM vie.schema_migrations)::text AS migrations,
     (SELECT coalesce(max(updated_at)::text,'') FROM vie.backup_jobs) AS jobs_updated`)).rows[0];
   return r;
+}
+
+// GitHub-hosted runners have no IPv6 route. Supabase's direct host (db.<ref>.supabase.co) has only an IPv6 address
+// unless the paid IPv4 add-on is enabled, so a direct URL would fail there with a bare ENETUNREACH. Check before any
+// connection and say what to use instead.
+if (environment === "production") {
+  const v4 = await dns.resolve4(src.hostname).catch(() => []);
+  if (v4.length === 0) fail("Source host has no IPv4 address, and GitHub-hosted runners are IPv4-only. Use the Supabase session pooler URL (<region>.pooler.supabase.com:5432, user postgres.<project ref>)");
+  log("target: source host has an IPv4 address");
 }
 
 const work = mkdtempSync(path.join(tmpdir(), "spatium-oneoff-"));
@@ -349,7 +359,10 @@ try {
   log("result: " + report.result + " (" + Object.values(results).filter(x => x.ok).length + "/" + Object.keys(results).length + " checks)");
   if (!passed) process.exitCode = 1;
 } catch (e) {
-  console.error("::error::" + String(e instanceof Error ? (e.message || e.code || e.name) : e).split(decodeURIComponent(src.password)).join("***").slice(0, 2000));
+  // Our own messages carry no data; a PostgreSQL error (it has a SQLSTATE code) may quote values, so it is redacted.
+  const msg = String(e instanceof Error ? (e.message || e.code || e.name) : e);
+  const isPg = e && typeof e === "object" && typeof e.code === "string" && /^[0-9A-Z]{5}$/u.test(e.code);
+  console.error("::error::" + (isPg ? "PostgreSQL " + e.code + ": " + redactPublic(msg, [decodeURIComponent(src.password)]) : msg.split(decodeURIComponent(src.password)).join("***")).slice(0, 600));
   process.exitCode = 1;
 } finally {
   rmSync(work, { recursive: true, force: true });

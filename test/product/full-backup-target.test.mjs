@@ -5,6 +5,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import os from "node:os";
+import path from "node:path";
 
 const REF = "xvlahjereqrwamjhnqhc";
 const POOLER = "aws-0-eu-central-1.pooler.supabase.com";
@@ -58,3 +60,29 @@ for (const [name, url, reason] of refused) {
     assert.doesNotMatch(out, /pw@/u, "the password must never be logged");
   });
 }
+
+// GitHub-hosted runners are IPv4-only. A source host without an IPv4 address (Supabase's direct host without the paid
+// add-on) must be refused with an actionable message before any connection. A nonexistent project ref never resolves.
+test("refuses a source host without an IPv4 address, before connecting", () => {
+  const ref = "zzzzzzzzzzzzzzzzzzzz";
+  const result = spawnSync(process.execPath, ["scripts/ops/full-backup-oneoff.mjs"], {
+    encoding: "utf8",
+    timeout: 20_000,
+    env: {
+      PATH: process.env.PATH,
+      SPATIUM_ENVIRONMENT: "production",
+      SPATIUM_EXPECTED_PROJECT_REF: ref,
+      SPATIUM_SOURCE_DATABASE_URL: `postgresql://postgres:pw@db.${ref}.supabase.co:5432/postgres`,
+      SPATIUM_SOURCE_SSL_ROOT_CERT: "deploy/supabase/prod-ca-2021.crt",
+      SPATIUM_RESTORE_ADMIN_URL: "postgres://restore:x@127.0.0.1:1/postgres",
+      SPATIUM_PG_BIN_DIR: "/nonexistent",
+      SPATIUM_OUT_DIR: path.join(os.tmpdir(), "spatium-ipv4-test-never-created"),
+      SPATIUM_BACKUP_KEY_PRODUCTION: Buffer.alloc(32).toString("base64"),
+    },
+  });
+  const out = result.stdout + result.stderr;
+  assert.notEqual(result.status, 0);
+  assert.match(out, /project ref verified/u);
+  assert.match(out, /no IPv4 address, and GitHub-hosted runners are IPv4-only/u);
+  assert.doesNotMatch(out, /PASS |ECONNREFUSED|pw@/u, "stopped before any connection; password never logged");
+});
