@@ -61,6 +61,13 @@ export class BaselinePolicyRepository {
     )).rows.map(r => ({ policyVersion: r.policy_version, policyHash: r.policy_hash, status: r.status, purpose: r.purpose, registeredAt: r.registered_at }));
   }
 
+  /** Whether an observation is already stored for this series, open time and policy version (the point-in-time record). */
+  public async hasObservation(seriesId: string, observationOpenTimeMs: number, policyVersion: string): Promise<boolean> {
+    return (await this.db.query(
+      "SELECT 1 FROM vie.volume_baseline_observations WHERE series_id = $1 AND observation_open_time = $2 AND policy_version = $3",
+      [seriesId, new Date(observationOpenTimeMs), policyVersion])).rows.length === 1;
+  }
+
   /** Store one hashed observation. Identical replay → "identical"; a different result under the same identity → conflict. */
   public async saveObservation(seriesId: string, o: BaselineV2Observation, client: Queryable = this.db): Promise<"created" | "identical"> {
     const inserted = await client.query(
