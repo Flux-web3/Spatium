@@ -19,8 +19,11 @@ permissions to do them.
 | Production holds every migration the commit ships | Dispatch *SPATIUM database* → `status` | `schema-status` is `ok`, and the latest applied version equals the highest file in `db/migrations/` at that commit |
 | No migration is pending or failed | Same output | No `missing:` or `checksum_mismatch:` entries |
 
-The application does **not** check the schema version at startup. This order is what prevents running new code on
-an old schema: **never deploy a commit whose `db/migrations/` contains a version that production has not applied.**
+The application running today (`8801c02`) does **not** check the schema version at startup. The release candidate
+(PR #80) adds a product schema gate: it keeps `/api/app/v1/health` and every route at 503 until the ledger matches
+its migrations exactly. The gate turns a wrong deploy into a failed health check instead of an outage, but it is not
+a substitute for the order. **Never deploy a commit whose `db/migrations/` contains a version that production has
+not applied.**
 
 ## 2. Deploy
 
@@ -53,3 +56,6 @@ an old schema: **never deploy a commit whose `db/migrations/` contains a version
    this, Render could still evaluate the merge commit itself under the old `checksPass` trigger.
 2. Merge. The Blueprint syncs (because `render.yaml` changed) and applies `autoDeployTrigger: off`.
 3. Confirm that the Blueprint shows a new *last sync* and that the service shows *Auto-Deploy: Off*.
+4. Confirm that the service's events show no `deploy_started` for the merge commit. If one appears, auto-deploy
+   was still on: stop, and report it before any other merge. `scripts/release/preflight.mjs` (PR #82) checks steps 1–3
+   from recorded evidence (`live.render_auto_deploy_off`, `live.render_blueprint_durable`).
