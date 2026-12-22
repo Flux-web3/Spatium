@@ -1,6 +1,6 @@
 # SPATIUM — Release-readiness report (canonical)
 
-Prepared 22 Dec 2026, 18:00–18:40 UTC. **Nothing in this report was executed in production.**
+Prepared 22 Dec 2026, 18:00–18:40 UTC; compatibility and orchestration sections updated for PR #80 `bcc51ed`. **Nothing in this report was executed in production.**
 
 - **Production facts** come from read-only queries (`BEGIN READ ONLY … ROLLBACK`) and the Render and GitHub read APIs.
 - **Recovery and C1 results** come from disposable PostgreSQL 17 containers. They are evidence about the scripts, not about production.
@@ -94,13 +94,13 @@ row is written in the same transaction.
 | 040 | +2 columns, 2 CHECKs on `strategy_evaluations` | No | ms, ACCESS EXCLUSIVE on a 544 kB table | Lossy once generic payloads are written | `\d vie.strategy_evaluations` |
 | 041 | Pins `search_path` on 50 functions | No | catalog, ms | Lossless | `proconfig` on all 50 |
 | 042–044 | New fundamentals/forecast tables (sources disabled, forecasts `NOT_RELEASED`) | No | new objects | Drop (empty) | objects exist; no source enabled |
-| **045** | Retention functions (mirror 10 d, observations 14 d). Delete guards on `market_candles` and observations replace the append-only triggers. New `scan_prune`. | **Yes.** The existing `spatium-market-prune` cron (:37 hourly) starts deleting at its first run: mirror 5m rows older than 10 days, **including 26,549 rows from 3–7 Dec that exist nowhere else.** | DROP/CREATE TRIGGER take ACCESS EXCLUSIVE and queue behind the scanner. Use `--lock-timeout-ms 5000`. | **Deleted rows return only from the A0 backup** | guards present; `scan_mirror_retention_days()` = 10 |
-| **046** | `market_candles_resolved` view (security_invoker); drops the mirror trigger and the 54 MB lookup index; CHECK `bar_retention_days >= 9` | No rows deleted; stops mirroring | ACCESS EXCLUSIVE on `scan_bars` and `market_candles` (not CONCURRENTLY: inside the transaction) | Down recreates the trigger and index; no backfill | trigger absent; view readable by `vie_engine` |
+| **045** | Retention functions (mirror 10 d, observations 14 d). Delete guards on `market_candles` and observations replace the append-only triggers. New `scan_prune`. Owner switch `vie.set_retention_policy` with append-only log `vie.retention_policy_changes`. | **Applying it deletes nothing** (PR #80 `bcc51ed`). Deletion starts only after the owner enables a policy with backup evidence (step **RET**, decision D1). The hourly `spatium-market-prune` (:37) then deletes mirror 5m rows older than 10 days, **including 26,549 rows from 3–7 Dec that exist nowhere else.** | DROP/CREATE TRIGGER take ACCESS EXCLUSIVE and queue behind the scanner. Use `--lock-timeout-ms 5000`. | **Rows deleted after RET return only from the A0 backup** (rehearsed: RR4) | guards present; `scan_mirror_retention_days()` = 10; `scan_prune()` reports `mirrorRetention: false` |
+| **046** | `market_candles_resolved` view (security_invoker); drops the mirror trigger and the 54 MB lookup index; CHECK `bar_retention_days >= 9` | No rows deleted; stops mirroring | ACCESS EXCLUSIVE on `scan_bars` and `market_candles` (not CONCURRENTLY: inside the transaction) | Down recreates the trigger and index, with no backfill. After a rollback to `8801c02`, run `scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql` (RR3). | trigger absent; view readable by `vie_engine` |
 | 047 | `operational_health()` (invoker, read-only) | No | ms | Lossless | function exists |
 | 048 | Replaces view `v_fi_surge_explanations` (+2 columns) | No | brief | Lossless | |
 | **049** | `vie_app.v_public_volume_surges`: last 48 h of surges plus the latest investigation status; `REVOKE ALL FROM PUBLIC`; SELECT for `vie_product_app` only if that role exists | No. Exposure is limited to the product role. | ms | Lossless | role grants (product yes, `anon`/`authenticated` no) |
 | **050** | Storage samples, forecast, cleanup audit table (append-only); `retire_redundant_mirror_candles(limit, dry_run = true)`; daily cron `spatium-storage-sample` | Apply deletes nothing. Retirement (**R1**) deletes only byte-identical mirror rows, and only when the owner runs it with `dry_run => false`. | ms | Down does not restore retired rows; `rematerialize_mirror_candles` does, while `scan_bars` still has them | `cron.job` has the new job; dry run returns candidates |
-| 051 | Product schema status (PR #80): read-only view `vie_app.v_schema_migrations` (version, checksum) for `vie_product_app`; no SECURITY DEFINER, no `vie` USAGE | No | ms | Lossless | product role can select; `schema-status` ok |
+| 051 | Product schema status (PR #80): read-only view `vie_app.v_schema_migrations` (version, checksum, `previous_release_compatible`) for `vie_product_app`; append-only `vie.schema_migration_compatibility` (declarations from 052 on); no SECURITY DEFINER, no `vie` USAGE | No | ms | Lossless | product role can select; `schema-status` ok |
 
 **Code dependencies and deploy order.**
 - Reads in the PR #80 code go through `candleReadRelation()`. It uses `vie.market_candles_resolved` when present and falls back to `vie.market_candles` otherwise.
@@ -113,9 +113,23 @@ row is written in the same transaction.
 - **Finding (resolved in PR #80 `4891ac2`): migrate-before-deploy is now enforced by the product itself.**
   - Before: Render runs `apps/product/dist/main.js` (`render.yaml` `dockerCommand`), which performed no schema-version check. Only the worker refused pending or drifted schemas, and Render does not run the worker.
   - Now: the product's startup schema gate (`apps/product/src/schema-gate.ts`, migration 051 `vie_app.v_schema_migrations`) applies the worker's exact rule: every shipped migration applied, no unknown version, no checksum drift. Until it passes, the Render health path and every route return 503 and no background loop starts. It fails closed on an unreachable database, query errors, permission errors and timeouts, and it never runs migrations.
-  - Evidence: 12 PostgreSQL 17 integration tests with the real product role, 5 unit tests, 051 smoke up/down/re-apply, and PR #80 CI (see docs/release/PRODUCT-SCHEMA-GATE.md).
+  - Evidence: 16 PostgreSQL 17 integration tests with the real product role (including connection loss after readiness, a migration applied while running, and pool safety under a locked ledger), 7 unit tests, 051 smoke up/down/re-apply, and PR #80 CI (see docs/release/PRODUCT-SCHEMA-GATE.md).
+  - Hardened in `bcc51ed`: database-side statement and lock timeouts; single-flight validation; two consecutive availability failures tolerated while ready (fail-closed at start and on any schema fault); newer versions tolerated only when declared previous-release compatible.
   - Consequence: a PR #80 deploy can only become healthy after C1 and migrations through 051. A deploy ahead of migrations fails Render's health check instead of serving. PR #83 (auto-deploy off) remains required so that a merge does not trigger a deploy.
   - Limit: this is effective in production only once PR #80 is deployed. The code running now (`8801c02`) has no gate.
+
+**Old/new compatibility (PR #80 `bcc51ed`, `docs/release/MIGRATION-COMPATIBILITY.md`).** The production build
+`8801c02` was run against the release schema (local PostgreSQL 17): its own integration suite 117/117 and Mini App
+E2E 8/8, plus hazard tests OC0–OC4.
+- 040–045 and 047–051 are compatible with it.
+- **046 is a contract step**: the old 5m baseline reader gets no new bars, so baselines go stale until D5. Surge
+  alerts are unaffected.
+- **F1:** the production nightly backup, worker and admin schema checks refuse any 040–051 version. The nightly
+  backup already fails today on the 019–025 drift (scheduled runs since 13 Dec, read-only from run logs). A0 is
+  the release's backup until PR #80 is on `main`.
+- `scripts/release/compat.mjs` checks every classification against the SQL and walks the planned sequence
+  (`release/release-plan.json`). It runs in CI inside `release-gate`. `scripts/release/state.mjs` keeps the
+  nine-state release record. Rollback rehearsals RR1–RR4: `docs/release/ROLLBACK-RECOVERY-REHEARSAL.md`.
 
 **S05.** No successor exists in the release. S05-v2/v3/v4 were removed from PR #80; S05-v1 remains only as immutable
 research evidence; the strategy engine is disabled in production (`SPATIUM_STRATEGY_ENGINE_ENABLED` false).
@@ -194,14 +208,18 @@ Each step needs its own owner approval. A later step never authorises an earlier
 | 5 | **A0** | Dispatch "SPATIUM one-off full production backup" with the confirmation string | Owner | Log `result: passed (26/26 checks)`; artifacts downloaded; key stored apart from them |
 | 6 | **C1** | `c1-reconcile-019-025.sql` in the Supabase SQL editor, then the post-check | Owner | Post-check 7/7; `schema-status` ok |
 | 7 | **D1, D2** | Product decisions: 5m history window; observation retention | Owner | Recorded |
+| 7a | — | `node scripts/release/compat.mjs` on the approved PR #80 commit; record it in the release state machine (`scripts/release/state.mjs`) | Owner | `release compatibility: OK`; acknowledged warnings accepted |
 | 8 | **M1** | `migrate --to 044 --lock-timeout-ms 5000` | Owner | Checks in the PR #80 package §8 |
-| 9 | **M2** | `migrate --to 046 --lock-timeout-ms 5000` (045 starts the hourly prune) | Owner, outside :30/:37 | Guards present; mirror trigger gone; DB about −54 MB |
+| 9 | **M2** | `migrate --to 046 --lock-timeout-ms 5000` (deletes nothing) | Owner, outside :30/:37 | Guards present; mirror trigger gone; DB about −54 MB; `mirrorRetention: false` |
+| 9a | **RET** | `vie.set_retention_policy('scan_mirror_5m', true, …, '<A0 evidence>')`; the hourly prune then deletes mirror rows older than 10 days | Owner, needs D1 | Mirror rows > 10 days → 0; policy log entry present |
 | 10 | **M3** | `migrate --to 051_product_schema_status --lock-timeout-ms 5000` (047–051) | Owner | Storage-sample cron present; `schema-status` ok, nothing pending |
 | 11 | **R1** | `retire_redundant_mirror_candles(50000, true)`, review, then `false` in batches | Owner | `storage_cleanup_runs` rows; resolved reads unchanged |
 | 12 | **V1** | `VACUUM (FULL, ANALYZE) vie.market_candles` in a window | Owner | DB under 500 MB |
 | 13 | **M4, V2** | Write, test and apply migration 052 (observation retention), then VACUUM FULL observations | Separate build, then owner | DB headroom |
 | 14 | **D6** | Render availability: wait for the quota reset (no paid upgrade without a decision) | Owner | Service can run |
 | 15 | **D5** | Merge **PR #80**, set `release.approvedCommit`, manual deploy per `manual-deploy.md` | Owner | All of 8–10 applied; health check passes |
+
+The order 5→6→8→9→9a→10→11→12→15 is what `release/release-plan.json` encodes. The validator refuses any reordering that deploys before 051, migrates before C1 or a verified A0, or enables retention without D1.
 
 ## 12. Release gates
 
@@ -210,7 +228,7 @@ Each step needs its own owner approval. A later step never authorises an earlier
 | PR #83 reviewable, CI green | **PASS** | `d3935b4`: Typecheck/tests/PG integration, Mini App E2E, Vercel all success |
 | PR #84 reviewable, CI green | **PASS** | `38e61f3`: all checks success |
 | PR #82 reviewable, CI green | **PASS / pending** | `0b4ea71`: Vercel success; the main CI jobs were running when this was written. See the PR. |
-| PR #80 CI on `58cdb3f` | **UNVERIFIED** | Docs-only change; CI triggered |
+| PR #80 CI on `bcc51ed` | **PASS** | Run [51181338320](https://github.com/flux-web3/vie-mavi/actions/runs/51181338320): main job (811 unit, check-migrations + release-gate incl. `migrations:release_compatibility`, validate-migrations, 167 integration incl. RR1–RR4 and SG1–SG16, container build) and Mini App E2E: success |
 | Integrated recovery rehearsal A–K | **PASS** (local) | §5 |
 | C1 SQL safety and rollback | **PASS** (local + CI tests) | §5 |
 | Render auto-deploy off in the repository | **PASS** | PR #83 |
@@ -221,6 +239,12 @@ Each step needs its own owner approval. A later step never authorises an earlier
 | Migrations 040–051 | **NOT AUTHORIZED** | Steps 8–10 |
 | Storage under 500 MB | **BLOCKED** | Needs 045/046/050 + R1 + V1 |
 | Migrate-before-deploy enforcement | **IMPLEMENTED AND TESTED** in PR #80 (product schema gate, migration 051); effective in production only once deployed | §6 finding; PRODUCT-SCHEMA-GATE.md |
+| Old/new compatibility of 040–051 | **TESTED LOCALLY**: 046 degraded, others compatible; F1 recorded | PR #80 MIGRATION-COMPATIBILITY.md; rehearsal script |
+| Release compatibility validator | **IMPLEMENTED AND TESTED**; in CI via `release-gate` | PR #80 `scripts/release/compat.mjs` |
+| Release state machine | **IMPLEMENTED AND TESTED**; no record started (nothing approved) | PR #80 RELEASE-STATE-MACHINE.md |
+| 045 deletion gated by the owner | **IMPLEMENTED AND TESTED** (smoke_045, OC3, RR4) | PR #80 |
+| Rollback rehearsals RR1–RR4 | **PASS** (local + CI) | PR #80 ROLLBACK-RECOVERY-REHEARSAL.md |
+| Migration 052 (observation retention) | **PROPOSED**: not written, not applied | D2 |
 | Render service running | **BLOCKED** | Quota suspension (D6) |
 | PR #80 deploy | **NOT AUTHORIZED** | Step 15 |
 | No S05 successor in the release | **PASS** | §6 |
