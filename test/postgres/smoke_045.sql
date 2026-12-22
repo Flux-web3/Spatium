@@ -102,6 +102,44 @@ BEGIN
   IF NOT v_refused AND v_daily > 0 THEN RAISE EXCEPTION 'daily candles were deletable'; END IF;
   PERFORM set_config('vie.scan_mirror_prune', 'off', true);
 
+  -- Release safety: applying 045 deletes nothing new until the owner enables each policy.
+  v_result := vie.scan_prune();
+  IF (v_result->>'mirrorCandles')::int <> 0 OR (v_result->>'baselineObservations')::int <> 0
+     OR (v_result->>'mirrorRetention')::boolean OR (v_result->>'observationRetention')::boolean THEN
+    RAISE EXCEPTION 'scan_prune deleted mirror rows or observations with retention disabled: %', v_result;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM vie.market_candles WHERE series_id = v_series AND open_time = v_old)
+     OR NOT EXISTS (SELECT 1 FROM vie.volume_baseline_observations WHERE policy_version = 'smoke-045' AND observation_open_time = v_obs_old) THEN
+    RAISE EXCEPTION 'a disabled retention policy deleted rows';
+  END IF;
+  -- The prune flag alone does not open the guard while the policy is disabled.
+  PERFORM set_config('vie.scan_mirror_prune', 'on', true);
+  v_refused := false;
+  BEGIN
+    DELETE FROM vie.market_candles WHERE series_id = v_series AND open_time = v_old;
+  EXCEPTION WHEN SQLSTATE '55000' THEN v_refused := true;
+  END;
+  IF NOT v_refused THEN RAISE EXCEPTION 'prune flag opened the mirror guard with the policy disabled'; END IF;
+  PERFORM set_config('vie.scan_mirror_prune', 'off', true);
+  -- Enabling requires backup evidence; the decision log is append-only.
+  v_refused := false;
+  BEGIN
+    PERFORM vie.set_retention_policy('scan_mirror_5m', true, 'smoke-045', 'smoke: enable without evidence', NULL);
+  EXCEPTION WHEN check_violation THEN v_refused := true;
+  END;
+  IF NOT v_refused THEN RAISE EXCEPTION 'retention was enabled without backup evidence'; END IF;
+  PERFORM vie.set_retention_policy('scan_mirror_5m', true, 'smoke-045', 'smoke: enable mirror retention', 'backup smoke-045 verified');
+  PERFORM vie.set_retention_policy('baseline_observations', true, 'smoke-045', 'smoke: enable observation retention', 'backup smoke-045 verified');
+  v_refused := false;
+  BEGIN
+    UPDATE vie.retention_policy_changes SET enabled = false;
+  EXCEPTION WHEN SQLSTATE '55000' THEN v_refused := true;
+  END;
+  IF NOT v_refused THEN RAISE EXCEPTION 'retention decisions were updatable'; END IF;
+  IF has_function_privilege('vie_product_app', 'vie.set_retention_policy(text, boolean, text, text, text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'the product role can change retention policy';
+  END IF;
+
   v_result := vie.scan_prune();
   IF NOT (v_result ? 'mirrorCandles') OR (v_result->>'mirrorCandles')::int < 1 THEN
     RAISE EXCEPTION 'scan_prune did not report pruned mirror rows: %', v_result;

@@ -38,6 +38,16 @@ export async function loadMigrationFiles(directory: string): Promise<readonly Mi
 export interface AppliedRow {
   readonly version: string;
   readonly checksum: string | null;
+  /**
+   * Declared by the migration itself in vie.schema_migration_compatibility (051): the release before it keeps
+   * working after it is applied (an expand change). Absent or false means not declared.
+   */
+  readonly previousReleaseCompatible?: boolean;
+}
+
+/** Ledger reads are bounded in the database, so an abandoned check cannot hold a pooled connection on a lock. */
+export interface LedgerReadOptions {
+  readonly statementTimeoutMs?: number;
 }
 
 /**
@@ -48,26 +58,45 @@ export interface AppliedRow {
 export type LedgerSource = "vie.schema_migrations" | "vie_app.v_schema_migrations";
 export const PRODUCT_LEDGER_VIEW: LedgerSource = "vie_app.v_schema_migrations";
 
-async function ledgerViewRows(db: Database): Promise<readonly AppliedRow[] | null> {
-  const exists = await db.query<{ present: boolean }>("SELECT to_regclass('vie_app.v_schema_migrations') IS NOT NULL AS present");
-  if (exists.rows[0]?.present !== true) return null;
-  return (await db.query<AppliedRow>("SELECT version, checksum FROM vie_app.v_schema_migrations ORDER BY version")).rows;
+type Q = { query<R extends Record<string, unknown>>(sql: string, params?: unknown[]): Promise<{ rows: R[] }> };
+
+async function bounded<T>(db: Database, options: LedgerReadOptions, read: (q: Q) => Promise<T>): Promise<T> {
+  const ms = options.statementTimeoutMs;
+  if (ms === undefined) return read(db as unknown as Q);
+  if (!Number.isInteger(ms) || ms < 100 || ms > 600_000) throw new Error("statementTimeoutMs must be an integer between 100 and 600000.");
+  return db.withTransaction(async client => {
+    await client.query("SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $1, true)", [String(ms) + "ms"]);
+    return read(client as unknown as Q);
+  });
 }
 
-async function appliedMigrations(db: Database): Promise<readonly AppliedRow[] | null> {
-  const exists = await db.query<{ present: boolean }>(
-    "SELECT to_regclass('vie.schema_migrations') IS NOT NULL AS present"
-  );
-  if (exists.rows[0]?.present !== true) return null;
-  const hasChecksum = await db.query<{ present: boolean }>(
-    "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'vie' AND table_name = 'schema_migrations' AND column_name = 'checksum') AS present"
-  );
-  const rows = await db.query<AppliedRow>(
-    hasChecksum.rows[0]?.present === true
-      ? "SELECT version, checksum FROM vie.schema_migrations ORDER BY version"
-      : "SELECT version, NULL::text AS checksum FROM vie.schema_migrations ORDER BY version"
-  );
-  return rows.rows;
+async function ledgerViewRows(db: Database, options: LedgerReadOptions = {}): Promise<readonly AppliedRow[] | null> {
+  return bounded(db, options, async q => {
+    const exists = await q.query<{ present: boolean }>("SELECT to_regclass('vie_app.v_schema_migrations') IS NOT NULL AS present");
+    if (exists.rows[0]?.present !== true) return null;
+    return (await q.query<{ version: string; checksum: string | null; compatible: boolean }>(
+      "SELECT version, checksum, previous_release_compatible AS compatible FROM vie_app.v_schema_migrations ORDER BY version"
+    )).rows.map(r => ({ version: r.version, checksum: r.checksum, previousReleaseCompatible: r.compatible === true }));
+  });
+}
+
+async function appliedMigrations(db: Database, options: LedgerReadOptions = {}): Promise<readonly AppliedRow[] | null> {
+  return bounded(db, options, async q => {
+    const exists = await q.query<{ present: boolean; compat: boolean }>(
+      "SELECT to_regclass('vie.schema_migrations') IS NOT NULL AS present, to_regclass('vie.schema_migration_compatibility') IS NOT NULL AS compat"
+    );
+    if (exists.rows[0]?.present !== true) return null;
+    const hasChecksum = await q.query<{ present: boolean }>(
+      "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'vie' AND table_name = 'schema_migrations' AND column_name = 'checksum') AS present"
+    );
+    const checksum = hasChecksum.rows[0]?.present === true ? "m.checksum" : "NULL::text";
+    const compatible = exists.rows[0]?.compat === true ? "coalesce(c.previous_release_compatible, false)" : "false";
+    const join = exists.rows[0]?.compat === true ? " LEFT JOIN vie.schema_migration_compatibility c ON c.version = m.version" : "";
+    const rows = await q.query<{ version: string; checksum: string | null; compatible: boolean }>(
+      `SELECT m.version, ${checksum} AS checksum, ${compatible} AS compatible FROM vie.schema_migrations m${join} ORDER BY m.version`
+    );
+    return rows.rows.map(r => ({ version: r.version, checksum: r.checksum, previousReleaseCompatible: r.compatible === true }));
+  });
 }
 
 export interface MigrationReport {
@@ -157,7 +186,7 @@ export async function applyMigrations(db: Database, files: readonly MigrationFil
 }
 
 export type SchemaValidation =
-  | { readonly status: "ok"; readonly versions: readonly string[]; readonly pending?: readonly string[] }
+  | { readonly status: "ok"; readonly versions: readonly string[]; readonly pending?: readonly string[]; readonly newerCompatible?: readonly string[] }
   | { readonly status: "invalid"; readonly problems: readonly string[] };
 
 /**
@@ -168,25 +197,34 @@ export type SchemaValidation =
 export async function validateSchema(
   db: Database,
   files: readonly MigrationFile[],
-  options: { readonly allowPending?: boolean; readonly ledger?: LedgerSource } = {}
+  options: { readonly allowPending?: boolean; readonly ledger?: LedgerSource } & LedgerReadOptions = {}
 ): Promise<SchemaValidation> {
   const view = options.ledger === PRODUCT_LEDGER_VIEW;
-  const rows = view ? await ledgerViewRows(db) : await appliedMigrations(db);
+  const rows = view ? await ledgerViewRows(db, options) : await appliedMigrations(db, options);
   if (rows === null) return { status: "invalid", problems: [view ? "ledger_view_missing:051_product_schema_status" : "schema_not_initialised"] };
   return evaluateLedger(rows, files, options);
 }
 
-/** The shared rule set: exactly the build's migrations, each with its recorded checksum equal to the file's. */
+/**
+ * The shared rule set (worker, migration tooling, backups and the product gate):
+ * - every migration in the build is applied (unless allowPending), with its recorded checksum equal to the file's;
+ * - an applied version the build does not know is refused, except a version newer than the build's latest that
+ *   declared itself compatible with the previous release (expand change; see docs/release/MIGRATION-POLICY.md).
+ *   An unknown version at or below the build's latest is always refused: it means a different migration history.
+ */
 export function evaluateLedger(
   rows: readonly AppliedRow[],
   files: readonly MigrationFile[],
   options: { readonly allowPending?: boolean } = {}
 ): SchemaValidation {
   const problems: string[] = [];
+  const newerCompatible: string[] = [];
   const known = new Map(files.map(file => [file.version, file]));
+  const latest = files.at(-1)?.version ?? "";
   for (const row of rows) {
     const file = known.get(row.version);
-    if (file === undefined) problems.push("unknown_applied_migration:" + row.version);
+    if (file === undefined && row.previousReleaseCompatible === true && latest !== "" && row.version.slice(0, 3) > latest.slice(0, 3)) newerCompatible.push(row.version);
+    else if (file === undefined) problems.push("unknown_applied_migration:" + row.version);
     else if (row.checksum === null) problems.push("checksum_not_recorded:" + row.version);
     else if (row.checksum !== file.checksum) problems.push("checksum_mismatch:" + row.version);
   }
@@ -195,6 +233,6 @@ export function evaluateLedger(
     for (const version of pending) problems.push("pending_migration:" + version);
   }
   return problems.length === 0
-    ? { status: "ok", versions: rows.map(row => row.version), ...(pending.length > 0 ? { pending } : {}) }
+    ? { status: "ok", versions: rows.map(row => row.version), ...(pending.length > 0 ? { pending } : {}), ...(newerCompatible.length > 0 ? { newerCompatible } : {}) }
     : { status: "invalid", problems };
 }

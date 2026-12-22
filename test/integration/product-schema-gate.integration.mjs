@@ -164,7 +164,7 @@ test("[SG6] a failing validation query refuses readiness: revoked grant (42501) 
   const g = await gateFor(revoked);
   assert.equal(g.state.reason, "ledger_permission_denied");
   assert.equal(g.events.find(([e]) => e === "schema_gate_refused")[1].sqlstate, "42501");
-  const broken = await scenario(TPL_FULL, d => d.query("CREATE OR REPLACE VIEW vie_app.v_schema_migrations AS SELECT version, checksum FROM vie.schema_migrations WHERE 1 / (SELECT 0) = 1"));
+  const broken = await scenario(TPL_FULL, d => d.query("CREATE OR REPLACE VIEW vie_app.v_schema_migrations AS SELECT version, checksum, false AS previous_release_compatible FROM vie.schema_migrations WHERE 1 / (SELECT 0) = 1"));
   const h = await gateFor(broken);
   assert.equal(h.state.reason, "validation_query_failed");
   const refused = h.events.find(([e]) => e === "schema_gate_refused")[1];
@@ -262,4 +262,93 @@ test("[SG11] runtime against an unreachable database: process alive, readiness r
 
 test("[SG12] the release under test requires the latest shipped migration", () => {
   assert.equal(LATEST, "051_product_schema_status", "update docs/release when a migration is added");
+});
+
+// ---------------------------------------------------------------------------
+// Hardening: connection loss after readiness, migrations applied while running, pool safety under locks
+// ---------------------------------------------------------------------------
+test("[SG13] connection loss after readiness: brief outages are tolerated, a sustained one closes the gate, recovery reopens it", async () => {
+  const name = await scenario(TPL_FULL);
+  const port = await freePort();
+  const { runtime, events } = await runtimeFor(name, port, { retryMs: 150, recheckMs: 150, timeoutMs: 2000, transientFailuresTolerated: 2 });
+  try {
+    assert.ok(await until(async () => (await get(port, "/api/app/v1/health")).status === 200));
+    await admin.query(`ALTER DATABASE ${name} ALLOW_CONNECTIONS false`);
+    await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", [name]);
+    assert.ok(await until(() => events.some(([e]) => e === "schema_gate_recheck_failed")), "a failed re-check while ready is logged");
+    const tolerated = events.filter(([e]) => e === "schema_gate_recheck_failed").map(([, d]) => d);
+    assert.equal(tolerated[0].reason, "database_unreachable");
+    assert.ok(await until(async () => (await get(port, "/api/app/v1/health")).status === 503), "a sustained outage closes the gate");
+    assert.equal(events.filter(([e]) => e === "schema_gate_recheck_failed").length, 2, "exactly the tolerated number of failures before closing");
+    assert.equal((await get(port, "/api/app/v1/health")).body.reason, "database_unreachable");
+    assert.equal((await get(port, "/livez")).status, 200);
+    await admin.query(`ALTER DATABASE ${name} ALLOW_CONNECTIONS true`);
+    assert.ok(await until(async () => (await get(port, "/api/app/v1/health")).status === 200), "reopens after the outage without a restart");
+  } finally {
+    await admin.query(`ALTER DATABASE ${name} ALLOW_CONNECTIONS true`).catch(() => {});
+    await runtime.stop();
+  }
+});
+
+test("[SG14] a migration applied while the release runs: undeclared closes the gate; one declared previous-release compatible keeps serving", async () => {
+  const name = await scenario(TPL_FULL);
+  const port = await freePort();
+  const { runtime, events } = await runtimeFor(name, port);
+  try {
+    assert.ok(await until(async () => (await get(port, "/api/app/v1/health")).status === 200));
+    // Expand migration that declares compatibility in its own transaction: the running release keeps serving.
+    await withDb(name, d => d.withTransaction(async c => {
+      await c.query("INSERT INTO vie.schema_migrations (version, checksum) VALUES ('052_it_expand', repeat('a', 64))");
+      await c.query("INSERT INTO vie.schema_migration_compatibility (version, previous_release_compatible) VALUES ('052_it_expand', true)");
+    }));
+    await new Promise(r => setTimeout(r, 600));
+    assert.equal((await get(port, "/api/app/v1/health")).status, 200, "a declared expand migration does not interrupt traffic");
+    assert.ok(!events.some(([e]) => e === "schema_gate_refused"));
+    // Contract migration (no declaration): the running release stops taking traffic until the matching deploy.
+    await withDb(name, d => d.query("INSERT INTO vie.schema_migrations (version, checksum) VALUES ('053_it_contract', repeat('b', 64))"));
+    assert.ok(await until(async () => (await get(port, "/api/app/v1/health")).status === 503));
+    const refused = events.find(([e]) => e === "schema_gate_refused")[1];
+    assert.deepEqual(refused.problems, ["unknown_applied_migration:053_it_contract"]);
+  } finally { await runtime.stop(); }
+  // The worker's rule is the same function: identical verdicts on the same ledger.
+  const worker = await withDb(name, d => validateSchema(d, FILES));
+  assert.deepEqual(worker, { status: "invalid", problems: ["unknown_applied_migration:053_it_contract"] });
+});
+
+test("[SG15] a declared-compatible version at or below the image's latest is still refused (different history)", async () => {
+  const name = await scenario(TPL_FULL, async d => {
+    await d.query("INSERT INTO vie.schema_migrations (version, checksum) VALUES ('045_it_fork', repeat('c', 64))");
+    await d.query("INSERT INTO vie.schema_migration_compatibility (version, previous_release_compatible) VALUES ('045_it_fork', true)");
+  });
+  const g = await gateFor(name);
+  assert.deepEqual(g.state.problems, ["unknown_applied_migration:045_it_fork"]);
+});
+
+test("[SG16] a locked ledger never starves the pool: one validation at a time, cancelled by the database, traffic stays up", async () => {
+  const name = await scenario(TPL_FULL);
+  const port = await freePort();
+  const { runtime, events } = await runtimeFor(name, port, { retryMs: 100, recheckMs: 100, timeoutMs: 500, transientFailuresTolerated: 1000 });
+  const locker = new Database({ connectionString: dbUrl(name), sslMode: "disable", maxConnections: 1 });
+  const client = await locker.pool.connect();
+  try {
+    assert.ok(await until(async () => (await get(port, "/api/app/v1/health")).status === 200));
+    await client.query("BEGIN; LOCK TABLE vie.schema_migrations IN ACCESS EXCLUSIVE MODE");
+    let maxWaiting = 0;
+    const end = Date.now() + 2500;
+    while (Date.now() < end) {
+      const n = Number((await admin.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND usename = $2 AND wait_event_type = 'Lock'", [name, ROLE])).rows[0].n);
+      maxWaiting = Math.max(maxWaiting, n);
+      await new Promise(r => setTimeout(r, 40));
+    }
+    assert.ok(maxWaiting <= 1, "at most one ledger read waits on the lock (saw " + maxWaiting + ")");
+    assert.ok(events.filter(([e]) => e === "schema_gate_recheck_failed").length >= 2, "timeouts were observed while ready");
+    assert.ok(events.some(([, d]) => d?.sqlstate === "55P03" || d?.sqlstate === "57014" || d?.reason === "validation_timeout"));
+    assert.equal((await get(port, "/api/app/v1/health")).status, 200, "transient timeouts while ready do not take traffic down");
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    client.release();
+    await locker.close();
+    await runtime.stop();
+  }
+  assert.equal(Number((await admin.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND usename = $2 AND wait_event_type = 'Lock'", [name, ROLE])).rows[0].n), 0);
 });

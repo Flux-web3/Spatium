@@ -73,6 +73,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF TG_OP = 'DELETE'
      AND coalesce(current_setting('vie.scan_mirror_prune', true), '') = 'on'
+     AND vie.retention_policy_enabled('scan_mirror_5m')
      AND OLD.open_time < now() - make_interval(days => vie.scan_mirror_retention_days())
      AND EXISTS (SELECT 1 FROM vie.scan_markets sm WHERE sm.series_5m_id = OLD.series_id) THEN
     RETURN OLD;

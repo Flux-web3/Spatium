@@ -560,4 +560,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: migration sequence through 050, selected up/down/reapply paths, and rollback safety fixtures completed successfully."
+echo "PostgreSQL migration smoke test passed: migration sequence through 051, selected up/down/reapply paths, and rollback safety fixtures completed successfully."

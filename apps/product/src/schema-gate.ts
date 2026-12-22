@@ -48,10 +48,16 @@ export interface SchemaGateOptions {
   readonly retryMs?: number;
   /** Interval between re-checks while ready. */
   readonly recheckMs?: number;
+  /**
+   * While ready, how many consecutive availability failures (database unreachable, validation timeout) are
+   * tolerated before the gate closes. A schema, permission or query failure always closes it at once, and
+   * the first check after start is never tolerated (fail closed).
+   */
+  readonly transientFailuresTolerated?: number;
   readonly now?: () => number;
 }
 
-export const SCHEMA_GATE_DEFAULTS = { timeoutMs: 10_000, retryMs: 15_000, recheckMs: 60_000 } as const;
+export const SCHEMA_GATE_DEFAULTS = { timeoutMs: 10_000, retryMs: 15_000, recheckMs: 60_000, transientFailuresTolerated: 2 } as const;
 
 const PROBLEM = /^(?:pending_migration|unknown_applied_migration|checksum_mismatch|checksum_not_recorded):\d{3}_[a-z0-9_]{1,80}$|^(?:schema_not_initialised|ledger_view_missing:051_product_schema_status|migration_files_unreadable)$/u;
 const MAX_PROBLEMS = 20;
@@ -76,7 +82,7 @@ export function classifyError(e: unknown): { reason: GateReason; sqlstate?: stri
     if (sqlstate.startsWith("08") || sqlstate.startsWith("28") || sqlstate.startsWith("53") || /^57P0[1-3]$/u.test(sqlstate)) return { reason: "database_unreachable", sqlstate };
     if (sqlstate === "42501") return { reason: "ledger_permission_denied", sqlstate };
     if (sqlstate === "42P01") return { reason: "ledger_view_missing", sqlstate };
-    if (sqlstate === "57014") return { reason: "validation_timeout", sqlstate };
+    if (sqlstate === "57014" || sqlstate === "55P03") return { reason: "validation_timeout", sqlstate };
     return { reason: "validation_query_failed", sqlstate };
   }
   if (e instanceof Error && /connection terminated|timeout exceeded when trying to connect|connect ECONNREFUSED/iu.test(e.message)) return { reason: "database_unreachable" };
@@ -89,12 +95,16 @@ export class SchemaGate {
   private readonly timeoutMs: number;
   private readonly retryMs: number;
   private readonly recheckMs: number;
+  private readonly tolerated: number;
   private readonly now: () => number;
+  private inFlight: Promise<SchemaValidation> | null = null;
+  private transientFailures = 0;
 
   public constructor(private readonly options: SchemaGateOptions) {
     this.timeoutMs = options.timeoutMs ?? SCHEMA_GATE_DEFAULTS.timeoutMs;
     this.retryMs = options.retryMs ?? SCHEMA_GATE_DEFAULTS.retryMs;
     this.recheckMs = options.recheckMs ?? SCHEMA_GATE_DEFAULTS.recheckMs;
+    this.tolerated = options.transientFailuresTolerated ?? SCHEMA_GATE_DEFAULTS.transientFailuresTolerated;
     this.now = options.now ?? Date.now;
   }
 
@@ -108,8 +118,11 @@ export class SchemaGate {
     let sqlstate: string | undefined;
     let timer: NodeJS.Timeout | undefined;
     try {
+      // Single flight: never start a second validation while an earlier one is still running (it would queue
+      // behind the same lock and take another pooled connection from application traffic).
+      const pending = this.inFlight ?? (this.inFlight = this.options.validate().finally(() => { this.inFlight = null; }));
       const result = await Promise.race([
-        this.options.validate(),
+        pending,
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new GateTimeout()), this.timeoutMs); })
       ]);
       next = result.status === "ok"
@@ -124,6 +137,15 @@ export class SchemaGate {
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
+    if (next.status === "refused" && this.current.status === "ready" && (next.reason === "database_unreachable" || next.reason === "validation_timeout")
+        && this.transientFailures < this.tolerated) {
+      this.transientFailures += 1;
+      this.options.log("schema_gate_recheck_failed", { reason: next.reason, ...(sqlstate === undefined ? {} : { sqlstate }), consecutive: this.transientFailures,
+        tolerated: this.tolerated, action: OPERATOR_ACTION[next.reason] });
+      this.current = { ...this.current, attempts, checkedAt: this.now() };
+      return this.current;
+    }
+    this.transientFailures = 0;
     const changed = next.status !== this.current.status || next.reason !== this.current.reason || next.problems.join(",") !== this.current.problems.join(",");
     this.current = next;
     if (changed) {
@@ -175,13 +197,13 @@ export function productMigrationsDirectory(env: NodeJS.ProcessEnv = process.env)
 }
 
 /** The product validator: the image's migration files against the ledger view, with the shared rules. */
-export function productSchemaValidator(db: Database, directory: string): () => Promise<SchemaValidation> {
+export function productSchemaValidator(db: Database, directory: string, statementTimeoutMs?: number): () => Promise<SchemaValidation> {
   let files: readonly MigrationFile[] | null = null;
   return async () => {
     if (files === null) {
       try { files = await loadMigrationFiles(directory); } catch { files = null; }
     }
     if (files === null || files.length === 0) return { status: "invalid", problems: ["migration_files_unreadable"] };
-    return validateSchema(db, files, { ledger: PRODUCT_LEDGER_VIEW });
+    return validateSchema(db, files, { ledger: PRODUCT_LEDGER_VIEW, ...(statementTimeoutMs === undefined ? {} : { statementTimeoutMs }) });
   };
 }

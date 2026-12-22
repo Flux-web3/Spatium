@@ -70,9 +70,11 @@ The 14-day observation window leaves ~20 MB headroom at the current 137 series; 
 3. Verify: `SELECT vie.storage_diagnostics()->>'mirrorTriggerPresent'` is `false`; a 5m research series returns bars
    through `vie.market_candles_resolved` for the last 8 days (`SELECT count(*) FROM vie.market_candles_resolved WHERE
    series_id = '<series>' AND open_time >= now() - interval '8 days'` ≈ 2,300).
-4. Old mirror rows are removed by the hourly `vie.scan_prune()` once older than 10 days (045). To reclaim space sooner,
-   the owner may approve a one-off deletion of mirror rows that duplicate `scan_bars` (destructive; requires a
-   transaction that sets `vie.scan_mirror_prune` only for rows older than 10 days, so rows newer than that wait).
+4. Old mirror rows are removed by the hourly `vie.scan_prune()` once older than 10 days, **only after the owner enables
+   mirror retention**: `SELECT vie.set_retention_policy('scan_mirror_5m', true, '<owner>', '<reason>', '<A0 evidence>');`
+   (step RET, decision D1). Until then 045 deletes nothing, and setting `vie.scan_mirror_prune` alone does not open the
+   guard. To reclaim space sooner, use migration 050's owner-run retirement (R1), which deletes only rows byte-identical
+   to `scan_bars`.
 5. Space is only returned after a rewrite: `VACUUM (FULL, ANALYZE) vie.market_candles;` at a quiet time (locks the table
    for seconds at ~30 MB). Cannot run inside a migration.
 

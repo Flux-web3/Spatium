@@ -163,13 +163,13 @@ Each migration runs in its own transaction (`applyMigrations` uses BEGIN … COM
 | 042 | CFIE foundation | New tables, views and functions; sources disabled with no rights | None | New objects only; ms | Drops them (empty) | Objects exist; no source enabled |
 | 043 | Surge context | New tables, views and functions | None | ms | Drops them | |
 | 044 | Forecast research | New tables; forecasts fixed `NOT_RELEASED` | None | ms | Drops them | |
-| **045** | Bound mirror and observation retention | `scan_mirror_retention_days()`=10, `baseline_observation_retention_days()`=14; replaces the append-only triggers on `market_candles` and observations with guards that allow DELETE only inside `scan_prune`; replaces `scan_prune` | **Enables automatic hourly deletion.** The existing cron job `spatium-market-prune` (:37) calls `scan_prune`, so deletion starts at the first :37 after apply: up to 100k mirror rows older than 10 days plus 100k observations older than 14 days per run. Pending today: **386,178 mirror rows, including the 26,549 unique 3–7 Dec rows**, and 439 observations. About 4 runs. | DROP/CREATE TRIGGER take ACCESS EXCLUSIVE on `market_candles` and on observations. The DDL itself takes ms, but it **queues behind the scanner** (30 s cron; up to 15 min stalls seen this week). Use `--lock-timeout-ms`. | **No.** Down restores `reject_mutation`; deleted rows come back only from the A0 backup. | 039 applied. After apply: guard triggers present; `SELECT vie.scan_mirror_retention_days()` = 10 |
-| **046** | Derive baseline 5m from `scan_bars`; stop mirroring | CHECK `bar_retention_days >= 9`; view `vie.market_candles_resolved` (security_invoker; granted to `vie_engine`); **DROP TRIGGER `scan_bars_mirror_baseline`**; **DROP INDEX `market_candles_baseline_5m_lookup`**; `vie.storage_diagnostics()` | Deletes nothing. Stops new mirror copies. Frees the 53.8 MB index. | ACCESS EXCLUSIVE on `scan_bars` (trigger drop) and on `market_candles` (index drop, not CONCURRENTLY: it is inside the transaction); ms once acquired. Same queueing risk, so use the lock timeout. | Recreates the trigger and index. **Does not backfill** bars written in between; they remain readable through `scan_bars` while within retention. | 045 recorded; trigger present; retention ≥ 9 |
+| **045** | Bound mirror and observation retention | `scan_mirror_retention_days()`=10, `baseline_observation_retention_days()`=14; replaces the append-only triggers on `market_candles` and observations with guards that allow DELETE only inside `scan_prune` **and only while the owner has enabled that policy**; replaces `scan_prune`; adds append-only `vie.retention_policy_changes`, `vie.retention_policy_enabled()`, `vie.set_retention_policy()` | **Deletes nothing when applied.** Both policies start disabled. Deletion begins only after the owner runs `vie.set_retention_policy('scan_mirror_5m', true, actor, reason, backup_evidence)` (step **RET**, decision D1). Enabling without backup evidence is refused by a CHECK. Once enabled, the hourly `spatium-market-prune` (:37) deletes up to 100k mirror rows older than 10 days per run. Pending today: **386,178 mirror rows, including the 26,549 unique 3–7 Dec rows**, about 4 runs. Observation retention stays off until D2. | DROP/CREATE TRIGGER take ACCESS EXCLUSIVE on `market_candles` and on observations. The DDL itself takes ms, but it **queues behind the scanner** (30 s cron; up to 15 min stalls seen this week). Use `--lock-timeout-ms`. | **No.** Down restores `reject_mutation` and drops the policy log; rows deleted after RET come back only from the A0 backup (rehearsed: RR4). | 039 applied. After apply: guard triggers present; `SELECT vie.scan_mirror_retention_days()` = 10; `vie.scan_prune()` reports `mirrorRetention: false` |
+| **046** | Derive baseline 5m from `scan_bars`; stop mirroring | CHECK `bar_retention_days >= 9`; view `vie.market_candles_resolved` (security_invoker; granted to `vie_engine`); **DROP TRIGGER `scan_bars_mirror_baseline`**; **DROP INDEX `market_candles_baseline_5m_lookup`**; `vie.storage_diagnostics()` | Deletes nothing. Stops new mirror copies. Frees the 53.8 MB index. | ACCESS EXCLUSIVE on `scan_bars` (trigger drop) and on `market_candles` (index drop, not CONCURRENTLY: it is inside the transaction); ms once acquired. Same queueing risk, so use the lock timeout. | Recreates the trigger and index. **Does not backfill** bars written in between. The release reads them through `scan_bars`; the production application (`8801c02`) does not, so after a rollback run `scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql` (insert-only, idempotent; rehearsed: RR3). | 045 recorded; trigger present; retention ≥ 9 |
 | 047 | Operational health report | `vie.operational_health(...)`, SECURITY INVOKER, read-only | None | ms | Drop; lossless | Function exists |
 | 048 | Surge market scope | `CREATE OR REPLACE VIEW vie_app.v_fi_surge_explanations` (+2 columns) | None | Brief ACCESS EXCLUSIVE on the view | Drop and recreate the previous view; lossless | |
 | 049 | Public surge feed | View `vie_app.v_public_volume_surges`, SELECT for `vie_product_app` | None | ms | Drop; lossless | Product role can select; other roles cannot |
 | **050** | Storage growth control | `storage_cleanup_runs` (append-only), `mirror_candle_is_redundant`, `retire_redundant_mirror_candles(limit 50000, dry_run true)` (owner-run; byte-identical rows only), `rematerialize_mirror_candles`, `storage_samples`, `record_storage_sample`, `storage_relation_sizes`, `storage_forecast`; extends the guard; **schedules cron `spatium-storage-sample` '17 3 * * *'** | Apply deletes nothing. The cron job writes one small sample row per day. Retirement deletes only when the owner runs it with `dry_run => false` (R1). | ms | Down removes the functions, tables and cron job. **Retired rows are not restored** by down: `rematerialize_mirror_candles` restores them only while `scan_bars` still holds them, otherwise only A0 can. | 046 recorded; mirror trigger absent |
-| 051 | Product schema status | View `vie_app.v_schema_migrations` (version, checksum only), SELECT for `vie_product_app`; PUBLIC revoked; no SECURITY DEFINER, no `vie` USAGE | None | ms | Drop; lossless | Product role can select; `admin.js schema-status` ok |
+| 051 | Product schema status | View `vie_app.v_schema_migrations` (version, checksum, `previous_release_compatible`), SELECT for `vie_product_app`; append-only `vie.schema_migration_compatibility` (declarations from 052 on; none through 051); PUBLIC revoked; no SECURITY DEFINER, no `vie` USAGE | None | ms | Drop; lossless | Product role can select; `admin.js schema-status` ok |
 
 **Code dependencies** (deploy order):
 - The PR #80 application code writes `evaluation_payload` (040), reads `vie_app.v_public_volume_surges` (049), and its startup gate reads `vie_app.v_schema_migrations` (051).
@@ -183,7 +183,8 @@ Each migration runs in its own transaction (`applyMigrations` uses BEGIN … COM
 
 | Operation | Irreversible data effect | Recoverable from |
 |---|---|---|
-| 045 apply (followed by the hourly prune) | Deletes 5m mirror rows older than 10 days, now and every hour. **26,549 of them (3–7 Dec) exist nowhere else.** The rest are byte-identical to `scan_bars`, which itself keeps only 15 days. Net effect: **5m candle history becomes a rolling ~15 days** (the `scan_bars` window). Today it is unbounded. Also deletes observations older than 14 days. | A0 backup only |
+| 045 apply | None: both retention policies start disabled. | — |
+| RET: enable `scan_mirror_5m` (after 045; decision D1) | From the next hourly prune, deletes 5m mirror rows older than 10 days, every hour. **26,549 of them (3–7 Dec) exist nowhere else.** The rest are byte-identical to `scan_bars`, which itself keeps only 15 days. Net effect: **5m candle history becomes a rolling ~15 days** (the `scan_bars` window). Today it is unbounded. Observation retention (14 days) is a separate policy, left off until D2. | A0 backup only (rehearsed: RR4) |
 | 046 apply | None (stops copying; drops an index that can be rebuilt) | Down recreates both |
 | 050 retirement (R1) | Removes stored copies that are byte-identical to `scan_bars`. Equivalent rows stay readable through `market_candles_resolved` while `scan_bars` holds them. | `rematerialize_mirror_candles` within the `scan_bars` window; otherwise A0 |
 | VACUUM FULL (V1, V2) | None (rewrites the table) | — |
@@ -191,7 +192,7 @@ Each migration runs in its own transaction (`applyMigrations` uses BEGIN … COM
 
 **Integrity.**
 - Retirement requires exact equality on open, high, low, close, base volume, quote volume and trade count with the scanner row, so candle reconciliation is not weakened within the retained window.
-- What changes is retention: keeping only ~15 days of 5m history is a product decision (**D1**), not a technical side effect. Approving 045 means approving it.
+- What changes is retention: keeping only ~15 days of 5m history is a product decision (**D1**), not a technical side effect. It takes effect only at step RET, with A0 evidence recorded in `vie.retention_policy_changes`. Applying 045 alone deletes nothing.
 - If longer 5m history is required, do not apply 045 as written. Instead, write a new migration with a longer `scan_mirror_retention_days()` (046 depends on 045, so 045 or a replacement must come first). The table would then keep growing, which conflicts with the 500 MB limit.
 
 ---
@@ -232,9 +233,10 @@ If a lock is not acquired in time, the migration rolls back and records nothing 
 | Step | Approval | Action | Check before continuing |
 |---|---|---|---|
 | 0 | **A0** | Complete backup and isolated restore (§1.4) | `result: passed`; checksums recorded; artifacts copied off-machine |
+| 0a | **C1** | Checksum reconciliation of 019–025 (PR #82, `docs/release/MIGRATION-CHECKSUM-RECONCILIATION-019-025.md`). Ledger rows only. **Required:** `migrate` refuses a drifted ledger (`Checksum mismatch for applied migration 019…`; rehearsed: RR1). | `admin.js schema-status` reports no `checksum_mismatch` |
 | 1 | **M1** | `migrate --to 044_fundamental_forecast_research --lock-timeout-ms 5000` (040–044, additive) | §8 checks 1–3 |
-| 2 | **M2 + D1** | `migrate --to 046_derive_baseline_5m_from_scan_bars --lock-timeout-ms 5000`. 045 and 046 run back to back in one CLI call; each is its own transaction. | §8 checks 4–6. DB size about 54 MB lower. Mirror rows/hour = 0. |
-| 3 | (automatic) | Hourly `scan_prune` deletes old mirror rows (about 4 runs) | Count of mirror rows > 10 days → 0 |
+| 2 | **M2** | `migrate --to 046_derive_baseline_5m_from_scan_bars --lock-timeout-ms 5000`. 045 and 046 run back to back in one CLI call; each is its own transaction. Deletes nothing. | §8 checks 4–6. DB size about 54 MB lower. Mirror rows/hour = 0. `scan_prune()` reports `mirrorRetention: false`. |
+| 3 | **RET** (needs D1) | `SELECT vie.set_retention_policy('scan_mirror_5m', true, '<owner>', '<reason>', '<A0 backup id and manifest sha256>');` Then the hourly `scan_prune` deletes old mirror rows (about 4 runs). Containment: the same call with `false` stops further deletion. | Count of mirror rows > 10 days → 0; `vie.retention_policy_changes` holds the entry |
 | 4 | **M3** | `migrate --to 051_product_schema_status --lock-timeout-ms 5000` (047–051). Creates the daily `spatium-storage-sample` cron job, and the read-only ledger view the product's schema gate reads. | §8 checks 7–8 |
 | 5 | **R1** | `SELECT * FROM vie.retire_redundant_mirror_candles(50000, true);` (dry run, owner), review the result, then repeat with `false` in 50k batches | `storage_cleanup_runs` rows; `market_candles_resolved` counts unchanged |
 | 6 | **V1** | Maintenance window: `SET statement_timeout = 0; SET lock_timeout = '10s'; VACUUM (FULL, ANALYZE) vie.market_candles;` | Disk headroom ≥ 2 × expected new size (~100 MB) before starting |
@@ -242,6 +244,8 @@ If a lock is not acquired in time, the migration rolls back and records nothing 
 | 8 | **D5** | Merge PR #80 and deploy its code when Render is available (D6) | §8 check 9 |
 
 **Not proposed:** manual `DELETE`, `TRUNCATE`, cleanup `--apply`, or VACUUM FULL outside steps 6–7.
+
+**Machine check of this order:** `release/release-plan.json` encodes these steps. `node scripts/release/compat.mjs` (also run in CI by `scripts/release-gate.mjs`) refuses any order that deploys before 051, migrates before C1 or a verified A0, enables retention without D1 or A0, or plans a VACUUM FULL without a window. It lists every degraded window and owner-acknowledged warning (§11).
 
 ---
 
@@ -313,7 +317,7 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 | **D2** | Observation retention: 045 sets 14 days, which is not viable (~220–350 MB). | Choose 2–3 days, or whatever the baseline methodology actually needs. A new migration 052 implements it. |
 | **D3** | Lower `bar_retention_days` from 15 to 10? | Optional; only if headroom is still short after V1 and V2 |
 | **D4** | `spatium-wake-backstop` pings every minute (45 failures/7 days). Is that consistent with the no-keep-alive rule? It was created outside the repository. | Owner review |
-| **D5** | Merge PR #80, set `release.approvedCommit`, deploy | Only after M1–M3 and the Render decision |
+| **D5** | Merge PR #80, set `release.approvedCommit`, deploy (manual Render deploy, PR #83) | Only after C1 and M1–M3 and the Render decision. Record it in the release state machine (`docs/release/RELEASE-STATE-MACHINE.md`). |
 | **D6** | Render is suspended (quota). Wait for the reset or change plan (paid)? | Owner. Uptime this month (~492 h, under 750) does not explain the suspension; the owner's billing page will show the cause. |
 
 **Risks:**
@@ -326,13 +330,16 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 | Backup key loss | The backup cannot be restored | Owner key custody |
 | `auth` schema not backed up | 59 rows, platform-managed | Separate decision |
 | Baseline engine conflicts | The fix (`d4023417`) is not live until D5 | — |
+| Production backup and schema checks refuse 040–051 | The nightly backup on `main` already fails on the 019–025 drift and keeps failing until `main` carries the release (F1, `docs/release/MIGRATION-COMPATIBILITY.md`) | A0 is the release's backup; merge PR #80 with D5 |
+| Production baselines go stale after 046 | Only if Render resumes before D5 (F2) | D5 promptly; or 046 down plus the backfill SQL (RR3) |
 
 ---
 
 ## 10. Recommended minimal safe release
 
 1. **A0 now**: the only blocker for everything else.
-2. **M1 + M2 (040–046) with D1 accepted, as soon as A0 passes.** This stops the 4.5 MB/h growth and frees 54 MB. It deploys no application code and changes no product behaviour: candle readers fall back to `market_candles`, and 045's deletions are covered by A0.
+2. **C1, then M1 + M2 (040–046), as soon as A0 passes.** This stops the 4.5 MB/h growth and frees 54 MB. It deploys no application code and deletes nothing. With Render suspended no product behaviour changes; if Render resumes first, the production baselines go stale until D5 (F2).
+2a. **RET with D1 accepted**: enable mirror retention, covered by A0.
 3. **M3 (047–050)**, then **R1 → V1** in a window. This brings the database back under the 500 MB threshold (about 490 MB, estimated).
 4. **D2 → 052 → V2** for durable headroom.
 5. **D5/D6**: merge PR #80 and deploy only once the Render service can run. Never deploy before 050 is applied.
@@ -342,4 +349,16 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 - **Owner release approval**: `release.approvedCommit`.
 - **Production-migration approval**: one entry per migration in `release/approvals.json → migrations.pendingApprovedForProduction`.
 
-CI success is not owner approval. Owner release approval does not authorise migrations, cleanup or VACUUM FULL. Each of A0, M1–M4, R1, V1–V2 and D1–D6 is approved individually.
+CI success is not owner approval. Owner release approval does not authorise migrations, cleanup or VACUUM FULL. Each of A0, C1, M1–M4, RET, R1, V1–V2 and D1–D6 is approved individually.
+
+---
+
+## 11. Compatibility and orchestration
+
+- **Old app vs this release, per migration:** `docs/release/MIGRATION-COMPATIBILITY.md`. 046 is a contract step (degraded baselines under `8801c02`); the rest are compatible. F1: the production backup and schema checks refuse 040–051. F3: 045's retention is owner-gated.
+- **Policy:** `docs/release/MIGRATION-POLICY.md` (expand / migrate / contract / operational; declarations from 052).
+- **Validator:** `scripts/release/compat.mjs` with `release/migration-compatibility.json`, `release/release-plan.json` and `release/production-app-requirements.json`. It analyses files only; it never applies or deploys.
+- **Release record:** `scripts/release/state.mjs` (nine states; evidence per transition; CI is never an approval).
+- **Rehearsals:** `docs/release/ROLLBACK-RECOVERY-REHEARSAL.md` (RR1–RR4, SG1–SG16, OC0–OC4, PR #82 A–K).
+- **Migration 052** (observation retention, D2) is **proposed, not written or applied**.
+- **Storage figures** in §2 and §5 are measurements where marked; projections and savings are estimates.

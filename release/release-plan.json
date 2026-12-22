@@ -1,0 +1,117 @@
+{
+  "policy": "The planned production release sequence for this candidate, evaluated by scripts/release/compat.mjs. Planning data only: nothing here executes anything. Step ids follow docs/release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md section 6 (A0, C1, M1-M3, D5 deploy, R1, V1); D1-D6 there are owner decisions. Each production-changing step needs its own owner approval (docs/release/RELEASE-STATE-MACHINE.md).",
+  "productionApplication": "8801c0278cb05f94acc229ea77e3e200d8a9094b",
+  "productionLedger": "039_volume_profile_baseline_ranges",
+  "ledgerDrift": true,
+  "ledgerDriftDetail": "checksum_mismatch on 019-025 (production read 20 and 22 Dec 2026).",
+  "steps": [
+    {
+      "id": "A0",
+      "kind": "backup",
+      "approvalGate": "A0",
+      "coverage": "complete",
+      "encrypted": true,
+      "restoreVerified": true,
+      "detail": "One-off full backup workflow (PR #82), restore-verified on a disposable PostgreSQL 17 before anything else."
+    },
+    {
+      "id": "C1",
+      "kind": "ledger_reconcile",
+      "approvalGate": "C1",
+      "detail": "Checksum reconciliation of 019-025 (PR #82 SQL); ledger rows only, schema untouched."
+    },
+    {
+      "id": "M1",
+      "kind": "migrate",
+      "through": "044_fundamental_forecast_research",
+      "approvalGate": "M1",
+      "rollback": "Expand-only: leave applied (old application unaffected) or run the down migrations 044-040 in reverse.",
+      "detail": "040-044, additive."
+    },
+    {
+      "id": "M2",
+      "kind": "migrate",
+      "through": "046_derive_baseline_5m_from_scan_bars",
+      "approvalGate": "M2",
+      "rollback": "046 down restores the mirror trigger (then scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql re-mirrors the gap, RR3); 045 down restores the append-only triggers. Rows deleted after RET come back only from A0.",
+      "detail": "045 + 046 in one CLI call, each its own transaction: stops the ~4.5 MB/hour mirror growth and frees the 53.8 MB index (storage is over the 500 MB threshold). Render is suspended, so no production application is degraded by 046; if Render resumes before D5, the production baseline goes stale until D5 (F2)."
+    },
+    {
+      "id": "RET",
+      "kind": "enable_retention",
+      "approvalGate": "RET",
+      "window": "after M2 and its checks; owner-run; the next hourly scan_prune (:37) deletes",
+      "detail": "Enables 045's 10-day mirror retention (decision D1; A0 is the only copy of the 26,549 unique 3-7 Dec rows) with vie.set_retention_policy and the A0 evidence. Replaces the package's former 'automatic' step. Observation retention stays off until D2 (proposed migration 052).",
+      "decision": "D1"
+    },
+    {
+      "id": "M3",
+      "kind": "migrate",
+      "through": "051_product_schema_status",
+      "approvalGate": "M3",
+      "rollback": "Expand/operational only: leave applied, or run 051-047 down (lossless).",
+      "detail": "047-051: storage sampling cron, health report, public surge feed, the product schema gate's ledger view."
+    },
+    {
+      "id": "R1",
+      "kind": "retire_mirror",
+      "approvalGate": "R1",
+      "window": "owner-run batches, dry run first",
+      "detail": "vie.retire_redundant_mirror_candles: deletes only byte-identical copies held in scan_bars."
+    },
+    {
+      "id": "V1",
+      "kind": "vacuum",
+      "mode": "full",
+      "approvalGate": "V1",
+      "window": "owner maintenance window after R1; SET lock_timeout '10s'; disk headroom >= 2x the expected new size (~100 MB)",
+      "detail": "VACUUM (FULL, ANALYZE) vie.market_candles: the only way freed space returns to the quota. Blocks readers and writers of market_candles while it runs (duration not measured on production).",
+      "table": "vie.market_candles"
+    },
+    {
+      "id": "D5",
+      "kind": "deploy",
+      "commit": "HEAD",
+      "rollbackTo": "8801c0278cb05f94acc229ea77e3e200d8a9094b",
+      "approvalGate": "D5",
+      "detail": "Merge PR #80, set release.approvedCommit, manual Render deploy (PR #83: autoDeployTrigger off) once Render can run (D6). Never before M3."
+    },
+    {
+      "id": "H1",
+      "kind": "verify",
+      "detail": "Product /healthz ready with gate.status ready; worker --once; schema status ok; ops health report."
+    }
+  ],
+  "acknowledgements": [
+    {
+      "finding": "old_tooling_refuses_new_migrations:M1",
+      "reason": "The nightly backup on main already fails on the 019-025 drift and keeps failing until main carries this release; A0 is the release's backup and the release's own database workflow runs from the release tree."
+    },
+    {
+      "finding": "old_tooling_refuses_new_migrations:M2",
+      "reason": "Same window as M1: covered by A0 until the release is merged and deployed."
+    },
+    {
+      "finding": "old_tooling_refuses_new_migrations:M3",
+      "reason": "Same window as M1: covered by A0 until the release is merged and deployed."
+    },
+    {
+      "finding": "app_rollback_degraded:D5",
+      "reason": "Rolling back to 8801c02 after M2 brings back the stale-baseline degradation, not an outage; to remove it, run 051-046 down and the backfill SQL (RR3)."
+    },
+    {
+      "finding": "vacuum_full_blocks_table:V1",
+      "reason": "Owner maintenance window: market_candles reads and writes block for the rewrite. The 500 MB quota is only regained by a rewrite; plain VACUUM only makes space reusable."
+    },
+    {
+      "finding": "migration_before_deploy_degraded:M2",
+      "reason": "046 stops new 5m bars reaching the production baseline reader. Render is suspended (no production application serves); if it resumes before D5, baselines go stale until D5 while surge alerts (scan_bars) continue. Accepted to stop the storage growth now."
+    }
+  ],
+  "evidence": {
+    "compatibilityMatrix": "docs/release/MIGRATION-COMPATIBILITY.md",
+    "rollbackRehearsal": "docs/release/ROLLBACK-RECOVERY-REHEARSAL.md",
+    "backupRestoreRehearsal": "docs/release/ROLLBACK-RECOVERY-REHEARSAL.md",
+    "oldAppCompatibilityTests": "test/integration/old-app-compatibility.integration.mjs"
+  }
+}

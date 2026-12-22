@@ -1,6 +1,6 @@
 -- 045 down: market_candles is unconditionally append-only again and scan_prune no longer
--- touches it. Mirror rows already pruned are not restored (they are re-collectable 5m bars,
--- and vie.scan_bars keeps 34 days of the same data).
+-- touches it. Mirror rows already pruned are not restored: vie.scan_bars holds the same bars only
+-- for scan_settings.bar_retention_days (15 on spatium-prod), so older pruned rows exist only in a backup.
 -- Baseline observations are unconditionally append-only again too; pruned observations are not
 -- restored (they are recomputable from candles and the registered policy).
 DROP TRIGGER volume_baseline_observations_append_only ON vie.volume_baseline_observations;
@@ -39,3 +39,6 @@ DROP FUNCTION vie.guard_market_candle_mutation();
 DROP FUNCTION vie.scan_mirror_retention_days();
 DROP FUNCTION vie.guard_baseline_observation_mutation();
 DROP FUNCTION vie.baseline_observation_retention_days();
+DROP FUNCTION vie.set_retention_policy(TEXT, BOOLEAN, TEXT, TEXT, TEXT);
+DROP FUNCTION vie.retention_policy_enabled(TEXT);
+DROP TABLE vie.retention_policy_changes;

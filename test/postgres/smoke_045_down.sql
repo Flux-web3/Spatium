@@ -18,6 +18,9 @@ BEGIN
                     AND p.proname = 'reject_mutation' AND NOT t.tgisinternal) THEN
     RAISE EXCEPTION 'volume_baseline_observations_append_only does not use vie.reject_mutation after rollback';
   END IF;
+  IF to_regclass('vie.retention_policy_changes') IS NOT NULL OR to_regprocedure('vie.set_retention_policy(text, boolean, text, text, text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'migration 045 rollback left the retention policy switch behind';
+  END IF;
   IF vie.scan_prune() ? 'baselineObservations' THEN RAISE EXCEPTION 'scan_prune still prunes observations after rollback'; END IF;
   IF vie.scan_prune() ? 'mirrorCandles' THEN RAISE EXCEPTION 'scan_prune still prunes the mirror after rollback'; END IF;
 END

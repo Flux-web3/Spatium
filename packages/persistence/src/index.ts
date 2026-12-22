@@ -1,7 +1,7 @@
 export { Database, DatabaseUnavailableError, redactConnectionSecrets, toMs, fromMs } from "./database.js";
 export type { DatabaseOptions, SslMode, Queryable } from "./database.js";
 export { loadMigrationFiles, applyMigrations, migrationsThrough, pendingMigrations, validateSchema, evaluateLedger, PRODUCT_LEDGER_VIEW } from "./migrations.js";
-export type { ApplyMigrationsOptions, MigrationFile, MigrationReport, SchemaValidation, LedgerSource, AppliedRow } from "./migrations.js";
+export type { ApplyMigrationsOptions, MigrationFile, MigrationReport, SchemaValidation, LedgerSource, AppliedRow, LedgerReadOptions } from "./migrations.js";
 export { PostgresAggregateSink, AggregateConflictError, CheckpointRegressionError, qualityColumns } from "./aggregate-sink.js";
 export { RegistryRepository, RegistryError, streamKindFor, streamNameFor } from "./registry-repository.js";
 export type { MappingRecord } from "./registry-repository.js";

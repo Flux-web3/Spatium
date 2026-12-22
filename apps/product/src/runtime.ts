@@ -6,7 +6,7 @@ import { createAdminWeb } from "./admin-web/handler.js";
 import { clientIpOf, createProductServer, loadStaticBundle } from "./server.js";
 import { deliver, loop, processUpdates, type Log } from "./workers.js";
 import { EngineRunner } from "./engine-runner.js";
-import { SchemaGate, productMigrationsDirectory, productSchemaValidator, type SchemaGateOptions } from "./schema-gate.js";
+import { SCHEMA_GATE_DEFAULTS, SchemaGate, productMigrationsDirectory, productSchemaValidator, type SchemaGateOptions } from "./schema-gate.js";
 
 /** Wire the product runtime: one service instance shared by the HTTP API, the webhook processor and the alert loops. */
 export function buildService(config: RuntimeConfig, db: Database, now: () => number = Date.now): { service: ProductService; api: BotApi | null } {
@@ -31,7 +31,7 @@ export function databaseOptions(config: RuntimeConfig, applicationName: string, 
 
 export interface RuntimeOptions {
   /** Schema gate timings (tests); validation itself is never optional. */
-  readonly schemaGate?: Pick<SchemaGateOptions, "timeoutMs" | "retryMs" | "recheckMs">;
+  readonly schemaGate?: Pick<SchemaGateOptions, "timeoutMs" | "retryMs" | "recheckMs" | "transientFailuresTolerated">;
   readonly migrationsDirectory?: string;
 }
 
@@ -40,7 +40,11 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
   const { service, api } = buildService(config, db);
   const abort = new AbortController();
   // Readiness: no application traffic and no background loop until the ledger matches this image (schema-gate.ts).
-  const gate = new SchemaGate({ validate: productSchemaValidator(db, options.migrationsDirectory ?? productMigrationsDirectory()), log, ...options.schemaGate });
+  // The database cancels the ledger read a little before the gate's own limit, so a check stuck on a lock
+  // releases its pooled connection instead of holding it.
+  const gateTimeoutMs = options.schemaGate?.timeoutMs ?? SCHEMA_GATE_DEFAULTS.timeoutMs;
+  const gate = new SchemaGate({ validate: productSchemaValidator(db, options.migrationsDirectory ?? productMigrationsDirectory(), Math.max(100, Math.floor(gateTimeoutMs * 0.8))),
+    log, ...options.schemaGate });
   const gateRun = gate.run(abort.signal);
   const gated = (fn: () => Promise<unknown>) => async (): Promise<unknown> => (gate.ready() ? fn() : undefined);
   const pacer = new SendPacer();

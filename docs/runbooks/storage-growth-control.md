@@ -4,7 +4,8 @@
 > Before acting, follow [the approval package](../release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md), especially:
 > - VACUUM FULL only after the index drop and retirement;
 > - 045's 14-day observation retention does not save space;
-> - 045 deletes 26,549 mirror rows from 3–7 Dec that exist nowhere else.
+> - 045 deletes nothing when applied. Its retention starts only when the owner enables it (`vie.set_retention_policy`, step RET, decision D1, with A0 evidence). It then deletes 26,549 mirror rows from 3–7 Dec that exist nowhere else.
+> - C1 (checksum reconciliation) must precede any migration: `migrate` refuses the 019–025 drift.
 
 
 Status: **implemented and locally verified; nothing applied or run in production.** Every write
@@ -117,7 +118,7 @@ Before `ops:storage-cleanup --apply` deletes anything it refuses unless both hol
 | # | Step | Lock and downtime | Reversible |
 |---|---|---|---|
 | 1 | Take and verify an encrypted backup (`backup:run`, `backup:verify`); save the `ops:storage` output. | REPEATABLE READ snapshot; no lock | n/a |
-| 2 | Apply **045** then **046**. | Short ACCESS EXCLUSIVE on `scan_bars` / `market_candles` for trigger and index DDL (sub-second at this size) | 046 down re-creates the trigger and index; 045 down restores strict append-only |
+| 2 | Apply **045** then **046**. Both delete nothing; mirror retention stays off until the owner enables it (RET). | Short ACCESS EXCLUSIVE on `scan_bars` / `market_candles` for trigger and index DDL (sub-second at this size) | 046 down re-creates the trigger and index; 045 down restores strict append-only |
 | 3 | Apply **050**. | catalogue only | 050 down |
 | 4 | Run `SELECT vie.retire_redundant_mirror_candles(50000, true);` and record the candidate count. | none | nothing changes |
 | 5 | Repeat `SELECT vie.retire_redundant_mirror_candles(50000, false);` until `candidates = 0`. | ROW EXCLUSIVE; one short transaction per batch; the scanner keeps running | `vie.rematerialize_mirror_candles(series, since)` re-inserts from `scan_bars` while the bars are still retained |
@@ -143,7 +144,7 @@ the 045 and 050 guards.
 - `SELECT vie.storage_diagnostics();` must show:
   - `storedMirrorRowsDuplicatingScanBars = 0`;
   - `mirrorTriggerPresent = false`;
-  - `retention.*BeyondRetention` near 0 after the next `scan_prune`.
+  - `retention.*BeyondRetention` near 0 after the next `scan_prune`, **only if** the owner enabled that policy (RET); otherwise it is expected to stay non-zero.
 - Read-path parity: for three scanner series, the count and last open time from
   `vie.market_candles_resolved` must equal those taken before step 5. The integration test
   `050: retiring redundant mirror rows leaves the read path unchanged` checks this locally.

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkMigrations } from "./check-migrations.mjs";
+import { runValidator } from "./release/compat.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -64,6 +65,12 @@ export function evaluateGate({ root = ROOT, renderText, approvals, deployMigrati
   const unapproved = pending.filter(v => !approvals.migrations.pendingApprovedForProduction.some(a => a.version === v && a.approver));
   checks.push({ id: "migrations:production_approval", pass: !deployMigrations || unapproved.length === 0,
     detail: pending.length === 0 ? "nothing pending" : `${pending.length} pending (${pending[0]}…${pending.at(-1)}); unapproved: ${unapproved.length}${deployMigrations ? "" : " (informational: --deploy-migrations not requested)"}` });
+  // Old/new application compatibility across the planned release (scripts/release/compat.mjs): analysis
+  // only, it never applies a migration or deploys.
+  const compat = runValidator({ root });
+  const blocking = compat.findings.filter(f => f.severity === "error" || f.severity === "warning");
+  checks.push({ id: "migrations:release_compatibility", pass: compat.ok,
+    detail: compat.ok ? `plan and manifest consistent; ${compat.findings.filter(f => f.severity === "acknowledged").length} warning(s) owner-acknowledged; inputs ${compat.inputsSha256.slice(0, 12)}` : blocking.map(f => `${f.code}[${f.subject}]`).join("; ") });
   return { pass: checks.every(c => c.pass), checks };
 }
 

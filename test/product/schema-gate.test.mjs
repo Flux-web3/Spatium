@@ -71,3 +71,42 @@ test("whenReady resolves false when aborted before readiness", async () => {
   assert.equal(await waiting, false);
   await run;
 });
+
+test("while ready, availability failures are tolerated up to the limit; a schema failure closes at once; never tolerated at start", async () => {
+  const unreachable = () => Promise.reject(pgError("ECONNREFUSED", "connect ECONNREFUSED"));
+  let next = async () => OK;
+  const events = [];
+  const gate = new SchemaGate({ validate: () => next(), log: (e, d) => events.push([e, d]), transientFailuresTolerated: 2 });
+  await gate.checkOnce();
+  assert.equal(gate.ready(), true);
+  next = unreachable;
+  await gate.checkOnce();
+  await gate.checkOnce();
+  assert.equal(gate.ready(), true, "two tolerated failures");
+  await gate.checkOnce();
+  assert.equal(gate.ready(), false, "the third closes the gate");
+  assert.equal(gate.state().reason, "database_unreachable");
+  next = async () => OK;
+  await gate.checkOnce();
+  next = async () => ({ status: "invalid", problems: ["unknown_applied_migration:052_x"] });
+  await gate.checkOnce();
+  assert.equal(gate.ready(), false, "schema incompatibility is never tolerated");
+  const fresh = new SchemaGate({ validate: unreachable, log: () => {}, transientFailuresTolerated: 5 });
+  await fresh.checkOnce();
+  assert.equal(fresh.ready(), false, "fail closed at start");
+  assert.equal(events.filter(([e]) => e === "schema_gate_recheck_failed").length, 2);
+});
+
+test("single flight: a slow validation is not started again while it is still running", async () => {
+  let started = 0;
+  let release;
+  const gate = new SchemaGate({ validate: () => { started += 1; return new Promise(r => { release = r; }); }, log: () => {}, timeoutMs: 20 });
+  await gate.checkOnce();
+  await gate.checkOnce();
+  await gate.checkOnce();
+  assert.equal(started, 1, "only one validation in flight");
+  release(OK);
+  await new Promise(r => setImmediate(r));
+  await gate.checkOnce();
+  assert.equal(started, 2);
+});

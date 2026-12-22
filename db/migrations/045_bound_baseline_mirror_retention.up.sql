@@ -39,12 +39,54 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT 10 $$;
 CREATE FUNCTION vie.baseline_observation_retention_days() RETURNS INTEGER
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT 14 $$;
 
+-- Release safety (Dec 2026): applying this migration does not delete anything by itself. The two
+-- new deletions below (old 5m mirror candles, old baseline observations) are irreversible except
+-- from a backup, so each runs only after the owner enables its policy with vie.set_retention_policy,
+-- which requires backup evidence and is recorded append-only. Until then scan_prune keeps its
+-- pre-045 behaviour. Disabling is always allowed and takes effect at the next prune.
+CREATE TABLE vie.retention_policy_changes (
+  change_id BIGSERIAL PRIMARY KEY,
+  policy TEXT NOT NULL CHECK (policy IN ('scan_mirror_5m', 'baseline_observations')),
+  enabled BOOLEAN NOT NULL,
+  actor TEXT NOT NULL CHECK (length(btrim(actor)) BETWEEN 3 AND 200),
+  reason TEXT NOT NULL CHECK (length(btrim(reason)) BETWEEN 10 AND 2000),
+  backup_evidence TEXT CHECK (backup_evidence IS NULL OR length(btrim(backup_evidence)) BETWEEN 10 AND 500),
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT retention_enable_requires_backup_evidence CHECK (NOT enabled OR backup_evidence IS NOT NULL)
+);
+CREATE INDEX retention_policy_changes_latest_idx ON vie.retention_policy_changes (policy, change_id DESC);
+CREATE TRIGGER retention_policy_changes_append_only
+  BEFORE UPDATE OR DELETE ON vie.retention_policy_changes
+  FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+COMMENT ON TABLE vie.retention_policy_changes IS
+  'Owner decisions that enable or disable the irreversible bounded-retention deletions of migration 045. Append-only; default disabled.';
+
+CREATE FUNCTION vie.retention_policy_enabled(p_policy TEXT) RETURNS BOOLEAN
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce((SELECT c.enabled FROM vie.retention_policy_changes c
+                    WHERE c.policy = p_policy ORDER BY c.change_id DESC LIMIT 1), false)
+$$;
+
+-- Owner-only (no grant to any application role); SECURITY INVOKER.
+CREATE FUNCTION vie.set_retention_policy(p_policy TEXT, p_enabled BOOLEAN, p_actor TEXT, p_reason TEXT,
+                                         p_backup_evidence TEXT DEFAULT NULL) RETURNS JSONB
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_id BIGINT;
+BEGIN
+  INSERT INTO vie.retention_policy_changes (policy, enabled, actor, reason, backup_evidence)
+  VALUES (p_policy, p_enabled, p_actor, p_reason, p_backup_evidence)
+  RETURNING change_id INTO v_id;
+  RETURN jsonb_build_object('changeId', v_id, 'policy', p_policy, 'enabled', p_enabled);
+END;
+$$;
+
 -- Replaces vie.reject_mutation() on market_candles. Same error text and code for every refusal.
 CREATE FUNCTION vie.guard_market_candle_mutation() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF TG_OP = 'DELETE'
      AND coalesce(current_setting('vie.scan_mirror_prune', true), '') = 'on'
+     AND vie.retention_policy_enabled('scan_mirror_5m')
      AND OLD.open_time < now() - make_interval(days => vie.scan_mirror_retention_days())
      AND EXISTS (SELECT 1 FROM vie.scan_markets sm WHERE sm.series_5m_id = OLD.series_id) THEN
     RETURN OLD;
@@ -65,6 +107,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF TG_OP = 'DELETE'
      AND coalesce(current_setting('vie.baseline_observation_prune', true), '') = 'on'
+     AND vie.retention_policy_enabled('baseline_observations')
      AND OLD.observation_open_time < now() - make_interval(days => vie.baseline_observation_retention_days()) THEN
     RETURN OLD;
   END IF;
@@ -79,7 +122,7 @@ CREATE TRIGGER volume_baseline_observations_append_only
   FOR EACH ROW EXECUTE FUNCTION vie.guard_baseline_observation_mutation();
 
 -- Hourly pruning of the working set, now including the 5m baseline mirror and baseline
--- observations. At most 100,000
+-- observations once the owner has enabled each policy (see vie.set_retention_policy). At most 100,000
 -- mirror rows and 100,000 observations per run so the first catch-up on production is spread over several hours instead
 -- of one long transaction.
 CREATE OR REPLACE FUNCTION vie.scan_prune(p_now TIMESTAMPTZ DEFAULT now()) RETURNS JSONB
@@ -102,6 +145,9 @@ BEGIN
   GET DIAGNOSTICS v_alerts = ROW_COUNT;
   DELETE FROM vie.scan_requests WHERE dispatched_at < p_now - interval '1 hour';
   GET DIAGNOSTICS v_requests = ROW_COUNT;
+  v_mirror := 0;
+  v_observations := 0;
+  IF vie.retention_policy_enabled('scan_mirror_5m') THEN
   PERFORM set_config('vie.scan_mirror_prune', 'on', true);
   DELETE FROM vie.market_candles mc
    WHERE mc.ctid IN (
@@ -111,6 +157,8 @@ BEGIN
       LIMIT 100000);
   GET DIAGNOSTICS v_mirror = ROW_COUNT;
   PERFORM set_config('vie.scan_mirror_prune', 'off', true);
+  END IF;
+  IF vie.retention_policy_enabled('baseline_observations') THEN
   PERFORM set_config('vie.baseline_observation_prune', 'on', true);
   DELETE FROM vie.volume_baseline_observations o
    WHERE o.ctid IN (
@@ -119,10 +167,16 @@ BEGIN
       LIMIT 100000);
   GET DIAGNOSTICS v_observations = ROW_COUNT;
   PERFORM set_config('vie.baseline_observation_prune', 'off', true);
+  END IF;
   RETURN jsonb_build_object('bars', v_bars, 'log', v_log, 'alerts', v_alerts, 'requests', v_requests,
-                            'mirrorCandles', v_mirror, 'baselineObservations', v_observations);
+                            'mirrorCandles', v_mirror, 'baselineObservations', v_observations,
+                            'mirrorRetention', vie.retention_policy_enabled('scan_mirror_5m'),
+                            'observationRetention', vie.retention_policy_enabled('baseline_observations'));
 END;
 $$;
 
+REVOKE ALL ON vie.retention_policy_changes FROM PUBLIC;
+REVOKE ALL ON SEQUENCE vie.retention_policy_changes_change_id_seq FROM PUBLIC;
+REVOKE ALL ON FUNCTION vie.set_retention_policy(TEXT, BOOLEAN, TEXT, TEXT, TEXT), vie.retention_policy_enabled(TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION vie.scan_mirror_retention_days(), vie.guard_market_candle_mutation(),
   vie.baseline_observation_retention_days(), vie.guard_baseline_observation_mutation() FROM PUBLIC;
