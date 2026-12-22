@@ -4,7 +4,9 @@ Status: **proposed — nothing in this document has been executed in production.
 Prepared 22 Dec 2026 from read-only production queries, run in `BEGIN READ ONLY` transactions through the Supabase management connector, between 14:14 and 14:39 UTC. The repository facts come from candidate branch `claude/spatium-builds-15-21`; PR #80 carries the exact SHA.
 No production migration, write, deletion, cleanup, VACUUM, configuration change or deployment was made while preparing it.
 
-Every operation below that writes, deletes or locks production has an approval ID (A0, M1…M5, C1, V1, V2, D1…D6). Each ID needs its own owner approval: approving one approves nothing else.
+Note (22 Dec, release safety build): mirror-row retirement was called C1 here and is now **R1**. **C1** means only the 019–025 checksum reconciliation (`docs/release/sql/c1-*.sql`, PR #82).
+
+Every operation below that writes, deletes or locks production has an approval ID (A0, M1…M5, R1, V1, V2, D1…D6). Each ID needs its own owner approval: approving one approves nothing else.
 
 ---
 
@@ -166,7 +168,7 @@ Each migration runs in its own transaction (`applyMigrations` uses BEGIN … COM
 | 047 | Operational health report | `vie.operational_health(...)`, SECURITY INVOKER, read-only | None | ms | Drop; lossless | Function exists |
 | 048 | Surge market scope | `CREATE OR REPLACE VIEW vie_app.v_fi_surge_explanations` (+2 columns) | None | Brief ACCESS EXCLUSIVE on the view | Drop and recreate the previous view; lossless | |
 | 049 | Public surge feed | View `vie_app.v_public_volume_surges`, SELECT for `vie_product_app` | None | ms | Drop; lossless | Product role can select; other roles cannot |
-| **050** | Storage growth control | `storage_cleanup_runs` (append-only), `mirror_candle_is_redundant`, `retire_redundant_mirror_candles(limit 50000, dry_run true)` (owner-run; byte-identical rows only), `rematerialize_mirror_candles`, `storage_samples`, `record_storage_sample`, `storage_relation_sizes`, `storage_forecast`; extends the guard; **schedules cron `spatium-storage-sample` '17 3 * * *'** | Apply deletes nothing. The cron job writes one small sample row per day. Retirement deletes only when the owner runs it with `dry_run => false` (C1). | ms | Down removes the functions, tables and cron job. **Retired rows are not restored** by down: `rematerialize_mirror_candles` restores them only while `scan_bars` still holds them, otherwise only A0 can. | 046 recorded; mirror trigger absent |
+| **050** | Storage growth control | `storage_cleanup_runs` (append-only), `mirror_candle_is_redundant`, `retire_redundant_mirror_candles(limit 50000, dry_run true)` (owner-run; byte-identical rows only), `rematerialize_mirror_candles`, `storage_samples`, `record_storage_sample`, `storage_relation_sizes`, `storage_forecast`; extends the guard; **schedules cron `spatium-storage-sample` '17 3 * * *'** | Apply deletes nothing. The cron job writes one small sample row per day. Retirement deletes only when the owner runs it with `dry_run => false` (R1). | ms | Down removes the functions, tables and cron job. **Retired rows are not restored** by down: `rematerialize_mirror_candles` restores them only while `scan_bars` still holds them, otherwise only A0 can. | 046 recorded; mirror trigger absent |
 
 **Code dependencies** (deploy order):
 - The PR #80 application code writes `evaluation_payload` (040) and reads `vie_app.v_public_volume_surges` (049).
@@ -182,7 +184,7 @@ Each migration runs in its own transaction (`applyMigrations` uses BEGIN … COM
 |---|---|---|
 | 045 apply (followed by the hourly prune) | Deletes 5m mirror rows older than 10 days, now and every hour. **26,549 of them (3–7 Dec) exist nowhere else.** The rest are byte-identical to `scan_bars`, which itself keeps only 15 days. Net effect: **5m candle history becomes a rolling ~15 days** (the `scan_bars` window). Today it is unbounded. Also deletes observations older than 14 days. | A0 backup only |
 | 046 apply | None (stops copying; drops an index that can be rebuilt) | Down recreates both |
-| 050 retirement (C1) | Removes stored copies that are byte-identical to `scan_bars`. Equivalent rows stay readable through `market_candles_resolved` while `scan_bars` holds them. | `rematerialize_mirror_candles` within the `scan_bars` window; otherwise A0 |
+| 050 retirement (R1) | Removes stored copies that are byte-identical to `scan_bars`. Equivalent rows stay readable through `market_candles_resolved` while `scan_bars` holds them. | `rematerialize_mirror_candles` within the `scan_bars` window; otherwise A0 |
 | VACUUM FULL (V1, V2) | None (rewrites the table) | — |
 | Any down migration | Removes schema objects. Restores no deleted rows. | A0 |
 
@@ -203,8 +205,8 @@ Each migration runs in its own transaction (`applyMigrations` uses BEGIN … COM
 | 046: DROP TRIGGER `scan_bars_mirror_baseline` | 0 | **~4.2 MB/h now** (backfill); ~0.36 MB/h steady state (1,284 rows/h at 277 B) | Stops the main source of growth |
 | 045: mirror prune (>10 days) | 0 | frees ~107 MB inside `market_candles` for reuse (386,178 × ~277 B) | Deletes the 26,549 unique rows |
 | 045: observations prune (>14 days) | 0 (439 rows) | caps observations at 14 days: **~220 MB** at 27k/day and ~350 MB at 42k/day (all 299 series healthy after `d4023417`) | **14 days is not viable on Free** (D2) |
-| 050 + C1: retire 931,500 redundant rows | 0 | ~258 MB reusable | Dry run first |
-| V1: VACUUM FULL `market_candles` (after 046 and C1) | **−200 to −215 MB** (estimate: ~160k rows remain, about 40 ± 10 MB after rewrite) | | ACCESS EXCLUSIVE |
+| 050 + R1: retire 931,500 redundant rows | 0 | ~258 MB reusable | Dry run first |
+| V1: VACUUM FULL `market_candles` (after 046 and R1) | **−200 to −215 MB** (estimate: ~160k rows remain, about 40 ± 10 MB after rewrite) | | ACCESS EXCLUSIVE |
 | D2 + V2: observation retention of 3 days (new migration 051, not written) + VACUUM FULL observations | **~−120 MB** (estimate: 173 → ~50 MB) | | Owner decides the retention |
 | D3: `bar_retention_days` 15 → 10 (setting change; 046 enforces ≥ 9) | 0 immediately; ~1/3 of `scan_bars` (~55 MB) reused | | Production config write |
 
@@ -212,7 +214,7 @@ Each migration runs in its own transaction (`applyMigrations` uses BEGIN … COM
 
 | After | DB size |
 |---|---|
-| M3 + C1 + V1 | ~752 − 54 − ~210 ≈ **~490 MB** (just under 500) |
+| M3 + R1 + V1 | ~752 − 54 − ~210 ≈ **~490 MB** (just under 500) |
 | + D2 / V2 | **~370 MB** |
 | + D3 | stable headroom |
 
@@ -233,7 +235,7 @@ If a lock is not acquired in time, the migration rolls back and records nothing 
 | 2 | **M2 + D1** | `migrate --to 046_derive_baseline_5m_from_scan_bars --lock-timeout-ms 5000`. 045 and 046 run back to back in one CLI call; each is its own transaction. | §8 checks 4–6. DB size about 54 MB lower. Mirror rows/hour = 0. |
 | 3 | (automatic) | Hourly `scan_prune` deletes old mirror rows (about 4 runs) | Count of mirror rows > 10 days → 0 |
 | 4 | **M3** | `migrate --to 050_storage_growth_control --lock-timeout-ms 5000` (047–050). Creates the daily `spatium-storage-sample` cron job. | §8 checks 7–8 |
-| 5 | **C1** | `SELECT * FROM vie.retire_redundant_mirror_candles(50000, true);` (dry run, owner), review the result, then repeat with `false` in 50k batches | `storage_cleanup_runs` rows; `market_candles_resolved` counts unchanged |
+| 5 | **R1** | `SELECT * FROM vie.retire_redundant_mirror_candles(50000, true);` (dry run, owner), review the result, then repeat with `false` in 50k batches | `storage_cleanup_runs` rows; `market_candles_resolved` counts unchanged |
 | 6 | **V1** | Maintenance window: `SET statement_timeout = 0; SET lock_timeout = '10s'; VACUUM (FULL, ANALYZE) vie.market_candles;` | Disk headroom ≥ 2 × expected new size (~100 MB) before starting |
 | 7 | **D2 → M4, V2** | After the owner decides observation retention: write, review and test migration 051. Apply it, let it prune, then `VACUUM (FULL, ANALYZE) vie.volume_baseline_observations` in a window. | DB size < 450 MB |
 | 8 | **D5** | Merge PR #80 and deploy its code when Render is available (D6) | §8 check 9 |
@@ -330,7 +332,7 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 
 1. **A0 now**: the only blocker for everything else.
 2. **M1 + M2 (040–046) with D1 accepted, as soon as A0 passes.** This stops the 4.5 MB/h growth and frees 54 MB. It deploys no application code and changes no product behaviour: candle readers fall back to `market_candles`, and 045's deletions are covered by A0.
-3. **M3 (047–050)**, then **C1 → V1** in a window. This brings the database back under the 500 MB threshold (about 490 MB, estimated).
+3. **M3 (047–050)**, then **R1 → V1** in a window. This brings the database back under the 500 MB threshold (about 490 MB, estimated).
 4. **D2 → 051 → V2** for durable headroom.
 5. **D5/D6**: merge PR #80 and deploy only once the Render service can run. Never deploy before 050 is applied.
 
@@ -339,4 +341,4 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 - **Owner release approval**: `release.approvedCommit`.
 - **Production-migration approval**: one entry per migration in `release/approvals.json → migrations.pendingApprovedForProduction`.
 
-CI success is not owner approval. Owner release approval does not authorise migrations, cleanup or VACUUM FULL. Each of A0, M1–M4, C1, V1–V2 and D1–D6 is approved individually.
+CI success is not owner approval. Owner release approval does not authorise migrations, cleanup or VACUUM FULL. Each of A0, M1–M4, R1, V1–V2 and D1–D6 is approved individually.
