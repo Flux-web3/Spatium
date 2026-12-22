@@ -84,7 +84,7 @@ remain in `docs/release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md` on PR #80.
 
 **Regression tests in CI.** `c1-sql-safety.test.mjs` (7) and `full-backup-workflow.test.mjs` (7) were each checked against deliberate weakenings, which fail them.
 
-## 6. Migrations 040–050
+## 6. Migrations 040–051
 
 All 11 are pending in production; none of their objects exist. Each runs in its own transaction, and its ledger
 row is written in the same transaction.
@@ -100,6 +100,7 @@ row is written in the same transaction.
 | 048 | Replaces view `v_fi_surge_explanations` (+2 columns) | No | brief | Lossless | |
 | **049** | `vie_app.v_public_volume_surges`: last 48 h of surges plus the latest investigation status; `REVOKE ALL FROM PUBLIC`; SELECT for `vie_product_app` only if that role exists | No. Exposure is limited to the product role. | ms | Lossless | role grants (product yes, `anon`/`authenticated` no) |
 | **050** | Storage samples, forecast, cleanup audit table (append-only); `retire_redundant_mirror_candles(limit, dry_run = true)`; daily cron `spatium-storage-sample` | Apply deletes nothing. Retirement (**R1**) deletes only byte-identical mirror rows, and only when the owner runs it with `dry_run => false`. | ms | Down does not restore retired rows; `rematerialize_mirror_candles` does, while `scan_bars` still has them | `cron.job` has the new job; dry run returns candidates |
+| 051 | Product schema status (PR #80): read-only view `vie_app.v_schema_migrations` (version, checksum) for `vie_product_app`; no SECURITY DEFINER, no `vie` USAGE | No | ms | Lossless | product role can select; `schema-status` ok |
 
 **Code dependencies and deploy order.**
 - Reads in the PR #80 code go through `candleReadRelation()`. It uses `vie.market_candles_resolved` when present and falls back to `vie.market_candles` otherwise.
@@ -109,11 +110,12 @@ row is written in the same transaction.
 
   No reader bypasses the view.
 - The PR #80 code writes `evaluation_payload` (040) and reads `v_public_volume_surges` (049).
-- **Finding: nothing enforces migrate-before-deploy.**
-  - Render runs `apps/product/dist/main.js` (`render.yaml` `dockerCommand`), which performs **no schema-version check**.
-  - Only the worker entrypoint (`validateSchema` in `apps/worker/src/main.ts`) refuses pending or drifted schemas, and Render does not run it.
-  - Ordering is therefore procedural. PR #83 (auto-deploy off) is what stops a merge of PR #80 from deploying ahead of 040–050.
-  - A product startup guard is a recommended follow-up. It is not part of this build.
+- **Finding (resolved in PR #80 `4891ac2`): migrate-before-deploy is now enforced by the product itself.**
+  - Before: Render runs `apps/product/dist/main.js` (`render.yaml` `dockerCommand`), which performed no schema-version check. Only the worker refused pending or drifted schemas, and Render does not run the worker.
+  - Now: the product's startup schema gate (`apps/product/src/schema-gate.ts`, migration 051 `vie_app.v_schema_migrations`) applies the worker's exact rule: every shipped migration applied, no unknown version, no checksum drift. Until it passes, the Render health path and every route return 503 and no background loop starts. It fails closed on an unreachable database, query errors, permission errors and timeouts, and it never runs migrations.
+  - Evidence: 12 PostgreSQL 17 integration tests with the real product role, 5 unit tests, 051 smoke up/down/re-apply, and PR #80 CI (see docs/release/PRODUCT-SCHEMA-GATE.md).
+  - Consequence: a PR #80 deploy can only become healthy after C1 and migrations through 051. A deploy ahead of migrations fails Render's health check instead of serving. PR #83 (auto-deploy off) remains required so that a merge does not trigger a deploy.
+  - Limit: this is effective in production only once PR #80 is deployed. The code running now (`8801c02`) has no gate.
 
 **S05.** No successor exists in the release. S05-v2/v3/v4 were removed from PR #80; S05-v1 remains only as immutable
 research evidence; the strategy engine is disabled in production (`SPATIUM_STRATEGY_ENGINE_ENABLED` false).
@@ -148,7 +150,7 @@ research evidence; the strategy engine is disabled in production (`SPATIUM_STRAT
 - Mirror: stopped by 046; redundant rows retired by R1.
 - **D1: accept a rolling ~15-day 5m history.** The 26,549 unique Dec rows are then archived only in the A0 backup.
 - 1d candles kept in full (small).
-- Observations: **D2.** 045's 14 days is not viable on Free (~220–350 MB). Choose 2–3 days via a new migration 051, then V2.
+- Observations: **D2.** 045's 14 days is not viable on Free (~220–350 MB). Choose 2–3 days via a new migration 052, then V2.
 - Next candidate after that: `bot_messages` (36.7 MiB, no retention policy).
 
 No cleanup and no paid upgrade were performed.
@@ -194,10 +196,10 @@ Each step needs its own owner approval. A later step never authorises an earlier
 | 7 | **D1, D2** | Product decisions: 5m history window; observation retention | Owner | Recorded |
 | 8 | **M1** | `migrate --to 044 --lock-timeout-ms 5000` | Owner | Checks in the PR #80 package §8 |
 | 9 | **M2** | `migrate --to 046 --lock-timeout-ms 5000` (045 starts the hourly prune) | Owner, outside :30/:37 | Guards present; mirror trigger gone; DB about −54 MB |
-| 10 | **M3** | `migrate --to 050 --lock-timeout-ms 5000` | Owner | Storage-sample cron present |
+| 10 | **M3** | `migrate --to 051_product_schema_status --lock-timeout-ms 5000` (047–051) | Owner | Storage-sample cron present; `schema-status` ok, nothing pending |
 | 11 | **R1** | `retire_redundant_mirror_candles(50000, true)`, review, then `false` in batches | Owner | `storage_cleanup_runs` rows; resolved reads unchanged |
 | 12 | **V1** | `VACUUM (FULL, ANALYZE) vie.market_candles` in a window | Owner | DB under 500 MB |
-| 13 | **M4, V2** | Write, test and apply migration 051 (observation retention), then VACUUM FULL observations | Separate build, then owner | DB headroom |
+| 13 | **M4, V2** | Write, test and apply migration 052 (observation retention), then VACUUM FULL observations | Separate build, then owner | DB headroom |
 | 14 | **D6** | Render availability: wait for the quota reset (no paid upgrade without a decision) | Owner | Service can run |
 | 15 | **D5** | Merge **PR #80**, set `release.approvedCommit`, manual deploy per `manual-deploy.md` | Owner | All of 8–10 applied; health check passes |
 
@@ -216,9 +218,9 @@ Each step needs its own owner approval. A later step never authorises an earlier
 | `spatium-production` reviewer protection | **UNVERIFIED** | §9.1 |
 | Production backup A0 | **NOT AUTHORIZED** | Step 5 |
 | C1 in production | **NOT AUTHORIZED** | Step 6 |
-| Migrations 040–050 | **NOT AUTHORIZED** | Steps 8–10 |
+| Migrations 040–051 | **NOT AUTHORIZED** | Steps 8–10 |
 | Storage under 500 MB | **BLOCKED** | Needs 045/046/050 + R1 + V1 |
-| Migrate-before-deploy enforcement | **BLOCKED** (procedural only) | §6 finding |
+| Migrate-before-deploy enforcement | **IMPLEMENTED AND TESTED** in PR #80 (product schema gate, migration 051); effective in production only once deployed | §6 finding; PRODUCT-SCHEMA-GATE.md |
 | Render service running | **BLOCKED** | Quota suspension (D6) |
 | PR #80 deploy | **NOT AUTHORIZED** | Step 15 |
 | No S05 successor in the release | **PASS** | §6 |
