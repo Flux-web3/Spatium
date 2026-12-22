@@ -11,7 +11,8 @@
 # commands run from GitHub Actions (.github/workflows/spatium-database.yml, spatium-admin.yml): the free plan
 # has no Shell.
 #
-# Build minutes: deploys run only after CI passes and only when runtime files change (buildFilter).
+# Deploys are manual only (autoDeployTrigger: off): the owner deploys a reviewed commit after its migrations are
+# applied. buildFilter still skips builds for changes that cannot affect the image.
 services:
   - type: web
     name: spatium
@@ -19,7 +20,7 @@ services:
     plan: free
     region: frankfurt
     branch: main
-    autoDeployTrigger: checksPass
+    autoDeployTrigger: "off"
     buildFilter:
       # Changes that cannot affect the image do not start a build (saves Hobby pipeline minutes).
       ignoredPaths:

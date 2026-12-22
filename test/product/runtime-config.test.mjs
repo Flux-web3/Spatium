@@ -100,11 +100,12 @@ test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake
   assert.equal(vars.SPATIUM_FREE_ACTIVE_DELAY_SECONDS.value, "0", "production does not delay Free active signals");
   assert.equal(vars.DATABASE_URL, undefined, "the web service never holds the database owner's credentials");
   for (const k of ["SPATIUM_BOT_TOKEN", "SPATIUM_PRODUCT_DB_PASSWORD", "SPATIUM_PRODUCT_DB_USER", "SPATIUM_PRODUCT_DB_HOST"]) assert.equal(vars[k].kind, "sync", k + " is entered in the dashboard");
-  // Free plan only: no paid plan, disk, worker, cron or database service; deploys only after CI passes.
+  // Free plan only: no paid plan, disk, worker, cron or database service; deploys are manual only (owner-run after migrations).
   assert.match(text, /\n    plan: free\n/u);
   assert.equal((text.match(/plan:/gu) ?? []).length, 1, "exactly one service, on the free plan");
   for (const paid of [/plan: (starter|standard|pro)/u, /\bdisk:/u, /type: (worker|cron|pserv)/u, /databases:/u, /preDeployCommand/u]) assert.doesNotMatch(text, paid);
-  assert.match(text, /autoDeployTrigger: checksPass\n/u);
+  assert.match(text, /autoDeployTrigger: "off"\n/u);
+  assert.doesNotMatch(text, /autoDeployTrigger: (commit|checksPass)/u, "a merge to main must never deploy by itself");
   assert.equal(vars.SPATIUM_WEBHOOK_INTAKE.value, "edge", "Telegram updates go to the Supabase Edge Function, not the sleeping web service");
   assert.equal(vars.SPATIUM_WEBHOOK_SECRET, undefined, "no webhook secret on the web service in edge mode");
   assert.doesNotThrow(() => loadRuntimeConfig({ ...production(), SPATIUM_WEBHOOK_SECRET_FILE: undefined, SPATIUM_WEBHOOK_INTAKE: "edge" }));
