@@ -3,10 +3,18 @@
 -- supabase_migrations.schema_migrations recorded at apply time and which equals the repository files.
 -- The original values are preserved verbatim in the append-only vie.audit_events (one event per version).
 -- No DDL, no data change outside these 7 ledger cells and 7 audit rows. Fails closed on any mismatch.
+-- Run as one batch: Supabase SQL editor, or psql -v ON_ERROR_STOP=1 -f <file> (the script has its own BEGIN/COMMIT).
+-- Any failed check raises an exception, the transaction aborts and nothing is written.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 LOCK TABLE vie.schema_migrations IN SHARE ROW EXCLUSIVE MODE;
+
+-- Fingerprint of every ledger row this script must not touch (all except the seven), compared at the end.
+CREATE TEMP TABLE c1_untouched ON COMMIT DROP AS
+SELECT count(*) AS n, md5(coalesce(string_agg(version || '|' || coalesce(checksum, '') || '|' || applied_at::text, ',' ORDER BY version), '')) AS h
+  FROM vie.schema_migrations
+ WHERE version NOT IN ('019_crypto_only_market_universe', '020_product_market_catalogue', '021_user_volume_alert_controls', '022_user_volume_alert_budget', '023_cross_exchange_alert_grouping', '024_extended_volume_baselines_and_severity', '025_volume_surge_thread_history');
 
 CREATE TEMP TABLE c1_expected (version text PRIMARY KEY, recorded text NOT NULL, repository text NOT NULL) ON COMMIT DROP;
 INSERT INTO c1_expected VALUES
@@ -32,9 +40,14 @@ BEGIN
    WHERE s.statements IS NULL OR array_length(s.statements, 1) <> 1
       OR encode(sha256(convert_to(s.statements[1], 'UTF8')), 'hex') <> e.repository;
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'C1 aborted: applied SQL does not hash to the repository checksum for %', bad; END IF;
-  -- 3. Not already reconciled.
-  IF EXISTS (SELECT 1 FROM vie.audit_events WHERE event_type = 'schema_migration.checksum_reconciled') THEN
-    RAISE EXCEPTION 'C1 aborted: a reconciliation event already exists';
+  -- 3. Not currently reconciled: every earlier reconciliation (if any) has been reverted.
+  IF (SELECT count(*) FROM vie.audit_events WHERE event_type = 'schema_migration.checksum_reconciled')
+     <> (SELECT count(*) FROM vie.audit_events WHERE event_type = 'schema_migration.checksum_reconciliation_reverted') THEN
+    RAISE EXCEPTION 'C1 aborted: an unreverted reconciliation already exists';
+  END IF;
+  -- 4. The ledger holds exactly the 39 reviewed versions (001-039); nothing applied since review.
+  IF (SELECT count(*) FROM vie.schema_migrations) <> 39 OR (SELECT max(version) FROM vie.schema_migrations) <> '039_volume_profile_baseline_ranges' THEN
+    RAISE EXCEPTION 'C1 aborted: the ledger is not the reviewed 39-version ledger';
   END IF;
 END $$;
 
@@ -50,7 +63,7 @@ SELECT 'owner', 'schema_migration.checksum_reconciled', 'schema_migration', e.ve
            'supabase_migrations_version', s.version,
            'applied_sql_sha256', encode(sha256(convert_to(s.statements[1], 'UTF8')), 'hex'),
            'repository_file', 'db/migrations/' || e.version || '.up.sql',
-           'schema_objects_match_clean_build', true,
+           'reviewer_finding', '26 schema objects created or altered by 019-025 matched a clean build of the repository (22 Dec 2026)',
            'previous_checksum_origin', 'unknown: matches no file in Git history (879 blobs, all refs and PR heads); ledger row was inserted with NULL checksum by the applied SQL and back-filled later from an unidentified file version'),
          'executed_by', current_user,
          'document', 'docs/release/MIGRATION-CHECKSUM-RECONCILIATION-019-025.md')
@@ -64,7 +77,12 @@ UPDATE vie.schema_migrations m SET checksum = e.repository
 DO $$
 BEGIN
   IF (SELECT count(*) FROM vie.schema_migrations m JOIN c1_expected e USING (version) WHERE m.checksum = e.repository) <> 7
-     OR (SELECT count(*) FROM vie.audit_events WHERE event_type = 'schema_migration.checksum_reconciled') <> 7 THEN
+     -- event_time defaults to now(), the transaction start: exactly this transaction's events.
+     OR (SELECT count(*) FROM vie.audit_events WHERE event_type = 'schema_migration.checksum_reconciled' AND event_time = now()) <> 7
+     OR (SELECT (n, h) FROM c1_untouched) IS DISTINCT FROM (
+          SELECT (count(*), md5(coalesce(string_agg(version || '|' || coalesce(checksum, '') || '|' || applied_at::text, ',' ORDER BY version), '')))
+            FROM vie.schema_migrations
+           WHERE version NOT IN (SELECT version FROM c1_expected)) THEN
     RAISE EXCEPTION 'C1 aborted: post-condition failed';
   END IF;
 END $$;

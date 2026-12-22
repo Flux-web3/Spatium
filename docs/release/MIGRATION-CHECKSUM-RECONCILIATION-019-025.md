@@ -82,17 +82,50 @@ Teaching `validateSchema` and `applyMigrations` to accept an "approved drift" li
 
 ## Local rehearsal (PostgreSQL 17, not production evidence)
 
-The rehearsal database was migrated from `main` through 039. It was given production's seven recorded checksums and a copy of the Supabase migration log containing the real applied SQL.
+The rehearsal database was migrated from `main` through 039. It was given production's seven recorded checksums and a copy of the Supabase migration log containing the real applied SQL. The hardened scripts were rehearsed on 22 Dec, and every step behaved as designed:
 
-| Step | Result |
-|---|---|
-| Before | `schema-status` → `checksum_mismatch:019…025`; `migrate` → `Checksum mismatch for applied migration 019_crypto_only_market_universe` |
-| Tamper guard (one row altered first) | Aborted: `ledger differs from the reviewed state for 022_user_volume_alert_budget`; nothing written |
-| Apply | Committed; `schema-status` → `"status": "ok"`; `migrate` → nothing pending, no error |
-| Re-run | Aborted (guarded) |
-| `UPDATE vie.audit_events` | Rejected (`append-only`) |
-| Post-check | 7 rows; the new checksum equals the applied SQL; the original is preserved in the audit event |
-| Rollback | All 7 original values restored (verified); 7 `checksum_reconciliation_reverted` events appended; `schema-status` back to `checksum_mismatch` (as expected) |
+| # | Step | Result |
+|---|---|---|
+| 0 | Before | `schema-status` → `invalid` (`checksum_mismatch:019…025`); `migrate` refuses |
+| 1 | One row tampered first | Aborted: `ledger differs from the reviewed state for 022_user_volume_alert_budget`; 0 audit rows |
+| 2 | Extra (valid) ledger row present | Aborted: `the ledger is not the reviewed 39-version ledger`; 0 audit rows |
+| 3 | Run with psql **without** `ON_ERROR_STOP` and a failing check | Aborted; the 3 following statements were refused (`transaction is aborted`); 0 audit rows; ledger unchanged |
+| 4 | Apply | Committed; `schema-status` → `ok`. Exactly the 7 rows 019–025 changed, and only their checksum (`applied_at` kept) |
+| 5 | Re-run | Aborted |
+| 6 | Rollback | Committed; the ledger is **byte-identical to the original**, `applied_at` included; `schema-status` → `invalid` again |
+| 7 | Rollback again | Aborted: `the latest reconciliation was already reverted` |
+| 8–9 | Re-apply, then roll back again | Both succeed; each rollback reverts only the latest batch, and the ledger is identical to the original |
+| 10 | `UPDATE` / `DELETE` on `vie.audit_events` | Rejected (`append-only`) |
+| 11 | Final apply, then post-check, then `migrate` | The new checksum equals the applied SQL for all 7; originals kept in the audit payload; `schema-status` → `ok`; `migrate` applies nothing |
+
+## Independent SQL review (22 Dec)
+
+- **Write surface.**
+  - The only change to migration history is `UPDATE vie.schema_migrations SET checksum = … WHERE version = <one of 7> AND checksum = <reviewed value>`.
+  - There is no `INSERT` into or `DELETE` from the ledger, and no DDL on any persistent object (the temporary tables are dropped at commit).
+  - `supabase_migrations` is only read.
+  - The table has no triggers that could cascade.
+  - The other 32 rows are fingerprinted (version, checksum, `applied_at`) before the change and compared after it; any difference aborts.
+- **Transaction.**
+  - The script has its own `BEGIN` and `COMMIT`.
+  - `lock_timeout` is 5 s and `statement_timeout` 60 s.
+  - The lock is `SHARE ROW EXCLUSIVE` on the ledger: it blocks concurrent writers such as `migrate` but lets readers through.
+  - Any failed check raises an exception, so the transaction aborts, even without `ON_ERROR_STOP` (step 3).
+- **Preconditions.**
+  - Exact recorded values for the 7 rows.
+  - The applied SQL in Supabase's log hashes to the repository checksum.
+  - The ledger holds exactly 39 rows ending at 039.
+  - No unreverted earlier reconciliation.
+- **Post-conditions.**
+  - Exactly 7 rows hold the repository checksum.
+  - Exactly 7 audit events were written in this transaction (`event_time = now()`).
+  - The other 32 rows are unchanged.
+- **Audit content.** Each event records the approval ID, the previous and new checksums, the previous `applied_at`, the Supabase log version, the sha256 of the applied SQL, the repository file, the reviewer finding, an explicit note that the original value's origin is unknown, `executed_by` (`current_user`), and the document path.
+- **Rollback.**
+  - It is guarded: it needs exactly 7 distinct events in the latest batch, a latest batch that has not already been reverted, and a ledger still holding the reconciled values.
+  - It restores the previous values and checks them afterwards.
+  - It appends a revert event per version; the audit trail is never rewritten.
+- **Verdict: safe to run once approved, after a verified backup.**
 
 ## Order of operations (owner)
 
