@@ -62,11 +62,27 @@ export function certify({ commit, dirty, gate, migrations, approvals, evidence, 
     block("release_not_approved", "No owner release approval names commit " + String(commit) + " (release/approvals.json → release.approvedCommit, approvedBy, approvedAt).");
   }
 
+  // Three independent approval tracks. Passing CI is not an owner release approval, and neither one approves applying
+  // migrations to production. Each track is reported separately so no one can be read as implying another.
+  const ids = new Set(blockers.map(b => b.id));
+  const testBlocked = [...ids].some(id => id.startsWith("test_") || id === "ci_evidence_absent");
+  const tracks = {
+    ciEvidence: evidence === null || evidence === undefined ? "missing"
+      : testBlocked ? "not_satisfied"
+      : evidence.class === "ci" ? "ci_passed_for_commit" : "local_passed_owner_accepted",
+    ownerReleaseApproval: ids.has("release_not_approved") ? "not_approved" : "approved_for_commit",
+    productionMigrationApproval: applied === null ? "unknown"
+      : pending.length === 0 ? "none_pending"
+      : unapproved.length === 0 ? "all_pending_approved" : "not_approved (" + unapproved.length + " of " + pending.length + " pending)",
+    note: "Independent: CI success is not owner approval, and owner release approval does not authorise production migrations, cleanup or VACUUM FULL."
+  };
+
   return {
     certificate: "SPATIUM release certificate",
     verdict: blockers.length === 0 ? "CERTIFIED" : "NOT_CERTIFIED",
     generatedAt: nowIso,
     commit, dirty,
+    tracks,
     migrationState: { productionApplied: applied, latestInRepository: migrations.at(-1)?.version ?? null, pending, unapproved },
     tests: evidence === null || evidence === undefined ? null
       : { class: evidence.class ?? null, complete: evidence.complete === true, commit: evidence.commit ?? null, startedAt: evidence.startedAt ?? null, finishedAt: evidence.finishedAt ?? null,

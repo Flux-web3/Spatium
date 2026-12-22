@@ -1,5 +1,12 @@
 # Storage growth control (Build 23, migration 050)
 
+> **Superseded figures (22 Dec 2026).** Re-measured live: database 752.6 MB, lookup index 53.8 MB, observations 173.4 MB, growth about 4.5 MB/h during scanner backfill. The Free plan has a 1 GB disk; read-only mode triggers above 500 MB of database size.
+> Before acting, follow [the approval package](../release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md), especially:
+> - VACUUM FULL only after the index drop and retirement;
+> - 045's 14-day observation retention does not save space;
+> - 045 deletes 26,549 mirror rows from 3–7 Dec that exist nowhere else.
+
+
 Status: **implemented and locally verified; nothing applied or run in production.** Every write
 step below needs explicit owner approval.
 

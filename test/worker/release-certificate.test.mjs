@@ -83,3 +83,24 @@ test("[RC05] the CLI on the real repository today is NOT_CERTIFIED and names the
   assert.equal(c.commit, execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim());
   for (const id of ["release_not_approved", "test_evidence_missing", "migrations_unapproved"]) assert.ok(ids(c).includes(id), id);
 });
+
+test("[RC-TRACKS] CI success, owner release approval and production-migration approval are reported as independent tracks", () => {
+  const a = fullyApproved();
+  const all = certify(base(a));
+  assert.equal(all.tracks.ciEvidence, "ci_passed_for_commit");
+  assert.equal(all.tracks.ownerReleaseApproval, "approved_for_commit");
+  assert.equal(all.tracks.productionMigrationApproval, "all_pending_approved");
+  // CI green alone: neither the release nor any migration is approved.
+  const b = structuredClone(a); b.migrations.pendingApprovedForProduction = []; delete b.release;
+  const ciOnly = certify({ ...base(b), gate: evaluateGate({ renderText, approvals: b, deployMigrations: true }) });
+  assert.equal(ciOnly.verdict, "NOT_CERTIFIED");
+  assert.equal(ciOnly.tracks.ciEvidence, "ci_passed_for_commit");
+  assert.equal(ciOnly.tracks.ownerReleaseApproval, "not_approved");
+  assert.match(ciOnly.tracks.productionMigrationApproval, /^not_approved \(/u);
+  // Owner release approval without migration approvals still leaves the migration track unapproved.
+  const c = structuredClone(a); c.migrations.pendingApprovedForProduction = [];
+  const releaseOnly = certify({ ...base(c), gate: evaluateGate({ renderText, approvals: c, deployMigrations: true }) });
+  assert.equal(releaseOnly.tracks.ownerReleaseApproval, "approved_for_commit");
+  assert.match(releaseOnly.tracks.productionMigrationApproval, /^not_approved/u);
+  assert.equal(certify({ ...base(a), evidence: null }).tracks.ciEvidence, "missing");
+});

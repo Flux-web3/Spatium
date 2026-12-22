@@ -2,6 +2,8 @@ import type { ProductType, Venue } from "@vie-mavi/domain";
 import { asNonNegativeDecimalString } from "@vie-mavi/domain";
 import {
   applyMigrations,
+  migrationsThrough,
+  pendingMigrations,
   ensureProductLoginRole,
   ensureEngineLoginRole,
   loadMigrationFiles,
@@ -52,7 +54,8 @@ import {
 
 const USAGE = `VIE operator CLI (read-only exchange access; writes only to the VIE database)
 
-  migrate                                   Apply pending migrations
+  migrate [--to <version>] [--lock-timeout-ms <n>] [--plan true]
+                                            Apply pending migrations (only up to --to; --plan lists them and applies nothing)
   schema-status                             Validate schema version/checksums
   list                                      List instrument mappings
   discover --venue <binance|bybit> --product <spot|linear_perpetual> --symbol <SYM> --mapping-version <ver>
@@ -160,7 +163,14 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
 
   switch (command) {
     case "migrate": {
-      print(await applyMigrations(db, await loadMigrationFiles(migrationsDirectory())));
+      // --to <version> applies only up to that migration, so each production step can be approved on its own.
+      const files = migrationsThrough(await loadMigrationFiles(migrationsDirectory()), flags.get("to"));
+      if (flags.get("plan") === "true") {
+        print({ plan: await pendingMigrations(db, files), appliesNothing: true });
+        return;
+      }
+      const lock = flags.get("lock-timeout-ms");
+      print(await applyMigrations(db, files, lock === undefined ? {} : { lockTimeoutMs: Number(lock) }));
       return;
     }
     case "product:login-role": {

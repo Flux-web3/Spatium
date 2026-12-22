@@ -6,7 +6,7 @@
     { "id": "publication_rights", "env": "SPATIUM_PUBLICATION_RIGHTS_APPROVED", "enabledWhen": "true", "approved": true, "status": "recorded_from_repository",
       "approver": "owner", "date": null, "evidence": "docs/IMPLEMENTATION-STATUS.md 'Publication unlocked'; migration 017 owner risk acceptance; each publication flag is still switched on separately" },
     { "id": "strategy_engine", "env": "SPATIUM_STRATEGY_ENGINE_ENABLED", "enabledWhen": "true", "approved": false, "status": "not_approved",
-      "approver": null, "date": null, "evidence": "No strategy has passed the deployment gate; S05 is disabled in production (ADR 0017)." },
+      "approver": null, "date": null, "evidence": "No strategy has passed the deployment gate; S05 is disabled in production and discontinued (ADR 0017, ADR 0018)." },
     { "id": "commercial_release", "env": "SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED", "enabledWhen": "true", "approved": false, "status": "not_approved",
       "approver": null, "date": null, "evidence": "Payments, subscriptions and billing stay dormant (owner standing decision)." },
     { "id": "telegram_outbox_delivery", "env": "SPATIUM_TELEGRAM_ENABLED", "enabledWhen": "true", "approved": false, "status": "not_approved",
@@ -18,7 +18,7 @@
   ],
   "migrations": {
     "productionApplied": "039_volume_profile_baseline_ranges",
-    "productionAppliedEvidence": "Read-only query of vie.schema_migrations on spatium-prod, 20 Dec 2026 06:10 UTC: 39 rows, latest 039_volume_profile_baseline_ranges (applied 12 Dec 2026). Corrects the earlier record of 040.",
+    "productionAppliedEvidence": "Read-only query of vie.schema_migrations on spatium-prod, 20 Dec 2026 06:10 UTC, re-checked 22 Dec 2026 14:14 UTC: 39 rows, latest 039_volume_profile_baseline_ranges (applied 12 Dec 2026). None of the objects 040-050 create exists yet; all 50 functions 041 pins are present and unpinned. See docs/release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md.",
     "pendingApprovedForProduction": [],
     "note": "Migrations after productionApplied need an owner approval entry here (version, approver, date) before the database workflow may apply them."
   }

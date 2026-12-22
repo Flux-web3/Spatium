@@ -67,12 +67,37 @@ export interface MigrationReport {
  * (backfilled once) and verified, so an edited historical migration is
  * detected instead of silently diverging.
  */
-export async function applyMigrations(db: Database, files: readonly MigrationFile[]): Promise<MigrationReport> {
+export interface ApplyMigrationsOptions {
+  /**
+   * Session lock_timeout for the migration transactions. A migration that needs an ACCESS EXCLUSIVE lock (DROP
+   * TRIGGER, DROP INDEX) then fails and rolls back instead of queueing every reader and writer behind it.
+   */
+  readonly lockTimeoutMs?: number;
+}
+
+/** The pending prefix up to and including `to` (inclusive). Refuses an unknown target so a typo cannot apply everything. */
+export function migrationsThrough(files: readonly MigrationFile[], to: string | undefined): readonly MigrationFile[] {
+  if (to === undefined) return files;
+  if (!files.some(f => f.version === to)) throw new Error("Unknown migration target " + to + ".");
+  return files.filter(f => f.version <= to);
+}
+
+/** Versions in `files` not yet recorded in vie.schema_migrations (read-only). */
+export async function pendingMigrations(db: Database, files: readonly MigrationFile[]): Promise<readonly string[]> {
+  const applied = new Set(((await appliedMigrations(db)) ?? []).map(row => row.version));
+  return files.filter(f => !applied.has(f.version)).map(f => f.version);
+}
+
+export async function applyMigrations(db: Database, files: readonly MigrationFile[], options: ApplyMigrationsOptions = {}): Promise<MigrationReport> {
   const client = await db.pool.connect();
   const applied: string[] = [];
   const already: string[] = [];
   try {
     await client.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK_KEY]);
+    if (options.lockTimeoutMs !== undefined) {
+      if (!Number.isInteger(options.lockTimeoutMs) || options.lockTimeoutMs < 100 || options.lockTimeoutMs > 600_000) throw new Error("lockTimeoutMs must be an integer between 100 and 600000.");
+      await client.query("SELECT set_config('lock_timeout', $1, false)", [String(options.lockTimeoutMs) + "ms"]);
+    }
     for (const file of files) {
       const current = await appliedMigrations(db);
       const existing = current?.find(row => row.version === file.version);

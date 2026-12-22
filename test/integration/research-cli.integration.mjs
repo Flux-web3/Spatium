@@ -80,7 +80,7 @@ test("operator CLI: fixture series, CSV import; S05-v1 baseline run; S05 success
   assert.equal(reports.length, 1);
   assert.equal(reports[0].summary.basis, "net");
   assert.equal(reports[0].s05Role, "baseline");
-  assert.match(reports[0].s05Label, /immutable; research only; disabled in production/);
+  assert.match(reports[0].s05Label, /historical evidence only; S05 discontinued; disabled in production/);
   const report = cli("research:report", "--run-key", reports[0].runKey);
   assert.equal(report.ledgerTotals.closed, reports[0].summary.completed);
   assert.match(report.label, /SIMULATED, NOT VALIDATED/);

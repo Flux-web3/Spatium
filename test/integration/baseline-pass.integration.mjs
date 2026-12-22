@@ -1,6 +1,7 @@
 // Scheduled VIE-001 V2 baseline pass: a series whose latest closed candle has not advanced since the last pass
 // must be skipped, not recomputed. Production (Dec 2026): stalled series' latest observations were recomputed every
-// 5 minutes while retention pruned their oldest candles, so history start and the same-slot samples changed; the
+// 5 minutes while their oldest candles were deleted (a one-off manual cleanup on 18 Dec 2026, not routine retention:
+// market_candles had none), so history start and the same-slot samples changed; the
 // different result was refused (history is never rewritten) and the pass exited 1 (111 of 299 series).
 import assert from "node:assert/strict";
 import path from "node:path";

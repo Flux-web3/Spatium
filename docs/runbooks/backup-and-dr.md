@@ -99,3 +99,18 @@ scheduler is chosen must also run it and alert on a non-zero exit.
 |---|---|
 | `test/worker/backup-lifecycle.test.mjs` | 6/6. Rotation invariants over 200 seeded random histories; freshness exit codes; isolation refusals; retry, backoff, refusal and exhaustion; missing configuration. |
 | `test/integration/backup.integration.mjs` | 6/6. The new B24 case runs a real backup, checks the manifest's system identifier, and refuses a production same-cluster restore and a listed production host (no database created). It also covers `ops:backup-status` ok/degraded versus stale with exit code 2. Existing cases: encryption, tamper, wrong key, interruption, concurrency, restore reconciliation. |
+
+## Complete coverage before production migrations (22 Dec 2026)
+
+The routine operational backup (`backup:daily`, and `backup:run` by default) leaves out the rows of `vie.scan_bars` and `vie.scan_requests`.
+
+Before any production migration, take a **complete** backup:
+- run `scripts/ops/backup-and-restore-test.sh`, which defaults to `SPATIUM_BACKUP_COVERAGE=complete`, or `backup:run --coverage complete`;
+- the manifest then records `coverage: complete` and `dataExcluded: []`;
+- the `cron.job` definitions are captured as a second encrypted artifact (`<id>.cron.spatium-backup`; commands are recorded in the manifest only as SHA-256 hashes);
+- the restore test checks coverage and verifies the cron artifact without loading it.
+
+Supabase platform schemas (`auth`, `storage`, `realtime`, `net`, `vault`, `supabase_migrations`) are not dumped. Vault secrets are never exported.
+
+Procedure and approvals: [docs/release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md](../release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md) §1.
+
