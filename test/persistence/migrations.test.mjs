@@ -13,7 +13,7 @@ function database(rows) {
     async query(sql) {
       if (sql.includes("to_regclass('vie.schema_migrations')")) return { rows: [{ present: true }] };
       if (sql.includes("information_schema.columns")) return { rows: [{ present: true }] };
-      if (sql.includes("SELECT version, checksum FROM vie.schema_migrations")) return { rows };
+      if (sql.includes("FROM vie.schema_migrations m")) return { rows: rows.map(r => ({ compatible: false, ...r })) };
       throw new Error("Unexpected query: " + sql);
     }
   };
@@ -47,4 +47,14 @@ test("backup schema validation rejects uninitialised schemas", async () => {
   const db = { async query() { return { rows: [{ present: false }] }; } };
   const result = await validateSchema(db, files, { allowPending: true });
   assert.deepEqual(result, { status: "invalid", problems: ["schema_not_initialised"] });
+});
+
+test("a newer applied version is tolerated only when declared previous-release compatible", async () => {
+  const { evaluateLedger } = await import("../../packages/persistence/dist/index.js");
+  const base = [{ version: "001_initial", checksum: "sha256-001" }, { version: "002_catalogue", checksum: "sha256-002" }];
+  const ok = evaluateLedger([...base, { version: "003_expand", checksum: "x", previousReleaseCompatible: true }], files);
+  assert.equal(ok.status, "ok");
+  assert.deepEqual(ok.newerCompatible, ["003_expand"]);
+  assert.deepEqual(evaluateLedger([...base, { version: "003_contract", checksum: "x", previousReleaseCompatible: false }], files).problems, ["unknown_applied_migration:003_contract"]);
+  assert.deepEqual(evaluateLedger([...base, { version: "001_fork", checksum: "x", previousReleaseCompatible: true }], files).problems, ["unknown_applied_migration:001_fork"], "not newer than the image: refused");
 });

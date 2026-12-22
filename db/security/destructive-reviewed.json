@@ -1,0 +1,9 @@
+{
+  "policy": "Migrations >= 041 that delete rows or drop objects, reviewed here instead of editing an unapplied migration owned by another branch.",
+  "reviewed": [
+    {
+      "file": "045_bound_baseline_mirror_retention.up.sql",
+      "reason": "Replaces scan_prune() with a body that deletes 5m mirror rows older than 10 days and baseline observations older than 14 days; owner decision 18 Dec 2026 (PR #77, docs/audits/db-retention-fix.md). The migration itself deletes nothing at apply time."
+    }
+  ]
+}

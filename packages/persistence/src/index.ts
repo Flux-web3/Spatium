@@ -1,12 +1,13 @@
 export { Database, DatabaseUnavailableError, redactConnectionSecrets, toMs, fromMs } from "./database.js";
 export type { DatabaseOptions, SslMode, Queryable } from "./database.js";
-export { loadMigrationFiles, applyMigrations, validateSchema } from "./migrations.js";
-export type { MigrationFile, MigrationReport, SchemaValidation } from "./migrations.js";
+export { loadMigrationFiles, applyMigrations, migrationsThrough, pendingMigrations, validateSchema, evaluateLedger, PRODUCT_LEDGER_VIEW } from "./migrations.js";
+export type { ApplyMigrationsOptions, MigrationFile, MigrationReport, SchemaValidation, LedgerSource, AppliedRow, LedgerReadOptions } from "./migrations.js";
 export { PostgresAggregateSink, AggregateConflictError, CheckpointRegressionError, qualityColumns } from "./aggregate-sink.js";
 export { RegistryRepository, RegistryError, streamKindFor, streamNameFor } from "./registry-repository.js";
 export type { MappingRecord } from "./registry-repository.js";
 export { IngestionLease, INGESTION_LEASE_KEY } from "./ingestion-lease.js";
 export { CandleRepository, sameCandleValues } from "./candle-repository.js";
+export { candleReadRelation, resetCandleReadRelation, RESOLVED_CANDLES, STORED_CANDLES } from "./candle-source.js";
 export type { CandleSeriesRecord, CandleSourceKind, InsertCandlesResult, SeriesStatus, SeriesPurpose, BackfillCheckpointRecord } from "./candle-repository.js";
 export { SignalLifecycleRepository, SignalConflictError, eventPayload, eventFromRow, issuanceFingerprint, issuanceFingerprintDocument, ISSUANCE_FINGERPRINT_VERSION } from "./signal-repository.js";
 export type { IssueSignalInput, StoredSignal, SignalConflictCode } from "./signal-repository.js";

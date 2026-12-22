@@ -1,0 +1,8 @@
+{
+  "policy": "The migration level recorded for the production database. scripts/release/deploy-guard.mjs compares it with what the tree needs, so that a merge to main cannot auto-deploy an application before its schema exists. After each production migrate run, update latest and evidenceRun together: evidenceRun is the GitHub Actions URL of the successful 'migrate' run on main that applied exactly that level, and CI checks it against GitHub. Never record a planned level. The product schema gate remains the check against the live database.",
+  "latest": "039_volume_profile_baseline_ranges",
+  "checksumDrift": ["019", "020", "021", "022", "023", "024", "025"],
+  "observedAt": "2026-12-22T23:39:00Z",
+  "evidence": "Read-only query of vie.schema_migrations on the production project, 22 Dec 2026: 39 rows, latest 039; checksums of 019-025 differ from the files (reconciliation C1 pending).",
+  "evidenceRun": null
+}

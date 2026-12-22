@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
   # Every pull request, including stacked PRs whose base is another feature branch.
+  # ready_for_review: the deploy guard is enforced once a pull request can be merged.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -100,3 +102,28 @@ jobs:
 
       - name: Mini App E2E
         run: NODE_PATH="$(npm root --global)" bash test/e2e/run-e2e.sh
+
+  # Render deploys main automatically when every check on the commit passes. This check fails on main (and on a
+  # pull request that can be merged) while production lacks the migrations the tree needs, so the deploy does
+  # not start. A draft cannot be merged: there it only reports.
+  deploy-guard:
+    name: Deploy guard (may this tree auto-deploy against the recorded production schema?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Deploy guard
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODE: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && '--report-only' || '' }}
+        run: node scripts/release/deploy-guard.mjs --verify-evidence $MODE

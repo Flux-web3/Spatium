@@ -1,0 +1,31 @@
+-- Migration 042 rollback. LOSSY: drops every CFIE source, rights version, observation, event, asset and
+-- ingestion-run record. Use only on an isolated database or with an approved backup and rollback plan.
+DROP VIEW IF EXISTS vie_app.v_fi_source_coverage;
+DROP VIEW IF EXISTS vie_app.v_fi_event_assets;
+DROP VIEW IF EXISTS vie_app.v_fi_events;
+DROP FUNCTION IF EXISTS vie.fi_event_version_display_refusal(UUID, INTEGER, TIMESTAMPTZ);
+DROP TABLE IF EXISTS vie.fi_event_asset_link_evidence;
+DROP TABLE IF EXISTS vie.fi_event_asset_links;
+DROP TABLE IF EXISTS vie.fi_asset_alias_retirements;
+DROP TABLE IF EXISTS vie.fi_asset_aliases;
+DROP TABLE IF EXISTS vie.fi_assets;
+DROP TABLE IF EXISTS vie.fi_event_observations;
+DROP TABLE IF EXISTS vie.fi_event_versions;
+DROP TABLE IF EXISTS vie.fi_events;
+DROP TABLE IF EXISTS vie.fi_source_observations;
+DROP TABLE IF EXISTS vie.fi_ingestion_runs;
+DROP TABLE IF EXISTS vie.fi_source_rights;
+DROP TABLE IF EXISTS vie.fi_content_sources;
+DROP FUNCTION IF EXISTS vie.fi_ingestion_run_update_guard();
+DROP FUNCTION IF EXISTS vie.fi_event_asset_link_evidence_insert_guard();
+DROP FUNCTION IF EXISTS vie.fi_event_asset_link_insert_guard();
+DROP FUNCTION IF EXISTS vie.fi_event_observation_insert_guard();
+DROP FUNCTION IF EXISTS vie.fi_stamp_event_clock();
+DROP FUNCTION IF EXISTS vie.fi_event_version_lock_key(UUID, INTEGER);
+DROP FUNCTION IF EXISTS vie.fi_source_observation_insert_guard();
+DROP FUNCTION IF EXISTS vie.fi_content_source_insert_guard();
+DROP FUNCTION IF EXISTS vie.fi_content_source_update_guard();
+DROP FUNCTION IF EXISTS vie.fi_source_rights_refusal(TEXT, TEXT, TIMESTAMPTZ);
+DROP FUNCTION IF EXISTS vie.fi_source_rights_insert_guard();
+DROP FUNCTION IF EXISTS vie.fi_source_lock_key(TEXT);
+DELETE FROM vie.schema_migrations WHERE version = '042_fundamental_intelligence_foundation';
