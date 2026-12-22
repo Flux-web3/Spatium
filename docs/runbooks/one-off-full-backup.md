@@ -4,7 +4,8 @@ Status: **proposed, not run.** Merging and dispatching are separate owner approv
 
 ## What it does
 
-1. **Checks the target.** The source URL must name Supabase project `xvlahjereqrwamjhnqhc`, either as session-pooler user `postgres.<ref>` on `*.pooler.supabase.com` or as direct host `db.<ref>.supabase.co`. Anything else is refused. TLS is `verify-full` against the committed Supabase root CA.
+1. **Checks the target and connection mode.** A pooler URL must use the **session pooler (port 5432)**; the transaction pooler (6543) is refused because it cannot share a snapshot with `pg_dump`. The log states `session pooler` or `direct connection`.
+    The source URL must name Supabase project `xvlahjereqrwamjhnqhc`, either as session-pooler user `postgres.<ref>` on `*.pooler.supabase.com` or as direct host `db.<ref>.supabase.co`. Anything else is refused. TLS is `verify-full` against the committed Supabase root CA.
 2. **Opens a read-only source session.**
    - It sets `default_transaction_read_only = on` and `statement_timeout = 0`.
    - It reads everything inside one `REPEATABLE READ, READ ONLY` transaction and exports that transaction's snapshot.

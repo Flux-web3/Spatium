@@ -75,7 +75,11 @@ const projectRef = (() => {
 if (environment === "production") {
   const expected = need("SPATIUM_EXPECTED_PROJECT_REF");
   if (projectRef !== expected) fail("Source URL does not target Supabase project " + expected + " (refusing)");
-  log("target: Supabase project ref verified (" + expected + ")");
+  // The exported snapshot is shared with pg_dump, which needs one server session per connection: the session
+  // pooler (port 5432) or a direct connection. The transaction pooler (6543) cannot share snapshots.
+  const pooled = /\.pooler\.supabase\.com$/u.test(src.hostname.toLowerCase());
+  if (pooled && (src.port || "5432") !== "5432") fail("Use the Supabase session pooler (port 5432); the transaction pooler cannot share a snapshot");
+  log("target: Supabase project ref verified (" + expected + "), " + (pooled ? "session pooler" : "direct connection"));
 } else {
   log("target: non-production run (project ref " + (projectRef ?? "n/a") + ")");
 }
@@ -343,7 +347,7 @@ try {
   log("result: " + report.result + " (" + Object.values(results).filter(x => x.ok).length + "/" + Object.keys(results).length + " checks)");
   if (!passed) process.exitCode = 1;
 } catch (e) {
-  console.error("::error::" + String(e instanceof Error ? e.message : e).split(decodeURIComponent(src.password)).join("***").slice(0, 2000));
+  console.error("::error::" + String(e instanceof Error ? (e.message || e.code || e.name) : e).split(decodeURIComponent(src.password)).join("***").slice(0, 2000));
   process.exitCode = 1;
 } finally {
   rmSync(work, { recursive: true, force: true });
