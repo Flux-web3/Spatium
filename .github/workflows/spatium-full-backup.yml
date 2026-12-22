@@ -1,0 +1,107 @@
+name: SPATIUM one-off full production backup
+
+# Manually dispatched, one-off. Takes a FULL logical backup of the production database (schemas vie, vie_app,
+# vie_pub with every row, including vie.scan_bars and vie.scan_requests; cron.job definitions; a configuration
+# snapshot), encrypts every file on the runner with the owner's key, restores it into an isolated PostgreSQL 17
+# service container and verifies it, then keeps only the encrypted files for 30 days.
+#
+# It does NOT run migrations, change application data, clean up, VACUUM, or write any row in production:
+# the source sessions are read-only (default_transaction_read_only = on, one REPEATABLE READ READ ONLY
+# snapshot) and the script fails if vie.backup_jobs / backup_manifests / restore_tests / schema_migrations
+# change during the run. The repository is public, so logs show only pass/fail lines, sizes and hashes; the
+# manifest and the restore report are uploaded encrypted.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type: full-backup xvlahjereqrwamjhnqhc"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spatium-database
+  cancel-in-progress: false
+
+jobs:
+  full-backup:
+    if: ${{ inputs.confirm == 'full-backup xvlahjereqrwamjhnqhc' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: spatium-production
+    services:
+      restore:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: restore-only-local
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      SPATIUM_ENVIRONMENT: production
+      SPATIUM_EXPECTED_PROJECT_REF: xvlahjereqrwamjhnqhc
+      SPATIUM_SOURCE_SSL_ROOT_CERT: ${{ github.workspace }}/deploy/supabase/prod-ca-2021.crt
+      SPATIUM_RESTORE_ADMIN_URL: postgres://postgres:restore-only-local@127.0.0.1:55432/postgres
+      SPATIUM_PG_BIN_DIR: /usr/lib/postgresql/17/bin
+      SPATIUM_OUT_DIR: ${{ runner.temp }}/spatium-full-backup
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Required secrets are present (values are never printed)
+        env:
+          DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
+          BACKUP_KEY: ${{ secrets.SPATIUM_BACKUP_KEY_PRODUCTION }}
+        run: |
+          missing=""
+          [ -n "$DATABASE_URL" ] || missing="$missing SPATIUM_DATABASE_URL"
+          [ -n "$BACKUP_KEY" ] || missing="$missing SPATIUM_BACKUP_KEY_PRODUCTION"
+          if [ -n "$missing" ]; then echo "::error::Missing environment secrets:$missing"; exit 1; fi
+          [ "$(printf %s "$BACKUP_KEY" | base64 -d 2>/dev/null | wc -c)" = 32 ] || { echo "::error::SPATIUM_BACKUP_KEY_PRODUCTION is not a base64 32-byte key"; exit 1; }
+          echo "Supabase Root 2021 CA: $(sha256sum deploy/supabase/prod-ca-2021.crt | cut -c1-64)"
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install and build
+        run: npm ci --include=dev && npm run build
+
+      - name: PostgreSQL 17 client tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Full backup, encryption and isolated PostgreSQL 17 restore verification
+        env:
+          SPATIUM_SOURCE_DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
+          SPATIUM_BACKUP_KEY_PRODUCTION: ${{ secrets.SPATIUM_BACKUP_KEY_PRODUCTION }}
+        run: node scripts/ops/full-backup-oneoff.mjs
+
+      - name: Only encrypted files leave the runner
+        run: |
+          cd "$SPATIUM_OUT_DIR"
+          sha256sum -c SHA256SUMS
+          for f in *; do
+            [ "$f" = SHA256SUMS ] && continue
+            head -c 17 "$f" | grep -q '^SPATIUM-BACKUP-1$' || { echo "::error::$f is not an encrypted SPATIUM artifact"; exit 1; }
+          done
+          ls -l
+
+      - name: Keep the encrypted artifacts (30 days)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: spatium-full-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/spatium-full-backup
+          retention-days: 30
+          if-no-files-found: error
