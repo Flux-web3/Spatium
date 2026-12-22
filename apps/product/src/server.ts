@@ -73,6 +73,12 @@ export interface ServerDeps {
   readonly adminWeb?: (req: http.IncomingMessage, res: http.ServerResponse, url: URL, requestId: string) => Promise<void>;
   readonly log: (event: string, detail: Record<string, unknown>) => void;
   readonly now?: () => number;
+  /**
+   * Schema gate (schema-gate.ts). While it is not ready, every route returns 503, and the contract health
+   * endpoint (Render's health check path) returns 503 with the gate's reason code. /livez always answers 200 so
+   * that process liveness stays observable. The production runtime always supplies it.
+   */
+  readonly readiness?: { ready(): boolean; state(): { readonly status: string; readonly reason: string | null } };
 }
 
 function secretEquals(given: string | undefined, expected: string | null): boolean {
@@ -110,6 +116,7 @@ export function createProductServer(deps: ServerDeps): http.Server {
   const { service, limiter, log } = deps;
   const now = deps.now ?? Date.now;
   const endpoints = service.contract.endpoints;
+  const healthPath = endpoints.find(e => e.id === "health")?.path ?? "/api/app/v1/health";
 
   const send = (res: http.ServerResponse, status: number, body: string | Buffer, type: string, headers: Readonly<Record<string, string>>, head: boolean, extra: Record<string, string> = {}): void => {
     res.writeHead(status, { ...headers, "content-type": type, "content-length": String(Buffer.byteLength(body)), ...extra });
@@ -227,6 +234,17 @@ export function createProductServer(deps: ServerDeps): http.Server {
       return;
     }
     const finish = (status: number, endpoint: string): void => log("request", { requestId, method, endpoint, status, ms: now() - started });
+    if (url.pathname === "/livez") {
+      json(res, 200, { status: "alive" }, method === "HEAD");
+      return;
+    }
+    if (deps.readiness !== undefined && !deps.readiness.ready()) {
+      const st = deps.readiness.state();
+      if (url.pathname === healthPath) json(res, 503, { status: "not_ready", gate: st.status, reason: st.reason }, method === "HEAD", { "retry-after": "15" });
+      else json(res, 503, { error: "service_unavailable", requestId }, method === "HEAD", { "retry-after": "15" });
+      finish(503, url.pathname === healthPath ? "health.not_ready" : "not_ready");
+      return;
+    }
     void (async () => {
       try {
         if (url.pathname === "/telegram/webhook") {

@@ -155,7 +155,7 @@ the 045 and 050 guards.
 
 | Check | Result |
 |---|---|
-| `test/postgres/validate-migrations.sh` | up / smoke / down / rollback / reapply through 050, exit 0 |
+| `test/postgres/validate-migrations.sh` | up / smoke / down / rollback / reapply through 051, exit 0 |
 | `test/postgres/smoke_050.sql` | guard refusal, dry run, identical-only deletion, read-path parity, audit immutability, reversal, forecast statuses, grants |
 | `test/integration/storage-remediation.integration.mjs` | 7/7, including the 050 read-path parity and the fail-closed CLI |
 | `test/worker/storage-diagnostics.test.mjs` | 9/9 (model invariants, thresholds, procedure ordering and approvals) |

@@ -35,9 +35,23 @@ export async function loadMigrationFiles(directory: string): Promise<readonly Mi
   return files;
 }
 
-interface AppliedRow {
+export interface AppliedRow {
   readonly version: string;
   readonly checksum: string | null;
+}
+
+/**
+ * Where the applied-migration ledger is read from. The worker and migration runner read the table itself. The
+ * product runtime (vie_product_app, no USAGE on schema vie) reads the version/checksum view that migration 051
+ * adds. Both are validated by the same rules in evaluateLedger.
+ */
+export type LedgerSource = "vie.schema_migrations" | "vie_app.v_schema_migrations";
+export const PRODUCT_LEDGER_VIEW: LedgerSource = "vie_app.v_schema_migrations";
+
+async function ledgerViewRows(db: Database): Promise<readonly AppliedRow[] | null> {
+  const exists = await db.query<{ present: boolean }>("SELECT to_regclass('vie_app.v_schema_migrations') IS NOT NULL AS present");
+  if (exists.rows[0]?.present !== true) return null;
+  return (await db.query<AppliedRow>("SELECT version, checksum FROM vie_app.v_schema_migrations ORDER BY version")).rows;
 }
 
 async function appliedMigrations(db: Database): Promise<readonly AppliedRow[] | null> {
@@ -154,11 +168,21 @@ export type SchemaValidation =
 export async function validateSchema(
   db: Database,
   files: readonly MigrationFile[],
-  options: { readonly allowPending?: boolean } = {}
+  options: { readonly allowPending?: boolean; readonly ledger?: LedgerSource } = {}
 ): Promise<SchemaValidation> {
+  const view = options.ledger === PRODUCT_LEDGER_VIEW;
+  const rows = view ? await ledgerViewRows(db) : await appliedMigrations(db);
+  if (rows === null) return { status: "invalid", problems: [view ? "ledger_view_missing:051_product_schema_status" : "schema_not_initialised"] };
+  return evaluateLedger(rows, files, options);
+}
+
+/** The shared rule set: exactly the build's migrations, each with its recorded checksum equal to the file's. */
+export function evaluateLedger(
+  rows: readonly AppliedRow[],
+  files: readonly MigrationFile[],
+  options: { readonly allowPending?: boolean } = {}
+): SchemaValidation {
   const problems: string[] = [];
-  const rows = await appliedMigrations(db);
-  if (rows === null) return { status: "invalid", problems: ["schema_not_initialised"] };
   const known = new Map(files.map(file => [file.version, file]));
   for (const row of rows) {
     const file = known.get(row.version);
