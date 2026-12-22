@@ -145,34 +145,31 @@ jobs:
           SPATIUM_BACKUP_RETENTION_DAYS: "30"
           SPATIUM_BACKUP_PRODUCTION_DESTINATION_APPROVED: "true"
           SPATIUM_RESTORE_ADMIN_DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
+        # The repository is public: raw stderr, PostgreSQL errors and restore-check details never reach the log.
+        # backup-run-summary.mjs prints allowlisted fields only and keeps the full output in an encrypted file.
         run: |
           set -euo pipefail
-          mkdir -p "$SPATIUM_BACKUP_DESTINATION_DIR"
-          if ! node apps/worker/dist/admin.js backup:run --job-key "gha:${{ github.run_id }}" > "$RUNNER_TEMP/backup.json" 2> "$RUNNER_TEMP/backup.stderr"; then
-            cat "$RUNNER_TEMP/backup.stderr" >&2 || true
-            jq -c '{status, backupId, error}' "$RUNNER_TEMP/backup.json" >&2 || true
+          dest="$SPATIUM_BACKUP_DESTINATION_DIR"
+          mkdir -p "$dest"
+          summary() { node scripts/ops/backup-run-summary.mjs "$1" "$RUNNER_TEMP/$1.json" "$RUNNER_TEMP/$1.stderr" "$dest" || echo "::warning::summary unavailable"; }
+          backup_status=0
+          node apps/worker/dist/admin.js backup:run --job-key "gha:${{ github.run_id }}" > "$RUNNER_TEMP/backup.json" 2> "$RUNNER_TEMP/backup.stderr" || backup_status=$?
+          summary backup
+          if [ "$backup_status" -ne 0 ] || ! jq -e '.status == "completed" and ((.backupId // "") | length > 0)' "$RUNNER_TEMP/backup.json" > /dev/null 2>&1; then
+            echo "::error::Backup did not complete (details are in the encrypted artifact)"
             exit 1
           fi
-          if [ -s "$RUNNER_TEMP/backup.stderr" ]; then cat "$RUNNER_TEMP/backup.stderr" >&2; fi
-          jq -e 'if .status == "completed" and ((.backupId // "") | length > 0) then {status, backupId, error} else error("backup did not complete: " + (.error // "unknown")) end' "$RUNNER_TEMP/backup.json"
           id="$(jq -er '.backupId' "$RUNNER_TEMP/backup.json")"
           restore_status=0
           node apps/worker/dist/admin.js backup:restore-test --backup-id "$id" > "$RUNNER_TEMP/restore.json" 2> "$RUNNER_TEMP/restore.stderr" || restore_status=$?
           if [ -s "$RUNNER_TEMP/restore.json" ]; then
-            cp "$RUNNER_TEMP/restore.json" "$SPATIUM_BACKUP_DESTINATION_DIR/${id}.restore-report.json"
+            cp "$RUNNER_TEMP/restore.json" "$dest/${id}.restore-report.json"
           fi
-          if [ -s "$RUNNER_TEMP/restore.stderr" ]; then cat "$RUNNER_TEMP/restore.stderr" >&2 || true; fi
-          if [ "$restore_status" -ne 0 ]; then
-            jq -c '{backupId, result, failed: ((.checks // {}) | to_entries | map(select(.value.ok != true) | .key))}' "$RUNNER_TEMP/restore.json" >&2 || true
-            exit "$restore_status"
+          summary restore
+          if [ "$restore_status" -ne 0 ] || ! jq -e '.result == "passed" and ((.backupId // "") | length > 0)' "$RUNNER_TEMP/restore.json" > /dev/null 2>&1; then
+            echo "::error::Restore test failed (failed check names above; details are in the encrypted artifact)"
+            exit 1
           fi
-          jq -e '
-            if .result == "passed" and ((.backupId // "") | length > 0)
-            then {backupId, result, targetDatabase}
-            else error("restore test failed for backup " + (.backupId // "unknown") + ": " +
-              ((.checks // {}) | to_entries | map(select(.value.ok != true) | .key + ": " + (.value.detail // "failed")) | join("; ")))
-            end
-          ' "$RUNNER_TEMP/restore.json"
 
       - name: Encrypt the manifest and restore report (the repository is public)
         id: seal

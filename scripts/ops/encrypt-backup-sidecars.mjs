@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Encrypt the clear-text sidecar files a backup run leaves next to its encrypted artifact (the engine's
-// <id>.manifest.json and the <id>.restore-report.json), using the artifact's own format and key, and delete the
-// clear-text originals. Run after the restore test (which reads the clear manifest) and before upload: the
+// <id>.manifest.json, the <id>.restore-report.json, and the backup/restore .diagnostics.json written by
+// backup-run-summary.mjs), using the artifact's own format and key, and delete the clear-text originals. Run after the restore test (which reads the clear manifest) and before upload: the
 // repository is public, so workflow artifacts are downloadable by anyone and must hold ciphertext only.
 //   SPATIUM_BACKUP_KEY_PRODUCTION=<base64> node scripts/ops/encrypt-backup-sidecars.mjs <dir>
 // Afterwards every file in <dir> is a SPATIUM-BACKUP-1 artifact, and SHA256SUMS lists them; otherwise it exits 1.
@@ -23,7 +23,8 @@ rmSync(path.join(dir, "SHA256SUMS"), { force: true });
 for (const name of readdirSync(dir).sort()) {
   const file = path.join(dir, name);
   if (isEncrypted(file)) continue;
-  const id = name.replace(/\.(manifest|restore-report)\.json$/u, "");
+  const diagnostics = /^(backup|restore)\.diagnostics\.json$/u.exec(name);
+  const id = diagnostics ? "diagnostics-" + diagnostics[1] : name.replace(/\.(manifest|restore-report)\.json$/u, "");
   if (id === name) { console.error("::error::Unexpected clear-text file in the upload directory: " + name); process.exit(1); }
   await encryptFile(file, file + ".spatium-backup", key, { backupId: id, keyReference: "production", createdAt: new Date().toISOString() });
   rmSync(file);
