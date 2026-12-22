@@ -75,10 +75,12 @@ const projectRef = (() => {
 if (environment === "production") {
   const expected = need("SPATIUM_EXPECTED_PROJECT_REF");
   if (projectRef !== expected) fail("Source URL does not target Supabase project " + expected + " (refusing)");
-  // The exported snapshot is shared with pg_dump, which needs one server session per connection: the session
-  // pooler (port 5432) or a direct connection. The transaction pooler (6543) cannot share snapshots.
+  // The exported snapshot is shared with pg_dump, which needs one server session per connection: the shared
+  // session pooler (<region>.pooler.supabase.com:5432) or a direct connection (db.<ref>.supabase.co:5432).
+  // Port 6543 on either host is a transaction-mode pooler (Supavisor, or the dedicated PgBouncer on db.<ref>),
+  // which cannot share a snapshot. Only port 5432 is accepted.
   const pooled = /\.pooler\.supabase\.com$/u.test(src.hostname.toLowerCase());
-  if (pooled && (src.port || "5432") !== "5432") fail("Use the Supabase session pooler (port 5432); the transaction pooler cannot share a snapshot");
+  if ((src.port || "5432") !== "5432") fail("Use port 5432 (Supabase session pooler or direct connection); port " + src.port + " is a transaction-mode pooler that cannot share a snapshot");
   log("target: Supabase project ref verified (" + expected + "), " + (pooled ? "session pooler" : "direct connection"));
 } else {
   log("target: non-production run (project ref " + (projectRef ?? "n/a") + ")");
