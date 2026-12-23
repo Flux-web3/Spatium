@@ -120,6 +120,8 @@ done
 dump_expected="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(r.artifacts.dump.plaintextSha256)' "$WORK/report.plain")"
 [[ "$(sha256sum "$WORK/dump.plain" | cut -d' ' -f1)" == "$dump_expected" ]] || die D "decrypted dump hash differs from the report"
 grep -qE '^(FAIL|failed)' "$OUT/backup.log" && die D "backup log contains a failed check"
+guards="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(r.checks.append_only_guards_enforced.detail)' "$WORK/report.plain")"
+[[ "$guards" == *"vie.market_candles refused"* ]] || die D "the append-only guard was not exercised on rows: $guards"
 restored_db="spatium_restore_$(tr -c 'a-z0-9\n' '_' <<<"$id" | cut -c1-40)"
 "$PGBIN/psql" "${RST_URL%/postgres}/$restored_db" -X -tA -c "SELECT version || '|' || coalesce(checksum, '') || '|' || applied_at FROM vie.schema_migrations ORDER BY version" > "$OUT/ledger-backup-restored.txt"
 cmp -s "$OUT/ledger-0-original.txt" "$OUT/ledger-backup-restored.txt" || die D "restored ledger differs from the original"

@@ -9,6 +9,13 @@ INSERT INTO vie.scan_markets (venue, product_type, symbol, base_asset, active, r
 VALUES ('binance', 'spot', 'BTCUSDT', 'BTC', true, 1, 1000000, 100000, '2026-12-01 00:00:00+00'),
        ('binance', 'spot', 'ETHUSDT', 'ETH', true, 2, 500000, 4000, '2026-12-01 00:00:00+00'),
        ('bybit', 'spot', 'SOLUSDT', 'SOL', true, 3, 250000, 200, '2026-12-01 00:00:00+00');
+-- The BTCUSDT 5m mirror series, linked before the bars so that the mirror trigger fills vie.market_candles as in
+-- production (an empty append-only table would leave the backup's guard check untested).
+INSERT INTO vie.candle_series (venue, product_type, symbol, timeframe, source_kind, provider, source_endpoint, purpose, collection_enabled, forward_evaluation_enabled, entitlement_id)
+VALUES ('binance', 'spot', 'BTCUSDT', '5m', 'exchange_rest', 'binance', 'https://api.binance.com/api/v3/klines', 'private_forward_research', true, false,
+        vie.scan_entitlement('binance', 'spot', 'private_forward_research'));
+UPDATE vie.scan_markets m SET series_5m_id = s.series_id FROM vie.candle_series s
+ WHERE m.symbol = 'BTCUSDT' AND s.symbol = 'BTCUSDT' AND s.timeframe = '5m' AND s.purpose = 'private_forward_research';
 INSERT INTO vie.scan_bars (market_id, open_time, open_price, high_price, low_price, close_price, base_volume, quote_volume, trade_count, fetched_at)
 SELECT m.market_id, t, 100 + g, 102 + g, 99 + g, 101 + g, 10 + g % 7, (10 + g % 7) * (101 + g), 50 + g, t + interval '6 minutes'
   FROM vie.scan_markets m

@@ -11,6 +11,9 @@ never execute it. Nothing in this document was executed in production.
 
 A stage is READY only when every check it requires is PASS.
 
+**Owner decision, 22 Dec 2026: Render auto-deploy stays ON.** Do not switch it off. The release is ordered so that every
+merge is safe to deploy: `docs/release/AUTO-DEPLOY-RELEASE.md` (PR #85). Sections 2, 4, 5 and 6 below follow it.
+
 ## 0. How to run the checklist
 
 ```bash
@@ -28,7 +31,7 @@ node scripts/release/preflight.mjs --ref origin/main --evidence docs/release/evi
 
 | Evidence key | How to observe it (read-only) | Who |
 |---|---|---|
-| `render.service` | Render API `GET /v1/services/srv-dcc1si4ipgvc738m2dm0`, or the dashboard: *Auto-Deploy*, health check path, suspension | Session or owner |
+| `render.service` | Render API `GET /v1/services/srv-dcc1si4ipgvc738m2dm0`, or the dashboard: *Auto-Deploy* and its trigger, health check path, suspension | Session or owner |
 | `render.blueprint` | Render API `GET /v1/blueprints/exs-dcc1r6e8bjmc73am7rd0`: autoSync, branch, path, status, lastSync | Session or owner |
 | `github.environment` | *Settings → Environments → spatium-production*: required reviewers (number), or a written owner acceptance of none | **Owner** (the API is not reachable from sessions) |
 | `github.secrets` | Same page: secret **names** `SPATIUM_DATABASE_URL`, `SPATIUM_BACKUP_KEY_PRODUCTION` | **Owner** (or inferred from a run, see §3) |
@@ -75,8 +78,7 @@ Evidence file: `docs/release/evidence/preflight-evidence-20261222.json`.
 
 **Graph (verified).**
 - All four PRs branch from `8801c02`.
-- File overlap: only **#83 ∩ #80** (`render.yaml`, `test/product/runtime-config.test.mjs`), in non-adjacent
-  hunks. #83 changes the trigger; #80 changes an S05 comment.
+- PR #85 (bridge) also branches from `8801c02` and is contained in #80. #83 no longer changes `render.yaml`.
 - **Local integration merge.** `8801c02` + #83 + #84 + #82 + #80 merged without conflict. The full suite then
   ran on the merged tree (results in the readiness report).
 - No PR needs a rebase or amendment for merge mechanics.
@@ -84,23 +86,25 @@ Evidence file: `docs/release/evidence/preflight-evidence-20261222.json`.
   together.
 - No PR references a file that only another unmerged PR creates.
 
-**Recommended order:**
+**Order (auto-deploy ON):**
 
-| # | Merge | Why this position | Gate before merging |
-|---|---|---|---|
-| 0 | — | Owner sets Render *Auto-Deploy* **Off** in the dashboard | Render shows Off (API `autoDeploy: no`) |
-| 1 | **#83** | Makes "manual deploy only" durable through the Blueprint before any other merge can deploy | CI green; step 0 done |
-| 2 | **#84** | Removes the failing nightly schedule. Its raw-output logging goes to a public log every day | CI green; Render still Off |
-| 3 | **#82** | Puts A0′ and C1 on `main`. A0′ can only run from `main` | CI green; Render still Off |
-| 4 | — | **A0′ → C1 → M1 → M2 → RET → M3 → R1 → V1** (owner, each separately approved) | §5 |
-| 5 | **#80** | Last. Its product gate refuses readiness until 051 is applied | All migrations applied; D5 |
+| # | Step | Deploys? | Why it is safe | Gate |
+|---|---|---|---|---|
+| 1 | Merge **#82** | Yes: same application | Workflow, scripts, docs and tests only; `scripts/**` is outside the ignored paths | CI green |
+| 2 | Merge **#84** | Yes: same application | Workflow, scripts and tests only. Stops the failing nightly run and its raw logs | CI green |
+| 3 | Merge **#83** | No | `docs/**` and `test/**` only | CI green |
+| 4 | Merge **#85**, the bridge | Yes | The same application plus the migration files, the resolved reader and the deploy guard. Runs on 039 and on every later level | CI green, deploy guard included |
+| 5 | **A0′ → C1 → M1 → M2 → M3** (each separately approved) | No | No code changes; the bridge runs on every level | §5 |
+| 6 | Record level 051 on **#80**, mark it ready | No | From here the deploy guard is enforced on the PR | CI green on the final head |
+| 7 | Merge **#80** | Yes: the release | Its schema gate finds 051 | Owner approval |
+| 8 | Verify health, then **RET → R1 → V1** (each separately approved) | No | Rows are deleted only after the live release is verified | §5 |
 
-- **Why not #80 earlier.** Merging #80 does not deploy (after step 0 and #83). But it would change `main` while
-  backups and migrations are in progress. Its daily-backup and admin tooling also only accept the release
-  migrations once they exist.
-- **#83, #84 and #82 change no application code** (`render.yaml`, workflows, scripts, docs, tests). With
-  auto-deploy off, merging them deploys nothing. With auto-deploy **on**, each would trigger a rebuild and deploy
-  of `main`: `render.yaml` and `scripts/**` are outside the build filter's ignored paths.
+- **Why #80 is last.** Its schema gate refuses traffic until 051 is applied. Merged earlier it would auto-deploy an
+  application that cannot serve.
+- **Why #85 is needed.** The database workflow runs from `main`, and the 040–051 files exist only in #80 and #85.
+- **The service is suspended now.** Render does not document whether a push is deployed, or which commit runs after a
+  suspension. The order is safe either way: every application on `main` before step 7 runs on every level. If the old
+  `8801c02` image comes back after M2, it serves, with stale 5m baselines, until *Deploy latest commit*.
 
 ## 3. A0′ backup preflight
 
@@ -150,64 +154,50 @@ Evidence file: `docs/release/evidence/preflight-evidence-20261222.json`.
 
 ## 4. Render release protection
 
-| Item | Live (22 Dec 22:34 UTC) | Repository |
+| Item | Live (22 Dec 23:39 UTC) | Repository |
 |---|---|---|
-| Auto-deploy | **ON** (`autoDeploy: yes`, `checksPass`) | `main`: `checksPass`. PR #83: `"off"` |
-| Blueprint auto-sync | ON, branch `main`, syncs within seconds of a `render.yaml` change (observed 12 Dec) | — |
+| Auto-deploy | **ON** (`autoDeploy: yes`, `checksPass`) | `checksPass` on `main` and in every PR; pinned by PR #83's test |
+| Blueprint auto-sync | ON, branch `main` | — |
 | Health check | `/api/app/v1/health` | Same; pinned by PR #83's test |
 | Build filter ignored paths | `docs/**`, `research/**`, `test/**`, `supabase/**`, `.github/**`, `**/*.md` | Same |
 | Suspension | Suspended, `billing` (monthly quota) since 21 Dec 12:32 UTC | — |
 
-**Safe sequence (owner):**
-1. **Dashboard first.** *spatium-mbym → Settings → Auto-Deploy → Off*.
-   - Why: when PR #83 merges, the merge commit is itself a push to `main` evaluated under the live trigger
-     (`checksPass`). The Blueprint sync that applies `"off"` races that evaluation.
-   - Turning it off first removes the race.
-   - It is a setting change on a suspended service; it does not resume or deploy.
-2. **Verify.** Render API or dashboard shows Auto-Deploy Off (`autoDeploy: no`). Record it as `render.service`
-   evidence.
-3. **Merge PR #83.**
-4. **Verify durability.**
-   - The Blueprint's `lastSync` is later than the merge commit time, with status `in_sync`.
-   - The service still shows Off, with trigger `off`.
-   - The service's events show **no** `deploy_started` for the merge commit.
-   - The preflight's `live.render_blueprint_durable` compares `lastSync` with the ref's last `render.yaml` change.
-5. From then on, a dashboard flip back to On is reverted at the next `render.yaml` sync, but not instantly. Re-read
-   the setting before every merge.
+**What stops an unsafe deploy:**
+1. The deploy guard job (PR #85) fails a commit whose schema is not on production. Render deploys only when all checks pass.
+2. PR #80's schema gate keeps the health path at 503 on a wrong schema. Render then cancels the deploy.
+3. The migrate operation runs one approved stage, from `main`, with a verified backup at most 7 days old.
 
-**Unknown, not assumed.** Whether Render evaluates auto-deploy for a suspended service. Step 1 makes the answer
-irrelevant.
-
-**Not done (forbidden):** no resume, deploy, setting change or plan change.
+**Keep auto-deploy on.** The dashboard's *Rollback* and *Deploy a specific commit* switch it off
+([rollbacks](https://render.com/docs/rollbacks), [deploys](https://render.com/docs/deploys)). Do not use them: roll back by
+reverting the merge on `main` (`docs/runbooks/manual-deploy.md`, PR #83). `live.render_auto_deploy_on` fails if it is off.
 
 ## 5. Migration-stage approval matrix
 
 - **Order.** Enforced by `scripts/release/compat.mjs` over `release/release-plan.json` (PR #80). Every single-step
-  reordering of the plan is tested. Unsafe orders are refused; only six reviewed safe variants are accepted (see
-  PR #80's `MIGRATION-POLICY.md` rule 8).
+  reordering of the plan is tested. A merge counts as a deploy. Unsafe orders are refused (see
+  PR #80's `MIGRATION-POLICY.md` rules 8 and 9).
 - **Approvals.** Each stage needs its own explicit owner approval. CI or a bot is never an approval
   (`scripts/release/state.mjs`).
 
 | Stage | Preconditions | Evidence required to proceed | Production change | Data-loss / availability risk | Rollback / recovery | Owner approval |
 |---|---|---|---|---|---|---|
-| **A0′** | §6 READY: #83 / #84 / #82 merged; Render Off and durable; reviewer configured or accepted; secrets, URL and key attested; ledger as C1 expects | Run id; `result: passed (26/26)`; `sha256` lines; offline `sha256sum -c` and one test decryption; artifacts stored outside GitHub | None. Read-only snapshot (one session on the pooler for about 10–30 min, estimate) | None to data; read load on a Free instance | Re-run; nothing to undo | **A0′** |
+| **A0′** | §6 READY: #82 / #84 / #83 / #85 merged; Render auto-deploy on with `checksPass`; reviewer configured or accepted; secrets, URL and key attested; ledger as C1 expects | Run id; `result: passed (26/26)`; `sha256` lines; offline `sha256sum -c` and one test decryption; artifacts stored outside GitHub | None. Read-only snapshot (one session on the pooler for about 10–30 min, estimate) | None to data; read load on a Free instance | Re-run; nothing to undo | **A0′** |
 | **C1** | A0′ verified; ledger still equals C1's expected values (the script re-checks and aborts otherwise) | `c1-postcheck-019-025.sql` 7/7; `schema-status` ok (nothing pending at 039) | Rewrites **7 checksum cells** in `vie.schema_migrations` (019–025) to the repository's SHA-256. Original values go to `vie.audit_events` (7 rows). No DDL | None to data. Locks the ledger table up to 5 s | `c1-rollback-019-025.sql` restores the 7 original values from the audit rows | **C1** |
-| **M1** (040–044) | C1 post-check ok | Package §8 checks; `schema-status` at 044 | New columns, CHECKs, tables; `search_path` pins on 50 functions | 040's columns become lossy to drop once written. Old app compatible | Down migrations (lossless until written) | **M1** |
-| **M2** (045+046) | M1 ok; outside :30/:37 | Guards present; mirror trigger and 54 MB index gone; `scan_prune()` reports `mirrorRetention: false` | 045: retention functions and owner switch; **deletes nothing**. 046: drops the mirror trigger and lookup index | **046 degrades the old app** (5m baselines stop updating until D5; surge alerts unaffected; Render is suspended now). ACCESS EXCLUSIVE briefly; `--lock-timeout-ms 5000` | 046 down recreates trigger and index, then `scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql` (RR3) | **M2** |
-| **RET** | M2 applied (the validator refuses earlier); **D1** decided; A0′ evidence id | Policy log row; mirror rows older than 10 days reach 0 after the next :37 prune | `vie.set_retention_policy('scan_mirror_5m', true, …, '<A0′ evidence>')` | **Irreversible deletion** of mirror 5m rows older than 10 days, including **26,549 unique rows from 3–7 Dec** that exist only in A0′ | Disable the policy (stops further deletes); deleted rows return only from A0′ (RR4) | **RET + D1** |
-| **M3** (047–051) | M2 ok | Storage-sample cron present; `schema-status` ok, nothing pending at 051 | Health function; view replacement; product views; storage sampling; retirement function; schema-status view and compatibility table | Old app compatible (F1: old tooling refuses the new ledger; A0′ covers the gap) | Down migrations (lossless) | **M3** |
-| **R1** | M3 applied (050 creates the function; the validator refuses earlier) | Dry-run counts reviewed; `storage_cleanup_runs` rows; resolved reads unchanged | `retire_redundant_mirror_candles(n, dry_run => false)` in batches: deletes only byte-identical mirror rows | None to information (rows are duplicates of `scan_bars`). Row deletes in batches | `rematerialize_mirror_candles` while `scan_bars` holds them; A0′ | **R1** |
+| **M1** (040–044) | C1 post-check ok; A0′ run id for `backup_run` (at most 7 days old) | Package §8 checks; `schema-status` at 044 | New columns, CHECKs, tables; `search_path` pins on 50 functions | 040's columns become lossy to drop once written. Old app compatible | Down migrations (lossless until written) | **M1** |
+| **M2** (045+046) | M1 ok; outside :30/:37 | Guards present; mirror trigger and 54 MB index gone; `scan_prune()` reports `mirrorRetention: false` | 045: retention functions and owner switch; **deletes nothing**. 046: drops the mirror trigger and lookup index | The bridge is unaffected. **Only an old `8801c02` image is degraded** (5m baselines stop updating; surge alerts unaffected). ACCESS EXCLUSIVE briefly; `--lock-timeout-ms 5000` | 046 down recreates trigger and index, then `scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql` (RR3) | **M2** |
+| **RET** | D5 verified healthy (the validator refuses earlier); **D1** decided; A0′ evidence id | Policy log row; mirror rows older than 10 days reach 0 after the next :37 prune | `vie.set_retention_policy('scan_mirror_5m', true, …, '<A0′ evidence>')` | **Irreversible deletion** of mirror 5m rows older than 10 days, including **26,549 unique rows from 3–7 Dec** that exist only in A0′ | Disable the policy (stops further deletes); deleted rows return only from A0′ (RR4) | **RET + D1** |
+| **M3** (047–051) | M2 ok | Storage-sample cron present; `schema-status` ok, nothing pending at 051 | Health function; view replacement; product views; storage sampling; retirement function; schema-status view and compatibility table | Old app and bridge compatible; the bridge's tooling accepts the new ledger | Down migrations (lossless) | **M3** |
+| **R1** | D5 verified healthy; 050 applied (the validator refuses earlier) | Dry-run counts reviewed; `storage_cleanup_runs` rows; resolved reads unchanged | `retire_redundant_mirror_candles(n, dry_run => false)` in batches: deletes only byte-identical mirror rows | None to information (rows are duplicates of `scan_bars`). Row deletes in batches | `rematerialize_mirror_candles` while `scan_bars` holds them; A0′ | **R1** |
 | **V1** | R1 complete (the validator refuses V1 before R1); maintenance window; disk headroom at least 2× the new table size (about 100 MB, estimate) | DB under 500 MB | `VACUUM (FULL, ANALYZE) vie.market_candles` with `lock_timeout '10s'` | **ACCESS EXCLUSIVE on `market_candles` for the rewrite**: scanner writes block; minutes (estimate). Needs temporary disk | Aborts cleanly on lock timeout or error (old table kept); retry in another window | **V1** |
-| **D5** | 051 applied; D6 (Render quota) resolved; PR #80 merged; `release.approvedCommit` set; Render Off | Manual deploy of the exact SHA; `/api/app/v1/health` 200; trigger `manual`; release record complete | Deploys PR #80's product. Its schema gate opens only at 051 | Old app degraded until this point (046). If the gate refuses readiness, the health check fails. Render does not switch traffic to an unhealthy deploy: this is documented Render behaviour, not verified on this service | Render rollback to `8801c02` (degraded by 046; documented) | **D5** |
+| **D5** | 051 applied and recorded in `release/production-ledger.json` with its run; #80 ready for review with CI and the deploy guard green; D6 (Render able to run) | Render deployed the merge commit; `/api/app/v1/health` 200; release record complete | **Merging PR #80 deploys it.** Its schema gate opens only at 051 | If the gate refuses, the health check fails and Render keeps the running instance (documented behaviour, not verified on this service). With no running instance that would be an outage | Revert the merge on `main`: the result is the bridge, which runs on 051 and auto-deploys. Never the dashboard rollback | **D5** |
 
 **Stage dependencies the validator enforces:**
 - the backup before C1;
 - C1 before any migration;
-- 045 before RET;
-- 050 before R1;
-- R1 before V1;
-- every migration before D5;
-- D5 before H1.
+- the bridge on `main` before any migration;
+- every migration, and its record, before D5;
+- D5 before H1, and H1 before RET, R1 and V1;
+- R1 before V1.
 
 **Owner decisions:**
 - D1 before RET;
@@ -216,29 +206,25 @@ irrelevant.
 
 ## 6. Current preflight result (stage A0′)
 
-`node scripts/release/preflight.mjs --ref origin/main --evidence docs/release/evidence/preflight-evidence-20261222.json`
-at 22 Dec 22:50 UTC: **NOT READY (FAIL)**.
+`node scripts/release/preflight.mjs --ref origin/main --evidence docs/release/evidence/preflight-evidence-20261222.json`:
+**NOT READY (FAIL)**. Evidence older than 24 h turns BLOCKED; record a new file before A0′.
 
 | Check | Result | Clears when |
 |---|---|---|
-| `repo.render_manual_deploy` | FAIL | PR #83 merged |
-| `repo.daily_backup_unscheduled` | FAIL | PR #84 merged |
-| `repo.daily_backup_sidecars_encrypted` | FAIL | PR #84 merged |
-| `repo.a0_workflow` | FAIL | PR #82 merged |
-| `repo.a0_script` | FAIL | PR #82 merged |
-| `repo.c1_sql` | FAIL | PR #82 merged |
-| `live.render_auto_deploy_off` | FAIL | Owner sets Auto-Deploy Off |
-| `live.render_health_path` | PASS | — |
-| `live.render_blueprint_durable` | PASS for today's `main`; turns FAIL when #83 merges until Render re-syncs | Blueprint syncs after #83 |
+| `repo.render_auto_deploy_after_checks` | PASS | — |
+| `repo.bridge_release` | FAIL | PR #85 merged |
+| `repo.daily_backup_unscheduled`, `repo.daily_backup_sidecars_encrypted` | FAIL | PR #84 merged |
+| `repo.a0_workflow`, `repo.a0_script`, `repo.c1_sql` | FAIL | PR #82 merged |
+| `live.render_auto_deploy_on`, `live.render_health_path`, `live.render_blueprint_durable` | PASS | — |
 | `live.github_environment_reviewer` | FAIL (inferred none) | Owner adds a reviewer or records acceptance |
-| `live.github_secrets_present` | PASS (inferred from the 22 Dec run; expires after 24 h) | Re-observe before dispatch |
+| `live.github_secrets_present` | PASS (inferred from the 22 Dec run) | Re-observe before dispatch |
 | `live.github_database_url_shape` | BLOCKED | Owner attests session pooler, port 5432 |
 | `live.github_backup_key_format` | BLOCKED | Owner attests 32 bytes and an offline copy |
 | `live.db_ledger_precondition` | PASS | Re-observe before dispatch |
 
-**Simulated post-merge state.** On a local merge of #83 + #84 + #82 onto `8801c02`, all six repository checks
-**PASS**. The remaining items are the owner's live actions above.
+**Fixed 23 Dec 2026:** the A0′ script failed on any restored database with rows in `market_candles`. Its append-only check
+queried again after the refused `DELETE` had aborted the transaction. Production has such rows, so A0′ would have failed
+(safely). The rehearsal seed now covers this case.
 
-**Verdict: production is not yet safe to enter A0′.** The blockers are owner-only and reversible: one dashboard
-setting, three merges, one environment setting or acceptance, and two attestations. No code change is
-outstanding for A0′.
+**Verdict: production is not yet safe to enter A0′.** What remains is the owner's: four merges, one environment setting
+or acceptance, and two attestations.

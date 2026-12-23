@@ -9,20 +9,23 @@ import { evaluate, REPO_CHECKS, LIVE_CHECKS, STAGES, CONFIRM_PHRASE } from "../.
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const fresh = "2026-12-23T11:00:00Z";
 
-// The repository as it will be once PRs #83, #84 and #82 are on main: PR #82's files from this tree, PR #83's trigger
-// and PR #84's workflow shape synthesised (they live on other branches).
-const RENDER_OFF = `services:\n  - type: web\n    name: spatium\n    autoDeployTrigger: "off"\n    healthCheckPath: /api/app/v1/health\n`;
-const DAILY_OK = `name: db\non:\n  workflow_dispatch:\n    inputs:\n      operation:\n        type: choice\n\npermissions:\n  contents: read\njobs:\n  x:\n    steps:\n      - run: node scripts/ops/backup-run-summary.mjs a\n      - run: node scripts/ops/encrypt-backup-sidecars.mjs "$dir"\n`;
+// The repository as it will be once PRs #82, #84, #83 and #85 are on main: PR #82's files from this tree, PR #84's
+// workflow shape and PR #85's files synthesised (they live on other branches).
+const RENDER_ON = `services:\n  - type: web\n    name: spatium\n    autoDeployTrigger: checksPass\n    healthCheckPath: /api/app/v1/health\n`;
+const DAILY_OK = `name: db\non:\n  workflow_dispatch:\n    inputs:\n      operation:\n        type: choice\n\npermissions:\n  contents: read\njobs:\n  x:\n    steps:\n      - run: node scripts/ops/backup-run-summary.mjs a\n      - run: node scripts/ops/encrypt-backup-sidecars.mjs "$dir"\n      - run: node scripts/release/migrate-guard.mjs --to x\n`;
+const CI_OK = "jobs:\n  deploy-guard:\n    steps:\n      - run: node scripts/release/deploy-guard.mjs --verify-evidence $MODE\n";
+const BRIDGE = { ".github/workflows/ci.yml": CI_OK, "apps/product/src/runtime.ts": "// no gate\n", ...Object.fromEntries(["scripts/release/deploy-guard.mjs",
+  "scripts/release/migrate-guard.mjs", "release/production-ledger.json", "packages/persistence/src/candle-source.ts", "db/migrations/051_product_schema_status.up.sql"].map(f => [f, "x"])) };
 const disk = p => existsSync(p) ? readFileSync(p) : null;
 function repoWith(overrides = {}) {
-  const files = { "render.yaml": RENDER_OFF, ".github/workflows/spatium-database.yml": DAILY_OK, "scripts/ops/encrypt-backup-sidecars.mjs": "//", ...overrides };
+  const files = { "render.yaml": RENDER_ON, ".github/workflows/spatium-database.yml": DAILY_OK, "scripts/ops/encrypt-backup-sidecars.mjs": "//", ...BRIDGE, ...overrides };
   const get = p => (p in files ? (files[p] === null ? null : Buffer.from(files[p])) : disk(p));
   return { read: p => get(p)?.toString("utf8") ?? null, readBuffer: get, fileTime: () => "2026-12-23T08:00:00Z" };
 }
 function evidence(over = {}) {
   const o = (value, extra = {}) => ({ value, observedAt: fresh, source: "test fixture", ...extra });
   return { observations: {
-    "render.service": o({ autoDeploy: "no", autoDeployTrigger: "off", healthCheckPath: "/api/app/v1/health", suspended: "suspended", suspenders: ["billing"] }),
+    "render.service": o({ autoDeploy: "yes", autoDeployTrigger: "checksPass", healthCheckPath: "/api/app/v1/health", suspended: "suspended", suspenders: ["billing"] }),
     "render.blueprint": o({ autoSync: true, branch: "main", path: "render.yaml", status: "in_sync", lastSync: "2026-12-23T08:00:05Z" }),
     "github.environment": o({ requiredReviewers: 1 }),
     "github.secrets": o({ SPATIUM_DATABASE_URL: true, SPATIUM_BACKUP_KEY_PRODUCTION: true }),
@@ -47,9 +50,9 @@ test("every stage requirement names a real check, and every live check is requir
   for (const c of LIVE_CHECKS) assert.ok(c.informational || STAGES.A0.requires.includes(c.id), c.id + " is neither required nor informational");
 });
 
-test("today's main (no #83/#84/#82): repository checks FAIL with the PR that fixes each", () => {
+test("today's main (no #82/#84/#85): repository checks FAIL with the PR that fixes each", () => {
   const main = repoWith({
-    "render.yaml": RENDER_OFF.replace('"off"', "checksPass"),
+    "scripts/release/deploy-guard.mjs": null,
     ".github/workflows/spatium-database.yml": DAILY_OK.replace("  workflow_dispatch:", "  workflow_dispatch:\n  schedule:\n    - cron: \"17 3 * * *\"").replace(/.*encrypt-backup-sidecars.*\n/u, ""),
     "scripts/ops/encrypt-backup-sidecars.mjs": null,
     ".github/workflows/spatium-full-backup.yml": null,
@@ -57,16 +60,17 @@ test("today's main (no #83/#84/#82): repository checks FAIL with the PR that fix
     "docs/release/sql/c1-reconcile-019-025.sql": null
   });
   const r = evaluate({ repo: main, evidence: evidence(), now: NOW });
-  for (const id of ["repo.render_manual_deploy", "repo.daily_backup_unscheduled", "repo.daily_backup_sidecars_encrypted", "repo.a0_workflow", "repo.a0_script", "repo.c1_sql"]) {
+  for (const id of ["repo.bridge_release", "repo.daily_backup_unscheduled", "repo.daily_backup_sidecars_encrypted", "repo.a0_workflow", "repo.a0_script", "repo.c1_sql"]) {
     assert.equal(byId(r, id).status, "FAIL", id);
   }
   assert.equal(r.verdict, "NOT READY (FAIL)");
 });
 
-test("live contrary observations FAIL: auto-deploy on, transaction pooler, direct host, no reviewer, drifted ledger", () => {
+test("live contrary observations FAIL: auto-deploy off or not behind CI, transaction pooler, direct host, no reviewer, drifted ledger", () => {
   const cases = [
-    ["render.service", { autoDeploy: "yes", autoDeployTrigger: "checksPass", healthCheckPath: "/api/app/v1/health" }, "live.render_auto_deploy_off"],
-    ["render.service", { autoDeploy: "no", healthCheckPath: "/healthz" }, "live.render_health_path"],
+    ["render.service", { autoDeploy: "no", autoDeployTrigger: "off", healthCheckPath: "/api/app/v1/health" }, "live.render_auto_deploy_on"],
+    ["render.service", { autoDeploy: "yes", autoDeployTrigger: "commit", healthCheckPath: "/api/app/v1/health" }, "live.render_auto_deploy_on"],
+    ["render.service", { autoDeploy: "yes", autoDeployTrigger: "checksPass", healthCheckPath: "/healthz" }, "live.render_health_path"],
     ["render.blueprint", { autoSync: true, branch: "main", path: "render.yaml", status: "in_sync", lastSync: "2026-12-23T07:59:00Z" }, "live.render_blueprint_durable"],
     ["render.blueprint", { autoSync: false, branch: "main", path: "render.yaml", status: "paused", lastSync: "2026-12-23T09:00:00Z" }, "live.render_blueprint_durable"],
     ["github.databaseUrl", { hostKind: "session_pooler", port: 6543, projectRef: "xvlahjereqrwamjhnqhc" }, "live.github_database_url_shape"],
@@ -83,6 +87,18 @@ test("live contrary observations FAIL: auto-deploy on, transaction pooler, direc
     assert.equal(byId(r, id).status, "FAIL", id + " with " + JSON.stringify(value));
     assert.equal(r.verdict, "NOT READY (FAIL)");
   }
+});
+
+test("auto-deploy stays on and behind CI in render.yaml; the bridge must be complete and PR #80 not merged yet", () => {
+  const run = (id, over) => REPO_CHECKS.find(c => c.id === id).run(repoWith(over)).status;
+  const y = "repo.render_auto_deploy_after_checks", b = "repo.bridge_release";
+  assert.equal(run(y, {}), "PASS");
+  for (const t of ['"off"', "off", "commit"]) assert.equal(run(y, { "render.yaml": RENDER_ON.replace("checksPass", t) }), "FAIL", t);
+  assert.equal(run(y, { "render.yaml": RENDER_ON + "    preDeployCommand: node apps/worker/dist/admin.js migrate\n" }), "FAIL");
+  assert.equal(run(b, {}), "PASS");
+  for (const f of Object.keys(BRIDGE).filter(f => f !== "apps/product/src/runtime.ts")) assert.equal(run(b, { [f]: null }), "FAIL", f);
+  assert.equal(run(b, { ".github/workflows/ci.yml": CI_OK + "        continue-on-error: true\n" }), "FAIL");
+  assert.equal(run(b, { "apps/product/src/runtime.ts": "const g = new SchemaGate({});" }), "FAIL", "PR #80 merged before the migrations");
 });
 
 test("an owner acceptance of no reviewer, with a statement, passes the reviewer check", () => {

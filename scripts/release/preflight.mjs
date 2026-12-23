@@ -38,16 +38,32 @@ function workflowTriggers(text) {
 
 export const REPO_CHECKS = [
   {
-    id: "repo.render_manual_deploy", title: "render.yaml deploys manually only (PR #83)",
+    // Owner decision: auto-deploy stays on. It is safe because CI blocks an unsafe commit, so it must stay behind CI.
+    id: "repo.render_auto_deploy_after_checks", title: "render.yaml auto-deploys only after CI checks pass",
     run(repo) {
       const t = repo.read("render.yaml");
       if (t === null) return fail("render.yaml missing");
       const triggers = [...t.matchAll(/^ +autoDeployTrigger: *("?)([a-zA-Z]+)\1 *$/gmu)].map(m => m[2]);
       if (triggers.length !== 1) return fail("expected exactly one autoDeployTrigger, found " + triggers.length);
-      if (triggers[0] !== "off") return fail("autoDeployTrigger is " + triggers[0] + ": a merge to main would deploy");
-      if (/^\s+autoDeploy: *(true|yes)/mu.test(t)) return fail("legacy autoDeploy switch present");
+      if (triggers[0] !== "checksPass") return fail("autoDeployTrigger is " + triggers[0] + ": it must stay checksPass");
+      if (/^\s+autoDeploy:/mu.test(t)) return fail("legacy autoDeploy switch present");
+      if (/^\s+preDeployCommand:/mu.test(t)) return fail("preDeployCommand present: a deploy must never run migrations");
       if (!t.includes("healthCheckPath: " + HEALTH_PATH)) return fail("healthCheckPath is not " + HEALTH_PATH);
-      return pass('autoDeployTrigger: "off"; healthCheckPath ' + HEALTH_PATH);
+      return pass("autoDeployTrigger: checksPass; no pre-deploy command; healthCheckPath " + HEALTH_PATH);
+    }
+  },
+  {
+    id: "repo.bridge_release", title: "Bridge release on main: deploy guard, staged migrate, 040-051 files (PR #85)",
+    run(repo) {
+      const missing = ["scripts/release/deploy-guard.mjs", "scripts/release/migrate-guard.mjs", "release/production-ledger.json",
+        "packages/persistence/src/candle-source.ts", "db/migrations/051_product_schema_status.up.sql"].filter(f => repo.read(f) === null);
+      if (missing.length) return fail("missing: " + missing.join(", "));
+      const ci = repo.read(".github/workflows/ci.yml") ?? "";
+      if (!/run: node scripts\/release\/deploy-guard\.mjs --verify-evidence \$MODE/u.test(ci)) return fail("CI does not run the deploy guard");
+      if (/continue-on-error/u.test(ci)) return fail("CI has continue-on-error: a failed guard could pass");
+      if (!/migrate-guard\.mjs/u.test(repo.read(".github/workflows/spatium-database.yml") ?? "")) return fail("the migrate operation does not run the migrate guard");
+      if (/new SchemaGate\(/u.test(repo.read("apps/product/src/runtime.ts") ?? "")) return fail("the product schema gate is on main before the migrations: PR #80 merged too early");
+      return pass("deploy guard in CI, migrate guard in the workflow, migrations shipped, no schema gate yet");
     }
   },
   {
@@ -152,11 +168,12 @@ function observation(evidence, key, now, maxAgeHours) {
 
 export const LIVE_CHECKS = [
   {
-    id: "live.render_auto_deploy_off", title: "Render service spatium-mbym: auto-deploy is off (dashboard)",
+    id: "live.render_auto_deploy_on", title: "Render service spatium-mbym: auto-deploy is on, after CI checks pass",
     keys: ["render.service"],
     run([s]) {
-      if (s.autoDeploy !== "no") return fail("live autoDeploy is " + JSON.stringify(s.autoDeploy) + " (trigger " + s.autoDeployTrigger + "): merging any runtime change to main would deploy");
-      return pass("autoDeploy no" + (s.autoDeployTrigger ? ", trigger " + s.autoDeployTrigger : ""));
+      if (s.autoDeploy !== "yes") return fail("live autoDeploy is " + JSON.stringify(s.autoDeploy) + ": it must stay on (a dashboard rollback or specific-commit deploy switches it off)");
+      if (s.autoDeployTrigger !== "checksPass") return fail("live trigger is " + JSON.stringify(s.autoDeployTrigger) + ": a commit with a failed deploy guard would deploy");
+      return pass("autoDeploy yes, trigger checksPass");
     }
   },
   {
@@ -233,7 +250,7 @@ export const LIVE_CHECKS = [
     run([z]) { return pass((z.bytes / 1e6).toFixed(1) + " MB (Free threshold 500 MB)"); }
   },
   {
-    id: "live.render_suspended", title: "Render service state (A0 does not need it running; D5 does)",
+    id: "live.render_suspended", title: "Render service state (A0 and the migrations do not need it running; the health check after merging #80 does)",
     keys: ["render.service"], informational: true,
     run([s]) { return s.suspended === "not_suspended" ? pass("running") : pass("suspended (" + (s.suspenders ?? []).join(", ") + ")"); }
   }
@@ -242,8 +259,8 @@ export const LIVE_CHECKS = [
 export const STAGES = {
   A0: {
     title: "A0′ one-off full production backup",
-    requires: ["repo.render_manual_deploy", "repo.daily_backup_unscheduled", "repo.daily_backup_sidecars_encrypted", "repo.a0_workflow",
-      "repo.a0_script", "repo.c1_sql", "live.render_auto_deploy_off", "live.render_health_path", "live.render_blueprint_durable",
+    requires: ["repo.render_auto_deploy_after_checks", "repo.bridge_release", "repo.daily_backup_unscheduled", "repo.daily_backup_sidecars_encrypted", "repo.a0_workflow",
+      "repo.a0_script", "repo.c1_sql", "live.render_auto_deploy_on", "live.render_health_path", "live.render_blueprint_durable",
       "live.github_environment_reviewer", "live.github_secrets_present", "live.github_database_url_shape",
       "live.github_backup_key_format", "live.db_ledger_precondition"]
   }

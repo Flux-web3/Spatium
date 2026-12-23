@@ -8,6 +8,24 @@ Prepared 22 Dec 2026, 18:00–18:40 UTC; compatibility and orchestration section
 This report supersedes the status sections of earlier reports where they disagree. Detailed per-migration figures
 remain in `docs/release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md` on PR #80.
 
+## Current plan (23 Dec 2026): Render auto-deploy stays ON
+
+Owner decision: auto-deploy is never switched off for this release. A merge to `main` is a deploy, so the order changed.
+
+1. Merge **#82**, **#84**, **#83**, then the bridge release **#85**. Each is safe to deploy at 039.
+2. **A0′ → C1 → M1 (044) → M2 (046) → M3 (051)**, each separately approved, from `main`.
+3. Record level 051 on **#80**, then merge it. The merge deploys the release.
+4. Verify health, then **RET → R1 → V1**, each separately approved.
+
+- **Order, guards and rollback:** `docs/release/AUTO-DEPLOY-RELEASE.md` (PR #85).
+- **Rehearsal with the real old, bridge and candidate applications on PostgreSQL 17:** `docs/release/AUTO-DEPLOY-REHEARSAL.md` (PR #80).
+- **Defect fixed:** A0′ would have failed on production data (append-only check after an aborted transaction). It had
+  passed earlier rehearsals only because their `market_candles` was empty.
+- **Still the owner's:** a reviewer on `spatium-production` or a written acceptance; the two attestations (database URL,
+  backup key); every merge and production step.
+
+Everything below §0 that spoke of switching auto-deploy off has been replaced. The dated observations are kept.
+
 ## 0. Production preflight (22 Dec 2026, 22:50 UTC)
 
 The operator checklist is `docs/release/PRODUCTION-PREFLIGHT.md`. It holds:
@@ -21,9 +39,9 @@ Run the checklist with `node scripts/release/preflight.mjs --ref origin/main --e
 against `docs/release/evidence/preflight-evidence-20261222.json`.
 
 **Verdict for A0′: NOT READY (FAIL).** Every blocker is an owner-only, reversible action:
-1. Set Render *Auto-Deploy* to **Off** in the dashboard. It is live **on** (`checksPass`) today.
-2. Merge #83, then #84, then #82. On a local merge onto `8801c02`, all six repository checks pass.
-3. Confirm that the Blueprint synced after #83 (`lastSync` later than the merge).
+1. Merge #82, #84, #83, then #85 (see *Current plan*).
+2. Re-record the evidence file.
+3. Confirm that Render auto-deploy is still **on** with `checksPass`.
 4. Add a required reviewer to `spatium-production`, or record a written acceptance of none. Inferred today: **none**.
    Scheduled environment jobs start about 7 s after creation, with no `waiting` state.
 5. Attest that `SPATIUM_DATABASE_URL` is the session pooler on port 5432. The direct host has no IPv4 address, and
@@ -78,18 +96,13 @@ against `docs/release/evidence/preflight-evidence-20261222.json`.
 | Blueprint | `autoSync: true` on `main`, in sync. A merge to `main` that touches a non-ignored path would trigger a deploy. |
 | No duplicate PRs | #83 and #84 are the only PRs from their branches. |
 
-## 2. Render protection (PR #83)
+## 2. Render protection (PR #83, PR #85)
 
-- **Change.** `render.yaml` sets `autoDeployTrigger: "off"`. Blueprint auto-sync stays on, so after merge the sync *applies* "off" instead of restoring `checksPass`.
-- **Tests.** `test/product/runtime-config.test.mjs` (7/7):
-  - It rejects `commit`, `checksPass`, legacy `autoDeploy: true|yes` and a second trigger key.
-  - It pins the region, branch, runtime, Dockerfile, command, health check, instances and the exact build-filter list.
-  - Negative controls: trigger `commit`, trigger `checksPass`, an added filter path, another region and another health path each fail the test.
-- **Runbook.** `docs/runbooks/manual-deploy.md` covers the owner's manual deploy after migrations.
-- **CI:** green.
-- **Owner dashboard actions (not done here):**
-  - after merge, confirm the service shows auto-deploy **Off**;
-  - deploy manually only per that runbook.
+- **Auto-deploy stays on**, with `autoDeployTrigger: checksPass`. `render.yaml` is unchanged from `main`.
+- **PR #83** pins it: `test/product/runtime-config.test.mjs` rejects `off`, `commit`, a legacy `autoDeploy` key and a second
+  trigger, and pins the region, branch, runtime, command, health check, instances and build filter.
+- **PR #85** adds the deploy guard: a commit whose schema is not on production fails a check, so Render does not deploy it.
+- **Runbook:** `docs/runbooks/manual-deploy.md`: what deploys, and how to roll back without switching auto-deploy off.
 
 ## 3. Daily backup (PR #84)
 
@@ -170,7 +183,7 @@ row is written in the same transaction.
   - Now: the product's startup schema gate (`apps/product/src/schema-gate.ts`, migration 051 `vie_app.v_schema_migrations`) applies the worker's exact rule: every shipped migration applied, no unknown version, no checksum drift. Until it passes, the Render health path and every route return 503 and no background loop starts. It fails closed on an unreachable database, query errors, permission errors and timeouts, and it never runs migrations.
   - Evidence: 16 PostgreSQL 17 integration tests with the real product role (including connection loss after readiness, a migration applied while running, and pool safety under a locked ledger), 7 unit tests, 051 smoke up/down/re-apply, and PR #80 CI (see docs/release/PRODUCT-SCHEMA-GATE.md).
   - Hardened in `bcc51ed`: database-side statement and lock timeouts; single-flight validation; two consecutive availability failures tolerated while ready (fail-closed at start and on any schema fault); newer versions tolerated only when declared previous-release compatible.
-  - Consequence: a PR #80 deploy can only become healthy after C1 and migrations through 051. A deploy ahead of migrations fails Render's health check instead of serving. PR #83 (auto-deploy off) remains required so that a merge does not trigger a deploy.
+  - Consequence: a PR #80 deploy can only become healthy after C1 and migrations through 051. A deploy ahead of migrations fails Render's health check instead of serving. With auto-deploy on, PR #85's deploy guard stops such a merge from deploying at all.
   - Limit: this is effective in production only once PR #80 is deployed. The code running now (`8801c02`) has no gate.
 
 **Old/new compatibility (PR #80 `bcc51ed`, `docs/release/MIGRATION-COMPATIBILITY.md`).** The production build
@@ -178,8 +191,8 @@ row is written in the same transaction.
 E2E 8/8, plus hazard tests OC0–OC4.
 - 040–045 and 047–051 are compatible with it.
 - **046 is a contract step**: the old 5m baseline reader gets no new bars, so baselines go stale until D5. Surge
-  alerts are unaffected.
-- **F1:** the production nightly backup, worker and admin schema checks refuse any 040–051 version. The nightly
+  alerts are unaffected. The bridge release (PR #85) reads the resolved view and is not affected.
+- **F1 (resolved by the bridge, whose tooling ships 040–051):** the production nightly backup, worker and admin schema checks refuse any 040–051 version. The nightly
   backup already fails today on the 019–025 drift (scheduled runs since 13 Dec, read-only from run logs). A0 is
   the release's backup until PR #80 is on `main`.
 - `scripts/release/compat.mjs` checks every classification against the SQL and walks the planned sequence
@@ -234,7 +247,7 @@ No cleanup and no paid upgrade were performed.
 ## 9. Unresolved or unverifiable
 
 1. **`spatium-production` required reviewers: inferred NONE** (API 403; scheduled environment jobs show no `waiting` state). The owner must add one or record acceptance before A0′ (preflight `live.github_environment_reviewer`).
-2. **The live Render setting is still `checksPass`.** It changes only when PR #83 merges and the Blueprint syncs; the owner confirms in the dashboard.
+2. **Render's behaviour for a suspended service** (pushes, and the commit used on resume) is not documented. The order does not depend on it.
 3. **Port of the `SPATIUM_DATABASE_URL` secret: unknown.** It is not the direct host: the secret reached production from a GitHub-hosted runner on 22 Dec, and the direct host has no IPv4 address. The script refuses any port other than 5432, and any host without IPv4, before connecting.
 4. **Free space inside `market_candles`: unknown**, so the date when fast growth resumes is unknown.
 5. **The Render quota cause** shows on the owner's billing page (D6).
@@ -254,45 +267,45 @@ These were not done, and should not be:
 
 Each step needs its own owner approval. A later step never authorises an earlier one, and vice versa.
 
-| # | ID | Action | Who and where | Gate to proceed |
+| # | ID | Action | Deploys? | Gate to proceed |
 |---|---|---|---|---|
-| 0 | — | Set auto-deploy **Off** on `spatium-mbym` *before* any merge (removes the race between the merge commit's `checksPass` evaluation and the Blueprint sync) | Owner, Render dashboard | API `autoDeploy: no` |
-| 1 | — | Merge **PR #83** | Owner, GitHub | CI green; step 0 done |
-| 2 | — | Confirm the Blueprint synced after the merge and auto-deploy is still **Off**; no `deploy_started` for the merge commit | Owner, Render dashboard | `lastSync` > merge time |
-| 3 | — | Configure a required reviewer on `spatium-production`, or accept none explicitly | Owner, GitHub settings | Decision recorded |
-| 4 | — | Merge **PR #84**, then **PR #82** (no deploy, because of step 2) | Owner | CI green |
-| 4a | — | `node scripts/release/preflight.mjs --ref origin/main --evidence <fresh file>` | Owner | **READY** (exit 0) |
-| 5 | **A0** | Dispatch "SPATIUM one-off full production backup" with the confirmation string | Owner | Log `result: passed (26/26 checks)`; artifacts downloaded; key stored apart from them |
-| 6 | **C1** | `c1-reconcile-019-025.sql` in the Supabase SQL editor, then the post-check | Owner | Post-check 7/7; `schema-status` ok |
-| 7 | **D1, D2** | Product decisions: 5m history window; observation retention | Owner | Recorded |
-| 7a | — | `node scripts/release/compat.mjs` on the approved PR #80 commit; record it in the release state machine (`scripts/release/state.mjs`) | Owner | `release compatibility: OK`; acknowledged warnings accepted |
-| 8 | **M1** | `migrate --to 044 --lock-timeout-ms 5000` | Owner | Checks in the PR #80 package §8 |
-| 9 | **M2** | `migrate --to 046 --lock-timeout-ms 5000` (deletes nothing) | Owner, outside :30/:37 | Guards present; mirror trigger gone; DB about −54 MB; `mirrorRetention: false` |
-| 9a | **RET** | `vie.set_retention_policy('scan_mirror_5m', true, …, '<A0 evidence>')`; the hourly prune then deletes mirror rows older than 10 days | Owner, needs D1 | Mirror rows > 10 days → 0; policy log entry present |
-| 10 | **M3** | `migrate --to 051_product_schema_status --lock-timeout-ms 5000` (047–051) | Owner | Storage-sample cron present; `schema-status` ok, nothing pending |
-| 11 | **R1** | `retire_redundant_mirror_candles(50000, true)`, review, then `false` in batches | Owner | `storage_cleanup_runs` rows; resolved reads unchanged |
-| 12 | **V1** | `VACUUM (FULL, ANALYZE) vie.market_candles` in a window | Owner | DB under 500 MB |
-| 13 | **M4, V2** | Write, test and apply migration 052 (observation retention), then VACUUM FULL observations | Separate build, then owner | DB headroom |
-| 14 | **D6** | Render availability: wait for the quota reset (no paid upgrade without a decision) | Owner | Service can run |
-| 15 | **D5** | Merge **PR #80**, set `release.approvedCommit`, manual deploy per `manual-deploy.md` | Owner | All of 8–10 applied; health check passes |
+| 1 | — | Merge **#82**, then **#84** | Yes, the same application | CI green |
+| 2 | — | Merge **#83** | No (docs and tests) | CI green |
+| 3 | — | Merge **#85** (bridge) | Yes, runs at 039 | CI green, deploy guard included |
+| 4 | — | Reviewer on `spatium-production`, or accept none in writing; the two attestations | No | Recorded in the evidence file |
+| 5 | — | `node scripts/release/preflight.mjs --ref origin/main --evidence <fresh file>` | No | **READY** (exit 0) |
+| 6 | **A0** | Dispatch "SPATIUM one-off full production backup" with the confirmation string | No | `result: passed (26/26 checks)`; artifacts downloaded; key stored apart |
+| 7 | **C1** | `c1-reconcile-019-025.sql` in the Supabase SQL editor, then the post-check | No | 7/7; `schema-status` ok |
+| 8 | **M1** | *SPATIUM database* → `migrate`, `through` 044, `backup_run` = the A0′ run | No | Checks in the PR #80 package §8 |
+| 9 | **M2** | Same, `through` 046; outside :30/:37 | No | Mirror trigger gone; `mirrorRetention: false` |
+| 10 | **M3** | Same, `through` 051 | No | Storage-sample cron present; nothing pending |
+| 11 | — | On PR #80: record level 051 and the M3 run; set `release.approvedCommit`; mark ready | No | CI and deploy guard green |
+| 12 | **D5** | Merge **#80** | **Yes, the release** | Render can run (D6); health 200 on the merge commit |
+| 13 | **RET** | `vie.set_retention_policy('scan_mirror_5m', true, …, '<A0 evidence>')` | No | Step 12 verified; D1; mirror rows > 10 days → 0 |
+| 14 | **R1** | `retire_redundant_mirror_candles(50000, true)`, review, then `false` in batches | No | `storage_cleanup_runs` rows; resolved reads unchanged |
+| 15 | **V1** | `VACUUM (FULL, ANALYZE) vie.market_candles` in a window | No | DB under 500 MB |
+| 16 | **D2 → M4, V2** | Migration 052 (observation retention), a separate build, then VACUUM FULL observations | — | DB headroom |
 
-The order 5→6→8→9→9a→10→11→12→15 is what `release/release-plan.json` encodes. The validator refuses any reordering that deploys before 051, migrates before C1 or a verified A0, or enables retention without D1.
+`release/release-plan.json` (PR #80) encodes this order; `scripts/release/compat.mjs` refuses unsafe reorderings.
+
+**Trade-off:** storage is reclaimed (13–15) only after the release is verified, so the database stays above 500 MB until
+Render can run. 046 stops the mirror's growth earlier, at step 9.
 
 ## 12. Release gates
 
 | Gate | Status | Evidence |
 |---|---|---|
-| PR #83 reviewable, CI green | **PASS** | `d3935b4`: Typecheck/tests/PG integration, Mini App E2E, Vercel all success |
+| PRs #82, #83, #84, #85, #80: CI on the current heads | See each PR | The heads changed on 23 Dec 2026; the rows below are the 22 Dec record |
 | PR #84 reviewable, CI green | **PASS** | `38e61f3`: all checks success |
 | PR #82 reviewable, CI green | **PASS / pending** | `0b4ea71`: Vercel success; the main CI jobs were running when this was written. See the PR. |
 | PR #80 CI on `bcc51ed` | **PASS** | Run [51181338320](https://github.com/flux-web3/vie-mavi/actions/runs/51181338320): main job (811 unit, check-migrations + release-gate incl. `migrations:release_compatibility`, validate-migrations, 167 integration incl. RR1–RR4 and SG1–SG16, container build) and Mini App E2E: success |
 | Integrated recovery rehearsal A–K | **PASS** (local) | §5 |
 | C1 SQL safety and rollback | **PASS** (local + CI tests) | §5 |
-| Render auto-deploy off in the repository | **PASS** | PR #83 |
-| Render auto-deploy off in the live service | **BLOCKED** | Needs steps 1–2 |
+| Render auto-deploy on, behind CI, in the repository | **PASS** | `main`; pinned by PR #83 |
+| Unsafe merge stopped before deploy | **IMPLEMENTED AND TESTED LOCALLY** (deploy guard, PR #85); not on `main` yet | AUTO-DEPLOY-REHEARSAL.md |
 | `spatium-production` reviewer protection | **UNVERIFIED** | §9.1 |
-| Production backup A0 | **NOT AUTHORIZED** | Step 5 |
-| C1 in production | **NOT AUTHORIZED** | Step 6 |
+| Production backup A0 | **NOT AUTHORIZED** | Step 6 |
+| C1 in production | **NOT AUTHORIZED** | Step 7 |
 | Migrations 040–051 | **NOT AUTHORIZED** | Steps 8–10 |
 | Storage under 500 MB | **BLOCKED** | Needs 045/046/050 + R1 + V1 |
 | Migrate-before-deploy enforcement | **IMPLEMENTED AND TESTED** in PR #80 (product schema gate, migration 051); effective in production only once deployed | §6 finding; PRODUCT-SCHEMA-GATE.md |
@@ -303,5 +316,5 @@ The order 5→6→8→9→9a→10→11→12→15 is what `release/release-plan.j
 | Rollback rehearsals RR1–RR4 | **PASS** (local + CI) | PR #80 ROLLBACK-RECOVERY-REHEARSAL.md |
 | Migration 052 (observation retention) | **PROPOSED**: not written, not applied | D2 |
 | Render service running | **BLOCKED** | Quota suspension (D6) |
-| PR #80 deploy | **NOT AUTHORIZED** | Step 15 |
+| PR #80 merge (= deploy) | **NOT AUTHORIZED** | Step 12 |
 | No S05 successor in the release | **PASS** | §6 |

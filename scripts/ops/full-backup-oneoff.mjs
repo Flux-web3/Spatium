@@ -304,12 +304,12 @@ try {
   for (const t of ["vie.market_candles", "vie.volume_baseline_observations", "vie.signal_events"]) {
     const has = (await r.query("SELECT to_regclass($1) IS NOT NULL AS ok", [t])).rows[0].ok;
     if (!has) continue;
-    await r.query("BEGIN");
+    // Look for a row first: a refused DELETE aborts the transaction, so nothing can be queried after it.
+    if ((await r.query(`SELECT 1 FROM ${t} LIMIT 1`)).rows.length === 0) { guards.push({ t, state: "empty, not testable" }); continue; }
     let refused = false;
+    await r.query("BEGIN");
     try { await r.query(`DELETE FROM ${t} WHERE ctid = (SELECT ctid FROM ${t} LIMIT 1)`); } catch { refused = true; }
-    const n = (await r.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n;
     await r.query("ROLLBACK");
-    if (n === 0 && !refused) { guards.push({ t, state: "empty, not testable" }); continue; }
     guards.push({ t, state: refused ? "refused" : "ALLOWED" });
   }
   check("append_only_guards_enforced", guards.every(g => g.state !== "ALLOWED"), guards.map(g => g.t + " " + g.state).join(", "));
