@@ -46,10 +46,6 @@ jobs:
       - name: PostgreSQL 17 repository, transaction and restart integration tests
         run: bash test/postgres/run-integration.sh
 
-      # Between release stages production runs this application on an earlier schema (docs/release/C1-M1-RUNBOOK.md).
-      - name: Application against the schema after M1 (level 044)
-        run: bash test/postgres/run-level-compat.sh 044
-
       - name: Worker safe-mode smoke (no exchange or database connections)
         run: node apps/worker/dist/main.js --once
 
@@ -106,6 +102,32 @@ jobs:
 
       - name: Mini App E2E
         run: NODE_PATH="$(npm root --global)" bash test/e2e/run-e2e.sh
+
+  # Between release stages production runs this application on an earlier schema (docs/release/C1-M1-RUNBOOK.md):
+  # 039 is the recorded level today, 044 follows M1.
+  earlier-schema:
+    name: Application on an earlier schema (level ${{ matrix.level }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        level: ["039", "044"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies and build
+        run: npm ci --include=dev && npm run build
+
+      - name: Application integration tests at this level
+        run: bash test/postgres/run-level-compat.sh ${{ matrix.level }}
 
   # Render deploys main automatically when every check on the commit passes. This check fails on main (and on a
   # pull request that can be merged) while production lacks the migrations the tree needs, so the deploy does

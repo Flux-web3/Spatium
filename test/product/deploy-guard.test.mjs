@@ -22,8 +22,8 @@ const BRIDGE = { ...OLD, shipped: HERE.shipped, resolvedReader: true };
 const CANDIDATE = { ...BRIDGE, schemaGate: true };
 
 test("[DG1] a gated release may deploy only when every migration it ships is applied", () => {
-  for (const n of ["039", "040", "044", "045", "046", "050"]) assert.deepEqual(codes(evaluateDeploy({ tree: CANDIDATE, ledger: at(n) })), ["deploy_before_migration"], n);
-  assert.deepEqual(codes(evaluateDeploy({ tree: CANDIDATE, ledger: at("051") })), []);
+  for (const n of ["039", "040", "044", "045", "046", "050", "051"]) assert.deepEqual(codes(evaluateDeploy({ tree: CANDIDATE, ledger: at(n) })), ["deploy_before_migration"], n);
+  assert.deepEqual(codes(evaluateDeploy({ tree: CANDIDATE, ledger: at("052") })), []);
   assert.deepEqual(codes(evaluateDeploy({ tree: CANDIDATE, ledger: at("039", { checksumDrift: ["019"] }) })), ["deploy_before_migration", "deploy_with_ledger_drift"]);
 });
 
@@ -84,12 +84,13 @@ test("[DG6] tree facts come from the code: this tree now, and copies with the re
 
 test("[DG7] migrate guard: stages in order, one at a time", () => {
   const from = (a, b) => HERE.shipped.filter(v => v > V(a) && v <= V(b));
-  assert.deepEqual(STAGES, [V("044"), V("046"), V("051")]);
+  assert.deepEqual(STAGES, [V("044"), V("046"), V("051"), V("052")]);
   assert.deepEqual(stageProblems(V("044"), from("039", "044")), []);
   assert.deepEqual(stageProblems(V("046"), from("044", "046")), []);
   assert.deepEqual(stageProblems(V("046"), from("045", "046")), [], "resume after a failure inside the stage");
   assert.deepEqual(stageProblems(V("051"), from("046", "051")), []);
-  for (const [t, p] of [["046", from("039", "046")], ["051", from("039", "051")], ["051", from("045", "051")]]) assert.match(stageProblems(V(t), p)[0], /earlier stage/u);
+  assert.deepEqual(stageProblems(V("052"), from("051", "052")), []);
+  for (const [t, p] of [["046", from("039", "046")], ["051", from("039", "051")], ["051", from("045", "051")], ["052", from("050", "052")], ["052", from("039", "052")]]) assert.match(stageProblems(V(t), p)[0], /earlier stage/u);
   assert.match(stageProblems(V("050"), from("046", "050"))[0], /not an approved stage/u);
   assert.match(stageProblems("none", [])[0], /not an approved stage/u);
   assert.match(stageProblems(V("044"), [])[0], /already applied/u);

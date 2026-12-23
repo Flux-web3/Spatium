@@ -4,7 +4,7 @@ import { BotApi, TelegramStarsProvider } from "./bot-api.js";
 import type { RuntimeConfig } from "./config.js";
 import { createAdminWeb } from "./admin-web/handler.js";
 import { clientIpOf, createProductServer, deployedCommit, loadStaticBundle } from "./server.js";
-import { deliver, loop, processUpdates, type Log } from "./workers.js";
+import { deliver, loop, POLL, processUpdates, type Log, type PollPolicy } from "./workers.js";
 import { EngineRunner } from "./engine-runner.js";
 
 /** Wire the product runtime: one service instance shared by the HTTP API, the webhook processor and the alert loops. */
@@ -28,8 +28,15 @@ export function databaseOptions(config: RuntimeConfig, applicationName: string, 
     ...(config.sslRootCertificate === undefined ? {} : { sslRootCertificate: config.sslRootCertificate }) };
 }
 
-export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode: number) => void = code => process.exit(code)): { stop(): Promise<void> } {
-  const db = new Database({ ...databaseOptions(config, "vie-product", 8), onPoolError: e => log("pool_error", { error: e.message.slice(0, 200) }) });
+export interface RuntimeOptions {
+  /** Tests only: run every timer this many times faster, to observe an hour of idle polling in a minute. */
+  readonly timeScale?: number;
+}
+
+export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode: number) => void = code => process.exit(code), options: RuntimeOptions = {}): { stop(): Promise<void> } {
+  const scale = options.timeScale ?? 1;
+  const paced = (p: PollPolicy): PollPolicy => ({ minMs: p.minMs / scale, maxMs: p.maxMs / scale, factor: p.factor ?? 2, holdMs: (p.holdMs ?? 0) / scale });
+  const db = new Database({ ...databaseOptions(config, "vie-product", 8), idleTimeoutMs: 30_000 / scale, onPoolError: e => log("pool_error", { error: e.message.slice(0, 200) }) });
   const { service, api } = buildService(config, db);
   const abort = new AbortController();
   const pacer = new SendPacer();
@@ -45,7 +52,8 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
   const adminCfg = config.admin ?? null;
   const adminWeb = adminCfg === null ? undefined : createAdminWeb({ service, config: adminCfg, fetch: (url, init) => fetch(url, init), clientIp: clientIpOf(config), log, runtime: { webhookIntake: config.webhookIntake, engineConfigured: config.engine !== null } });
   const server = createProductServer({ service, limiter: new FixedWindowLimiter(service.contract.rateLimits), webhookSecret: config.webhookSecret, bundle: loadStaticBundle(config.staticDir),
-    trustProxy: config.trustProxy, proxyHops: config.proxyHops, commit: deployedCommit(process.env), onUpdateStored: () => updates?.kick(), log, ...(adminWeb === undefined ? {} : { adminWeb }) });
+    trustProxy: config.trustProxy, proxyHops: config.proxyHops, commit: deployedCommit(process.env), onUpdateStored: () => updates?.kick(),
+    onWake: () => { updates?.kick(); delivery?.kick(); marketAlerts?.kick(); }, log, ...(adminWeb === undefined ? {} : { adminWeb }) });
   server.headersTimeout = 10_000;
   server.requestTimeout = 15_000;
   server.listen(config.port, config.host, () => log("product_listening", { host: config.host, port: config.port, environment: config.product.environment, botConfigured: api !== null,
@@ -59,30 +67,42 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
       return;
     }
     log("singleton_acquired", {});
-    updates = config.loops.updates ? loop("updates", 500, () => processUpdates(service, log), log, abort.signal) : null;
-    delivery = config.loops.delivery ? loop("delivery", 1000, () => deliver(service, api, pacer, log), log, abort.signal) : null;
-    fanOut = config.loops.fanOut ? loop("fanout", 30_000, () => service.fanOut(), log, abort.signal) : null;
+    updates = config.loops.updates ? loop("updates", paced(POLL.updates), async () => {
+      const n = await processUpdates(service, log);
+      if (n > 0) delivery?.kick(); // the reply is in the outbox
+      return n;
+    }, log, abort.signal) : null;
+    delivery = config.loops.delivery ? loop("delivery", paced(POLL.delivery), async () => {
+      const r = await deliver(service, api, pacer, log);
+      return r.sent + r.skipped + r.failed + r.deferred;
+    }, log, abort.signal) : null;
+    fanOut = config.loops.fanOut ? loop("fanout", paced(POLL.fanOut), async () => {
+      const r = await service.fanOut();
+      if (r.queued > 0) delivery?.kick();
+      return r.signalEvents + r.reportEvents;
+    }, log, abort.signal) : null;
     // Market alerts queued by the database scanner (volume surges, owner-only shadow-signal updates). The scanner
     // wakes this service when one is queued, so the first pass runs at start.
-    marketAlerts = config.loops.fanOut ? loop("market-alerts", 15_000, async () => {
+    marketAlerts = config.loops.fanOut ? loop("market-alerts", paced(POLL.marketAlerts), async () => {
       const r = await service.fanOutMarketAlerts();
-      if (r.alerts > 0) { log("market_alerts_fanned_out", r); delivery?.kick(); }
+      if (r.alerts > 0) log("market_alerts_fanned_out", r);
+      if (r.queued > 0) delivery?.kick();
+      return r.alerts + r.queued + r.waiting;
     }, log, abort.signal) : null;
-    sweep = config.loops.sweep ? loop("sweep", 60_000, () => service.sweep(), log, abort.signal) : null;
+    sweep = config.loops.sweep ? loop("sweep", paced(POLL.sweep), () => service.sweep(), log, abort.signal) : null;
     // Forward-shadow engine: the scanner wakes this service after new daily candles; the first check runs at start.
     engineLoop = config.engine !== null && config.strategyEngineEnabled ? loop("engine", 5 * 60_000, async () => {
       const r = await engine.tick();
       if (r.started || (r.reason !== "not_due" && r.reason !== "running_here")) log("engine_check", r);
     }, log, abort.signal) : null;
-    // VIE-001 V2 baseline observations are refreshed on the scanner's closed 5m candle cadence.
-    // The child uses the dedicated engine DB login; the product role remains unable to access schema vie.
-    baselineLoop = config.engine !== null ? loop("baseline", 5 * 60_000, async () => {
+    // VIE-001 V2 baseline observations (research): off unless SPATIUM_BASELINE_ENGINE_ENABLED=true. The child uses the dedicated engine DB login; the product role remains unable to access schema vie.
+    baselineLoop = config.engine !== null && config.baselineEngineEnabled ? loop("baseline", 5 * 60_000, async () => {
       const r = await engine.baselineTick();
       if (r.started) log("baseline_engine_check", r);
     }, log, abort.signal) : null;
     if (config.engine === null) log("engine_disabled", { reason: "SPATIUM_ENGINE_DB_USER/PASSWORD not set" });
     else if (!config.strategyEngineEnabled) log("strategy_engine_disabled", { reason: "SPATIUM_STRATEGY_ENGINE_ENABLED is false (default); retired S05 strategy is not executed" });
-    updates?.kick();
+    if (config.engine !== null && !config.baselineEngineEnabled) log("baseline_engine_disabled", { reason: "SPATIUM_BASELINE_ENGINE_ENABLED is false (default)" });
   })();
   return {
     async stop(): Promise<void> {

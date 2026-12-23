@@ -562,6 +562,13 @@ export function createAdminWeb(deps: AdminWebDeps): (req: http.IncomingMessage, 
         <div class="stat"><b>${st.alerts.fannedOut24h}</b><span>Alerts sent (24 h)</span></div>
         <div class="stat"><b>${st.alerts.recipients24h}</b><span>Messages queued (24 h)</span></div>
         <div class="stat"><b>${st.alerts.pending}</b><span>Alerts waiting</span></div></div>
+      ${st.alertTotals === null ? "" : html`<section class="card"><h2>All alerts to date</h2>
+        <div class="stats"><div class="stat"><b>${st.alertTotals.alerts}</b><span>Market alerts</span></div>
+          <div class="stat"><b>${st.alertTotals.delivered}</b><span>Messages delivered</span></div>
+          <div class="stat"><b>${st.alertTotals.undelivered}</b><span>Messages not delivered</span></div>
+          <div class="stat"><b>${st.alertTotals.symbols}</b><span>Coins</span></div></div>
+        ${st.alertTotals.topSymbols.length === 0 ? "" : html`<p>${st.alertTotals.topSymbols.map((t, i) => html`${i === 0 ? "" : " · "}${t.symbol} ${t.alerts}`)}</p>`}
+        <p class="fine">These counts are kept. Individual alert records are deleted after ${st.alertTotals.retention.hours} hours${st.alertTotals.retention.purgeEnabled ? "" : " (deletion is paused)"}; last clean-up ${str(st.alertTotals.retention.lastPurgeAt)}.</p></section>`}
       <section class="card"><h2>Venues</h2><table><thead><tr><th>Venue</th><th>Status</th><th>Rights</th><th>Coins</th><th>Last data</th><th>Surges (24 h)</th><th></th></tr></thead><tbody>
         ${st.venues.map(v => html`<tr><td>${str(v["venue"])} · ${str(v["product_type"])}</td>
           <td>${v["enabled"] === true ? html`<span class="chip ok">on</span>` : html`<span class="chip">off</span>`} ${str(v["status"])}${v["last_error"] === null ? "" : html`<div class="fine">${str(v["last_error"])} (${str(v["last_error_at"])})</div>`}</td>

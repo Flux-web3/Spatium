@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Database, Queryable } from "@vie-mavi/persistence";
 import type { Grant, Role, SubscriptionFacts, SessionTimes } from "./access.js";
 import type { CommercialHistory, Entitlement, OfferRouteId, TrialState } from "./commercial.js";
+import { storableUpdate } from "./bot.js";
 import type { OrderState, PaymentOrder } from "./payments.js";
 import { DEFAULT_PREFERENCES, withPreferenceDefaults, type Preferences, type WatchlistUpsert } from "./validation.js";
 import type { TelegramUser } from "./init-data.js";
@@ -12,6 +13,23 @@ import { volumeSurgeGroupKey, type MarketAlert } from "./notifications.js";
  * parameterised; every user-scoped read or write filters by user_id, so one
  * user can never address another user's rows (AC-API-03).
  */
+/**
+ * How long an alert message may wait in the outbox (retries, quiet hours, a sleeping service) and still be sent. An
+ * alert older than this is no longer news. Notices about access or payments and bot replies have no such limit.
+ */
+export const ALERT_SEND_WITHIN_MS = 24 * 3_600_000;
+
+/**
+ * The scanner may queue an old surge again when it reassesses its liquidity. One detected longer ago than this is
+ * closed instead of announced: the records that show it was announced before may already be deleted. It must not
+ * exceed the shortest retention period that vie_app.alert_lifecycle accepts (2 hours).
+ */
+export const EVENT_ANNOUNCE_WITHIN_MS = 2 * 3_600_000;
+
+/** Which outbox rows are alerts: the same rule as vie_app.is_alert_message (migration 052), in SQL that needs no migration. */
+export const ALERT_MESSAGE_SQL = `(event = 'market.volume_surge' OR event LIKE 'signal.%' OR event = 'report.published'
+  OR (event = 'bot.reply' AND (dedupe_key LIKE 'volume-cap|%' OR dedupe_key LIKE 'volume-digest|%')))`;
+
 export const newId = (prefix: "usr" | "gr" | "wl" | "sub"): string => prefix + "_" + randomBytes(12).toString("hex");
 const d = (ms: number): Date => new Date(ms);
 const ms = (v: Date | null): number | null => (v === null ? null : v.getTime());
@@ -30,6 +48,11 @@ export interface UserRecord {
 }
 
 export interface SessionRecord extends SessionTimes { readonly userId: string; readonly tokenHash: string }
+
+export interface AlertRetention {
+  readonly hours: number; readonly purgeEnabled: boolean; readonly updatedAt: string; readonly updatedBy: string;
+  readonly lastPurgeAt: string | null; readonly lastPurge: Record<string, unknown> | null;
+}
 
 export interface AuditEntry {
   readonly actorKind: "user" | "admin" | "system" | "telegram" | "operator_cli";
@@ -396,7 +419,7 @@ export class PostgresProductStore {
   // -------------------------------------------------------------------------
   public async storeUpdate(updateId: number, payload: unknown, nowMs: number): Promise<boolean> {
     return ((await this.db.query("INSERT INTO vie_app.telegram_updates (update_id, payload, received_at) VALUES ($1, $2::jsonb, $3) ON CONFLICT (update_id) DO NOTHING",
-      [updateId, JSON.stringify(payload), d(nowMs)])).rowCount ?? 0) > 0;
+      [updateId, JSON.stringify(storableUpdate(payload)), d(nowMs)])).rowCount ?? 0) > 0;
   }
 
   public async claimUpdates(limit: number, nowMs: number, leaseMs = 60_000): Promise<readonly { readonly updateId: number; readonly payload: unknown; readonly attempts: number }[]> {
@@ -469,11 +492,21 @@ export class PostgresProductStore {
     return (await this.db.query<{ message_id: string; user_id: string | null; chat_id: string; event: string; feature: string | null; priority: string; body: Record<string, unknown>; attempts: number }>(
       `UPDATE vie_app.bot_messages SET state = 'sending', locked_until = $2, attempts = attempts + 1
         WHERE message_id IN (SELECT message_id FROM vie_app.bot_messages
-                              WHERE (state IN ('pending', 'failed') AND not_before <= $3) OR (state = 'sending' AND locked_until < $3)
+                              WHERE ((state IN ('pending', 'failed') AND not_before <= $3) OR (state = 'sending' AND locked_until < $3))
+                                AND (created_at > $4 OR NOT ${ALERT_MESSAGE_SQL})
                               ORDER BY CASE priority WHEN 'reply' THEN 0 WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END, not_before, message_id
                               LIMIT $1 FOR UPDATE SKIP LOCKED)
-        RETURNING message_id::text, user_id, chat_id::text, event, feature, priority, body, attempts`, [limit, d(nowMs + leaseMs), d(nowMs)])).rows
+        RETURNING message_id::text, user_id, chat_id::text, event, feature, priority, body, attempts`, [limit, d(nowMs + leaseMs), d(nowMs), d(nowMs - ALERT_SEND_WITHIN_MS)])).rows
       .map(r => ({ messageId: r.message_id, userId: r.user_id, chatId: r.chat_id, event: r.event, feature: r.feature, priority: r.priority, body: r.body, attempts: r.attempts }));
+  }
+
+  /** Close, in one statement, alert messages that waited too long to be sent. A message being sent right now is left alone. */
+  public async expireObsoleteMessages(nowMs: number): Promise<number> {
+    return (await this.db.query(
+      `UPDATE vie_app.bot_messages SET state = 'skipped', skip_reason = 'expired', locked_until = NULL
+        WHERE message_id IN (SELECT message_id FROM vie_app.bot_messages
+                              WHERE (state IN ('pending', 'failed') OR (state = 'sending' AND locked_until < $1)) AND created_at <= $2 AND ${ALERT_MESSAGE_SQL}
+                              FOR UPDATE SKIP LOCKED)`, [d(nowMs), d(nowMs - ALERT_SEND_WITHIN_MS)])).rowCount ?? 0;
   }
 
   public async markSent(messageId: string, telegramMessageId: number | null, nowMs: number): Promise<void> {
@@ -544,6 +577,25 @@ export class PostgresProductStore {
               (SELECT min(created_at) FROM vie_app.bot_messages WHERE state IN ('pending', 'failed', 'sending')) AS oldest,
               (SELECT count(*) FROM vie_app.bot_messages WHERE state = 'dead' AND created_at > $1::timestamptz - interval '24 hours')::text AS dead`, [d(nowMs)])).rows[0]!;
     return { backlog: Number(r.backlog), oldestPendingAgeSeconds: r.oldest === null ? null : Math.max(0, Math.round((nowMs - r.oldest.getTime()) / 1000)), deadLetters24h: Number(r.dead) };
+  }
+
+  /** Retention of individual alert records (migration 052). Null while that migration is not applied. */
+  public async alertRetention(q: Queryable = this.db): Promise<AlertRetention | null> {
+    if ((await q.query<{ present: boolean }>("SELECT to_regclass('vie_app.alert_lifecycle') IS NOT NULL AS present")).rows[0]?.present !== true) return null;
+    const r = (await q.query<{ retention_hours: number; purge_enabled: boolean; updated_at: Date; updated_by: string; last_purge_at: Date | null; last_purge: Record<string, unknown> | null }>(
+      "SELECT retention_hours, purge_enabled, updated_at, updated_by, last_purge_at, last_purge FROM vie_app.alert_lifecycle")).rows[0];
+    return r === undefined ? null : { hours: r.retention_hours, purgeEnabled: r.purge_enabled, updatedAt: r.updated_at.toISOString(), updatedBy: r.updated_by,
+      lastPurgeAt: r.last_purge_at?.toISOString() ?? null, lastPurge: r.last_purge };
+  }
+
+  /** Change the retention for stored and future alerts; audited. */
+  public async setAlertRetention(hours: number, operator: string, reason: string, nowMs: number): Promise<{ readonly previousHours: number; readonly hours: number }> {
+    return this.tx(async q => {
+      const before = (await q.query<{ retention_hours: number }>("SELECT retention_hours FROM vie_app.alert_lifecycle FOR UPDATE")).rows[0]!.retention_hours;
+      await q.query("SELECT vie_app.alert_set_retention($1, $2)", [hours, operator]);
+      await this.audit({ actorKind: "operator_cli", actorId: operator, action: "alert_retention.changed", entity: "alert_lifecycle", entityId: null, requestId: null, detail: { from: before, to: hours, reason } }, q, nowMs);
+      return { previousHours: before, hours };
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -740,6 +792,26 @@ export class PostgresProductStore {
       .map(row => ({ alertId: row.alert_id, kind: row.kind, createdAtMs: new Date(row.created_at).getTime(),
         alert: { venue: row.venue, productType: row.product_type, symbol: row.symbol, audience: row.audience,
           severity: row.severity, payload: row.payload } }));
+  }
+
+  /**
+   * Close every queued alert that is too old to send, in one statement, and report whether anything is left to do.
+   * Too old: queued longer ago than maxAgeMs, or about an event older than EVENT_ANNOUNCE_WITHIN_MS. It runs before
+   * each fan-out: a backlog left by a sleeping service is gone before the first fresh alert is
+   * claimed, however large it is. Rows another worker holds are skipped, and it cannot touch a fresh alert. While
+   * nothing waits, this one query is all an idle poll costs.
+   */
+  public async expireObsoleteMarketAlerts(nowMs: number, maxAgeMs: { readonly volume_surge: number; readonly shadow_signal: number }): Promise<{ readonly expired: number; readonly pending: number; readonly digestDue: boolean }> {
+    const obsolete = `(created_at < CASE kind WHEN 'volume_surge' THEN $2::timestamptz ELSE $3::timestamptz END
+      OR (kind = 'volume_surge' AND CASE WHEN payload->>'detectedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' THEN (payload->>'detectedAt')::timestamptz < $5 ELSE false END))`;
+    const r = (await this.db.query<{ expired: number; pending: number; digest: boolean }>(
+      `WITH old AS (UPDATE vie_app.market_alerts SET fanned_out_at = $1, recipients = 0
+         WHERE alert_id IN (SELECT alert_id FROM vie_app.market_alerts WHERE fanned_out_at IS NULL AND ${obsolete} FOR UPDATE SKIP LOCKED) RETURNING 1)
+       SELECT (SELECT count(*) FROM old)::int AS expired,
+         (SELECT count(*) FROM vie_app.market_alerts WHERE fanned_out_at IS NULL AND NOT ${obsolete})::int AS pending,
+         EXISTS (SELECT 1 FROM vie_app.user_volume_alert_budget WHERE hour_bucket < $4 AND suppressed_count > 0 AND digest_sent_at IS NULL) AS digest`,
+      [d(nowMs), d(nowMs - maxAgeMs.volume_surge), d(nowMs - maxAgeMs.shadow_signal), d(Math.floor(nowMs / 3_600_000) * 3_600_000), d(nowMs - EVENT_ANNOUNCE_WITHIN_MS)])).rows[0]!;
+    return { expired: r.expired, pending: r.pending, digestDue: r.digest };
   }
 
   /** Current source row used to reject stale queued volume-alert snapshots at send time. */

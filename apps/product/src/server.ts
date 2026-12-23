@@ -69,6 +69,8 @@ export interface ServerDeps {
   /** Trusted proxies in front of the server (SPATIUM_TRUST_PROXY_HOPS, default 1): the client is that many entries from the right of X-Forwarded-For. */
   readonly proxyHops?: number;
   readonly onUpdateStored?: () => void;
+  /** The database asked for the service (pg_net calls the health endpoint with WAKE_HEADER, migration 014): work is waiting. */
+  readonly onWake?: () => void;
   /** Admin website handler (/admin); absent = /admin is a 404. */
   readonly adminWeb?: (req: http.IncomingMessage, res: http.ServerResponse, url: URL, requestId: string) => Promise<void>;
   readonly log: (event: string, detail: Record<string, unknown>) => void;
@@ -76,6 +78,11 @@ export interface ServerDeps {
   /** Commit of the running image (deployedCommit); sent with every health response. */
   readonly commit?: string | null;
 }
+
+/** Set by vie_app.request_wake. Anyone can send it, so it carries no authority: it only makes the next poll come sooner. */
+export const WAKE_HEADER = "x-spatium-wake";
+/** A wake request within this time of the last one is ignored, so repeated requests cannot make the service poll constantly. */
+export const WAKE_MIN_GAP_MS = 5_000;
 
 /** Header that names the running commit. The migrate guard requires it before 046 (scripts/release/migrate-guard.mjs). */
 export const COMMIT_HEADER = "x-spatium-commit";
@@ -120,6 +127,7 @@ export function clientIpOf(deps: Pick<ServerDeps, "trustProxy" | "proxyHops">): 
 export function createProductServer(deps: ServerDeps): http.Server {
   const { service, limiter, log } = deps;
   const now = deps.now ?? Date.now;
+  let lastWake = -Infinity;
   const endpoints = service.contract.endpoints;
 
   const send = (res: http.ServerResponse, status: number, body: string | Buffer, type: string, headers: Readonly<Record<string, string>>, head: boolean, extra: Record<string, string> = {}): void => {
@@ -260,6 +268,7 @@ export function createProductServer(deps: ServerDeps): http.Server {
         const e = m.endpoint;
         const q = strictQuery(url.searchParams, QUERY_ALLOWLISTS[e.id] ?? {});
         if (e.id === "health") {
+          if (deps.onWake !== undefined && req.headers[WAKE_HEADER] !== undefined && now() - lastWake >= WAKE_MIN_GAP_MS) { lastWake = now(); deps.onWake(); }
           json(res, 200, { status: "ok", label: SHADOW_DISCLOSURE }, false, deps.commit ? { [COMMIT_HEADER]: deps.commit } : {});
           return;
         }

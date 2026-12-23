@@ -179,7 +179,9 @@ export interface VolumeObservation {
 }
 
 /** Completed candles → candle-derived observations of one measure (no conversion between measures). */
-export function observationsFromCandles(candles: readonly Candle[], measure: VolumeMeasure, flags: ReadonlyMap<number, readonly ObservationFlag[]> = new Map()): VolumeObservation[] {
+export type VolumeCandle = Pick<Candle, "series" | "openTimeMs" | "closeTimeMs" | "baseVolume" | "quoteVolume" | "isFinal">;
+
+export function observationsFromCandles(candles: readonly VolumeCandle[], measure: VolumeMeasure, flags: ReadonlyMap<number, readonly ObservationFlag[]> = new Map()): VolumeObservation[] {
   return candles.map(c => ({
     series: c.series,
     openTimeMs: c.openTimeMs,

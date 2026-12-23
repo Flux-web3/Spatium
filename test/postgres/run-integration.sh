@@ -11,7 +11,7 @@ cleanup() {
     echo "Integration tests failed (exit ${exit_code}); PostgreSQL logs:" >&2
     docker logs "${CONTAINER_NAME}" >&2 || true
   fi
-  docker rm --force "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+  docker rm --force --volumes "${CONTAINER_NAME}" >/dev/null 2>&1 || true
   return "${exit_code}"
 }
 trap cleanup EXIT

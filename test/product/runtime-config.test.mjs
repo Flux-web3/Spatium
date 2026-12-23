@@ -118,6 +118,7 @@ test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake
   assert.ok(ignored, "buildFilter.ignoredPaths present");
   assert.deepEqual([...ignored[1].matchAll(/"([^"]+)"/gu)].map(m => m[1]),
     ["docs/**", "research/**", "test/**", "supabase/**", ".github/**", "**/*.md"], "build filter unchanged");
+  assert.equal(vars.SPATIUM_BASELINE_ENGINE_ENABLED.value, "false", "no baseline research on the 5 GB web service");
   assert.equal(vars.SPATIUM_WEBHOOK_INTAKE.value, "edge", "Telegram updates go to the Supabase Edge Function, not the sleeping web service");
   assert.equal(vars.SPATIUM_WEBHOOK_SECRET, undefined, "no webhook secret on the web service in edge mode");
   assert.doesNotThrow(() => loadRuntimeConfig({ ...production(), SPATIUM_WEBHOOK_SECRET_FILE: undefined, SPATIUM_WEBHOOK_INTAKE: "edge" }));
@@ -131,6 +132,9 @@ test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake
 test("[P-CFG-06] forward-shadow engine: off unless both its login and password are set; its own login (pooler suffix added), never the product role; the child gets no product secret", () => {
   assert.equal(loadRuntimeConfig(production()).engine, null, "no engine secret: the engine stays disabled and surge alerts still run");
   assert.equal(loadRuntimeConfig(production()).strategyEngineEnabled, false, "retired S05 strategy is disabled by default");
+  assert.equal(loadRuntimeConfig(production()).baselineEngineEnabled, false, "baseline research is disabled by default");
+  assert.equal(loadRuntimeConfig({ ...production(), SPATIUM_BASELINE_ENGINE_ENABLED: "true" }).baselineEngineEnabled, true, "baseline research requires explicit opt-in");
+  refused({ ...production(), SPATIUM_BASELINE_ENGINE_ENABLED: "yes please" }, /SPATIUM_BASELINE_ENGINE_ENABLED/u);
   assert.equal(loadRuntimeConfig({ ...production(), SPATIUM_STRATEGY_ENGINE_ENABLED: "true" }).strategyEngineEnabled, true, "replacement strategy execution requires explicit opt-in");
   const c = loadRuntimeConfig({ ...production(), SPATIUM_ENGINE_DB_USER: "spatium_engine", SPATIUM_ENGINE_DB_PASSWORD_FILE: file("engine-pw", "engine/pw+with:reserved#chars") });
   const u = new URL(c.engine.databaseUrl);

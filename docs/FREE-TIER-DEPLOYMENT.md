@@ -20,7 +20,8 @@ Render Free web service (sleeps after 15 idle minutes) ◀── woken by that r
    singleton lock → claims pending updates (lease 60 s, FOR UPDATE SKIP LOCKED) → handles once → outbox → sendMessage
 
 pg_cron (Supabase):  every minute   vie_app.wake_if_work_due()  wake only while updates or outbox messages are due
-                     hourly         vie_app.retention_prune()   14 d updates, 7 d sessions, 30 d finished messages
+                     hourly         vie_app.retention_prune()   14 d updates, 7 d sessions, 30 d finished messages;
+                                                                from migration 052 also alert records (24 h)
                      daily          trim cron.job_run_details   (3 days kept)
 GitHub Actions:      spatium-database.yml  staged migrate / status / on-demand encrypted backup + restore test
                      spatium-admin.yml     every operator command (no server shell needed)
@@ -41,7 +42,7 @@ Restarts, redeploys and sleep lose nothing.
 | No background workers or cron services on the free plan | Loops stop while asleep | Loops run only while awake; anything due while asleep makes pg_cron wake the service; retention runs in the database | PI30, PI32 |
 | One instance, no scaling | n/a | `numInstances: 1`; singleton lock | P-CFG-05 |
 | 750 free instance hours per workspace per month | Services suspended when exhausted | One service uses at most 744 h in a 31-day month; sleeping hours are not counted. No other free service may run in this workspace. | Render docs |
-| Hobby outbound bandwidth: 5 GB per month | With no payment method, services spin down until the next month; with one, $0.15 per GB is billed | Mini App bundle 172 KB (29.4 KB gzip JS), assets cached `immutable`; replies are small. Keep **no payment method** in the Render workspace, so a breach suspends rather than bills | Render docs |
+| Hobby outbound bandwidth: 5 GB per month | With no payment method, services spin down until the next month; with one, $0.15 per GB is billed | Mini App bundle 172 KB (29.4 KB gzip JS), assets cached `immutable`; replies are small. Keep **no payment method** in the Render workspace, so a breach suspends rather than bills. **It was breached in December 2026** by about 23 MB/h of idle database traffic; adaptive polling and the baseline job being off by default bring that under 3 MB/h ([ALERT-LIFECYCLE](ALERT-LIFECYCLE.md#5-traffic)) | Render docs, IT01 |
 | Hobby build pipeline: 500 minutes per month | With no payment method, builds stop for the rest of the month (the running service keeps its last build); with one, $5 per 1,000 minutes | Deploys only after CI passes (`autoDeployTrigger: checksPass`) and only when image inputs change (`buildFilter`) | `render.yaml` |
 
 Sources: Render free-instance documentation and Hobby workspace limits (render.com/docs/free,

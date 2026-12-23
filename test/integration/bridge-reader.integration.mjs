@@ -22,7 +22,7 @@ test.after(async () => {
   await admin.close();
 });
 
-test("[BR1] the engine role reads each new 5m bar exactly once at 039, 045, 046 and 051", async () => {
+test("[BR1] the engine role reads each new 5m bar exactly once at 039, 045, 046, 051 and 052", async () => {
   await admin.query(`CREATE DATABASE ${NAME}`);
   const db = new Database({ connectionString: at(), sslMode: "disable", maxConnections: 3 });
   let engine = null;
@@ -39,7 +39,7 @@ test("[BR1] the engine role reads each new 5m bar exactly once at 039, 045, 046 
     const repo = new CandleRepository(engine);
     const expected = [];
     const base = Math.floor(Date.now() / 300_000) * 300_000 - 10 * 300_000;
-    for (const [i, level] of ["039", "045", "046", "051"].entries()) {
+    for (const [i, level] of ["039", "045", "046", "051", "052"].entries()) {
       await applyMigrations(db, migrationsThrough(FILES, v(level)));
       const t = base + i * 300_000;
       await db.query(`INSERT INTO vie.scan_bars (market_id, open_time, open_price, high_price, low_price, close_price, base_volume, quote_volume, trade_count, fetched_at)

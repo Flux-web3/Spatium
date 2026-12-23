@@ -57,3 +57,4 @@ one created). Regenerate after adding a migration; CI fails if this file is stal
 | 049_public_surge_feed | 001_initial, 016_spatium_live_market_scan, 043_fundamental_surge_context |
 | 050_storage_growth_control | 001_initial, 004_research_engine, 016_spatium_live_market_scan, 045_bound_baseline_mirror_retention, 046_derive_baseline_5m_from_scan_bars |
 | 051_product_schema_status | 001_initial |
+| 052_alert_lifecycle_retention | 001_initial, 013_spatium_product, 014_spatium_free_tier, 015_spatium_admin_web, 016_spatium_live_market_scan, 051_product_schema_status |

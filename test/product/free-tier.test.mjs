@@ -96,8 +96,9 @@ test("[P-FREE-04] Supabase configuration: the webhook function skips JWT checks 
 test("[P-FREE-05] platform jobs: only pg_net and pg_cron (Supabase Free); the backstop sends nothing when no work is due; cron history is bounded", () => {
   const p = read("deploy/supabase/platform.sql");
   assert.deepEqual([...p.matchAll(/CREATE EXTENSION IF NOT EXISTS (\w+)/gu)].map(m => m[1]), ["pg_net", "pg_cron"]);
-  assert.deepEqual([...p.matchAll(/cron\.schedule\('([a-z-]+)'/gu)].map(m => m[1]), ["spatium-wake-backstop", "spatium-retention", "spatium-market-scan", "spatium-market-prune", "spatium-cron-history"]);
+  assert.deepEqual([...p.matchAll(/cron\.schedule\('([a-z-]+)'/gu)].map(m => m[1]), ["spatium-wake-backstop", "spatium-retention", "spatium-alert-expiry", "spatium-market-scan", "spatium-market-prune", "spatium-cron-history"]);
   assert.match(p, /cron\.schedule\('spatium-market-scan', '30 seconds', \$\$SELECT vie\.scan_tick\(\)\$\$\)/u, "the scanner runs inside the database, so it survives Render sleep");
+  assert.match(p, /'\*\/5 \* \* \* \*', \$\$SELECT vie_app\.alert_purge\(\)\$\$\)\n WHERE to_regprocedure\('vie_app\.alert_purge\(timestamptz, integer\)'\) IS NOT NULL;/u, "not scheduled before migration 052 exists");
   const m = read("db/migrations/014_spatium_free_tier.up.sql");
   assert.match(m, /IF v_updates = 0 AND v_messages = 0 THEN RETURN 'idle'; END IF;/u, "no due work, no wake request");
   // migration 016 replaces the backstop: pending market alerts are work, nothing else is added

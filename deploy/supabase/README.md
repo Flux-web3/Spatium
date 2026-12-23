@@ -95,7 +95,8 @@ These backups do not store passwords for custom roles. After any restore, run `r
 | Job | Schedule (UTC) | What it does |
 | --- | --- | --- |
 | `spatium-wake-backstop` | every minute | `vie_app.wake_if_work_due()`: when updates or outbox messages are due, asks pg_net to `GET` the service's health URL (at most once per 50 s). With no work, no request is sent. |
-| `spatium-retention` | hourly at :23 | `vie_app.retention_prune()`: processed updates 14 d, sessions 7 d, finished messages 30 d |
+| `spatium-retention` | hourly at :23 | `vie_app.retention_prune()`: processed updates 14 d, sessions 7 d, finished messages 30 d; from migration 052 also `alert_purge()` |
+| `spatium-alert-expiry` | every 5 minutes | `vie_app.alert_purge()`: closes alerts too old to send and deletes alert records past their retention (24 h). Created only when migration 052 is applied: run `roles` once after it. See [ALERT-LIFECYCLE](../../docs/ALERT-LIFECYCLE.md) |
 | `spatium-cron-history` | daily 04:41 | Deletes `cron.job_run_details` older than 3 days |
 
 The Edge Function `supabase/functions/telegram-webhook` receives Telegram updates. It is deployed with

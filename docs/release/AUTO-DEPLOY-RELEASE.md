@@ -22,7 +22,7 @@ The bridge release breaks the cycle. It is the deployed application plus:
 | `x-spatium-commit` header on the health endpoint | Names the running commit, so the migrate guard can see that the bridge is live before 046. |
 | `scripts/release/deploy-guard.mjs` and its CI job | A check on `main` that fails while production lacks the schema the tree needs. |
 
-It has no product schema gate and needs no migration, so it runs on every level from 039 to 051.
+It has no product schema gate and needs no migration, so it runs on every level from 039 to 051 (and 052).
 
 ## How an unsafe deploy is stopped
 
@@ -61,6 +61,7 @@ A commit whose guard failed is not deployed later by itself. Fix the cause and p
 | 7 | *SPATIUM database* → `migrate`, stage `044_…`, with the A0′ run id ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
 | 8 | **Bridge seen running** (below), a new full backup if A0′ is over 7 days old, then `migrate`, stage `046_…` ([audit](M2-M3-DEPENDENCY-AUDIT.md)) | owner | No |
 | 9 | `migrate`, stage `051_…` | owner | No |
+| 9a | Only if `main` ships 052 ([alert lifecycle](../ALERT-LIFECYCLE.md#7-compatibility-and-release)): `migrate`, stage `052_…`, then `roles`. **Its first purge deletes alert records over 24 hours old.** Steps 10 and 11 then use 052 instead of 051 | owner | No |
 | 10 | On PR #80: record level 051 and the step 9 run in `release/production-ledger.json`, and the same level in `release/approvals.json` (`productionApplied`); mark ready; CI green | session + owner | No |
 | 11 | Merge PR #80 | owner | Yes: the release; its gate finds 051 |
 | 12 | Verify health and the deployed commit | owner | No |

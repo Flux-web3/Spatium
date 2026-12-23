@@ -110,7 +110,8 @@ test("pre-migration backup accepts pending known migrations but retains schema i
   await buildFixture(db, { full: true });
   const latest = (await db.query("SELECT version FROM vie.schema_migrations ORDER BY version DESC LIMIT 1")).rows[0];
   assert.ok(latest?.version, "fixture has at least one applied migration");
-  await db.query("DELETE FROM vie.schema_migrations WHERE version = $1", [latest.version]);
+  // Really pending: its own rollback runs (from 052 on, a ledger row cannot be deleted by itself).
+  await db.query(readFileSync(new URL(`../../db/migrations/${latest.version}.down.sql`, import.meta.url), "utf8"));
 
   const destination = newDestination();
   const result = await runBackup(db, backupOptions(destination, { jobKey: "it:pending-migration-backup" }));

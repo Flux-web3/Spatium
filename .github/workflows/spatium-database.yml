@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       through:
-        description: "migrate only: apply up to this stage (044, then 046, then 051; one approved run each)"
+        description: "migrate only: apply up to this stage (044, then 046, then 051, then 052; one approved run each)"
         type: choice
-        options: [none, 044_fundamental_forecast_research, 046_derive_baseline_5m_from_scan_bars, 051_product_schema_status]
+        options: [none, 044_fundamental_forecast_research, 046_derive_baseline_5m_from_scan_bars, 051_product_schema_status, 052_alert_lifecycle_retention]
         default: none
       backup_run:
         description: "migrate and c1-apply: run id of the successful one-off full backup (at most 7 days old)"

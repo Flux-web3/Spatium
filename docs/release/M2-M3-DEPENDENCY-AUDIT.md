@@ -14,6 +14,7 @@ changed. The one edit in this area is to the *down* file of 045, which left its 
 | 049 | 043 (**M1**) | Adds a product view |
 | 050 | 045, 046 (**M2**) | Adds storage reports and an owner-run cleanup. **Adds a daily pg_cron job** (`spatium-storage-sample`, 03:17 UTC). |
 | 051 | 001 | Adds the view that PR #80's schema gate reads |
+| 052 | 014–016, 051 (**M3**) | A separate stage after M3: temporary alert records, permanent counts. Deletes nothing itself; the next hourly job then deletes alert records over 24 hours old ([details](../ALERT-LIFECYCLE.md)) |
 
 So M3 cannot run before M2 (050), and neither can run before M1 (048 and 049 use its objects; the runner also refuses gaps).
 

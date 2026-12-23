@@ -254,12 +254,13 @@ Production is the only environment for now, on free hosting only: one Render Fre
 
 - **Database identities.** Migrations and backups run as the database owner from `.github/workflows/spatium-database.yml`. The runtime logs in as `spatium_app`, created by `node apps/worker/dist/admin.js product:login-role` (SCRAM verifier only). That role is a member of `vie_product_app`, with no access to `vie`. Startup refuses any other kind of role (`product_role_refused`, exit 3).
 - **Release locks.** In production, payments, trials and billing are forced off until `SPATIUM_COMMERCIAL_RELEASE_AUTHORIZED=true`. Publication flags are forced off until `SPATIUM_PUBLICATION_RIGHTS_APPROVED=true`. Only production-mode (exchange) publications are ever displayed.
-- **Retention.** Runs in the database every hour (pg_cron `spatium-retention`), and also in the runtime sweep while awake. Processed Telegram updates: 14 days. Revoked or idle sessions: 7 days. Sent, skipped or dead outbox messages: 30 days. Personal data is removed on request with `erase-user`.
+- **Retention.** Runs in the database every hour (pg_cron `spatium-retention`), and also in the runtime sweep while awake. Processed Telegram updates: 14 days. Revoked or idle sessions: 7 days. Sent, skipped or dead outbox messages: 30 days. From migration 052, individual alerts (queue rows and alert messages, in any state): 24 hours, configurable with `alert-retention`; their counts are permanent ([ALERT-LIFECYCLE.md](ALERT-LIFECYCLE.md)). Personal data is removed on request with `erase-user`.
 - **Single instance.** A session advisory lock guards the loops and the in-process rate limiter. Keep `numInstances: 1`.
 - **Sleep and wake.** The Edge Function stores each update, then `vie_app.request_wake` asks pg_net to request the health URL (debounced 30 s). The pg_cron backstop `spatium-wake-backstop` repeats the request every minute only while `vie_app.due_work()` reports due updates or messages. Expired leases are reclaimed after a restart. `queue` shows the due work.
 - **Operator CLI** (`node apps/product/dist/admin.js`). In production it runs only from the GitHub Actions workflow **SPATIUM admin** (`.github/workflows/spatium-admin.yml`, operator `gh-<GitHub user>`), because Render Free has no Shell. Writes need `SPATIUM_OPERATOR` and are audited:
   - `flags`;
   - `flag <id> on|off --reason`;
+  - `alert-retention [<2-168 hours> --reason]`;
   - `user --telegram-id`;
   - `bootstrap-owner --telegram-id --reason`;
   - `role <userId> support|admin on|off --owner-telegram-id --reason`;

@@ -11,7 +11,7 @@ cleanup() {
     echo "PostgreSQL migration smoke failed (exit ${exit_code}); preserving diagnostic logs:" >&2
     docker logs "${CONTAINER_NAME}" >&2 || true
   fi
-  docker rm --force "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+  docker rm --force --volumes "${CONTAINER_NAME}" >/dev/null 2>&1 || true
   return "${exit_code}"
 }
 trap cleanup EXIT
@@ -231,6 +231,10 @@ docker cp db/migrations/051_product_schema_status.up.sql "${CONTAINER_NAME}:/tmp
 docker cp db/migrations/051_product_schema_status.down.sql "${CONTAINER_NAME}:/tmp/051_product_schema_status.down.sql"
 docker cp test/postgres/smoke_051.sql "${CONTAINER_NAME}:/tmp/smoke_051.sql"
 docker cp test/postgres/smoke_051_down.sql "${CONTAINER_NAME}:/tmp/smoke_051_down.sql"
+docker cp db/migrations/052_alert_lifecycle_retention.up.sql "${CONTAINER_NAME}:/tmp/052_alert_lifecycle_retention.up.sql"
+docker cp db/migrations/052_alert_lifecycle_retention.down.sql "${CONTAINER_NAME}:/tmp/052_alert_lifecycle_retention.down.sql"
+docker cp test/postgres/smoke_052.sql "${CONTAINER_NAME}:/tmp/smoke_052.sql"
+docker cp test/postgres/smoke_052_down.sql "${CONTAINER_NAME}:/tmp/smoke_052_down.sql"
 docker cp test/postgres/smoke_038_down.sql "${CONTAINER_NAME}:/tmp/smoke_038_down.sql"
 docker cp test/postgres/smoke.sql "${CONTAINER_NAME}:/tmp/smoke.sql"
 docker cp test/postgres/smoke_003.sql "${CONTAINER_NAME}:/tmp/smoke_003.sql"
@@ -476,6 +480,14 @@ run_psql "migration 051 down" "/tmp/051_product_schema_status.down.sql"
 run_psql "migration 051 rollback smoke" "/tmp/smoke_051_down.sql"
 run_psql "migration 051 re-apply" "/tmp/051_product_schema_status.up.sql"
 run_psql "migration 051 re-apply smoke" "/tmp/smoke_051.sql"
+run_psql "migration 052 alert lifecycle" "/tmp/052_alert_lifecycle_retention.up.sql"
+run_psql "migration 052 smoke" "/tmp/smoke_052.sql"
+run_psql "migration 052 down" "/tmp/052_alert_lifecycle_retention.down.sql"
+run_psql "migration 052 rollback smoke" "/tmp/smoke_052_down.sql"
+run_psql "migration 052 re-apply" "/tmp/052_alert_lifecycle_retention.up.sql"
+run_psql "migration 052 re-apply smoke" "/tmp/smoke_052.sql"
+run_psql "migration 052 down (final)" "/tmp/052_alert_lifecycle_retention.down.sql"
+run_psql "migration 052 final rollback smoke" "/tmp/smoke_052_down.sql"
 run_psql "migration 051 down (final)" "/tmp/051_product_schema_status.down.sql"
 run_psql "migration 051 final rollback smoke" "/tmp/smoke_051_down.sql"
 run_psql "migration 050 down (final)" "/tmp/050_storage_growth_control.down.sql"
@@ -560,4 +572,4 @@ if [[ "${schema_count}" != "0" ]]; then
   exit 1
 fi
 
-echo "PostgreSQL migration smoke test passed: migration sequence through 051, selected up/down/reapply paths, and rollback safety fixtures completed successfully."
+echo "PostgreSQL migration smoke test passed: migration sequence through 052, selected up/down/reapply paths, and rollback safety fixtures completed successfully."

@@ -61,6 +61,20 @@ export function parseCallbackData(raw: string): CallbackAction {
   return { action: "invalid", raw };
 }
 
+/**
+ * The update as it is stored (14 days). A button press or a reply carries a copy of the bot message it belongs to, which may
+ * be an alert; alerts are temporary, so only what parseUpdate reads of it is kept: the message and chat ids.
+ */
+export function storableUpdate(raw: unknown): unknown {
+  const u = obj(raw), cbq = obj(u?.["callback_query"]), msg = obj(u?.["message"]);
+  if (cbq !== null) {
+    const m = obj(cbq["message"]);
+    return { ...u, callback_query: { ...cbq, ...(m === null ? {} : { message: { message_id: m["message_id"], chat: { id: obj(m["chat"])?.["id"] } } }) } };
+  }
+  if (msg !== null) return { ...u, message: Object.fromEntries(Object.entries(msg).filter(([k]) => !["reply_to_message", "quote", "external_reply", "pinned_message"].includes(k))) };
+  return raw;
+}
+
 /** Parse one webhook update. Never throws. `botUsername` is used to accept /cmd@ThisBot and ignore commands addressed to other bots. */
 export function parseUpdate(raw: unknown, botUsername: string | null): BotUpdate {
   try {
