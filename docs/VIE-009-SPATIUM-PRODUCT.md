@@ -138,7 +138,7 @@ only with a paid plan the owner authorizes.
    - device matrix (iOS, Android, Desktop);
    - load test;
    - alert drill (AC-OPS-02);
-   - the first scheduled backup and restore against Supabase;
+   - the first backup and isolated restore test against Supabase (started by hand; no schedule);
    - Render's `X-Forwarded-For` chain.
    - the cold-start delay of the first reply after idle (expected about one minute) and the pg_net wake
      request reaching Render.
