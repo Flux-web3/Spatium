@@ -13,13 +13,14 @@
 //
 //   node scripts/release/migrate-guard.mjs --through <version> --backup-run <id> --plan <plan.json>
 //   node scripts/release/migrate-guard.mjs --c1 --confirm "<phrase>" --backup-run <id>
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** Production stages: expand (040-044), mirror change (045-046), expand and gate view (047-051). */
 export const STAGES = ["044_fundamental_forecast_research", "046_derive_baseline_5m_from_scan_bars", "051_product_schema_status"];
 const STAGE_START = ["040", "045", "047"];
 export const BACKUP_WORKFLOW = ".github/workflows/spatium-full-backup.yml";
+export const BACKUP_ARTIFACT = "spatium-full-backup-"; // + run id
 export const MAX_BACKUP_AGE_DAYS = 7;
 export const LIVE_READER_STAGE = "046_derive_baseline_5m_from_scan_bars";
 export const HEALTH_URL = "https://spatium-mbym.onrender.com/api/app/v1/health";
@@ -50,7 +51,10 @@ export function backupProblems(run, artifacts, now = Date.now()) {
   if (Number.isNaN(at)) out.push("the backup run has no completion time");
   else if (now - at > MAX_BACKUP_AGE_DAYS * 86_400_000) out.push(`the backup is older than ${MAX_BACKUP_AGE_DAYS} days`);
   else if (at > now + 300_000) out.push("the backup run time is in the future");
-  if (!Array.isArray(artifacts) || !artifacts.some(a => a.expired === false && a.size_in_bytes > 0)) out.push("the encrypted backup artifact is missing or expired");
+  const kept = (Array.isArray(artifacts) ? artifacts : []).filter(a => a.name === BACKUP_ARTIFACT + run?.id && a.expired === false && a.size_in_bytes > 0);
+  if (kept.length === 0) out.push("the encrypted backup artifact is missing or expired");
+  // The run's own time can move after it finished; the artifact's creation time is when this backup was stored.
+  else if (!kept.some(a => now - Date.parse(a.created_at) <= MAX_BACKUP_AGE_DAYS * 86_400_000)) out.push(`the backup artifact is older than ${MAX_BACKUP_AGE_DAYS} days`);
   return out;
 }
 
@@ -116,4 +120,5 @@ async function main(args) {
   return problems.length === 0 ? 0 : 1;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+// realpath: started through a symbolic link, a plain comparison would skip main() and exit 0 without checking anything.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

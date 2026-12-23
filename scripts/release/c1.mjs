@@ -10,7 +10,7 @@
 // The change itself is docs/release/sql/c1-reconcile-019-025.sql, which is one transaction with its own checks.
 // This script decides whether it may run, runs it unmodified, and says what happened. It never retries. In
 // production it runs only through the database workflow, after the A0′ backup guard.
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadMigrationFiles, releaseWriteProblems } from "../../packages/persistence/dist/index.js";
@@ -84,23 +84,45 @@ export async function readC1(c) {
 
 export const c1State = db => readOnly(db, async c => classifyC1(await readC1(c)));
 
-/** Run the reviewed SQL once. Returns { ok, state, reasons, error }: the state is always read back afterwards. */
-export async function applyC1(db, sql = readFileSync(C1_SQL, "utf8")) {
+/**
+ * What an attempt that ended in an error really did. A committed C1 is final as soon as it is visible. An unchanged
+ * ledger is not: after a lost connection the server may still be running C1 and commit after we looked. Its session
+ * holds the migration lock until it ends, so "ready" counts only when that lock was free before the ledger was read.
+ */
+async function outcome(db, waitMs) {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      const free = await readOnly(db, async c => (await c.query("SELECT pg_try_advisory_xact_lock($1) AS free", [MIGRATION_LOCK_KEY])).rows[0].free);
+      const now = await c1State(db);
+      if (free || now.state === "reconciled") return now;
+    } catch { /* not reachable; try again */ }
+    if (Date.now() >= until) return { state: "unknown", reasons: ["the session that ran C1 has not ended, or the database cannot be reached"] };
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
+/**
+ * Run the reviewed SQL once. Returns { ok, state, reasons, error }. The state is read back from the database after
+ * every attempt; it is "unknown" when the attempt may still be running or the database cannot be reached.
+ */
+export async function applyC1(db, { sql = readFileSync(C1_SQL, "utf8"), settleMs = 90_000 } = {}) {
   const before = await c1State(db);
   if (before.state !== "ready") return { ok: false, ...before, error: before.state === "reconciled" ? "C1 is already complete; nothing was run" : "C1 may run only from the reviewed state; nothing was run" };
-  let error = null;
+  let error = null, sent = false;
   const c = await db.pool.connect();
   const onError = () => undefined;
   c.on("error", onError);
   try {
     if (!(await c.query("SELECT pg_try_advisory_lock($1) AS free", [MIGRATION_LOCK_KEY])).rows[0].free) error = "a migration is running; nothing was run";
-    else await c.query(sql);
+    else { sent = true; await c.query(sql); }
   } catch (e) { error = message(e); } finally {
     c.off("error", onError);
     c.release(true); // ends the session: an aborted transaction and the advisory lock go with it
   }
+  if (!sent) return { ok: false, ...before, error };
   // Whatever the client saw, including a connection lost during COMMIT, the database says what happened.
-  const after = await c1State(db);
+  const after = error === null ? await c1State(db) : await outcome(db, settleMs);
   return { ok: error === null && after.state === "reconciled", ...after, error };
 }
 
@@ -117,11 +139,13 @@ async function main([mode]) {
     if (r.error) console.log("::error::" + r.error);
     if (mode === "apply") {
       if (r.ok) console.log("C1 applied: seven checksums reconciled, originals kept in vie.audit_events");
-      else if (r.state === "ready") console.log("The ledger is unchanged: the transaction was rolled back.");
+      else if (r.state === "ready") console.log("The ledger is unchanged.");
+      else if (r.state === "unknown") console.log("Do not assume either outcome: run c1-check before anything else.");
       return r.ok ? 0 : 1;
     }
     return { check: ["ready"], verify: ["reconciled"], status: ["ready", "reconciled"] }[mode].includes(r.state) ? 0 : 1;
   } catch (e) { console.log("::error::" + message(e)); return 1; } finally { await db.close(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+// realpath: started through a symbolic link, a plain comparison would skip main() and exit 0 without checking anything.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

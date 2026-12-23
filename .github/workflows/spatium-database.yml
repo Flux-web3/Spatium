@@ -128,7 +128,13 @@ jobs:
           node apps/worker/dist/admin.js schema-status --allow-pending true
           if [ "$OPERATION" = plan ]; then
             node apps/worker/dist/admin.js migrate --plan true
-            if [ "$THROUGH" = 044_fundamental_forecast_research ]; then node scripts/release/stage-preflight.mjs before --through "$THROUGH"; fi
+            if [ "$THROUGH" = 044_fundamental_forecast_research ]; then
+              # Nothing left to apply: repeat the check after the stage, for a run that ended before it could report.
+              node apps/worker/dist/admin.js migrate --to "$THROUGH" --plan true > "$RUNNER_TEMP/plan.json"
+              phase=before
+              if [ "$(jq '.plan | length' "$RUNNER_TEMP/plan.json")" = 0 ]; then phase=after; fi
+              node scripts/release/stage-preflight.mjs "$phase" --through "$THROUGH"
+            fi
             exit 0
           fi
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::migrate runs from main only"; exit 1; }

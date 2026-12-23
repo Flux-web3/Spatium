@@ -98,15 +98,20 @@ test("[DG7] migrate guard: stages in order, one at a time", () => {
 
 test("[DG8] migrate guard: no migration without a recent, successful, restore-verified backup from main", () => {
   const now = Date.parse("2026-12-24T12:00:00Z");
-  const run = { path: BACKUP_WORKFLOW, head_branch: "main", event: "workflow_dispatch", status: "completed", conclusion: "success", updated_at: "2026-12-24T10:00:00Z" };
-  const art = [{ expired: false, size_in_bytes: 1000 }];
+  const run = { id: 77, path: BACKUP_WORKFLOW, head_branch: "main", event: "workflow_dispatch", status: "completed", conclusion: "success", updated_at: "2026-12-24T10:00:00Z" };
+  const art = [{ name: "spatium-full-backup-77", created_at: "2026-12-24T09:59:00Z", expired: false, size_in_bytes: 1000 }];
   assert.deepEqual(backupProblems(run, art, now), []);
   assert.match(backupProblems({ ...run, conclusion: "failure" }, art, now)[0], /did not succeed/u);
   assert.match(backupProblems({ ...run, conclusion: "skipped" }, art, now)[0], /did not succeed/u);
   assert.match(backupProblems({ ...run, updated_at: "2026-12-10T10:00:00Z" }, art, now)[0], /older/u);
   assert.match(backupProblems({ ...run, path: ".github/workflows/spatium-database.yml" }, art, now)[0], /not a run/u);
   assert.match(backupProblems({ ...run, head_branch: "x" }, art, now)[0], /main/u);
-  assert.match(backupProblems(run, [{ expired: true, size_in_bytes: 1000 }], now)[0], /missing or expired/u);
+  assert.match(backupProblems(run, [{ ...art[0], expired: true }], now)[0], /missing or expired/u);
+  assert.match(backupProblems(run, [{ ...art[0], size_in_bytes: 0 }], now)[0], /missing or expired/u);
+  assert.match(backupProblems(run, [{ ...art[0], name: "spatium-backup-77" }], now)[0], /missing or expired/u, "another artifact is not the backup");
+  // The run looks recent (its own time moved), the stored backup is not.
+  assert.match(backupProblems(run, [{ ...art[0], created_at: "2026-12-10T10:00:00Z" }], now)[0], /artifact is older than 7 days/u);
+  assert.match(backupProblems(run, [{ ...art[0], created_at: undefined }], now)[0], /artifact is older/u, "no creation time is not recent");
   assert.ok(backupProblems(undefined, undefined, now).length >= 4, "an unreadable run is refused");
 });
 

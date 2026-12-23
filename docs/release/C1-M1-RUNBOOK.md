@@ -6,20 +6,24 @@ owner's approval at the time it runs. Order: **A0′ → C1 → M1**. Then stop:
 
 | Step | GitHub Actions run (from `main`) | Changes |
 | --- | --- | --- |
-| A0′ | *SPATIUM one-off full production backup* | Nothing. Write down the run id. |
+| A0′ | *SPATIUM one-off full production backup*, `confirm` = `full-backup xvlahjereqrwamjhnqhc` | Nothing. Write down the run id (the number in the run's URL). |
 | C1 check | *SPATIUM database* → `c1-check` | Nothing. Must say `C1 state: ready`. |
 | C1 | *SPATIUM database* → `c1-apply`, `backup_run` = A0′ run id, `confirm` = `reconcile-c1 xvlahjereqrwamjhnqhc` | Seven checksum cells, seven audit rows |
-| M1 check | *SPATIUM database* → `plan`, `through` = `044_…` | Nothing. Must say `stage preflight (before): OK`. |
-| M1 | *SPATIUM database* → `migrate`, `through` = `044_…`, `backup_run` = A0′ run id | Migrations 040–044 |
+| M1 check | *SPATIUM database* → `plan`, `through` = `044_fundamental_forecast_research` | Nothing. Must say `stage preflight (before): OK`. |
+| M1 | *SPATIUM database* → `migrate`, `through` = `044_fundamental_forecast_research`, `backup_run` = A0′ run id | Migrations 040–044 |
 
-A0′ must be at most 7 days old for both C1 and M1. The two checks are optional: `c1-apply` and `migrate` run them again.
+A0′ must be at most 7 days old when C1 starts and again when M1 starts. The age is checked after the approval, so time spent
+waiting for it counts. The two checks are optional: `c1-apply` and `migrate` run them again.
+
+Every one of these runs uses the `spatium-production` environment, so GitHub asks for the owner's approval each time, also for the
+read-only ones. Leave the inputs a step does not name at their defaults.
 Neither step needs Render, and neither deploys anything.
 
 ## What stops an unsafe run
 
 | Risk | Control |
 | --- | --- |
-| C1 or M1 without a backup | `migrate-guard.mjs`: a successful A0′ run from `main`, at most 7 days old, whose encrypted artifact still exists |
+| C1 or M1 without a backup | `migrate-guard.mjs`: a successful A0′ run from `main`, at most 7 days old, whose encrypted artifact still exists and is itself at most 7 days old |
 | Run from a laptop with the production URL | `admin migrate` and `c1.mjs apply` refuse any Supabase database outside a workflow dispatched from `main`. This prevents accidents; the credentials are the access control. |
 | Wrong database, or a transaction pooler | Project reference and port 5432 are checked before connecting |
 | C1 run twice, or from a state nobody reviewed | `c1.mjs` classifies the ledger as `ready`, `reconciled`, `partial` or `unexpected`. Only `ready` may be changed. The SQL repeats its own checks inside the transaction. |
@@ -35,12 +39,15 @@ Neither step needs Render, and neither deploys anything.
 
 | Result | Meaning | Action |
 | --- | --- | --- |
-| Failed, state `ready` | The transaction was rolled back; the ledger is unchanged | Read the error, then run it again |
+| Failed, state `ready` | The ledger is unchanged and nothing is still running | Read the error, then run it again |
+| Failed, state `unknown`, or the run was cancelled or timed out | The connection was lost and C1 may still be running on the server | Assume nothing. Run `c1-check` and follow the row for its state. |
+| `a migration is running` | Another session holds the migration lock. If no run is active, it is a session the pooler kept open. | Wait and run it again. If it stays, investigate read-only (`pg_locks`, `locktype = 'advisory'`); ending a session needs the owner's approval. |
 | Failed, state `reconciled` | It committed and the connection was lost afterwards, or C1 had been done before | Nothing. C1 is complete. |
 | State `partial` or `unexpected` | Someone or something else changed the ledger | Stop. Do not edit it by hand. Investigate read-only. |
 
 To undo C1 before M1, run `sql/c1-rollback-019-025.sql` with `psql -v ON_ERROR_STOP=1`. It restores the seven values from the
-audit trail byte for byte and blocks M1 again. After M1 there is no reason to undo it.
+audit trail byte for byte and blocks M1 again. Once 040 is applied the script refuses: C1 runs only at level 039, so undoing it
+later would leave drift that nothing could repair without undoing M1 first.
 
 **M1**
 
@@ -51,14 +58,20 @@ one that failed.
 | --- | --- |
 | `failed and was rolled back: … lock timeout` | The scanner held a table. Run the same stage again; it resumes. The bridge and `8801c02` both work at every level in between. |
 | `failed and was rolled back`, other reason | Stop. Fix the cause in a pull request, then run the same stage again |
-| `the connection was lost during COMMIT` | Run `status`. The ledger says whether that migration is in. Then run the stage again. |
-| *Verify the applied stage* failed | The migrations **are** committed. Stop and read the named object. Do not run M2. |
+| `canceling statement due to lock timeout`, no migration named | Another session holds the migration lock; nothing was applied. See `a migration is running` above. |
+| `the connection was lost during COMMIT`, or the run was cancelled or timed out | Run the M1 check. It says `(before): OK` if migrations are left: run the stage again. It says `(after): OK` if all of them are in: M1 is complete. |
+| *Verify the applied stage* failed | The migrations **are** committed. If the check could not connect, run the M1 check: with 044 applied it repeats the check after the stage. If it names an object, stop. Do not run M2. |
 
 Undoing M1: fix forward if possible. The down files 044 → 040 return the schema and ledger to exactly 039 (tested), but they
 delete everything written to the new tables and to 040's two columns. Right after M1 those hold only the seeded source list.
 Run them one at a time, newest first, with `psql -1 -v ON_ERROR_STOP=1`. There is no workflow for this on purpose.
 
 Restoring A0′ is the last resort. It also restores the 019–025 drift, so C1 must be done again.
+
+**Afterwards.** Nothing has to be merged between C1 and M1. After M1, update `release/production-ledger.json` in a pull request: `latest`
+044, `checksumDrift` `[]`, `evidenceRun` = the URL of the successful M1 run. If M1 completed without a successful run (connection lost
+at the last COMMIT), leave the record at 039: too low is safe for the bridge. While Render is running, merging that change
+redeploys the same application.
 
 ## What M1 changes
 

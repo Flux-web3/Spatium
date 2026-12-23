@@ -136,5 +136,5 @@ The rehearsal database was migrated from `main` through 039. It was given produc
 
 ## Recovery if something goes wrong
 - **C1 fails mid-way:** the transaction rolls back and nothing changes.
-- **C1 committed but needs undoing:** run `c1-rollback-019-025.sql`.
+- **C1 committed but needs undoing:** run `c1-rollback-019-025.sql`. Only at level 039: it refuses once 040 is applied.
 - **Worst case:** the A0′ backup holds the full ledger.

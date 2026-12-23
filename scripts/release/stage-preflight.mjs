@@ -12,6 +12,7 @@
 //
 // The workflow also runs migrate-guard.mjs (approved stage, recent verified backup). M2 and M3 are not covered here
 // yet: docs/release/M2-M3-DEPENDENCY-AUDIT.md.
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadMigrationFiles, unexpectedLedgerState } from "../../packages/persistence/dist/index.js";
@@ -102,4 +103,5 @@ async function main(args) {
   } catch (e) { console.log("::error::" + message(e)); return 1; } finally { await db.close(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+// realpath: started through a symbolic link, a plain comparison would skip main() and exit 0 without checking anything.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

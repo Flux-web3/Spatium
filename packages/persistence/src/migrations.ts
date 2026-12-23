@@ -144,10 +144,12 @@ export function unexpectedLedgerState(rows: readonly AppliedRow[], shipped: read
   return problems;
 }
 
-/** A lost connection leaves the outcome of a COMMIT unknown; an error the server reported does not. */
-function connectionLost(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code !== "string" || code === "EPIPE" || !/^[0-9A-Z]{5}$/u.test(code) || code.startsWith("08") || code.startsWith("57P");
+/**
+ * After a failed COMMIT: does the same session still answer, and is the version absent? Only that proves a rollback.
+ * The error code does not: a pooler that lost the database session answers with an ordinary-looking SQLSTATE (XX000).
+ */
+async function provenAbsent(q: Q, version: string): Promise<boolean> {
+  try { return !((await readLedger(q))?.rows ?? []).some(r => r.version === version); } catch { return false; }
 }
 
 /**
@@ -214,10 +216,11 @@ export async function applyMigrations(db: Database, files: readonly MigrationFil
         expected = after?.rows ?? [];
         if (after?.hasChecksum === true) unrecorded.clear();
       } catch (error) {
-        const lost = connectionLost(error);
         await client.query("ROLLBACK").catch(() => { unusable = true; });
+        const unknown = committing && (unusable || !(await provenAbsent(q, file.version)));
+        if (unknown) unusable = true;
         const detail = error instanceof Error ? error.message : String(error);
-        throw new Error(committing && lost
+        throw new Error(unknown
           ? "Migration " + file.version + ": the connection was lost during COMMIT, so its outcome is unknown. Read the ledger (schema-status) before running anything else: " + detail
           : "Migration " + file.version + " failed and was rolled back: " + detail, { cause: error });
       }

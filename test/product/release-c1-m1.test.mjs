@@ -2,7 +2,9 @@
 // the C1 classification. The behaviour on PostgreSQL is in test/integration/release-c1-m1.integration.mjs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { PRODUCTION_PROJECT_REF, describeReleaseTarget, releaseWriteProblems, unexpectedLedgerState } from "../../packages/persistence/dist/index.js";
 import { C1_LEVEL, c1Rows, classifyC1 } from "../../scripts/release/c1.mjs";
@@ -29,6 +31,12 @@ test("[CR1] production is written only from the workflow on main, over a session
   assert.match(releaseWriteProblems(LOCAL + "?host=" + POOL, WORKFLOW).join(), /not the production/u);
   assert.equal(describeReleaseTarget(LOCAL + "?host=" + POOL).kind, "other", "a host override is not taken for local");
   assert.deepEqual(releaseWriteProblems(LOCAL, {}), []);
+  assert.deepEqual(releaseWriteProblems("postgres://u:p@staging.example.com/x", {}), [], "other servers are not this guard's business");
+  // Forms that would connect somewhere else, or as someone else, than the part that was checked.
+  for (const url of [PROD + "?user=postgres." + "a".repeat(20), PROD + "?port=6543", LOCAL + "?host=" + POOL, PROD.replace(".com:", ".com.:")]) {
+    assert.ok(releaseWriteProblems(url, {}).length > 0, "laptop: " + url);
+    assert.ok(releaseWriteProblems(url, WORKFLOW).length > 0, "workflow: " + url);
+  }
 });
 
 test("[CR2] the command line tools refuse production before connecting, and never print the password", () => {
@@ -123,4 +131,85 @@ test("[CR5] stage levels, ledger gaps and the schema reference", () => {
   const { ["table vie.scan_markets"]: gone, ...rest } = last;
   assert.ok(gone);
   assert.deepEqual(fingerprintProblems(last, { ...rest, "table vie.extra": "1", "table vie.scan_bars": "0" }).sort(), ["differs: table vie.scan_bars", "missing: table vie.scan_markets", "unexpected: table vie.extra"]);
+});
+
+/** The shell text of a workflow step, as GitHub runs it (bash -e). */
+function stepScript(name) {
+  const w = readFileSync(".github/workflows/spatium-database.yml", "utf8"), i = w.indexOf("- name: " + name);
+  assert.ok(i > 0, name);
+  const lines = w.slice(w.indexOf("run: |\n", i) + 7).split("\n"), end = lines.findIndex(l => l.trim() !== "" && !l.startsWith("          "));
+  return lines.slice(0, end).map(l => l.slice(10)).join("\n");
+}
+const DAY = 86_400_000, ago = d => new Date(Date.now() - d * DAY).toISOString();
+const goodRun = { id: 77, path: ".github/workflows/spatium-full-backup.yml", head_branch: "main", event: "workflow_dispatch", status: "completed", conclusion: "success", updated_at: ago(1) };
+const goodArtifact = { name: "spatium-full-backup-77", created_at: ago(1), expired: false, size_in_bytes: 1000 };
+
+test("[CR6] the workflow's own C1 step stops at the guard unless a qualifying A0′ run is named; M1's guard does the same", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "c1m1-"));
+  try {
+    const stub = path.join(dir, "github.mjs"), plan = path.join(dir, "plan.json"), script = stepScript("C1 state and guard (read-only)");
+    writeFileSync(stub, `globalThis.fetch = async url => { const x = JSON.parse(process.env.FAKE_GITHUB); if (!url.startsWith("https://api.github.com/repos/o/r/actions/runs/")) throw new Error("unexpected " + url);
+      return x.status ? new Response("{}", { status: x.status }) : Response.json(url.endsWith("/artifacts") ? { artifacts: x.artifacts } : x.run); };`);
+    writeFileSync(plan, JSON.stringify({ plan: ["040_strategy_neutral_evaluations", STAGE] }));
+    const base = { PATH: process.env.PATH, NODE_OPTIONS: "--import=" + stub, GITHUB_REPOSITORY: "o/r", GITHUB_REF: "refs/heads/main", OPERATION: "c1-apply", CONFIRM: C1_CONFIRM, BACKUP_RUN: "77", DATABASE_URL: "" };
+    const github = x => ({ FAKE_GITHUB: JSON.stringify({ run: goodRun, artifacts: [goodArtifact], ...x }) });
+    const c1 = extra => spawnSync("bash", ["-e", "-c", script], { encoding: "utf8", timeout: 30_000, env: { ...base, ...extra } });
+    const m1 = extra => spawnSync(process.execPath, ["scripts/release/migrate-guard.mjs", "--through", STAGE, "--backup-run", extra.BACKUP_RUN ?? "77", "--plan", plan], { encoding: "utf8", timeout: 30_000, env: { ...base, ...extra } });
+
+    const ok = c1(github({}));
+    assert.match(ok.stdout, /migrate guard: C1, backup run 77 verified[\s\S]*DATABASE_URL is not set/u, "past the guard, the state check runs next");
+    assert.equal(m1(github({})).status, 0);
+    const refused = [
+      ["no run id", { BACKUP_RUN: "", ...github({}) }, /must be the numeric id/u],
+      ["an option instead of an id", { BACKUP_RUN: "--c1", ...github({}) }, /must be the numeric id/u],
+      ["older than seven days", github({ run: { ...goodRun, updated_at: ago(7.01) }, artifacts: [{ ...goodArtifact, created_at: ago(7.01) }] }), /older than 7 days/u],
+      ["an old artifact on a run that looks recent", github({ artifacts: [{ ...goodArtifact, created_at: ago(7.01) }] }), /artifact is older than 7 days/u],
+      ["failed", github({ run: { ...goodRun, conclusion: "failure" } }), /did not succeed/u],
+      ["rejected or skipped", github({ run: { ...goodRun, conclusion: "skipped" } }), /did not succeed/u],
+      ["still running", github({ run: { ...goodRun, status: "in_progress", conclusion: null } }), /did not succeed/u],
+      ["from a branch", github({ run: { ...goodRun, head_branch: "x" } }), /not dispatched from main/u],
+      ["the daily backup", github({ run: { ...goodRun, path: ".github/workflows/spatium-database.yml" } }), /not a run of the one-off/u],
+      ["artifact expired", github({ artifacts: [{ ...goodArtifact, expired: true }] }), /missing or expired/u],
+      ["no artifact", github({ artifacts: [] }), /missing or expired/u],
+      ["GitHub does not answer", github({ status: 500 }), /could not be checked/u]
+    ];
+    for (const [name, extra, message] of refused) for (const [stage, r] of [["C1", c1(extra)], ["M1", m1(extra)]]) {
+      assert.notEqual(r.status, 0, stage + ": " + name);
+      assert.match(r.stdout, message, stage + ": " + name);
+      assert.doesNotMatch(r.stdout, /DATABASE_URL|verified/u, stage + ": nothing runs after the guard: " + name);
+    }
+    for (const extra of [{ CONFIRM: "yes" }, { GITHUB_REF: "refs/heads/feature" }]) {
+      const r = c1({ ...github({}), ...extra });
+      assert.notEqual(r.status, 0);
+      assert.doesNotMatch(r.stdout, /DATABASE_URL|verified/u);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("[CR7] a guard started through a symbolic link still guards", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "c1m1-"));
+  try {
+    symlinkSync(process.cwd(), path.join(dir, "tree"));
+    for (const args of [["migrate-guard.mjs", "--c1", "--confirm", "no", "--backup-run", "x"], ["c1.mjs", "check"], ["stage-preflight.mjs", "before", "--through", STAGE]]) {
+      const r = spawnSync(process.execPath, [path.join(dir, "tree/scripts/release", args[0]), ...args.slice(1)], { encoding: "utf8", env: { PATH: process.env.PATH } });
+      assert.equal(r.status, 1, args[0] + r.stdout + r.stderr);
+      assert.match(r.stdout, /::error::/u, args[0]);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("[CR8] plan for M1 checks before the stage while anything is pending, and after it once all of it is applied", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "c1m1-"));
+  try {
+    writeFileSync(path.join(dir, "node"), `#!/bin/sh\necho "$*" >> "$LOG"\ncase "$*" in *--plan*) echo "$PLAN";; esac\n`);
+    chmodSync(path.join(dir, "node"), 0o755);
+    for (const [plan, phase] of [['{"plan":["043_x"]}', "before"], ['{"plan":[]}', "after"], ["", "before"]]) {
+      const LOG = path.join(dir, "log"); writeFileSync(LOG, "");
+      const r = spawnSync("bash", ["-e", "-c", stepScript("Migration plan and guard (read-only)")], { encoding: "utf8", env: { PATH: dir + ":" + process.env.PATH, LOG, PLAN: plan, OPERATION: "plan", THROUGH: STAGE, RUNNER_TEMP: dir, GITHUB_REF: "refs/heads/main" } });
+      const calls = readFileSync(LOG, "utf8").trim().split("\n");
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(calls.at(-1), `scripts/release/stage-preflight.mjs ${phase} --through ${STAGE}`);
+      assert.ok(calls.filter(c => c.includes("migrate")).every(c => c.includes("--plan true")), "plan applies nothing");
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

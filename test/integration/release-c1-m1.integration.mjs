@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -401,5 +402,102 @@ test("[CM14] a connection lost during COMMIT is reported as unknown, never as ro
     assert.equal((await ledger(db)).at(-1).version, v("039"));
     assert.deepEqual(await before(db), []);
     assert.equal((await applyMigrations(db, M1, { shipped: FILES })).applied.length, 5, "the advisory lock went with the lost session");
+  }, { c1: true });
+});
+
+// A pooler stands between the runner and the server in production, and the network can fail on either side of it.
+// `onQuery(sql, { client, server })` may return true to take over: the statement has then reached the server.
+async function pooler(target, onQuery) {
+  const { hostname, port } = new URL(target);
+  const listener = net.createServer(client => {
+    const server = net.connect(Number(port), hostname);
+    let started = false, taken = false;
+    for (const x of [client, server]) x.on("error", () => undefined);
+    server.on("data", d => { if (!taken) client.write(d); });
+    server.on("close", () => { if (!taken) client.destroy(); });
+    client.on("close", () => { if (!taken) server.destroy(); });
+    client.on("data", d => {
+      server.write(d);
+      if (!started) { started = true; return; }
+      if (!taken && d[0] === 0x51) taken = onQuery(d.toString("utf8", 5, d.length - 1), { client, server }) === true;
+    });
+  });
+  await new Promise(r => listener.listen(0, "127.0.0.1", r));
+  const u = new URL(target);
+  u.hostname = "127.0.0.1"; u.port = String(listener.address().port);
+  return { url: u.toString(), close: () => new Promise(r => listener.close(r)) };
+}
+/** What Supavisor sends when it loses the database session: its own FATAL with SQLSTATE XX000, then it closes. */
+const poolerFatal = () => { const b = Buffer.from("SFATAL\0VFATAL\0CXX000\0M(EDBHANDLEREXITED) connection to database closed\0\0"); const h = Buffer.alloc(5); h[0] = 0x45; h.writeInt32BE(b.length + 4, 1); return Buffer.concat([h, b]); };
+
+test("[CM15] C1 cut off from the server while it still runs there: the reported state is the final one", async () => {
+  await withDb(async (db, name) => {
+    const holder = await db.pool.connect();
+    await holder.query("BEGIN");
+    await holder.query("LOCK TABLE vie.schema_migrations IN ROW EXCLUSIVE MODE");
+    // The client loses its connection while C1 waits for the table lock; the server does not notice and goes on.
+    const p = await pooler(at(name), (sql, { client }) => { if (!sql.includes("C1 aborted")) return false; setTimeout(() => client.destroy(), 200); return true; });
+    const cut = new Database({ connectionString: p.url, sslMode: "disable", maxConnections: 1 });
+    try {
+      const run = applyC1(cut);
+      setTimeout(() => holder.query("ROLLBACK"), 1500);
+      const r = await run;
+      await new Promise(x => setTimeout(x, 1000));
+      assert.deepEqual([r.state, (await c1State(db)).state], ["reconciled", "reconciled"]);
+      assert.equal(r.ok, false, "the lost connection is still reported");
+      assert.equal(await c1Events(db), 7);
+      assert.match((await applyC1(db)).error, /already complete/u);
+    } finally { holder.release(); await cut.close(); await p.close(); }
+  });
+  // If the abandoned session does not end in time, no outcome is claimed, and a second attempt cannot start beside it.
+  await withDb(async (db, name) => {
+    const holder = await db.pool.connect();
+    await holder.query("BEGIN");
+    await holder.query("LOCK TABLE vie.schema_migrations IN ROW EXCLUSIVE MODE");
+    const p = await pooler(at(name), (sql, { client }) => { if (!sql.includes("C1 aborted")) return false; setTimeout(() => client.destroy(), 200); return true; });
+    const cut = new Database({ connectionString: p.url, sslMode: "disable", maxConnections: 1 });
+    try {
+      assert.equal((await applyC1(cut, { settleMs: 300 })).state, "unknown");
+      assert.match((await applyC1(db)).error, /a migration is running/u);
+      await holder.query("ROLLBACK");
+      await waitFor(db, "SELECT 1 FROM vie.audit_events WHERE event_type = 'schema_migration.checksum_reconciled'");
+      assert.equal((await c1State(db)).state, "reconciled");
+      assert.equal(await c1Events(db), 7);
+    } finally { holder.release(); await cut.close(); await p.close(); }
+  });
+});
+
+test("[CM16] a pooler error in answer to COMMIT is not reported as a rollback when the migration was committed", async () => {
+  await withDb(async (db, name) => {
+    let armed = false;
+    const p = await pooler(at(name), (sql, { client, server }) => {
+      if (sql.includes("040_strategy_neutral_evaluations") || sql.includes("strategy_evaluations_payload")) armed = true;
+      if (!armed || sql !== "COMMIT") return false;
+      server.once("data", () => { client.end(poolerFatal()); server.end(); });
+      return true;
+    });
+    const cut = new Database({ connectionString: p.url, sslMode: "disable", maxConnections: 1 });
+    try {
+      await assert.rejects(applyMigrations(cut, M1, { shipped: FILES }), /outcome is unknown/u);
+      assert.equal((await ledger(db)).at(-1).version, v("040"), "it had committed");
+      assert.ok(complete(await ledger(db)));
+    } finally { await cut.close(); await p.close(); }
+    assert.equal((await applyMigrations(db, M1, { shipped: FILES })).applied.length, 4);
+    assert.deepEqual(await after(db), []);
+  }, { c1: true });
+});
+
+test("[CM17] a COMMIT refused by the server is a rollback; C1 cannot be rolled back once a later migration is applied", async () => {
+  await withDb(async db => {
+    await db.query("CREATE FUNCTION public.refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused at commit'; END $$");
+    await db.query("CREATE CONSTRAINT TRIGGER refuse AFTER INSERT ON vie.schema_migrations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.refuse()");
+    await assert.rejects(applyMigrations(db, M1, { shipped: FILES }), /040_\w+ failed and was rolled back: refused at commit/u);
+    await db.query("DROP TRIGGER refuse ON vie.schema_migrations");
+    await applyMigrations(db, through("040"), { shipped: FILES });
+    const was = await ledger(db), events = await c1Events(db);
+    // Undoing C1 here would strand the database: C1 runs only at level 039 and the runner refuses the drift.
+    await assert.rejects(db.query(readFileSync(path.join(ROOT, "docs/release/sql/c1-rollback-019-025.sql"), "utf8")), /rollback aborted: a later migration is applied/u);
+    assert.deepEqual(await ledger(db), was);
+    assert.equal(await c1Events(db), events);
   }, { c1: true });
 });

@@ -14,8 +14,8 @@ export type ReleaseTarget =
 
 export function describeReleaseTarget(connectionString: string): ReleaseTarget {
   const url = new URL(connectionString);
-  // libpq-style overrides in the query would connect somewhere else than the host this looks at.
-  if (url.searchParams.has("host") || url.searchParams.has("hostaddr") || url.searchParams.has("port")) return { kind: "other" };
+  // libpq-style overrides in the query would connect somewhere else, or as someone else, than the part this looks at.
+  if (["host", "hostaddr", "port", "user"].some(k => url.searchParams.has(k))) return { kind: "other" };
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/gu, "");
   if (host === "localhost" || host === "127.0.0.1" || host === "::1") return { kind: "local" };
   if (/(^|\.)supabase\.(co|com|net)$/u.test(host)) {
@@ -33,6 +33,7 @@ export function releaseWriteProblems(connectionString: string, env: Readonly<Rec
   const out: string[] = [];
   if (target.kind !== "supabase") {
     if (env.SPATIUM_ENVIRONMENT === "production") out.push("SPATIUM_ENVIRONMENT is production but the target is not the production Supabase project");
+    else if (target.kind === "other" && /\.supabase\.(co|com|net)\b/iu.test(connectionString)) out.push("the connection string names a Supabase host in a form that cannot be checked");
     // Another remote database (a staging server, a container network) keeps working unless it claims to be production.
     return out;
   }

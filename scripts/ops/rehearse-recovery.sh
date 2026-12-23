@@ -209,6 +209,9 @@ release stage-preflight.mjs after --through "$M1" > "$WORK/post.log" || die L "p
 [[ "$(psrc -c "SELECT count(*) FROM vie.scan_bars")" == "$bars" ]] || die L "scan_bars row count changed"
 pass L "a busy table stopped the stage at 043 with 040–042 complete and schema-status ok; the same command resumed it; postcheck clean ($(head -1 "$WORK/post.log"))"
 
+psrc -f "$C1/c1-rollback-019-025.sql" > /dev/null 2>&1 && die L "C1 was rolled back underneath M1"
+release stage-preflight.mjs after --through "$M1" > /dev/null || die L "the refused C1 rollback changed something"
+
 # ------------------------------------------------------------------ N. second backup, taken at 044
 BK2="$OUT/backup-044"; rm -rf "${BK2:?}"; mkdir -p "$BK2"
 (cd "$REPO" && SPATIUM_ENVIRONMENT=rehearsal SPATIUM_SOURCE_DATABASE_URL="$SRC_URL" SPATIUM_RESTORE_ADMIN_URL="$RST_URL" \
