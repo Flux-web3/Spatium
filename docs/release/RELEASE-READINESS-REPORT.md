@@ -88,7 +88,7 @@ against `docs/release/evidence/preflight-evidence-20261222.json`.
 | `main` | `8801c02`. All branches below are 0 commits behind it. |
 | PR #80 (release candidate, `claude/spatium-builds-15-21`) | head `58cdb3f`, draft |
 | PR #82 (one-off full backup, C1 SQL, rehearsal) | head `0b4ea71`, draft |
-| PR #83 (Render manual deploy) | head `d3935b4`, draft; CI green |
+| PR #83 (Render manual deploy; since 23 Dec: keeps auto-deploy on) | head `d3935b4`, draft; CI green |
 | PR #84 (daily backup sidecar encryption) | head `38e61f3`, draft; CI green |
 | Production ledger | 39 rows, latest `039_volume_profile_baseline_ranges`. 019–025 checksum drift. 0 reconciliation audit events (C1 has not run). |
 | Production database | **754,955,955 bytes (720 MiB)** at 18:20 UTC. WAL 128 MiB. `default_transaction_read_only` off. |

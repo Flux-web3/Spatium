@@ -21,6 +21,12 @@ candidate's `admin.js migrate --plan true`.
   table whose constraints it can satisfy. **24 of 114 tables hold rows.** The rest are empty but are still compared
   table by table (row count and fingerprint).
 
+- **Mirror rows (added 23 Dec 2026).** The seed also fills `market_candles`. Before that the table was empty here, which hid a
+  defect: with rows present, the append-only check queried again after the refused `DELETE` had aborted the transaction
+  (`25P02`), so the backup failed. Production has rows. The script is fixed, and step D now requires
+  `vie.market_candles refused` in the report. **Steps A–K passed again with the fix, 26/26 restore checks.** The log below
+  is the 22 Dec run.
+
 ## Result (22 Dec 2026, repository `b8bd195`, release tree `ecc34eb`)
 
 ```
