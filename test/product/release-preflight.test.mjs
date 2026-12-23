@@ -18,7 +18,7 @@ const BRIDGE = { ".github/workflows/ci.yml": CI_OK, "apps/product/src/runtime.ts
   "scripts/release/migrate-guard.mjs", "release/production-ledger.json", "packages/persistence/src/candle-source.ts", "db/migrations/051_product_schema_status.up.sql"].map(f => [f, "x"])) };
 const disk = p => existsSync(p) ? readFileSync(p) : null;
 function repoWith(overrides = {}) {
-  const files = { "render.yaml": RENDER_ON, ".github/workflows/spatium-database.yml": DAILY_OK, "scripts/ops/encrypt-backup-sidecars.mjs": "//", ...BRIDGE, ...overrides };
+  const files = { "render.yaml": RENDER_ON, ".github/workflows/spatium-production-database.yml": DAILY_OK, "scripts/ops/encrypt-backup-sidecars.mjs": "//", ...BRIDGE, ...overrides };
   const get = p => (p in files ? (files[p] === null ? null : Buffer.from(files[p])) : disk(p));
   return { read: p => get(p)?.toString("utf8") ?? null, readBuffer: get, fileTime: () => "2026-12-23T08:00:00Z" };
 }
@@ -27,7 +27,7 @@ function evidence(over = {}) {
   return { observations: {
     "render.service": o({ autoDeploy: "yes", autoDeployTrigger: "checksPass", healthCheckPath: "/api/app/v1/health", suspended: "suspended", suspenders: ["billing"] }),
     "render.blueprint": o({ autoSync: true, branch: "main", path: "render.yaml", status: "in_sync", lastSync: "2026-12-23T08:00:05Z" }),
-    "github.environment": o({ requiredReviewers: 1 }),
+    "github.environment": o({ requiredReviewers: 1, adminsCanBypass: false, deploymentBranches: ["main"] }),
     "github.secrets": o({ SPATIUM_DATABASE_URL: true, SPATIUM_BACKUP_KEY_PRODUCTION: true }),
     "github.databaseUrl": o({ hostKind: "session_pooler", port: 5432, projectRef: "xvlahjereqrwamjhnqhc", sslmode: false }, { attestedBy: "owner" }),
     "github.backupKey": o({ base64Bytes: 32, offlineCopy: true }, { attestedBy: "owner" }),
@@ -53,7 +53,7 @@ test("every stage requirement names a real check, and every live check is requir
 test("today's main (no #82/#84/#85): repository checks FAIL with the PR that fixes each", () => {
   const main = repoWith({
     "scripts/release/deploy-guard.mjs": null,
-    ".github/workflows/spatium-database.yml": DAILY_OK.replace("  workflow_dispatch:", "  workflow_dispatch:\n  schedule:\n    - cron: \"17 3 * * *\"").replace(/.*encrypt-backup-sidecars.*\n/u, ""),
+    ".github/workflows/spatium-production-database.yml": DAILY_OK.replace("  workflow_dispatch:", "  workflow_dispatch:\n  schedule:\n    - cron: \"17 3 * * *\"").replace(/.*encrypt-backup-sidecars.*\n/u, ""),
     "scripts/ops/encrypt-backup-sidecars.mjs": null,
     ".github/workflows/spatium-full-backup.yml": null,
     "scripts/ops/full-backup-oneoff.mjs": null,
@@ -76,7 +76,11 @@ test("live contrary observations FAIL: auto-deploy off or not behind CI, transac
     ["github.databaseUrl", { hostKind: "session_pooler", port: 6543, projectRef: "xvlahjereqrwamjhnqhc" }, "live.github_database_url_shape"],
     ["github.databaseUrl", { hostKind: "direct", port: 5432, projectRef: "xvlahjereqrwamjhnqhc" }, "live.github_database_url_shape"],
     ["github.environment", { requiredReviewers: 0 }, "live.github_environment_reviewer"],
-    ["github.environment", { requiredReviewers: 0, ownerAcceptedNoReviewer: { by: "owner", at: "2026-12-23", statement: "ok" } }, "live.github_environment_reviewer"],
+    ["github.environment", { requiredReviewers: 0, adminsCanBypass: false, deploymentBranches: ["main"], ownerAcceptedNoReviewer: { by: "owner", at: "2026-12-23", statement: "Accepted before the gate required one." } }, "live.github_environment_reviewer"],
+    ["github.environment", { requiredReviewers: 1, deploymentBranches: ["main"] }, "live.github_environment_reviewer"],
+    ["github.environment", { requiredReviewers: 1, adminsCanBypass: true, deploymentBranches: ["main"] }, "live.github_environment_reviewer"],
+    ["github.environment", { requiredReviewers: 1, adminsCanBypass: false }, "live.github_environment_reviewer"],
+    ["github.environment", { requiredReviewers: 1, adminsCanBypass: false, deploymentBranches: ["main", "release/*"] }, "live.github_environment_reviewer"],
     ["github.backupKey", { base64Bytes: 32, offlineCopy: false }, "live.github_backup_key_format"],
     ["github.secrets", { SPATIUM_DATABASE_URL: true }, "live.github_secrets_present"],
     ["supabase.ledger", { count: 39, latest: "039_volume_profile_baseline_ranges", otherMatching: 32, driftMatchingC1From: 6, unknown: 0 }, "live.db_ledger_precondition"],
@@ -99,11 +103,6 @@ test("auto-deploy stays on and behind CI in render.yaml; the bridge must be comp
   for (const f of Object.keys(BRIDGE).filter(f => f !== "apps/product/src/runtime.ts")) assert.equal(run(b, { [f]: null }), "FAIL", f);
   assert.equal(run(b, { ".github/workflows/ci.yml": CI_OK + "        continue-on-error: true\n" }), "FAIL");
   assert.equal(run(b, { "apps/product/src/runtime.ts": "const g = new SchemaGate({});" }), "FAIL", "PR #80 merged before the migrations");
-});
-
-test("an owner acceptance of no reviewer, with a statement, passes the reviewer check", () => {
-  const r = evaluate({ repo: repoWith(), evidence: evidence({ "github.environment": { value: { requiredReviewers: 0, ownerAcceptedNoReviewer: { by: "owner", at: "2026-12-23", statement: "Dispatch is gated by the confirmation phrase and my own hands." } }, observedAt: fresh, source: "owner" } }), now: NOW });
-  assert.equal(byId(r, "live.github_environment_reviewer").status, "PASS");
 });
 
 test("missing, stale, future-dated or unsourced evidence is BLOCKED, never PASS", () => {
@@ -129,8 +128,8 @@ test("A0′ workflow check refuses weakened variants of the real workflow", () =
   const weakened = [
     ["extra push trigger", real.replace("on:\n  workflow_dispatch:", "on:\n  push:\n  workflow_dispatch:")],
     ["schedule", real.replace("on:\n  workflow_dispatch:", "on:\n  schedule:\n    - cron: '0 0 * * *'\n  workflow_dispatch:")],
-    ["phrase removed", real.replace("inputs.confirm == '" + CONFIRM_PHRASE + "' && ", "")],
-    ["any branch", real.replace(" && github.ref == 'refs/heads/main'", "")],
+    ["phrase removed", real.replace(" && inputs.confirm == '" + CONFIRM_PHRASE + "'", "")],
+    ["any branch", real.replace("github.ref == 'refs/heads/main' && ", "")],
     ["no environment", real.replace("    environment: spatium-production\n", "")],
     ["write token", real.replace("permissions:\n  contents: read", "permissions:\n  contents: write")],
     ["plaintext allowed", real.replace("SPATIUM-BACKUP-1", "")],

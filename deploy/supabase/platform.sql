@@ -1,4 +1,4 @@
--- SPATIUM Supabase platform jobs (production). Applied by .github/workflows/spatium-database.yml (operation
+-- SPATIUM Supabase platform jobs (production). Applied by .github/workflows/spatium-production-database.yml (operation
 -- "roles"), after the migrations, as the database owner. Idempotent: cron.schedule replaces a job of the same name.
 -- Requires migrations 014 and 016. Uses only Supabase Free features: pg_net and pg_cron, no paid add-on.
 \set ON_ERROR_STOP on

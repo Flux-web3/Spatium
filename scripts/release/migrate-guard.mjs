@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Guard for the production migrate operation (.github/workflows/spatium-database.yml). Runs before any
+// Guard for the production migrate operation (.github/workflows/spatium-production-database.yml). Runs before any
 // migration is applied and refuses unless:
 //   - the target is one of the approved stages, and exactly the next one (no stage is skipped or combined);
 //   - a complete, restore-verified one-off backup run on main succeeded within MAX_BACKUP_AGE_DAYS and its

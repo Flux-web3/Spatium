@@ -125,7 +125,7 @@ event is matched to exact provider/product/dataset/channel/purpose/NG scope. Rol
 removes the operational override but preserves the immutable decision log and pending entitlement records. It does **not**
 set `rights_status='approved'`, add a terms document/hash/reviewer, or set a provider permission to `permitted`.
 
-1. **Deploy** (engineering): merge the migration 017 branch after CI passes, then run GitHub Actions → **SPATIUM database
+1. **Deploy** (engineering): merge the migration 017 branch after CI passes, then run GitHub Actions → **SPATIUM production database
    (Supabase production)** → `migrate`. Migration 017 records the NG operating profile and the eight kline plus four ticker-purpose risk decisions. The existing
    `spatium-market-scan` cron runs every 30 seconds; no paid service or uptime ping is used.
 2. **Verify ingestion** on the admin website → Market scanner: Binance/Bybit spot and linear-perpetual venues should show

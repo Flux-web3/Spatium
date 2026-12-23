@@ -1,6 +1,6 @@
 export { Database, DatabaseUnavailableError, redactConnectionSecrets, toMs, fromMs } from "./database.js";
 export type { DatabaseOptions, SslMode, Queryable } from "./database.js";
-export { PRODUCTION_PROJECT_REF, describeReleaseTarget, releaseWriteProblems, type ReleaseTarget } from "./release-target.js";
+export { PRODUCTION_DATABASE_WORKFLOW, PRODUCTION_PROJECT_REF, describeReleaseTarget, releaseWriteProblems, type ReleaseTarget } from "./release-target.js";
 export { loadMigrationFiles, applyMigrations, migrationsThrough, pendingMigrations, validateSchema, evaluateLedger, unexpectedLedgerState, PRODUCT_LEDGER_VIEW } from "./migrations.js";
 export type { ApplyMigrationsOptions, MigrationFile, MigrationReport, SchemaValidation, LedgerSource, AppliedRow, LedgerReadOptions } from "./migrations.js";
 export { PostgresAggregateSink, AggregateConflictError, CheckpointRegressionError, qualityColumns } from "./aggregate-sink.js";

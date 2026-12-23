@@ -23,8 +23,8 @@ pg_cron (Supabase):  every minute   vie_app.wake_if_work_due()  wake only while 
                      hourly         vie_app.retention_prune()   14 d updates, 7 d sessions, 30 d finished messages;
                                                                 from migration 052 also alert records (24 h)
                      daily          trim cron.job_run_details   (3 days kept)
-GitHub Actions:      spatium-database.yml  staged migrate / status / on-demand encrypted backup + restore test
-                     spatium-admin.yml     every operator command (no server shell needed)
+GitHub Actions:      spatium-production-database.yml  staged migrate / status / on-demand encrypted backup + restore test
+                     spatium-admin.yml                every operator command (no server shell needed)
 ```
 
 Everything permanent is in Supabase. The web service has no local state: its filesystem is never written to.

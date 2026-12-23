@@ -103,7 +103,7 @@ test("[P-FREE-05] platform jobs: only pg_net and pg_cron (Supabase Free); the ba
   assert.match(m, /IF v_updates = 0 AND v_messages = 0 THEN RETURN 'idle'; END IF;/u, "no due work, no wake request");
   // migration 016 replaces the backstop: pending market alerts are work, nothing else is added
   assert.match(read("db/migrations/016_spatium_live_market_scan.up.sql"), /IF v_updates = 0 AND v_messages = 0 AND v_alerts = 0 THEN RETURN 'idle'; END IF;/u);
-  assert.match(read(".github/workflows/spatium-database.yml"), /psql "\$DATABASE_URL" -X -A -v ON_ERROR_STOP=1 -f deploy\/supabase\/platform\.sql/u);
+  assert.match(read(".github/workflows/spatium-production-database.yml"), /psql "\$DATABASE_URL" -X -A -v ON_ERROR_STOP=1 -f deploy\/supabase\/platform\.sql/u);
 });
 
 test("[P-FREE-06] shell-free administration: manual dispatch only, production environment, least-privilege role, inputs never expanded inside scripts", () => {

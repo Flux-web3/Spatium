@@ -31,8 +31,10 @@ Free plan.
 
 ## GitHub environment `spatium-production` (owner, in a browser)
 
-Go to Repository → Settings → Environments → New environment `spatium-production`. Optionally, add
-yourself as a required reviewer. Then add these secrets:
+Go to Repository → Settings → Environments → New environment `spatium-production`. Add yourself as
+a **required reviewer**, turn off *Allow administrators to bypass configured protection rules*, and under *Deployment branches and tags*
+allow only the branch `main`. Every production workflow refuses to run without these three. Then add these secrets **to the environment, never
+as repository secrets** ([who can change production](../../docs/release/PRODUCTION-ACCESS.md)):
 
 | Secret | Value |
 | --- | --- |
@@ -50,15 +52,15 @@ Variables (same page, **Environment variables**), used by the admin workflow:
 | `SPATIUM_MINIAPP_URL` | `https://<service>.onrender.com/` |
 | `SPATIUM_PRODUCT_DB_ROLE`, `SUPABASE_PROJECT_REF` | Optional; default `spatium_app` and `xvlahjereqrwamjhnqhc` |\n| `SPATIUM_ENGINE_DB_USER` | Optional; default `spatium_engine` for the GitHub Actions database connection |
 
-## Workflow `.github/workflows/spatium-database.yml`
+## Workflow `.github/workflows/spatium-production-database.yml`
 
-Actions → SPATIUM database → Run workflow, with one of these operations:
+Actions → SPATIUM production database → Run workflow, with one of these operations:
 
 - `plan` lists the pending migrations and applies nothing. With `through` set to `044_…` it also runs that stage's preflight.
 - `c1-check` reports the state of the 019–025 checksum reconciliation (read-only). `c1-apply` performs it once. Steps, failures and rollback:
   [docs/release/C1-M1-RUNBOOK.md](../../docs/release/C1-M1-RUNBOOK.md).
 - `migrate` applies one approved stage (`through`) and nothing else. It runs from `main` only and needs the run id
-  of a successful one-off full backup from the last 7 days (`backup_run`). Then it checks schema status and
+  of a successful one-off full backup from the last 7 days (`backup_run`). A stage without a schema reference is refused (today: all but `044_…`). Then it checks schema status and
   isolation. Order and rollback: [docs/release/AUTO-DEPLOY-RELEASE.md](../../docs/release/AUTO-DEPLOY-RELEASE.md).
 - `roles` creates or re-keys `spatium_app` and `spatium_engine` (only a SCRAM verifier is sent) and applies
   `deploy/supabase/platform.sql` (enables `pg_net` and `pg_cron`, schedules the jobs below).

@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DATABASE_WORKFLOW } from "./lib/workflow-policy.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const LEDGER_FILE = "release/production-ledger.json";
@@ -95,7 +96,7 @@ export function evidenceRunProblems(run, ledger, repository) {
   if (url === null) return ["evidenceRun is not a run URL"];
   if (repository && url[1].toLowerCase() !== repository.toLowerCase()) out.push("the run belongs to another repository");
   if (String(run?.id) !== url[2]) out.push("run id mismatch");
-  if (String(run?.path ?? "").split("@")[0] !== ".github/workflows/spatium-database.yml") out.push("not a run of the database workflow");
+  if (String(run?.path ?? "").split("@")[0] !== DATABASE_WORKFLOW) out.push("not a run of the database workflow");
   if (run?.event !== "workflow_dispatch" || run?.head_branch !== "main") out.push("not dispatched from main");
   if (run?.status !== "completed" || run?.conclusion !== "success") out.push("the run did not succeed");
   if (run?.display_title !== migrateRunTitle(ledger.latest)) out.push(`the run is "${run?.display_title}", not "${migrateRunTitle(ledger.latest)}"`);

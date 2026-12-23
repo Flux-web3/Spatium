@@ -11,7 +11,7 @@
 //         the new tables; the product role reads only the approved views; no fundamental source is enabled.
 //
 // The workflow also runs migrate-guard.mjs (approved stage, recent verified backup). M2 and M3 are not covered here
-// yet: docs/release/M2-M3-DEPENDENCY-AUDIT.md.
+// yet, so the workflow cannot run them: docs/release/M2-M3-DEPENDENCY-AUDIT.md.
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,7 +89,7 @@ export async function stageState(c, phase, { reference = loadReference(), maxHol
 
 async function main(args) {
   const phase = args[0], through = args[args.indexOf("--through") + 1];
-  if (!["before", "after"].includes(phase) || through !== STAGE) { console.error("usage: stage-preflight.mjs before|after --through " + STAGE); return 2; }
+  if (!["before", "after"].includes(phase) || through !== STAGE) { console.log(`::error::no schema check exists for ${through || "(no stage)"}: this stage cannot run`); console.error("usage: stage-preflight.mjs before|after --through " + STAGE); return 2; }
   const refused = connectionProblems(process.env.DATABASE_URL, process.env);
   if (refused.length > 0) { for (const p of refused) console.log("::error::" + p); return 1; }
   const db = openDatabase();

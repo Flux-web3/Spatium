@@ -15,14 +15,15 @@ import { STAGE, levelProblems } from "../../scripts/release/stage-preflight.mjs"
 
 const REF = PRODUCTION_PROJECT_REF, POOL = "aws-0-eu-central-1.pooler.supabase.com";
 const PROD = `postgresql://postgres.${REF}:pw@${POOL}:5432/postgres`;
-const WORKFLOW = { SPATIUM_ENVIRONMENT: "production", GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main" };
+const WORKFLOW = { SPATIUM_ENVIRONMENT: "production", GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_WORKFLOW_REF: "Acme/App/.github/workflows/spatium-production-database.yml@refs/heads/main" };
 const LOCAL = "postgres://u:p@127.0.0.1:5432/x";
 
 test("[CR1] production is written only from the workflow on main, over a session connection", () => {
   assert.deepEqual(releaseWriteProblems(PROD, WORKFLOW), []);
   assert.deepEqual(releaseWriteProblems(`postgresql://postgres:pw@db.${REF}.supabase.co:5432/postgres`, WORKFLOW), []);
   assert.match(releaseWriteProblems(PROD, {}).join(), /SPATIUM_ENVIRONMENT is not production.*only from the database workflow/u, "a laptop with the production URL");
-  for (const [k, value] of [["GITHUB_REF", "refs/heads/feature"], ["GITHUB_EVENT_NAME", "push"], ["GITHUB_ACTIONS", undefined]]) {
+  for (const [k, value] of [["GITHUB_REF", "refs/heads/feature"], ["GITHUB_EVENT_NAME", "push"], ["GITHUB_ACTIONS", undefined], ["GITHUB_WORKFLOW_REF", undefined],
+    ["GITHUB_WORKFLOW_REF", WORKFLOW.GITHUB_WORKFLOW_REF.replace("production-", "")], ["GITHUB_WORKFLOW_REF", WORKFLOW.GITHUB_WORKFLOW_REF.replace("heads/main", "heads/x")]]) {
     assert.match(releaseWriteProblems(PROD, { ...WORKFLOW, [k]: value }).join(), /only from the database workflow/u, k);
   }
   assert.match(releaseWriteProblems(PROD.replace(":5432", ":6543"), WORKFLOW).join(), /transaction pooler/u);
@@ -49,7 +50,7 @@ test("[CR2] the command line tools refuse production before connecting, and neve
     [["scripts/release/c1.mjs", "check"], { DATABASE_URL: "postgres://u:pw@db.example.com/x" }, /neither a local database nor/u],
     [["scripts/release/c1.mjs", "check"], { DATABASE_URL: "" }, /not set/u],
     [["scripts/release/c1.mjs"], {}, /usage/u],
-    [["scripts/release/stage-preflight.mjs", "before", "--through", STAGES[1]], {}, /usage/u]
+    [["scripts/release/stage-preflight.mjs", "before", "--through", STAGES[1]], {}, /no schema check exists for 046_/u]
   ];
   for (const [args, extra, message] of cases) {
     const r = spawnSync(process.execPath, args, { encoding: "utf8", timeout: 20_000, env: { ...env, ...extra } });
@@ -61,16 +62,16 @@ test("[CR2] the command line tools refuse production before connecting, and neve
 });
 
 test("[CR3] workflow: C1 needs main, the typed phrase, a verified backup and a clean state before it is applied", () => {
-  const w = readFileSync(".github/workflows/spatium-database.yml", "utf8");
+  const w = readFileSync(".github/workflows/spatium-production-database.yml", "utf8");
   const step = name => { const i = w.indexOf("- name: " + name); assert.ok(i > 0, name); return w.slice(i, w.indexOf("\n      - name:", i + 1)); };
   const guard = step("C1 state and guard (read-only)"), apply = step("Apply C1");
   const order = ["refs/heads/main", 'migrate-guard.mjs --c1 --confirm "$CONFIRM" --backup-run "$BACKUP_RUN"', "c1.mjs check"].map(s => guard.indexOf(s));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], order.join());
-  assert.match(apply, /if: env\.OPERATION == 'c1-apply'\n\s+run: node scripts\/release\/c1\.mjs apply/u);
+  assert.match(apply, /if: env\.OPERATION == 'c1-apply'\n\s+env:\n\s+DATABASE_URL: \$\{\{ secrets\.SPATIUM_DATABASE_URL \}\}\n\s+run: node scripts\/release\/c1\.mjs apply/u);
   assert.equal(w.match(/c1\.mjs apply/gu).length, 1);
   assert.ok(w.indexOf("Apply C1") > w.indexOf("C1 state and guard"));
   // M1: preflight after the backup guard and before the stage; postcheck after it.
-  const at = ["migrate-guard.mjs --through", "stage-preflight.mjs before --through \"$THROUGH\"; fi\n\n", "Apply the approved stage", "stage-preflight.mjs after --through " + STAGE].map(s => w.indexOf(s));
+  const at = ["migrate-guard.mjs --through", "stage-preflight.mjs before --through \"$THROUGH\"\n\n", "Apply the approved stage", "stage-preflight.mjs after --through \"$THROUGH\"\n"].map(s => w.indexOf(s));
   assert.ok(at.every((x, i) => x > 0 && (i === 0 || x > at[i - 1])), at.join());
   assert.doesNotMatch(w, /continue-on-error/u);
   // Only c1-check, which reports the drift itself, skips the integrity gate.
@@ -135,7 +136,7 @@ test("[CR5] stage levels, ledger gaps and the schema reference", () => {
 
 /** The shell text of a workflow step, as GitHub runs it (bash -e). */
 function stepScript(name) {
-  const w = readFileSync(".github/workflows/spatium-database.yml", "utf8"), i = w.indexOf("- name: " + name);
+  const w = readFileSync(".github/workflows/spatium-production-database.yml", "utf8"), i = w.indexOf("- name: " + name);
   assert.ok(i > 0, name);
   const lines = w.slice(w.indexOf("run: |\n", i) + 7).split("\n"), end = lines.findIndex(l => l.trim() !== "" && !l.startsWith("          "));
   return lines.slice(0, end).map(l => l.slice(10)).join("\n");
@@ -168,7 +169,7 @@ test("[CR6] the workflow's own C1 step stops at the guard unless a qualifying A0
       ["rejected or skipped", github({ run: { ...goodRun, conclusion: "skipped" } }), /did not succeed/u],
       ["still running", github({ run: { ...goodRun, status: "in_progress", conclusion: null } }), /did not succeed/u],
       ["from a branch", github({ run: { ...goodRun, head_branch: "x" } }), /not dispatched from main/u],
-      ["the daily backup", github({ run: { ...goodRun, path: ".github/workflows/spatium-database.yml" } }), /not a run of the one-off/u],
+      ["the daily backup", github({ run: { ...goodRun, path: ".github/workflows/spatium-production-database.yml" } }), /not a run of the one-off/u],
       ["artifact expired", github({ artifacts: [{ ...goodArtifact, expired: true }] }), /missing or expired/u],
       ["no artifact", github({ artifacts: [] }), /missing or expired/u],
       ["GitHub does not answer", github({ status: 500 }), /could not be checked/u]

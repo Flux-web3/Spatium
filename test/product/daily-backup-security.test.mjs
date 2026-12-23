@@ -14,7 +14,7 @@ import { summarize } from "../../scripts/ops/backup-run-summary.mjs";
 
 const SEAL = "scripts/ops/encrypt-backup-sidecars.mjs";
 const SUMMARY = "scripts/ops/backup-run-summary.mjs";
-const WORKFLOW = readFileSync(".github/workflows/spatium-database.yml", "utf8");
+const WORKFLOW = readFileSync(".github/workflows/spatium-production-database.yml", "utf8");
 
 // A fake token in the Supabase personal-access-token shape, built at runtime so secret scanners do not flag it.
 const FAKE_TOKEN = ["sbp", "0123456789abcdef".repeat(2) + "01234567"].join("_");

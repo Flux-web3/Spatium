@@ -35,7 +35,7 @@ node scripts/release/preflight.mjs --ref origin/main --evidence docs/release/evi
 |---|---|---|
 | `render.service` | Render API `GET /v1/services/srv-dcc1si4ipgvc738m2dm0`, or the dashboard: *Auto-Deploy* and its trigger, health check path, suspension | Session or owner |
 | `render.blueprint` | Render API `GET /v1/blueprints/exs-dcc1r6e8bjmc73am7rd0`: autoSync, branch, path, status, lastSync | Session or owner |
-| `github.environment` | *Settings → Environments → spatium-production*: required reviewers (number), or a written owner acceptance of none | **Owner** (the API is not reachable from sessions) |
+| `github.environment` | *Settings → Environments → spatium-production*: `requiredReviewers` (number), `adminsCanBypass` (must be `false`), `deploymentBranches` (must be `["main"]`). See [PRODUCTION-ACCESS.md](PRODUCTION-ACCESS.md) | **Owner** (the API is not reachable from sessions) |
 | `github.secrets` | Same page: secret **names** `SPATIUM_DATABASE_URL`, `SPATIUM_BACKUP_KEY_PRODUCTION` | **Owner** (or inferred from a run, see §3) |
 | `github.databaseUrl` | The owner inspects the URL **locally** and records only: host kind (`session_pooler` / `direct`), port, project ref in the user name, sslmode present or not | **Owner only** |
 | `github.backupKey` | Locally: `printf %s "$KEY" \| base64 -d \| wc -c` = 32; an offline copy exists apart from GitHub | **Owner only** |
@@ -140,13 +140,13 @@ Evidence file: `docs/release/evidence/preflight-evidence-20261222.json`.
 | Secrets exist in `spatium-production` | **PASS (inferred, 22 Dec 10:24 UTC)** | The scheduled backup run 51033427618 passed its "missing secrets" step, which requires both names for `backup`, then connected and read the ledger. Re-confirm by name before dispatch |
 | `SPATIUM_DATABASE_URL` is the **session pooler on 5432** | **BLOCKED** (owner) | Strong indirect evidence: the same secret reached production from a GitHub-hosted runner on 22 Dec, so it is not the IPv4-less direct host. The worker's backup, which also shares an exported snapshot with pg_dump, succeeded with it on 10 Dec. The port is not observable; A0′ fails closed on 6543 |
 | Key is 32 bytes and has an **offline copy** | **BLOCKED** (owner) | A worker backup encrypted with the same secret succeeded on 10 Dec. The offline copy is the owner's fact; without it, the artifacts are undecryptable if the secret is lost |
-| Required reviewer on `spatium-production` | **FAIL (inferred none)** | See §1. Either add a required reviewer (Settings → Environments → spatium-production → Required reviewers), or record a written acceptance in the evidence file (`ownerAcceptedNoReviewer`) |
+| Required reviewer on `spatium-production` | **FAIL (inferred none)** | Set the reviewer, administrator bypass and branch rule as in [PRODUCTION-ACCESS.md](PRODUCTION-ACCESS.md). A written acceptance of no reviewer no longer passes: the workflows refuse to run without one |
 | Branch protection on `main` | Not configured (observed) | Not an A0′ requirement. Recommended after #85: require the *Deploy guard* check, so that a pull request that removes the guard cannot be merged |
 
 **Dispatch procedure** (only after §6 reports READY and the owner approves A0′):
 1. *Actions → SPATIUM one-off full production backup → Run workflow → branch `main`*.
 2. Type exactly `full-backup xvlahjereqrwamjhnqhc`.
-3. If a reviewer is configured, approve the pending deployment.
+3. Approve the pending deployment.
 4. Expect `result: passed (26/26 checks)`. Record the run id and the `sha256` lines from the log.
 5. Download the artifact `spatium-full-backup-<run id>`. Run `sha256sum -c SHA256SUMS`, and compare it with the
    log.
@@ -183,7 +183,7 @@ reverting the merge on `main` (`docs/runbooks/manual-deploy.md`, PR #83). `live.
 
 | Stage | Preconditions | Evidence required to proceed | Production change | Data-loss / availability risk | Rollback / recovery | Owner approval |
 |---|---|---|---|---|---|---|
-| **A0′** | §6 READY: #82 / #84 / #83 / #85 merged; Render auto-deploy on with `checksPass`; reviewer configured or accepted; secrets, URL and key attested; ledger as C1 expects | Run id; `result: passed (26/26)`; `sha256` lines; offline `sha256sum -c` and one test decryption; artifacts stored outside GitHub | None. Read-only snapshot (one session on the pooler for about 10–30 min, estimate) | None to data; read load on a Free instance | Re-run; nothing to undo | **A0′** |
+| **A0′** | §6 READY: #82 / #84 / #83 / #85 merged; Render auto-deploy on with `checksPass`; reviewer configured; secrets, URL and key attested; ledger as C1 expects | Run id; `result: passed (26/26)`; `sha256` lines; offline `sha256sum -c` and one test decryption; artifacts stored outside GitHub | None. Read-only snapshot (one session on the pooler for about 10–30 min, estimate) | None to data; read load on a Free instance | Re-run; nothing to undo | **A0′** |
 | **C1** | A0′ verified; ledger still equals C1's expected values (the script re-checks and aborts otherwise) | `c1-postcheck-019-025.sql` 7/7; `schema-status` ok (nothing pending at 039) | Rewrites **7 checksum cells** in `vie.schema_migrations` (019–025) to the repository's SHA-256. Original values go to `vie.audit_events` (7 rows). No DDL | None to data. Locks the ledger table up to 5 s | `c1-rollback-019-025.sql` restores the 7 original values from the audit rows | **C1** |
 | **M1** (040–044) | C1 post-check ok; A0′ run id for `backup_run` (at most 7 days old) | Package §8 checks; `schema-status` at 044 | New columns, CHECKs, tables; `search_path` pins on 50 functions | 040's columns become lossy to drop once written. Old app compatible | Down migrations (lossless until written) | **M1** |
 | **M2** (045+046) | M1 ok; **live service seen running the bridge** (blocked while suspended); outside :30/:37 | Guards present; mirror trigger and 54 MB index gone; `scan_prune()` reports `mirrorRetention: false` | 045: retention functions and owner switch; **deletes nothing**. 046: drops the mirror trigger and lookup index | The bridge is unaffected. **Only an old `8801c02` image is degraded** (5m baselines stop updating; surge alerts unaffected). ACCESS EXCLUSIVE briefly; `--lock-timeout-ms 5000` | 046 down recreates trigger and index, then `scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql` (RR3) | **M2** |
@@ -218,7 +218,7 @@ reverting the merge on `main` (`docs/runbooks/manual-deploy.md`, PR #83). `live.
 | `repo.daily_backup_unscheduled`, `repo.daily_backup_sidecars_encrypted` | FAIL | PR #84 merged |
 | `repo.a0_workflow`, `repo.a0_script`, `repo.c1_sql` | FAIL | PR #82 merged |
 | `live.render_auto_deploy_on`, `live.render_health_path`, `live.render_blueprint_durable` | PASS | — |
-| `live.github_environment_reviewer` | FAIL (inferred none) | Owner adds a reviewer or records acceptance |
+| `live.github_environment_reviewer` | FAIL (inferred none) | Owner sets the reviewer, bypass and branch rule |
 | `live.github_secrets_present` | PASS (inferred from the 22 Dec run) | Re-observe before dispatch |
 | `live.github_database_url_shape` | BLOCKED | Owner attests session pooler, port 5432 |
 | `live.github_backup_key_format` | BLOCKED | Owner attests 32 bytes and an offline copy |

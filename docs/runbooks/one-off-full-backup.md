@@ -46,14 +46,14 @@ Status: **proposed, not run.** Merging and dispatching are separate owner approv
 | **Credentials** | Taken only from `spatium-production` environment secrets. Nothing prints them: GitHub masks secret values, and the script strips the password from any tool error. The key is never written to disk; the local test confirmed it appears in no log or artifact. |
 | **Encryption** | AES-256-GCM with a random 12-byte IV per file. The header is authenticated as associated data, so a modified header, ciphertext or tag fails to decrypt. The key stays with the owner; GitHub holds only ciphertext. |
 | **Public repository** ⚠ | Workflow logs and artifacts in a public repository can be read and downloaded by others; GitHub cannot restrict artifact access per user. Mitigations: everything is encrypted, including the manifest and the restore report, and logs show only pass/fail lines, table and job counts, sizes and SHA-256 values. Retention is 30 days. Optionally, delete the artifact once it is copied to your offsite store (Actions → run → Artifacts → delete). |
-| **Who can run it** | `workflow_dispatch` only, only from `main`, only with the exact confirmation string, and only with access to the `spatium-production` environment. **Required reviewers on that environment could not be checked from here** (the API path is blocked through this proxy); confirm them in Settings → Environments. |
-| **Supply chain** | Actions are pinned to the same commit SHAs as the existing workflows. `persist-credentials: false`. `permissions: contents: read`. |
+| **Who can run it** | `workflow_dispatch` only, only from `main`, only with the exact confirmation string, and only with access to the `spatium-production` environment. The run itself checks the settings of that environment and its approval, and refuses if they are wrong ([production access](../release/PRODUCTION-ACCESS.md)). |
+| **Supply chain** | Actions are pinned to the same commit SHAs as the existing workflows. `persist-credentials: false`. `permissions: contents: read, actions: read`. |
 | **Load on production** | One full sequential read of the three schemas for the fingerprints, plus one for `pg_dump`: roughly 2 × 0.75 GB of reads, no sorts and no temp files. Run it away from the cron minutes (:23, :37) for comfort. |
 | **Concurrency** | Shares the `spatium-database` concurrency group, so it never overlaps the existing database workflow. |
 | **Not covered** | Supabase platform schemas (`auth` with 59 rows, `storage`, `realtime`, `vault`, ...), role passwords, and point-in-time recovery. This is a logical backup. |
 
 ### The database workflow's own `backup` (fixed by PR #84)
-Until PR #84, `spatium-database.yml` uploaded its manifest **unencrypted** and restored onto the production cluster. It now encrypts every file before upload, restores only into a throwaway PostgreSQL 17 on the runner, and has no schedule. It is an operational backup without the 5-minute scan data; it does not replace this one-off full backup.
+Until PR #84, the database workflow (then `spatium-database.yml`) uploaded its manifest **unencrypted** and restored onto the production cluster. It now encrypts every file before upload, restores only into a throwaway PostgreSQL 17 on the runner, and has no schedule. It is an operational backup without the 5-minute scan data; it does not replace this one-off full backup.
 
 ## How to run it (owner)
 

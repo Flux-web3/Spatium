@@ -52,7 +52,7 @@ test("[DG5] the recorded level needs the run that applied it", () => {
   assert.deepEqual(ledgerProblems(at("051", { evidenceRun: null }), HERE.shipped).map(p => p.code), ["ledger_record_without_evidence"]);
   assert.deepEqual(ledgerProblems(at("051", { checksumDrift: ["019"] }), HERE.shipped).map(p => p.code), ["ledger_record_contradictory"]);
   assert.deepEqual(ledgerProblems({ latest: "latest" }, HERE.shipped).map(p => p.code), ["ledger_record_invalid"]);
-  const run = { id: 123, path: ".github/workflows/spatium-database.yml", event: "workflow_dispatch", head_branch: "main", status: "completed", conclusion: "success", display_title: migrateRunTitle(V("051")) };
+  const run = { id: 123, path: ".github/workflows/spatium-production-database.yml", event: "workflow_dispatch", head_branch: "main", status: "completed", conclusion: "success", display_title: migrateRunTitle(V("051")) };
   assert.deepEqual(evidenceRunProblems(run, at("051"), "Acme/App"), []);
   for (const [bad, why] of [[{ display_title: migrateRunTitle(V("046")) }, "another stage"], [{ conclusion: "failure" }, "failed"], [{ head_branch: "x" }, "branch"], [{ path: ".github/workflows/ci.yml" }, "workflow"], [{ id: 9 }, "id"]]) {
     assert.equal(evidenceRunProblems({ ...run, ...bad }, at("051"), "acme/app").length, 1, why);
@@ -105,7 +105,7 @@ test("[DG8] migrate guard: no migration without a recent, successful, restore-ve
   assert.match(backupProblems({ ...run, conclusion: "failure" }, art, now)[0], /did not succeed/u);
   assert.match(backupProblems({ ...run, conclusion: "skipped" }, art, now)[0], /did not succeed/u);
   assert.match(backupProblems({ ...run, updated_at: "2026-12-10T10:00:00Z" }, art, now)[0], /older/u);
-  assert.match(backupProblems({ ...run, path: ".github/workflows/spatium-database.yml" }, art, now)[0], /not a run/u);
+  assert.match(backupProblems({ ...run, path: ".github/workflows/spatium-production-database.yml" }, art, now)[0], /not a run/u);
   assert.match(backupProblems({ ...run, head_branch: "x" }, art, now)[0], /main/u);
   assert.match(backupProblems(run, [{ ...art[0], expired: true }], now)[0], /missing or expired/u);
   assert.match(backupProblems(run, [{ ...art[0], size_in_bytes: 0 }], now)[0], /missing or expired/u);
@@ -117,7 +117,7 @@ test("[DG8] migrate guard: no migration without a recent, successful, restore-ve
 });
 
 test("[DG9] workflow wiring: guard before apply, main only, bounded lock, no unstaged migrate; CI enforces the guard on main", () => {
-  const w = read(".github/workflows/spatium-database.yml");
+  const w = read(".github/workflows/spatium-production-database.yml");
   assert.ok(w.indexOf("migrate-guard.mjs") > 0 && w.indexOf("migrate-guard.mjs") < w.indexOf("Apply the approved stage"));
   const applies = [...w.matchAll(/admin\.js migrate[^\n]*/gu)].map(m => m[0]).filter(l => !l.includes("--plan true"));
   assert.deepEqual(applies, ['admin.js migrate --to "$THROUGH" --lock-timeout-ms 5000']);
