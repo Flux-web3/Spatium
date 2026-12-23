@@ -164,18 +164,19 @@ test("[11][12][13][14][15] delivery pass with the mock sender: bounded retries, 
   assert.deepEqual(await tableHash(protectedTables), before, "delivery outcomes never change signal, simulation, portfolio or report state");
 });
 
-test("claim order follows the stored microseconds, also for items due within the same millisecond", async () => {
+test("[OUTBOX-ORDER] claim order keeps PostgreSQL microsecond precision within one millisecond (not the random notification id)", async () => {
   await buildFixture(db, { full: false });
   const outbox = new OutboxRepository(db);
-  const ids = [];
-  for (let i = 0; i < 5; i++) ids.push((await outbox.enqueue(testIntent("order:" + i))).notificationId);
-  // Due times one microsecond apart within one millisecond, in the reverse of the creation order.
-  const due = new Date(Date.now() - 60_000).toISOString();
-  for (const [i, id] of ids.entries()) {
-    await db.query("UPDATE vie.notification_outbox SET next_attempt_at = $3::timestamptz + (10 - $2::int) * interval '1 microsecond' WHERE notification_id = $1", [id, i, due]);
-  }
-  const claimed = (await outbox.claim("order-worker", 60_000, 100)).map(c => c.notificationId).filter(id => ids.includes(id));
-  assert.deepEqual(claimed, [...ids].reverse());
+  await db.query("UPDATE vie.notification_outbox SET delivery_status = 'cancelled', resolution = 'test isolation' WHERE delivery_status IN ('pending', 'retryable_failure')");
+  const a = (await outbox.enqueue(testIntent("order:a"))).notificationId;
+  const b = (await outbox.enqueue(testIntent("order:b"))).notificationId;
+  // The item created LATER is due 1 microsecond earlier, inside the same millisecond: a millisecond comparison
+  // ties on the due time and wrongly falls back to creation order (or the random id).
+  const [first, second] = [b, a];
+  await db.query("UPDATE vie.notification_outbox SET next_attempt_at = '2026-01-01T00:00:00.000100Z' WHERE notification_id = $1", [first]);
+  await db.query("UPDATE vie.notification_outbox SET next_attempt_at = '2026-01-01T00:00:00.000101Z' WHERE notification_id = $1", [second]);
+  const claimed = await outbox.claim("order-worker", 60_000, 10);
+  assert.deepEqual(claimed.map(c => c.notificationId), [first, second]);
 });
 
 test("operational alerts are durable, deduplicated, and enqueue exactly one intent per emitted transition", async () => {
