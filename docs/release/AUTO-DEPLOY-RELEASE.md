@@ -34,6 +34,9 @@ It has no product schema gate and needs no migration, so it runs on every level 
 3. **Product schema gate (PR #80).** It reads the live ledger. If the record were wrong, the new instance answers 503
    on the health path, and Render cancels the deploy after 15 minutes and keeps the running instance.
 
+**Recommended owner setting (free, not required by the order):** protect `main` and require the *Deploy guard* check. A pull request
+whose tree lacks the guard could then not be merged.
+
 Limits: the guard trusts a record, not a live query. Someone who reverts migrations by hand must lower the record in
 the same change. If the service is suspended there is no running instance to keep, so layer 3 alone would then
 mean an outage; layers 1 and 2 are what prevent the merge.
@@ -80,11 +83,11 @@ used ([rollbacks](https://render.com/docs/rollbacks), [deploys](https://render.c
 
 | Situation | Action |
 | --- | --- |
-| The new release misbehaves after step 11 | Revert the PR #80 merge commit on `main` through a pull request. The result is the bridge, which runs on 051. Its merge auto-deploys. No migration is reverted. |
+| The new release misbehaves after step 11 | Revert the PR #80 merge commit on `main` through a pull request. The result is the bridge, which runs on 051. Its merge auto-deploys. No migration is reverted. **Keep `release/production-ledger.json` at 051 in the revert:** a plain revert also restores the old record, although the database is still at 051. |
 | A migration fails | Its transaction is rolled back and the ledger stays at the previous version. The bridge keeps serving. Fix, then run the same stage again. |
 | A deploy fails its build or health check | Render keeps the running instance. Fix forward or revert. |
 | 046 must be undone | Bridge serving: run the 051 → 046 down files in reverse, then `scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql`. Lower `release/production-ledger.json` in the same change. Not possible after the mirror was retired without re-materialising it first. |
-| The bridge itself must be reverted | Before 040 is applied: revert it. After: the guard refuses, because `main` would no longer ship the applied migrations. Fix forward. |
+| The bridge itself must be reverted | Before 040 is applied: revert it. After: do not; fix forward. **CI cannot stop this one:** the revert also removes the guard job. The old application would serve, with stale 5m baselines from 046 on. |
 | Rows were deleted by an approved cleanup | Restore them from A0′. There is no other copy. |
 
 ## Backup rules
