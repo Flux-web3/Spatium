@@ -23,7 +23,7 @@ the only recovery path.
 
 | Objective | Target | Basis |
 |---|---|---|
-| RPO | ≤ 26 h | Daily backup plus 2 h slack (`SPATIUM_BACKUP_MAX_AGE_HOURS`, default 26) |
+| RPO | ≤ 26 h (**target, not met**: no backup is scheduled) | A backup every day plus 2 h slack (`SPATIUM_BACKUP_MAX_AGE_HOURS`, default 26). Backups run only when the owner starts one, so the real recovery point is the age of the last one |
 | RTO | ≤ 60 min | See the breakdown below |
 | Retention | ≥ 7 days, with the newest 2 verified backups always kept | `planRotation` invariants |
 | Restore-test cadence | Weekly, plus after every migration batch | `ops:backup-status` is degraded when the last test failed or never ran |
@@ -71,7 +71,7 @@ scheduler is chosen must also run it and alert on a non-zero exit.
 | Supabase `pg_cron` | free (in plan) | no: SQL only, so it cannot produce an off-site dump | Use only for `vie.record_storage_sample` and health samples (already scheduled in 050). |
 | Render Free web service | free | not reliably: it sleeps after inactivity, and the project rule is no keep-alive | Rejected. |
 | Render cron job | paid | yes | Rejected (paid). |
-| GitHub Actions `spatium-admin.yml` | quota exhausted | yes | Resumes automatically once billing allows; no change needed. |
+| GitHub Actions `spatium-database.yml` (`backup`) | free while the Actions quota lasts | yes | Manual only since PR #84. A schedule needs a separate owner decision. |
 | Other CI or hosted runners | varies | yes | Third party; needs owner approval of the vendor and of key custody. |
 
 ## 5. Procedures (each needs owner approval in production)

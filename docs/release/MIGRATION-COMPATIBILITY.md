@@ -96,14 +96,14 @@ reader would miss them.
 ### F1: the production backup and schema checks refuse the release's migrations (migration-before-deploy hazard)
 
 **What happens:**
-- `spatium-database.yml` on `main` runs the nightly backup at 03:17 UTC. So do the production worker and the
-  admin schema status.
+- The database workflow's backup, the production worker and the admin schema status
+  all check the schema. (The backup ran nightly until PR #84 removed its schedule.)
 - All three call `validateSchema`, which refuses applied versions the production code does not ship and
   refuses checksum drift.
-- So from the first release migration until `main` carries the release, every nightly backup stops at
+- So from the first release migration until `main` carries the release, every backup from that workflow stops at
   "Schema integrity status".
 
-**Already the case today:** the scheduled runs since 13 Dec 2026 fail on the 019–025 drift. Seen read-only
+**Already the case before C1:** the scheduled runs since 13 Dec 2026 failed on the 019–025 drift. Seen read-only
 in the run logs, e.g. run 51033427618: `checksum_mismatch:019…025`. OC1 reproduces this with the `8801c02`
 code.
 

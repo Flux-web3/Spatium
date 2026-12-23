@@ -67,11 +67,11 @@ Actions → SPATIUM database → Run workflow, with one of these operations:
   result in `vie`. The dump, manifest, restore report and diagnostics are uploaded encrypted and kept 30 days;
   decrypt them offline with `scripts/ops/decrypt-backup-artifact.mjs`.
 
-Nothing runs on a schedule: there is **no automatic backup**. Run `backup` by hand. It fails closed while the
+Nothing runs on a schedule: there is **no automatic backup**. Run `backup` by hand, from `main` only. It fails closed while the
 applied migration checksums differ from the files.
 
 Why backups run here: Supabase Free has no managed backups or point-in-time recovery. Supabase recommends
-regular `pg_dump` exports kept off-site. On Pro, the daily backups are kept 7 days; point-in-time recovery
+regular `pg_dump` exports kept off-site. On Pro, Supabase's own backups are kept 7 days; point-in-time recovery
 is a paid add-on.
 
 These backups do not store passwords for custom roles. After any restore, run `roles` to re-key

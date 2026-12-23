@@ -1,6 +1,6 @@
 name: SPATIUM database (Supabase production)
 # release/production-ledger.json cites a migrate run by this title (scripts/release/deploy-guard.mjs).
-run-name: "SPATIUM database: ${{ github.event_name == 'schedule' && 'backup' || inputs.operation }}${{ inputs.operation == 'migrate' && format(' {0}', inputs.through) || '' }}"
+run-name: "SPATIUM database: ${{ inputs.operation }}${{ inputs.operation == 'migrate' && format(' {0}', inputs.through) || '' }}"
 
 # Schema migrations, the runtime login role, exposure checks and the on-demand encrypted backup with a
 # restore test, run against the Supabase production database. GitHub-hosted runners reach Supabase over
@@ -37,12 +37,12 @@ concurrency:
 
 jobs:
   database:
-    name: ${{ github.event_name == 'schedule' && 'backup' || inputs.operation }}
+    name: ${{ inputs.operation }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: spatium-production
     env:
-      OPERATION: ${{ github.event_name == 'schedule' && 'backup' || inputs.operation }}
+      OPERATION: ${{ inputs.operation }}
       DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
       VIE_DATABASE_SSL_MODE: verify-full
       VIE_DATABASE_SSL_ROOT_CERT_PATH: ${{ github.workspace }}/deploy/supabase/prod-ca-2021.crt
@@ -54,6 +54,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Required secrets are present
         env:
@@ -75,9 +77,13 @@ jobs:
           cache: npm
 
       - name: Install and build
+        env:
+          DATABASE_URL: "" # dependency install scripts never see the production connection string
         run: npm ci --include=dev && npm run build
 
       - name: PostgreSQL 17 client tools
+        env:
+          DATABASE_URL: ""
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-common >/dev/null
@@ -169,7 +175,10 @@ jobs:
       # admin connection has no TLS, so it only ever talks to this loopback server.
       - name: Isolated PostgreSQL 17 for the restore test
         if: env.OPERATION == 'backup'
+        env:
+          DATABASE_URL: ""
         run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::backup runs from main only"; exit 1; }
           docker run --detach --name spatium-restore --env POSTGRES_PASSWORD=restore-only-local \
             --publish 127.0.0.1:55432:5432 postgres:17 > /dev/null
           for _ in $(seq 1 60); do
@@ -213,6 +222,10 @@ jobs:
             echo "::error::Restore test failed (failed check names above; details are in the encrypted artifact)"
             exit 1
           fi
+
+      - name: Remove the restore server and its data
+        if: ${{ always() && env.OPERATION == 'backup' }}
+        run: docker rm --force --volumes spatium-restore > /dev/null 2>&1 || true
 
       - name: Encrypt the manifest and restore report (the repository is public)
         id: seal

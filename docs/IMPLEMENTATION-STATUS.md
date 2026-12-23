@@ -116,7 +116,7 @@ Branch `feat/vie-009-spatium-product`; **implemented and tested locally and in C
 - Telegram Stars one-time invoices (quarterly 7,500; introductory 2,250/1,500 first month) enabled by owner instruction; the 3,000 monthly recurring subscription is refused in code; the annual 24,000 invoice is withheld (unverified).
 
 Production hardening (2026-12-08):
-- Supabase production database (`spatium-prod`), with migrations, the login role and the daily encrypted backup with a restore test run from GitHub Actions; verify-full TLS with the pinned Supabase CA.
+- Supabase production database (`spatium-prod`), with migrations, the login role and an on-demand encrypted backup with a restore test (no schedule) run from GitHub Actions; verify-full TLS with the pinned Supabase CA.
 - Render blueprint with one instance (moved to the free plan in Stage 11).
 - Release locks: payments are off until a commercial release is authorized, and publication is off until rights are approved.
 - Only production-mode (exchange) publications are displayed.

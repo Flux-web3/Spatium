@@ -336,7 +336,7 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 | Backup key loss | The backup cannot be restored | Owner key custody |
 | `auth` schema not backed up | 59 rows, platform-managed | Separate decision |
 | Baseline engine conflicts | The fix (`d4023417`) is not live until D5 | — |
-| Production backup and schema checks refuse 040–051 | The nightly backup on `main` already fails on the 019–025 drift until C1 (F1, `docs/release/MIGRATION-COMPATIBILITY.md`) | Resolved for 040–051 by the bridge release; A0 is the release's backup |
+| Production backup and schema checks refuse 040–051 | The database workflow's backup on `main` already fails on the 019–025 drift until C1 (F1, `docs/release/MIGRATION-COMPATIBILITY.md`) | Resolved for 040–051 by the bridge release; A0 is the release's backup |
 | Production baselines go stale after 046 | Only if Render resumes the old `8801c02` image (F2) | Deploy the latest commit on `main` (the bridge) |
 
 ---
