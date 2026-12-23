@@ -104,7 +104,20 @@ test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake
   assert.match(text, /\n    plan: free\n/u);
   assert.equal((text.match(/plan:/gu) ?? []).length, 1, "exactly one service, on the free plan");
   for (const paid of [/plan: (starter|standard|pro)/u, /\bdisk:/u, /type: (worker|cron|pserv)/u, /databases:/u, /preDeployCommand/u]) assert.doesNotMatch(text, paid);
+  // Owner decision: auto-deploy stays on, and always behind CI, which is where an unsafe deploy is stopped.
   assert.match(text, /autoDeployTrigger: checksPass\n/u);
+  assert.doesNotMatch(text, /autoDeployTrigger: "?(commit|off)/u, "never off, never before the checks");
+  assert.doesNotMatch(text, /\bautoDeploy:/u, "no legacy auto-deploy switch");
+  assert.equal((text.match(/^ +autoDeployTrigger:/gmu) ?? []).length, 1, "exactly one deploy trigger, on the one service");
+  // Everything else Render reads is pinned, so an edit cannot quietly alter the build or the runtime.
+  for (const [k, v] of [["region", "frankfurt"], ["branch", "main"], ["runtime", "docker"], ["dockerfilePath", "./Dockerfile"],
+    ["dockerCommand", "node apps/product/dist/main.js"], ["healthCheckPath", "/api/app/v1/health"], ["numInstances", "1"]]) {
+    assert.match(text, new RegExp("\\n    " + k + ": " + v.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&") + "\\n", "u"), k);
+  }
+  const ignored = /buildFilter:\n(?:\s*#[^\n]*\n)?\s*ignoredPaths:\n((?:\s*- "[^"]+"\n)+)/u.exec(text);
+  assert.ok(ignored, "buildFilter.ignoredPaths present");
+  assert.deepEqual([...ignored[1].matchAll(/"([^"]+)"/gu)].map(m => m[1]),
+    ["docs/**", "research/**", "test/**", "supabase/**", ".github/**", "**/*.md"], "build filter unchanged");
   assert.equal(vars.SPATIUM_WEBHOOK_INTAKE.value, "edge", "Telegram updates go to the Supabase Edge Function, not the sleeping web service");
   assert.equal(vars.SPATIUM_WEBHOOK_SECRET, undefined, "no webhook secret on the web service in edge mode");
   assert.doesNotThrow(() => loadRuntimeConfig({ ...production(), SPATIUM_WEBHOOK_SECRET_FILE: undefined, SPATIUM_WEBHOOK_INTAKE: "edge" }));
