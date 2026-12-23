@@ -70,8 +70,10 @@ A commit whose guard failed is not deployed later by itself. Fix the cause and p
 running run when a new commit reaches `main`; a commit whose checks were cancelled may never be deployed. A documentation
 merge right after step 4 or step 11 could therefore leave that release undeployed.
 
-**Dispatch nothing from `main` until the last merge is live.** A workflow run started on `main` adds its check to the
-same commit, and Render deploys only when every check passed. A failed backup run could keep that commit undeployed.
+**Workflow runs count as checks.** A run started on `main` adds its check to the same commit, and Render deploys only when
+every check passed, so a failed run can keep that commit undeployed. While the service is running, let a merge deploy
+before dispatching anything. While it is suspended, do not hold back A0′, C1 or M1: if one fails and the bridge is then
+not deployed after the resume, use the steps below.
 
 ### 046 waits until the bridge is seen running
 
