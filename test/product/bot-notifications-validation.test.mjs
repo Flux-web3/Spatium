@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   CONSENT_VERSION, DEFAULT_PREFERENCES, FixedWindowLimiter, GLOBAL_MAX_PER_SECOND, MAX_DELIVERY_ATTEMPTS, NOT_ADVICE, QUERY_ALLOWLISTS, RequestValidationError,
   SHADOW_DISCLOSURE, SendPacer, decodeCursor, dedupeKey, eligible, encodeCursor, lifecycleTimeline, loadProductContract, matchEndpoint, notBefore,
-  parseCallbackData, parseInvoiceRequest, parsePreferences, parseStrictJson, parseUpdate, parseWatchlistUpsert, renderMyId, renderNotification, renderPlan,
+  parseCallbackData, parseInvoiceRequest, parsePreferences, parseStrictJson, parseUpdate, storableUpdate, parseWatchlistUpsert, renderMyId, renderNotification, renderPlan,
   renderSignals, renderVolumeSettings, renderVolumeSurge, renderVolumeSurgeGroup, volumeSurgeGroupKey, reportSnapshot, retryDelayMs, signalDetail, signalSummary, signalTransitionEvent, strictQuery, visibleTo
 } from "../../packages/product/dist/index.js";
 
@@ -76,9 +76,23 @@ test("[P-BOT-03] AC-BOT-02: 5,000 malformed or random updates never throw and ar
     const u = i % 3 === 0 ? { update_id: i, message: randomValue(0) } : i % 3 === 1 ? randomValue(0) : { update_id: i, callback_query: randomValue(0), pre_checkout_query: rnd() < 0.3 ? randomValue(0) : undefined };
     const r = parseUpdate(u, "spatiumbot");
     assert.ok(kinds.has(r.kind), JSON.stringify(r));
+    assert.deepEqual(parseUpdate(JSON.parse(JSON.stringify(storableUpdate(u) ?? null)), "spatiumbot"), r, "the stored form reads the same");
     if (r.kind === "command") assert.match(r.command, /^[a-z0-9_]{1,32}$/u);
   }
   for (const raw of [null, undefined, 1, "x", [], { update_id: "1" }, { update_id: -1 }, { update_id: 1 }, { update_id: 1, message: { text: "/start" } }]) assert.equal(parseUpdate(raw, null).kind, "ignored");
+});
+
+test("[P-BOT-05] a stored button press or reply keeps no copy of the bot message it belongs to", () => {
+  const chat = { id: 777, type: "private" }, alert = { message_id: 9, chat, text: "ALERT", reply_markup: { inline_keyboard: [[{ text: "ALERT", callback_data: "stop" }]] } };
+  const press = { update_id: 1, callback_query: { id: "c", from, data: "stop", message: alert } };
+  const reply = msg("/start", { reply_to_message: alert, quote: { text: "ALERT" }, external_reply: alert });
+  for (const u of [press, reply]) {
+    const stored = storableUpdate(u);
+    assert.equal(JSON.stringify(stored).includes("ALERT"), false);
+    assert.deepEqual(parseUpdate(stored, "spatiumbot"), parseUpdate(u, "spatiumbot"));
+  }
+  assert.equal(parseUpdate(storableUpdate(press), "spatiumbot").messageId, 9);
+  assert.ok(JSON.stringify(press).includes("ALERT"), "the input is not changed");
 });
 
 test("[P-BOT-04] replies are plain text with labels and never carry exchange actions", () => {

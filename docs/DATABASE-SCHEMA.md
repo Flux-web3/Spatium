@@ -293,7 +293,7 @@ See [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md) and the [rights register](MARKET-
 Individual alerts (`vie_app.market_alerts`, alert rows in `vie_app.bot_messages`) get `expires_at` and are deleted after the retention in
 `vie_app.alert_lifecycle` (24 hours). `AFTER DELETE` triggers add them to the permanent `vie_app.alert_market_stats` and
 `vie_app.alert_user_stats`; read totals from `v_alert_market_counts` and `v_alert_user_counts`. `vie.volume_surge_events` and
-`vie.liquidity_assessments` expire together after the same period (counts: `vie.surge_event_stats`, `v_surge_event_counts`). See [ALERT-LIFECYCLE](ALERT-LIFECYCLE.md).
+`vie.liquidity_assessments` expire together after the same period, with `vie.fi_surge_investigations` and its cited events (counts: `vie.surge_event_stats`, `v_surge_event_counts`). See [ALERT-LIFECYCLE](ALERT-LIFECYCLE.md).
 
 ## Still outstanding
 

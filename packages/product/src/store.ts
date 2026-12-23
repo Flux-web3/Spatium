@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Database, Queryable } from "@vie-mavi/persistence";
 import type { Grant, Role, SubscriptionFacts, SessionTimes } from "./access.js";
 import type { CommercialHistory, Entitlement, OfferRouteId, TrialState } from "./commercial.js";
+import { storableUpdate } from "./bot.js";
 import type { OrderState, PaymentOrder } from "./payments.js";
 import { DEFAULT_PREFERENCES, withPreferenceDefaults, type Preferences, type WatchlistUpsert } from "./validation.js";
 import type { TelegramUser } from "./init-data.js";
@@ -418,7 +419,7 @@ export class PostgresProductStore {
   // -------------------------------------------------------------------------
   public async storeUpdate(updateId: number, payload: unknown, nowMs: number): Promise<boolean> {
     return ((await this.db.query("INSERT INTO vie_app.telegram_updates (update_id, payload, received_at) VALUES ($1, $2::jsonb, $3) ON CONFLICT (update_id) DO NOTHING",
-      [updateId, JSON.stringify(payload), d(nowMs)])).rowCount ?? 0) > 0;
+      [updateId, JSON.stringify(storableUpdate(payload)), d(nowMs)])).rowCount ?? 0) > 0;
   }
 
   public async claimUpdates(limit: number, nowMs: number, leaseMs = 60_000): Promise<readonly { readonly updateId: number; readonly payload: unknown; readonly attempts: number }[]> {

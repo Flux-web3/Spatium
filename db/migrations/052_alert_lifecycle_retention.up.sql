@@ -1,17 +1,19 @@
 -- 052: temporary alert records, permanent alert counts (docs/ALERT-LIFECYCLE.md).
 -- destructive-reviewed: deletes nothing at apply time. DELETE appears only inside vie_app.alert_purge and vie.surge_event_purge, which remove individual alert records past their retention (default 24 hours, owner requirement of 23 Dec 2026) while the statistics triggers below count them in the same transaction. Rows being fanned out or sent are skipped.
 --
--- An individual alert is stored in up to four places, each with its full contents:
+-- An individual alert is stored in up to five places:
 --   * vie.volume_surge_events and vie.liquidity_assessments: the detected event and its order-book assessment,
 --   * vie_app.market_alerts: the scanner's queue entry for that event, and
---   * vie_app.bot_messages: the message that carries it to one user (vie_app.is_alert_message).
--- The first two were kept forever, the others for 30 days (never-fanned-out queue rows: forever). They are needed
+--   * vie_app.bot_messages: the message that carries it to one user (vie_app.is_alert_message), and
+--   * vie.fi_surge_investigations with its cited events (043): the fundamentals context found for that one event. It
+--     repeats the event's market, window and multiple, and its foreign key would keep the event itself forever.
+-- The first two and the last were kept forever, the others for 30 days (never-fanned-out queue rows: forever). They are needed
 -- only while the alert can still be assessed, sent, retried, corrected or quoted in a follow-up, so they now expire.
 --
 -- What stays forever is a count, never a payload:
 --   vie_app.alert_market_stats  per UTC day, kind, venue, product, symbol and window
 --   vie_app.alert_user_stats    per UTC day, user and event
---   vie.surge_event_stats       per UTC day, venue, product, symbol and rule: detections and liquidity results
+--   vie.surge_event_stats       per UTC day, venue, product, symbol and rule: detections, liquidity results, investigations
 -- A row is counted by an AFTER DELETE trigger, in the transaction that deletes it, whichever code path deletes it.
 -- It is therefore either still stored or counted: never both, never neither. The v_alert_*_counts views add the two.
 --
@@ -22,7 +24,8 @@
 --   * the rule cooldown (up to 7 days) looked for an earlier event: it now also reads a timestamp per market and rule;
 --   * an event without an assessment is queued as a new alert: both rows therefore go in one transaction, and a
 --     deferred constraint refuses to commit an assessment's deletion while its event is still there.
--- An event that a fundamentals investigation (043) cites is evidence for that investigation: it and its assessment stay.
+-- An investigation goes in the same transaction as its event and assessment, never before them. The fundamentals
+-- sources it cites (fi_events, fi_event_versions, fi_source_observations) are not alert records and stay.
 --
 -- Compatible with the previous release: columns are added with triggers that fill them, nothing is removed.
 
@@ -33,7 +36,8 @@ BEGIN
 END
 $pre$;
 -- All locks at once, in the order the scanner and the delivery worker take them, so neither can deadlock with this.
-LOCK TABLE vie.scan_surge_rule_state, vie.volume_surge_events, vie.liquidity_assessments, vie_app.market_alerts, vie_app.bot_messages IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE vie.scan_surge_rule_state, vie.volume_surge_events, vie.liquidity_assessments, vie.fi_surge_investigations, vie.fi_surge_investigation_events,
+  vie_app.market_alerts, vie_app.bot_messages IN ACCESS EXCLUSIVE MODE;
 
 -- ---------------------------------------------------------------------------
 -- Settings: one row. Change it with vie_app.alert_set_retention(hours, actor); no deploy needed.
@@ -244,6 +248,8 @@ CREATE TABLE vie.surge_event_stats (
   tier_c BIGINT NOT NULL CHECK (tier_c >= 0),
   unverified BIGINT NOT NULL CHECK (unverified >= 0),  -- no usable order book
   qualified BIGINT NOT NULL CHECK (qualified >= 0),
+  investigations BIGINT NOT NULL DEFAULT 0 CHECK (investigations >= 0),           -- fundamentals investigations of these events
+  potential_catalysts BIGINT NOT NULL DEFAULT 0 CHECK (potential_catalysts >= 0), -- of those, with a potential catalyst
   PRIMARY KEY (day, venue, product_type, symbol, rule_id)
 );
 COMMENT ON TABLE vie.surge_event_stats IS 'Permanent counts of detected surges and their liquidity results. Holds only deleted events; read vie_app.v_surge_event_counts for totals (052).';
@@ -343,32 +349,94 @@ $$;
 CREATE TRIGGER liquidity_assessments_count_deleted AFTER DELETE ON vie.liquidity_assessments
   REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION vie.count_deleted_assessments();
 
+-- Fundamentals investigations: still append-only while the event is current, then removed with it.
+CREATE FUNCTION vie.surge_investigation_guard() RETURNS TRIGGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_detected TIMESTAMPTZ;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF TG_TABLE_NAME = 'fi_surge_investigations' THEN
+      SELECT e.detected_at INTO v_detected FROM vie.volume_surge_events e WHERE e.event_id = OLD.surge_event_id;
+    ELSE
+      SELECT e.detected_at INTO v_detected FROM vie.fi_surge_investigations i JOIN vie.volume_surge_events e ON e.event_id = i.surge_event_id
+       WHERE i.investigation_id = OLD.investigation_id;
+    END IF;
+    IF v_detected <= now() - interval '2 hours' THEN RETURN OLD; END IF;
+  END IF;
+  RAISE EXCEPTION 'Rows in vie.% are append-only until the retention period of their surge event is over', TG_TABLE_NAME USING ERRCODE = '55000';
+END;
+$$;
+DROP TRIGGER fi_surge_investigations_append_only ON vie.fi_surge_investigations;
+DROP TRIGGER fi_surge_investigation_events_append_only ON vie.fi_surge_investigation_events;
+CREATE TRIGGER fi_surge_investigations_append_only BEFORE UPDATE OR DELETE ON vie.fi_surge_investigations
+  FOR EACH ROW EXECUTE FUNCTION vie.surge_investigation_guard();
+CREATE TRIGGER fi_surge_investigation_events_append_only BEFORE UPDATE OR DELETE ON vie.fi_surge_investigation_events
+  FOR EACH ROW EXECUTE FUNCTION vie.surge_investigation_guard();
+-- Checked at the end of the purge: no part of the evidence can be removed while the event it belongs to is still there.
+CREATE FUNCTION vie.surge_investigation_with_event() RETURNS TRIGGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_orphan BOOLEAN;
+BEGIN
+  IF TG_TABLE_NAME = 'fi_surge_investigations' THEN
+    v_orphan := EXISTS (SELECT 1 FROM vie.volume_surge_events WHERE event_id = OLD.surge_event_id);
+  ELSE
+    v_orphan := EXISTS (SELECT 1 FROM vie.fi_surge_investigations WHERE investigation_id = OLD.investigation_id);
+  END IF;
+  IF v_orphan THEN RAISE EXCEPTION 'an investigation is deleted only together with its surge event' USING ERRCODE = '55000'; END IF;
+  RETURN NULL;
+END;
+$$;
+CREATE CONSTRAINT TRIGGER fi_surge_investigations_with_event AFTER DELETE ON vie.fi_surge_investigations
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION vie.surge_investigation_with_event();
+CREATE CONSTRAINT TRIGGER fi_surge_investigation_events_with_event AFTER DELETE ON vie.fi_surge_investigation_events
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION vie.surge_investigation_with_event();
+CREATE FUNCTION vie.count_deleted_investigations() RETURNS TRIGGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO vie.surge_event_stats AS s (day, venue, product_type, symbol, rule_id, events, high, critical, tier_a, tier_b, tier_c, unverified, qualified, investigations, potential_catalysts)
+  SELECT (e.detected_at AT TIME ZONE 'UTC')::date, e.venue, e.product_type, e.symbol, e.rule_id, 0, 0, 0, 0, 0, 0, 0, 0,
+         count(*), count(*) FILTER (WHERE g.potential_catalyst_count > 0)
+    FROM gone g JOIN vie.volume_surge_events e ON e.event_id = g.surge_event_id GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5
+  ON CONFLICT (day, venue, product_type, symbol, rule_id) DO UPDATE
+    SET investigations = s.investigations + EXCLUDED.investigations, potential_catalysts = s.potential_catalysts + EXCLUDED.potential_catalysts;
+  RETURN NULL;
+END;
+$$;
+CREATE TRIGGER fi_surge_investigations_count_deleted AFTER DELETE ON vie.fi_surge_investigations
+  REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION vie.count_deleted_investigations();
+
 CREATE VIEW vie_app.v_surge_event_counts AS
   SELECT day, venue, product_type, symbol, rule_id, sum(events)::bigint AS events, sum(high)::bigint AS high, sum(critical)::bigint AS critical,
          sum(tier_a)::bigint AS tier_a, sum(tier_b)::bigint AS tier_b, sum(tier_c)::bigint AS tier_c,
-         sum(unverified)::bigint AS unverified, sum(qualified)::bigint AS qualified
+         sum(unverified)::bigint AS unverified, sum(qualified)::bigint AS qualified,
+         sum(investigations)::bigint AS investigations, sum(potential_catalysts)::bigint AS potential_catalysts
     FROM (SELECT * FROM vie.surge_event_stats
           UNION ALL
           SELECT (e.detected_at AT TIME ZONE 'UTC')::date, e.venue, e.product_type, e.symbol, e.rule_id, 1, (e.severity = 'high')::int, (e.severity = 'critical')::int,
                  COALESCE(a.liquidity_tier = 'A', false)::int, COALESCE(a.liquidity_tier = 'B', false)::int, COALESCE(a.liquidity_tier = 'C', false)::int,
-                 COALESCE(a.assessment_status = 'unverified', false)::int, COALESCE(a.tradeability_status = 'qualified', false)::int
-            FROM vie.volume_surge_events e LEFT JOIN vie.liquidity_assessments a USING (event_id)) x
+                 COALESCE(a.assessment_status = 'unverified', false)::int, COALESCE(a.tradeability_status = 'qualified', false)::int, i.n, i.catalysts
+            FROM vie.volume_surge_events e LEFT JOIN vie.liquidity_assessments a USING (event_id)
+           CROSS JOIN LATERAL (SELECT count(*) AS n, count(*) FILTER (WHERE v.potential_catalyst_count > 0) AS catalysts
+                                 FROM vie.fi_surge_investigations v WHERE v.surge_event_id = e.event_id) i) x
    GROUP BY 1, 2, 3, 4, 5;
 
--- Delete events detected before the cutoff, with their assessments. An event that is being assessed (its row or its
--- assessment is locked, or an order-book request is open) or is cited by an investigation is left alone.
+-- Delete events detected before the cutoff, with their assessments and investigations. An event that is in use (its row
+-- or its assessment is locked, an investigation of it is being written, or an order-book request is open) waits for the
+-- next run. The scanner settles a request within minutes; one left for an hour is abandoned and cannot keep an event.
 CREATE FUNCTION vie.surge_event_purge(p_cutoff TIMESTAMPTZ, p_limit INTEGER) RETURNS INTEGER
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE v_ids UUID[]; v_n INTEGER;
 BEGIN
   v_ids := ARRAY(SELECT e.event_id FROM vie.volume_surge_events e
                   WHERE e.detected_at <= p_cutoff
-                    AND NOT EXISTS (SELECT 1 FROM vie.fi_surge_investigations i WHERE i.surge_event_id = e.event_id)
-                    AND NOT EXISTS (SELECT 1 FROM vie.liquidity_orderbook_requests r WHERE r.event_id = e.event_id)
+                    AND NOT EXISTS (SELECT 1 FROM vie.liquidity_orderbook_requests r WHERE r.event_id = e.event_id AND r.requested_at > now() - interval '1 hour')
                   ORDER BY e.detected_at LIMIT p_limit FOR UPDATE OF e SKIP LOCKED);
   v_ids := ARRAY(SELECT x FROM unnest(v_ids) x WHERE NOT EXISTS (SELECT 1 FROM vie.liquidity_assessments a WHERE a.event_id = x)
                  UNION ALL
                  SELECT l.event_id FROM (SELECT a.event_id FROM vie.liquidity_assessments a WHERE a.event_id = ANY (v_ids) FOR UPDATE SKIP LOCKED) l);
+  DELETE FROM vie.liquidity_orderbook_requests WHERE event_id = ANY (v_ids);
+  DELETE FROM vie.fi_surge_investigation_events WHERE investigation_id IN (SELECT i.investigation_id FROM vie.fi_surge_investigations i WHERE i.surge_event_id = ANY (v_ids));
+  DELETE FROM vie.fi_surge_investigations WHERE surge_event_id = ANY (v_ids);
   DELETE FROM vie.liquidity_assessments WHERE event_id = ANY (v_ids);
   DELETE FROM vie.volume_surge_events WHERE event_id = ANY (v_ids);
   GET DIAGNOSTICS v_n = ROW_COUNT;
@@ -440,9 +508,9 @@ BEGIN
   v_result := jsonb_build_object('closedObsolete', v_closed, 'deletedAlerts', v_alerts, 'deletedMessages', v_messages);
   -- On its own: a scanner row that cannot go now (a new reference, a deadlock) must not hold back the deletions above.
   BEGIN
-    SET CONSTRAINTS vie.liquidity_assessments_with_event DEFERRED; -- a previous call in this transaction left it IMMEDIATE
+    SET CONSTRAINTS vie.liquidity_assessments_with_event, vie.fi_surge_investigations_with_event, vie.fi_surge_investigation_events_with_event DEFERRED; -- a previous call in this transaction left it IMMEDIATE
     v_events := vie.surge_event_purge(v_cutoff, p_limit);
-    SET CONSTRAINTS vie.liquidity_assessments_with_event IMMEDIATE;
+    SET CONSTRAINTS vie.liquidity_assessments_with_event, vie.fi_surge_investigations_with_event, vie.fi_surge_investigation_events_with_event IMMEDIATE;
     v_result := v_result || jsonb_build_object('deletedEvents', v_events);
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'surge event purge failed: %', SQLERRM;
@@ -520,7 +588,8 @@ REVOKE ALL ON FUNCTION vie_app.alert_set_expiry(), vie_app.alert_stats_guard(), 
   vie_app.alert_purge(TIMESTAMPTZ, INTEGER), vie_app.alert_set_retention(INTEGER, TEXT), vie_app.retention_prune() FROM PUBLIC;
 REVOKE ALL ON vie.surge_event_stats, vie_app.v_surge_event_counts FROM PUBLIC;
 REVOKE ALL ON FUNCTION vie.surge_event_remember(), vie.surge_event_guard(), vie.surge_assessment_guard(), vie.count_deleted_surge_events(),
-  vie.count_deleted_assessments(), vie.surge_event_purge(TIMESTAMPTZ, INTEGER) FROM PUBLIC;
+  vie.count_deleted_assessments(), vie.surge_investigation_guard(), vie.surge_investigation_with_event(), vie.count_deleted_investigations(),
+  vie.surge_event_purge(TIMESTAMPTZ, INTEGER) FROM PUBLIC;
 DO $g$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_product_app') THEN

@@ -115,7 +115,7 @@ BEGIN
   PERFORM vie_app.alert_set_retention(24, 'smoke-role');
   FOREACH v_sql IN ARRAY ARRAY['SELECT vie_app.alert_purge()', 'DELETE FROM vie_app.market_alerts', 'DELETE FROM vie_app.alert_user_stats', 'UPDATE vie_app.alert_market_stats SET alerts = alerts + 1',
       'TRUNCATE vie_app.alert_user_stats', 'UPDATE vie_app.alert_lifecycle SET last_purge_at = now()',
-      'DELETE FROM vie.volume_surge_events', 'DELETE FROM vie.liquidity_assessments', 'UPDATE vie.surge_event_stats SET events = events + 1', 'SELECT vie.surge_event_purge(now(), 1)'] LOOP
+      'DELETE FROM vie.volume_surge_events', 'DELETE FROM vie.liquidity_assessments', 'DELETE FROM vie.fi_surge_investigations', 'DELETE FROM vie.fi_surge_investigation_events', 'UPDATE vie.surge_event_stats SET events = events + 1', 'SELECT vie.surge_event_purge(now(), 1)'] LOOP
     v_refused := false;
     BEGIN EXECUTE v_sql; EXCEPTION WHEN insufficient_privilege THEN v_refused := true; END;
     IF NOT v_refused THEN RAISE EXCEPTION '052: the product role may: %', v_sql; END IF;
@@ -125,7 +125,7 @@ BEGIN
   IF has_table_privilege('public', 'vie.surge_event_stats', 'SELECT') OR has_table_privilege('public', 'vie_app.v_surge_event_counts', 'SELECT')
      OR has_function_privilege('public', 'vie.surge_event_purge(timestamptz, integer)', 'EXECUTE') THEN RAISE EXCEPTION '052: PUBLIC has access to surge counts'; END IF;
   IF (SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'vie' AND table_name = 'surge_event_stats')
-     <> 'day,venue,product_type,symbol,rule_id,events,high,critical,tier_a,tier_b,tier_c,unverified,qualified' THEN RAISE EXCEPTION '052: surge_event_stats holds more than counts'; END IF;
+     <> 'day,venue,product_type,symbol,rule_id,events,high,critical,tier_a,tier_b,tier_c,unverified,qualified,investigations,potential_catalysts' THEN RAISE EXCEPTION '052: surge_event_stats holds more than counts'; END IF;
   IF has_table_privilege('public', 'vie_app.alert_market_stats', 'SELECT') OR has_table_privilege('public', 'vie_app.v_alert_user_counts', 'SELECT') THEN RAISE EXCEPTION '052: PUBLIC can read alert statistics'; END IF;
 END
 $r$;

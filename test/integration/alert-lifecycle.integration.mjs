@@ -310,7 +310,32 @@ async function event(marketId, symbol, ageMs, { severity = "high", tier = "A", r
     VALUES ($1, $2, 'binance', 'spot', $3, $4, $5, $6, $7, 'spatium-liquidity-v1-provisional', 4, 4)`, [id, marketId, symbol, new Date(at), tier === "unverified" ? null : tier, tier === "unverified" ? "unverified" : tier === "C" ? "restricted" : "qualified", tier === "unverified" ? "unverified" : "assessed"]);
   return id;
 }
-const surgeTotals = async () => (await admin.query("SELECT day::text, symbol, rule_id, events, high, critical, tier_a, tier_b, tier_c, unverified, qualified FROM vie_app.v_surge_event_counts ORDER BY 1, 2, 3")).rows;
+/** An investigation of the event with one cited source event, without the sources themselves. */
+async function investigate(eventId, marketId, ageMs, catalysts = 0) {
+  const c = await admin.pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SET LOCAL session_replication_role = replica"); // only the link to the surge matters here; 043's own tests cover the evidence
+    const at = new Date(Date.now() - ageMs);
+    const id = (await c.query(`INSERT INTO vie.fi_surge_investigations (surge_event_id, market_id, crosswalk_id, asset_id, methodology_version, move_started_at, observed_at, attribution_as_of, status, event_count, potential_catalyst_count, source_policy_versions, input_metrics, attribution_hash, created_at)
+      VALUES ($1, $2, gen_random_uuid(), 'fixture', 'fixture-v1', $3, $4, $4, $5, 1, $6, '[]', '{"multiple": 8}', $7, $4) RETURNING investigation_id`,
+      [eventId, marketId, new Date(at.getTime() - HOUR), at, catalysts > 0 ? "POTENTIAL_CATALYST_CANDIDATE" : "RELATED_CONTEXT_ONLY", catalysts, String(catalysts).repeat(64)])).rows[0].investigation_id;
+    await c.query(`INSERT INTO vie.fi_surge_investigation_events (investigation_id, event_id, event_version, tier, timing, relationship, link_confidence, version_recorded_at, link_recorded_at)
+      VALUES ($1, gen_random_uuid(), 1, 'TIMING_UNKNOWN', 'UNKNOWN', 'DIRECT', 'LOW', $2, $2)`, [id, at]);
+    await c.query("COMMIT");
+    return id;
+  } finally { c.release(); }
+}
+/** Every stored row, in any table of the product or the engine, whose text contains the needle. */
+async function traces(needle) {
+  const found = [];
+  for (const { t } of (await admin.query("SELECT format('%I.%I', n.nspname, c.relname) AS t FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('vie', 'vie_app', 'vie_pub') AND c.relkind IN ('r', 'p', 'm') AND NOT c.relispartition ORDER BY 1")).rows) {
+    const rows = Number((await admin.query(`SELECT count(*) AS n FROM ${t} x WHERE strpos(x::text, $1) > 0`, [needle])).rows[0].n);
+    if (rows > 0) found.push(t + ":" + rows);
+  }
+  return found;
+}
+const surgeTotals = async () => (await admin.query("SELECT day::text, symbol, rule_id, events, high, critical, tier_a, tier_b, tier_c, unverified, qualified, investigations, potential_catalysts FROM vie_app.v_surge_event_counts ORDER BY 1, 2, 3")).rows;
 /** pg_net as the scanner sees it; there is nothing to fetch. */
 const withPgNet = () => admin.query("CREATE SCHEMA IF NOT EXISTS net; CREATE TABLE IF NOT EXISTS net._http_response (id BIGINT, status_code INTEGER, content TEXT, headers JSONB, timed_out BOOLEAN, error_msg TEXT, created TIMESTAMPTZ)");
 
@@ -426,7 +451,7 @@ test("[AL12] an interrupted purge changes nothing: a killed connection leaves ev
   assert.equal((await service.admin.alertTotals()).alerts, 20);
 });
 
-test("[AL13] an event in use is left alone: being assessed, waiting for its order book, or cited by an investigation; concurrent purges count once", async () => {
+test("[AL13] an event in use is left alone: being assessed, waiting for its order book, or having an investigation written; concurrent purges count once", async () => {
   await fresh();
   const m = await market("AAAUSDT");
   const assessing = await event(m, "AAAUSDT", 30 * HOUR, { tier: null }), waiting = await event(m, "AAAUSDT", 31 * HOUR), cited = await event(m, "AAAUSDT", 32 * HOUR), revising = await event(m, "AAAUSDT", 33 * HOUR);
@@ -436,11 +461,7 @@ test("[AL13] an event in use is left alone: being assessed, waiting for its orde
   const worker = await admin.pool.connect();
   try {
     await worker.query("BEGIN");
-    await worker.query("SET LOCAL session_replication_role = replica"); // the citation itself is the fixture, not its evidence
-    await worker.query(`INSERT INTO vie.fi_surge_investigations (surge_event_id, market_id, crosswalk_id, asset_id, methodology_version, move_started_at, observed_at, attribution_as_of, status, event_count, potential_catalyst_count, source_policy_versions, input_metrics, attribution_hash)
-      VALUES ($1, $2, gen_random_uuid(), 'fixture', 'fixture-v1', now() - interval '33 hours', now() - interval '32 hours', now() - interval '32 hours', 'NO_MATCHING_EVENT_CONTEXT', 0, 0, '[]', '{}', repeat('a', 64))`, [cited, m]);
-    await worker.query("COMMIT");
-    await worker.query("BEGIN");
+    await worker.query("SELECT 1 FROM vie.volume_surge_events WHERE event_id = $1 FOR KEY SHARE", [cited]); // what the foreign key of a new investigation takes
     await worker.query("INSERT INTO vie.liquidity_assessments (event_id, market_id, venue, product_type, symbol, assessed_at, tradeability_status, assessment_status, policy_version) VALUES ($1, $2, 'binance', 'spot', 'AAAUSDT', now(), 'unverified', 'unverified', 'x')", [assessing, m]);
     await worker.query("UPDATE vie.liquidity_assessments SET revision = revision + 1 WHERE event_id = $1", [revising]);
     const results = await Promise.all([1, 2, 3, 4].map(() => purgeAll(Date.now(), 100)));
@@ -450,8 +471,11 @@ test("[AL13] an event in use is left alone: being assessed, waiting for its orde
     assert.equal(removed, 300, "locked rows neither block the purge nor go with it");
     await worker.query("COMMIT");
   } finally { worker.release(); }
-  assert.equal((await purgeAll(Date.now())).deletedEvents, 2, "free again");
-  assert.deepEqual((await admin.query("SELECT e.event_id FROM vie.volume_surge_events e JOIN vie.liquidity_assessments a USING (event_id) ORDER BY e.detected_at")).rows.map(r => r.event_id), [cited, waiting]);
+  assert.equal((await purgeAll(Date.now())).deletedEvents, 3, "free again");
+  assert.deepEqual((await admin.query("SELECT e.event_id FROM vie.volume_surge_events e JOIN vie.liquidity_assessments a USING (event_id) ORDER BY e.detected_at")).rows.map(r => r.event_id), [waiting]);
+  await admin.query("UPDATE vie.liquidity_orderbook_requests SET requested_at = now() - interval '61 minutes'");
+  assert.equal((await purgeAll(Date.now())).deletedEvents, 1, "an abandoned request does not keep its event");
+  assert.equal(await n("vie.liquidity_orderbook_requests"), 0);
   const total = (rows, k) => rows.reduce((a, r) => a + Number(r[k]), 0), after = await surgeTotals();
   for (const k of ["events", "high", "tier_a", "qualified"]) assert.equal(total(after, k), total(before, k), k);
   assert.equal(total(after, "unverified"), 1, "the assessment written meanwhile is counted too");
@@ -478,4 +502,51 @@ test("[AL14] a worker that dies after claiming a message, and a Telegram outage,
   assert.equal(texts.length, 40);
   assert.equal(new Set(texts).size, 40);
   assert.equal(await n("vie_app.bot_messages WHERE state = 'sent'"), 40);
+});
+
+test("[AL15] nothing keeps an alert alive: its investigations expire with it, the counts stay, and no table holds a trace of it", async () => {
+  const { service, store, ids } = await fresh();
+  const m = await market("AAAUSDT");
+  const old = await event(m, "AAAUSDT", 25 * HOUR), young = await event(m, "AAAUSDT", 3 * HOUR), recent = await event(m, "AAAUSDT", HOUR);
+  const inv = await investigate(old, m, 25 * HOUR), inv2 = await investigate(old, m, 25 * HOUR, 1), kept = await investigate(young, m, 3 * HOUR);
+  await investigate(recent, m, HOUR);
+  // The same event as an alert: queued, sent, and its button pressed and answered, which returns the text to the bot.
+  await surge("AAAUSDT", { eventId: old });
+  await service.fanOutMarketAlerts();
+  const tg = telegram();
+  await send(service, tg);
+  assert.equal(tg.sent.length, 1);
+  const text = tg.sent[0].text, marker = "Marker" + old, from = { id: 6100, is_bot: false, first_name: "F" }, chat = { id: 6100, type: "private" };
+  const alertMessage = { message_id: 1, date: 1, chat, text: text + marker, reply_markup: { inline_keyboard: [[{ text: marker, callback_data: "x" }]] } };
+  await store.storeUpdate(1, { update_id: 1, callback_query: { id: "1", from, data: "volume:open", message: alertMessage } }, clock);
+  await store.storeUpdate(2, { update_id: 2, message: { message_id: 2, from, chat, text: "/start", reply_to_message: alertMessage, quote: { text: marker } } }, clock);
+  assert.deepEqual(await traces(marker), [], "the text that comes back is not stored");
+  assert.equal(await n("vie_app.telegram_updates"), 2);
+  assert.ok((await traces(old)).length >= 5, "the check finds the stored event: " + await traces(old));
+
+  // Evidence is protected while its event is there, for every role.
+  for (const sql of ["UPDATE vie.fi_surge_investigations SET event_count = 2", "UPDATE vie.fi_surge_investigation_events SET tier = 'POTENTIAL_CATALYST'", "DELETE FROM vie.fi_surge_investigation_events", "DELETE FROM vie.fi_surge_investigations"]) {
+    await assert.rejects(admin.query(sql), /append-only|foreign key/u, sql);
+  }
+  await assert.rejects(admin.query("DELETE FROM vie.fi_surge_investigation_events WHERE investigation_id = $1", [inv]), /only together with its surge event/u);
+  await assert.rejects(admin.pool.connect().then(async c => {
+    try {
+      await c.query("BEGIN");
+      await c.query("DELETE FROM vie.fi_surge_investigation_events WHERE investigation_id = $1", [inv]);
+      await c.query("DELETE FROM vie.fi_surge_investigations WHERE investigation_id = $1", [inv]);
+      await c.query("COMMIT");
+    } finally { await c.query("ROLLBACK"); c.release(); }
+  }), /only together with its surge event/u);
+
+  const before = await surgeTotals();
+  await admin.query("UPDATE vie_app.market_alerts SET created_at = created_at - interval '25 hours'");
+  await admin.query("UPDATE vie_app.bot_messages SET expires_at = now() - interval '1 minute'");
+  const r = await purgeAll(Date.now());
+  assert.equal(r.eventError, undefined, JSON.stringify(r));
+  for (const needle of [old, inv, inv2, text.slice(0, 40)]) assert.deepEqual(await traces(needle), [], needle);
+  assert.deepEqual((await admin.query("SELECT investigation_id FROM vie.fi_surge_investigations ORDER BY created_at")).rows.length, 2, "current ones stay");
+  assert.equal(await n("vie.fi_surge_investigation_events WHERE investigation_id = $1", [kept]), 1);
+  assert.deepEqual(await surgeTotals(), before, "events, investigations and catalysts are still counted");
+  assert.deepEqual(before.reduce((a, x) => [a[0] + Number(x.events), a[1] + Number(x.investigations), a[2] + Number(x.potential_catalysts)], [0, 0, 0]), [3, 4, 1]);
+  assert.equal((await userTotals(ids[0])).delivered, 1);
 });

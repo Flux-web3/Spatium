@@ -68,10 +68,20 @@ CREATE TRIGGER volume_surge_events_append_only BEFORE UPDATE OR DELETE ON vie.vo
   FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
 DROP TRIGGER liquidity_assessments_with_event ON vie.liquidity_assessments;
 DROP TRIGGER liquidity_assessments_count_deleted ON vie.liquidity_assessments;
+DROP TRIGGER fi_surge_investigations_with_event ON vie.fi_surge_investigations;
+DROP TRIGGER fi_surge_investigations_count_deleted ON vie.fi_surge_investigations;
+DROP TRIGGER fi_surge_investigations_append_only ON vie.fi_surge_investigations;
+CREATE TRIGGER fi_surge_investigations_append_only BEFORE UPDATE OR DELETE ON vie.fi_surge_investigations
+  FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+DROP TRIGGER fi_surge_investigation_events_with_event ON vie.fi_surge_investigation_events;
+DROP TRIGGER fi_surge_investigation_events_append_only ON vie.fi_surge_investigation_events;
+CREATE TRIGGER fi_surge_investigation_events_append_only BEFORE UPDATE OR DELETE ON vie.fi_surge_investigation_events
+  FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
 DROP INDEX vie.volume_surge_events_detected_idx;
 ALTER TABLE vie.scan_surge_rule_state DROP COLUMN last_surge_window_end;
 DROP FUNCTION vie.surge_event_purge(TIMESTAMPTZ, INTEGER), vie.surge_event_remember(), vie.surge_event_guard(), vie.surge_assessment_guard(),
-  vie.count_deleted_surge_events(), vie.count_deleted_assessments();
+  vie.count_deleted_surge_events(), vie.count_deleted_assessments(), vie.surge_investigation_guard(), vie.surge_investigation_with_event(),
+  vie.count_deleted_investigations();
 DROP TABLE vie.surge_event_stats;
 
 DROP VIEW vie_app.v_alert_market_counts, vie_app.v_alert_user_counts;

@@ -8,7 +8,7 @@ Owner requirement (23 Dec 2026): an individual alert is temporary; its counts ar
 
 | Stage | Where | Ends when |
 | --- | --- | --- |
-| Detected and assessed | `vie.volume_surge_events`, `vie.liquidity_assessments` | 24 hours after detection, both in one transaction (section 6) |
+| Detected, assessed and investigated | `vie.volume_surge_events`, `vie.liquidity_assessments`, `vie.fi_surge_investigations` with its cited events | 24 hours after detection, all in one transaction (section 6) |
 | Queued | `vie_app.market_alerts`, one row per market event | Fanned out; or **closed**: 20 minutes after queueing for a volume surge, 20 hours for a signal, or when the event itself is over 2 hours old |
 | Addressed to a user | `vie_app.bot_messages`, one row per user and logical alert | Sent, skipped (switched off, blocked, cooldown), dead (retry limit) or **expired** (24 hours without delivery) |
 | Stored after that | the same rows | `expires_at` = creation + retention (24 hours). Then deleted, whatever the state |
@@ -24,7 +24,7 @@ because an "access ends soon" notice is re-evaluated for three days and its stor
 | --- | --- | --- |
 | `alert_market_stats` | UTC day, kind, exchange, product, symbol, window | alerts, high, critical, reached, expired, recipients |
 | `alert_user_stats` | UTC day, account id, alert type | alerts, delivered, skipped, failed, expired, attempts, total delivery seconds |
-| `vie.surge_event_stats` | UTC day, exchange, product, symbol, rule | events, high, critical, liquidity tier A/B/C, unverified, qualified |
+| `vie.surge_event_stats` | UTC day, exchange, product, symbol, rule | events, high, critical, liquidity tier A/B/C, unverified, qualified, fundamentals investigations, potential catalysts |
 
 - An `AFTER DELETE` trigger counts each deleted row **in the transaction that deletes it**, whichever code deletes it. A record is
   either stored or counted, never both and never neither.
@@ -119,7 +119,7 @@ Traffic from users (Mini App, bot replies) and from Render's own health checks c
 
 ## 6. Detected surges and liquidity assessments
 
-These two tables hold the full contents of every alert, so they follow the same 24 hours. The scanner reads them, so deleting them
+These two tables hold the full contents of every alert, so they follow the same 24 hours, and so does everything that refers to them. The scanner reads them, so deleting them
 carelessly would create duplicate alerts:
 
 | Dependency | Risk | Protection |
@@ -129,8 +129,14 @@ carelessly would create duplicate alerts:
 | An order-book request or assessment is in progress | Lost or half-written result | Events with an open request or a locked row wait for the next run |
 
 - Events stay append-only: no update, and no deletion within two hours of detection, for any role.
-- **Exception:** an event cited by a fundamentals investigation (migration 043) stays, with its assessment: it is that investigation's evidence.
-  None exist today.
+- **Fundamentals investigations (migration 043) expire with their event.** An investigation repeats one event's market, window and multiple, and
+  its foreign key would keep that event forever; PR #80 writes one for every surge on a mapped asset. Until then it stays append-only, and it
+  cannot be removed without its event. `surge_event_stats` keeps how many there were and how many had a potential catalyst. The
+  news and filings it cites (`fi_events`, `fi_event_versions`, `fi_source_observations`) are not alert records and stay.
+- **An order-book request holds its event for at most an hour.** The scanner normally settles one within minutes.
+- **No exception is left.** Test AL15 searches every table for the event, its investigations and its text after the purge. Two copies live outside
+  the alert tables: Telegram returns the alert's text when a user presses its button or replies to it, and that text is no longer stored
+  (`storableUpdate`); and backups keep whatever they contained until they are deleted.
 - The public surge feed (049) and the scanner page read stored events, so they show at most the retention period. PR #80's texts that say
   "last 48 hours" should say 24. An investigation must be created within the retention period.
 
@@ -172,6 +178,7 @@ carelessly would create duplicate alerts:
 | Surge events and assessments: atomic expiry, no second announcement | AL10 |
 | Cooldown after deletion, with the real detector | AL11 |
 | Killed connection or error during cleanup | AL12 |
-| Events in use; concurrent cleanups | AL13 |
+| Events in use, abandoned requests; concurrent cleanups | AL13 |
 | Worker dies after claiming; Telegram outage | AL14 |
+| Investigations expire with the event; no trace in any table | AL15, P-BOT-05 |
 | Idle traffic under 3 MB/h | IT01; `scripts/ops/measure-idle-traffic.mjs` |
