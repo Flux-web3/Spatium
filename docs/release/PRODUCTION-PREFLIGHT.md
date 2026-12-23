@@ -61,7 +61,7 @@ Evidence file: `docs/release/evidence/preflight-evidence-20261222.json`.
 | Supabase `spatium-prod` | Ledger 39 rows through `039`; **32/32 checksums match the repository**; **7/7 drift rows (019–025) equal C1's expected "recorded" values**; 0 unknown; 045/051 objects absent | Read-only SQL |
 | Database size | **758.8 MB** (723.6 MiB); Free threshold 500 MB | Read-only SQL |
 | pg_cron jobs | `spatium-market-scan` (30 s), `spatium-liquidity-qualification` (30 s), `spatium-market-prune` (:37), `spatium-retention` (:23), `spatium-cron-history` (04:41), `spatium-wake-backstop` (every minute) | Read-only SQL |
-| Nightly backup on main | Still scheduled (`17 3 * * *`); **failing every day since 12 Dec** on `checksum_mismatch` 019–025 (11 failures listed). Last successful backup was a manual run on 10 Dec, 05:51 UTC (encrypted artifact, 2.47 MB) | Actions runs API |
+| Nightly backup on main (22 Dec; the schedule ends when #84 merges) | Still scheduled (`17 3 * * *`); **failing every day since 12 Dec** on `checksum_mismatch` 019–025 (11 failures listed). Last successful backup was a manual run on 10 Dec, 05:51 UTC (encrypted artifact, 2.47 MB) | Actions runs API |
 | `spatium-production` reviewer | **Not readable** (environment API refused). **Inferred: none.** Scheduled jobs on 20, 21 and 22 Dec went from created to `in_progress` in about 7 s, with no `waiting` deployment status | Deployments API |
 | A0′ workflow | Registered only from PR #82's branch. Two `push` runs failed on 22 Dec 15:16 and 15:23, before the workflow file was corrected; none since. It **cannot be dispatched until PR #82 is on `main`**: its job requires `refs/heads/main` | Actions runs API; workflow file |
 
@@ -91,7 +91,7 @@ Evidence file: `docs/release/evidence/preflight-evidence-20261222.json`.
 | # | Step | Deploys? | Why it is safe | Gate |
 |---|---|---|---|---|
 | 1 | Merge **#82** | Yes: same application | Workflow, scripts, docs and tests only; `scripts/**` is outside the ignored paths | CI green |
-| 2 | Merge **#84** | Yes: same application | Workflow, scripts and tests only. Stops the failing nightly run and its raw logs | CI green |
+| 2 | Merge **#84** | Yes: same application | Workflow, scripts, tests, docs and two worker CLI files the product does not load. Removes the backup schedule and its raw logs; the restore test runs on an isolated local PostgreSQL 17 | CI green |
 | 3 | Merge **#83** | No | `docs/**` and `test/**` only | CI green |
 | 4 | Merge **#85**, the bridge | Yes | The same application plus the migration files, the resolved reader and the deploy guard. Runs on 039 and on every later level | CI green, deploy guard included |
 | 5 | **A0′ → C1 → M1 → M2 → M3** (each separately approved) | No | No code changes; the bridge runs on every level | §5 |

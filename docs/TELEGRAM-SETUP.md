@@ -149,7 +149,7 @@ The bot counts as live only after steps 1–3 work from your own Telegram accoun
 | Rotate the webhook secret | `webhook-set` again. The previous secret is accepted for 15 more minutes |
 | Pause the bot | `webhook-remove` with `confirm_bot` and `release_authorization` |
 | Retention | Automatic, in the database (pg_cron, hourly): processed updates 14 d, idle or revoked sessions 7 d, finished outbox messages 30 d |
-| Backups | **SPATIUM database** → daily encrypted backup with a restore test |
+| Backups | **SPATIUM database** → `backup`: encrypted backup with a restore test, run by hand (no schedule) |
 | Sleep, restart, redeploy | Nothing to do. Updates wait in the database. The service is woken when work arrives and the backstop repeats the wake every minute while work is due. Claimed work whose lease expired is processed again exactly once |
 
 Exit codes: 0 done, 1 error, 2 usage, 3 refused or a failed check.

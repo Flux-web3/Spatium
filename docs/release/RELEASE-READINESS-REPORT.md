@@ -104,14 +104,15 @@ against `docs/release/evidence/preflight-evidence-20261222.json`.
 - **PR #85** adds the deploy guard: a commit whose schema is not on production fails a check, so Render does not deploy it.
 - **Runbook:** `docs/runbooks/manual-deploy.md`: what deploys, and how to roll back without switching auto-deploy off.
 
-## 3. Daily backup (PR #84)
+## 3. Database workflow backup (PR #84)
 
-- **Schedule.** Removed; the workflow is `workflow_dispatch` only. It stays manual until its restore check no longer uses production storage.
+- **Schedule.** Removed; the workflow is `workflow_dispatch` only, and `backup` runs from `main` only. A schedule needs a new owner decision.
+- **Restore test (fixed 23 Dec).** Runs in a throwaway loopback PostgreSQL 17 on the runner. Before, it created a scratch database on production over an admin connection without TLS. A non-loopback restore server is refused.
 - **Encryption.** Every sidecar is encrypted: manifest, report, cron, config and the new `*.diagnostics.json`.
 - **Plaintext.** Deleted after encryption. Any other plaintext file makes the seal step fail.
 - **Upload.** `SHA256SUMS` is written. The upload runs only if the seal step printed `upload=true`, with `if-no-files-found: error` and 30-day retention.
 - **Logs.** They print only allow-listed words, IDs and check names. Raw PostgreSQL errors and stderr are reported as "present (N chars withheld)" or "N lines withheld".
-- **Tests:** `test/product/daily-backup-security.test.mjs`, 9/9:
+- **Tests:** `test/product/daily-backup-security.test.mjs`:
   - encryption round trip;
   - plaintext deletion and unexpected-plaintext rejection;
   - checksum verification and upload gating after a failed seal;

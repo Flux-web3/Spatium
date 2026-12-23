@@ -220,11 +220,22 @@ test("workflow: the restore test uses an isolated loopback PostgreSQL 17, never 
   assert.ok(WORKFLOW.indexOf("Isolated PostgreSQL 17 for the restore test") < WORKFLOW.indexOf("Encrypted backup and restore test"));
 });
 
+test("workflow: backup is main-only, install steps never see the database URL, the restore data is removed", () => {
+  assert.match(step("Isolated PostgreSQL 17 for the restore test"), /\[ "\$GITHUB_REF" = refs\/heads\/main \] \|\| \{ echo "::error::backup runs from main only"; exit 1; \}\n\s+docker run/u);
+  for (const name of ["Install and build", "PostgreSQL 17 client tools", "Isolated PostgreSQL 17 for the restore test"]) assert.match(step(name), /^ {10}DATABASE_URL: ""/mu, name);
+  assert.match(step("Checkout"), /persist-credentials: false/u);
+  const cleanup = step("Remove the restore server and its data");
+  assert.match(cleanup, /always\(\) && env\.OPERATION == 'backup'/u);
+  assert.match(cleanup, /docker rm --force --volumes spatium-restore/u);
+  assert.match(WORKFLOW, /^permissions:\n  contents: read\n(?:  actions: read[^\n]*\n)?\n/mu, "read-only token");
+  assert.doesNotMatch(WORKFLOW, /event_name == 'schedule'/u);
+});
+
 test("documentation does not promise a scheduled backup", () => {
-  const readme = readFileSync("deploy/supabase/README.md", "utf8");
-  assert.doesNotMatch(readme, /runs daily|daily schedule|03:17/u);
-  assert.match(readme, /no automatic backup/u);
-  const freeTier = readFileSync("docs/FREE-TIER-DEPLOYMENT.md", "utf8");
-  assert.match(freeTier, /run by hand \(no schedule\)/u);
-  assert.doesNotMatch(freeTier, /the daily backup/u);
+  assert.match(readFileSync("deploy/supabase/README.md", "utf8"), /no automatic backup/u);
+  assert.match(readFileSync("docs/FREE-TIER-DEPLOYMENT.md", "utf8"), /run by hand \(no schedule\)/u);
+  for (const f of ["deploy/supabase/README.md", "docs/FREE-TIER-DEPLOYMENT.md", "docs/TELEGRAM-SETUP.md", "docs/IMPLEMENTATION-STATUS.md", "docs/VIE-009-SPATIUM-PRODUCT.md",
+    "docs/VIE-010-LIVE-MARKET-SCANNING.md", "docs/runbooks/one-off-full-backup.md", "docs/release/MIGRATION-CHECKSUM-RECONCILIATION-019-025.md"]) {
+    assert.doesNotMatch(readFileSync(f, "utf8"), /daily encrypted (backup|`pg_dump`)|the daily backup|runs daily|first scheduled backup|03:17/iu, f);
+  }
 });
