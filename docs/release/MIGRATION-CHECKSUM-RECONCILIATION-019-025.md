@@ -131,7 +131,7 @@ The rehearsal database was migrated from `main` through 039. It was given produc
 
 1. **A0′:** run and verify the one-off full backup (PR #82). Its encrypted report preserves the current ledger verbatim, drift included.
 2. **C1:** run `c1-reconcile-019-025.sql` (SQL editor or `psql`), then `c1-postcheck-019-025.sql`, then the database workflow's `status` operation.
-3. Only after that, with separate approvals: re-enable the daily backup (after fixing its clear-text manifest upload), then migrations M1–M4, then deploy.
+3. Only after that, with separate approvals: migrations M1–M3 in order ([PRODUCTION-PREFLIGHT.md](PRODUCTION-PREFLIGHT.md)). The database workflow's `backup` works again after C1, but only when started by hand: PR #84 removed its schedule.
 
 ## Recovery if something goes wrong
 - **C1 fails mid-way:** the transaction rolls back and nothing changes.

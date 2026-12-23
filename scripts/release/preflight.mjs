@@ -67,7 +67,7 @@ export const REPO_CHECKS = [
     }
   },
   {
-    id: "repo.daily_backup_unscheduled", title: "Daily backup has no automatic schedule (PR #84)",
+    id: "repo.daily_backup_unscheduled", title: "Database backup has no automatic schedule (PR #84)",
     run(repo) {
       const t = repo.read(".github/workflows/spatium-database.yml");
       if (t === null) return fail("spatium-database.yml missing");
@@ -78,7 +78,7 @@ export const REPO_CHECKS = [
     }
   },
   {
-    id: "repo.daily_backup_sidecars_encrypted", title: "Daily backup uploads ciphertext only (PR #84)",
+    id: "repo.daily_backup_sidecars_encrypted", title: "Database backup uploads ciphertext only (PR #84)",
     run(repo) {
       const t = repo.read(".github/workflows/spatium-database.yml");
       if (t === null) return fail("spatium-database.yml missing");

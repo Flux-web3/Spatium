@@ -52,8 +52,8 @@ Status: **proposed, not run.** Merging and dispatching are separate owner approv
 | **Concurrency** | Shares the `spatium-database` concurrency group, so it never overlaps the existing database workflow. |
 | **Not covered** | Supabase platform schemas (`auth` with 59 rows, `storage`, `realtime`, `vault`, ...), role passwords, and point-in-time recovery. This is a logical backup. |
 
-### Known issue in the existing workflow (not changed here)
-`spatium-database.yml`'s daily backup uploads the engine's manifest **unencrypted**, which exposes table names, row counts, role names and cron job names in a public repository. That backup has been failing since 10 Dec because of the 019–025 checksum drift, so no new clear manifest has been published since then. Fix it before the daily backup is re-enabled: encrypt the manifest, or stop uploading it.
+### The database workflow's own `backup` (fixed by PR #84)
+Until PR #84, `spatium-database.yml` uploaded its manifest **unencrypted** and restored onto the production cluster. It now encrypts every file before upload, restores only into a throwaway PostgreSQL 17 on the runner, and has no schedule. It is an operational backup without the 5-minute scan data; it does not replace this one-off full backup.
 
 ## How to run it (owner)
 

@@ -26,6 +26,13 @@ export interface RestoreTestOptions {
   readonly adminUrl: string;
   /** Tool-side connection template (database is replaced by the target). */
   readonly toolConnection: PgConnection;
+  /**
+   * Tool-side connection to the server that hosts the disposable target (the adminUrl server). When
+   * omitted, toolConnection is used, which is correct only when the target is created on the source
+   * server. Set it whenever adminUrl points elsewhere, e.g. an isolated local PostgreSQL 17, so the
+   * restore never lands on (and never consumes quota of) the production cluster.
+   */
+  readonly restoreToolConnection?: PgConnection;
   /** Source database, used only to record the restore-test result (append-only). */
   readonly source: Database | null;
   readonly sourceDatabaseName: string;
@@ -56,6 +63,16 @@ export class RestoreRefusedError extends Error {
   }
 }
 
+/**
+ * The restore server is reached without TLS, so it must be on this machine. This also keeps a restore test
+ * off a managed production cluster: a remote admin URL is refused before any connection is opened.
+ */
+export function assertLocalRestoreServer(adminUrl: string): void {
+  const u = new URL(adminUrl);
+  const local = ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && !u.searchParams.has("host") && !u.searchParams.has("hostaddr");
+  if (!local) throw new RestoreRefusedError("The restore server must be an isolated PostgreSQL on this machine (loopback); a remote server is refused.");
+}
+
 function targetUrl(adminUrl: string, database: string): string {
   const u = new URL(adminUrl);
   u.pathname = "/" + database;
@@ -63,6 +80,7 @@ function targetUrl(adminUrl: string, database: string): string {
 }
 
 export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport> {
+  assertLocalRestoreServer(o.adminUrl);
   const now = o.now ?? Date.now;
   const startedAt = new Date(now()).toISOString();
   const target = o.targetName ?? ("spatium_restore_" + o.backupId.replace(/[^a-z0-9]/gu, "_")).slice(0, 60);
@@ -98,7 +116,7 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
       if (!/^[a-z_][a-z0-9_]{1,62}$/u.test(role.name)) throw new Error("Invalid role name in manifest");
       await admin.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role.name}') THEN CREATE ROLE ${role.name} NOLOGIN; END IF; END $$`);
     }
-    await runTool(o.tools, "pg_restore", ["--no-owner", "--exit-on-error", "--single-transaction", "--dbname=" + target], { ...o.toolConnection, database: target }, { stdinFile: plain });
+    await runTool(o.tools, "pg_restore", ["--no-owner", "--exit-on-error", "--single-transaction", "--dbname=" + target], { ...(o.restoreToolConnection ?? o.toolConnection), database: target }, { stdinFile: plain });
     checks["restore"] = { ok: true, detail: "pg_restore --single-transaction completed" };
     const restored = new Database({ connectionString: targetUrl(o.adminUrl, target), sslMode: "disable", maxConnections: 2 });
     try {
