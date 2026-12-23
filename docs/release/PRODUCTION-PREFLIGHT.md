@@ -14,6 +14,8 @@ A stage is READY only when every check it requires is PASS.
 **Owner decision, 22 Dec 2026: Render auto-deploy stays ON.** Do not switch it off. The release is ordered so that every
 merge is safe to deploy: `docs/release/AUTO-DEPLOY-RELEASE.md` (PR #85). Sections 2, 4, 5 and 6 below follow it.
 
+C1 and M1 have their own runbook: [C1-M1-RUNBOOK.md](C1-M1-RUNBOOK.md). M2 and M3: [M2-M3-DEPENDENCY-AUDIT.md](M2-M3-DEPENDENCY-AUDIT.md).
+
 ## 0. How to run the checklist
 
 ```bash

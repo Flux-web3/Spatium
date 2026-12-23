@@ -1,6 +1,6 @@
 # Migration checksum reconciliation 019–025 (approval C1)
 
-Status: **proposed. Nothing in production has been changed.** The SQL in `docs/release/sql/` was rehearsed locally only. Running it needs separate owner approval (C1). Run it after a verified full backup exists (PR #82).
+Status: **proposed. Nothing in production has been changed.** The SQL in `docs/release/sql/` was rehearsed locally only. Running it needs separate owner approval (C1). Run it after a verified full backup exists, through the *SPATIUM database* workflow (`c1-apply`): [C1-M1-RUNBOOK.md](C1-M1-RUNBOOK.md).
 
 ## Problem
 
@@ -49,6 +49,7 @@ The repository checksum is the same at `main` (`8801c02`) and at PR #80's head (
 4. **How the drift happened (inferred, not proven).**
    - Each applied statement ends with `INSERT INTO vie.schema_migrations(version) VALUES (…)`, which writes the row with `checksum = NULL`.
    - `applyMigrations` later back-fills NULL checksums from whatever files the running build contains (`UPDATE … WHERE checksum IS NULL`).
+   - (Fixed: the runner now records each checksum in the migration's own transaction and refuses a ledger with missing ones.)
    - So the 019–025 values were most likely back-filled by a process whose files differed from every committed version: an uncommitted working tree, or a build artifact.
    - The 10 Dec GitHub run logs have expired, so the back-filling process cannot be identified. This uncertainty is recorded in the audit payload.
 
@@ -130,7 +131,7 @@ The rehearsal database was migrated from `main` through 039. It was given produc
 ## Order of operations (owner)
 
 1. **A0′:** run and verify the one-off full backup (PR #82). Its encrypted report preserves the current ledger verbatim, drift included.
-2. **C1:** run `c1-reconcile-019-025.sql` (SQL editor or `psql`), then `c1-postcheck-019-025.sql`, then the database workflow's `status` operation.
+2. **C1:** database workflow, `c1-check`, then `c1-apply`. It runs `c1-reconcile-019-025.sql` unchanged after checking the backup, the typed confirmation and the state of the ledger, and verifies the result. Do not paste the SQL by hand: nothing would then check A0′.
 3. Only after that, with separate approvals: migrations M1–M3 in order ([PRODUCTION-PREFLIGHT.md](PRODUCTION-PREFLIGHT.md)). The database workflow's `backup` works again after C1, but only when started by hand: PR #84 removed its schedule.
 
 ## Recovery if something goes wrong

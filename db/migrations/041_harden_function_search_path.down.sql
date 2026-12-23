@@ -50,3 +50,4 @@ ALTER FUNCTION vie.validate_market_candle() RESET search_path;
 ALTER FUNCTION vie_app.guard_commercial_state() RESET search_path;
 ALTER FUNCTION vie_app.guard_coupon_update() RESET search_path;
 ALTER FUNCTION vie_app.guard_grant_update() RESET search_path;
+DELETE FROM vie.schema_migrations WHERE version = '041_harden_function_search_path';

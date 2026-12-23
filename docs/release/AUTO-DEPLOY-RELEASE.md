@@ -57,9 +57,9 @@ A commit whose guard failed is not deployed later by itself. Fix the cause and p
 | 3 | Merge PR #83 (auto-deploy runbook and tests) | owner | No: docs and tests only |
 | 4 | Merge the bridge release | owner | Yes: runs at 039 exactly as before |
 | 5 | A0′: dispatch *SPATIUM one-off full production backup*; keep the artifact offsite | owner | No |
-| 6 | C1: checksum reconciliation of 019–025 | owner | No |
-| 7 | *SPATIUM database* → `migrate`, stage `044_…`, with the A0′ run id | owner | No |
-| 8 | **Bridge seen running** (below), then `migrate`, stage `046_…` | owner | No |
+| 6 | C1: *SPATIUM database* → `c1-apply` with the A0′ run id ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
+| 7 | *SPATIUM database* → `migrate`, stage `044_…`, with the A0′ run id ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
+| 8 | **Bridge seen running** (below), a new full backup if A0′ is over 7 days old, then `migrate`, stage `046_…` ([audit](M2-M3-DEPENDENCY-AUDIT.md)) | owner | No |
 | 9 | `migrate`, stage `051_…` | owner | No |
 | 10 | On PR #80: record level 051 and the step 9 run in `release/production-ledger.json`, and the same level in `release/approvals.json` (`productionApplied`); mark ready; CI green | session + owner | No |
 | 11 | Merge PR #80 | owner | Yes: the release; its gate finds 051 |
@@ -111,7 +111,7 @@ used ([rollbacks](https://render.com/docs/rollbacks), [deploys](https://render.c
 | Situation | Action |
 | --- | --- |
 | The new release misbehaves after step 11 | Revert the PR #80 merge commit on `main` through a pull request. The result is the bridge, which runs on 051. Its merge auto-deploys. No migration is reverted. **Keep `release/production-ledger.json` at 051 in the revert:** a plain revert also restores the old record, although the database is still at 051. |
-| A migration fails | Its transaction is rolled back and the ledger stays at the previous version. The bridge keeps serving. Fix, then run the same stage again. |
+| A migration fails | Its transaction is rolled back and the ledger stays at the previous version, complete with its checksum. The bridge keeps serving. Fix, then run the same stage again: it resumes. |
 | A deploy fails its build or health check | Render keeps the running instance. Fix forward or revert. |
 | 046 must be undone | Bridge serving: run the 051 → 046 down files in reverse, then `scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql`. Lower `release/production-ledger.json` in the same change. Not possible after the mirror was retired without re-materialising it first. |
 | The bridge itself must be reverted | Before 040 is applied: revert it. After: do not; fix forward. **CI cannot stop this one:** the revert also removes the guard job. The old application would serve, with stale 5m baselines from 046 on. |
@@ -120,7 +120,7 @@ used ([rollbacks](https://render.com/docs/rollbacks), [deploys](https://render.c
 ## Backup rules
 
 - 046 also needs the live service to report a commit with the 046-safe reader.
-- No migration runs without a successful A0′ run from `main`, at most 7 days old, whose encrypted artifact still exists.
+- Neither C1 nor any migration runs without a successful A0′ run from `main`, at most 7 days old, whose encrypted artifact still exists.
   `scripts/release/migrate-guard.mjs` checks this on GitHub. The backup run succeeds only after a verified restore.
 - Applying 040–051 deletes no rows. Deletion starts only with a separate owner action (retention, retirement), after
   step 12, with the backup cited.

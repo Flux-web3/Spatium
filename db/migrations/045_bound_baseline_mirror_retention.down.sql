@@ -42,3 +42,4 @@ DROP FUNCTION vie.baseline_observation_retention_days();
 DROP FUNCTION vie.set_retention_policy(TEXT, BOOLEAN, TEXT, TEXT, TEXT);
 DROP FUNCTION vie.retention_policy_enabled(TEXT);
 DROP TABLE vie.retention_policy_changes;
+DELETE FROM vie.schema_migrations WHERE version = '045_bound_baseline_mirror_retention';

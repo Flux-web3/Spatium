@@ -11,17 +11,20 @@
 #   E  C1 reconciliation              F  exactly 7 checksum cells changed, the other 32 rows unchanged
 #   G  C1 post-check, schema-status   H  guarded rollback: ledger byte-identical to the original and to the backup
 #   I  re-apply C1, re-run refused, migration runner is a no-op
-#   J  migration plan 040–050 from the release tree (applies nothing; ledger unchanged)
+#   J  migration plan 040–051 (applies nothing; ledger unchanged)
 #   K  nothing deployed, cleaned up, retained or vacuumed (cron jobs and the table set are unchanged)
+#   L  M1 through the release tools: preflight, a stage stopped by a busy table, resume, postcheck
+#   N  a second full backup at level 044, restored and verified: M2 needs one when A0′ is over 7 days old by then
+#   M  M1 rolled back with the down files: the schema is 039 again and C1 still stands
 #
 #   scripts/ops/rehearse-recovery.sh <evidence-dir> [<release-tree>]
-# <release-tree>: a built checkout of the release candidate (PR #80) for step J; without it J is reported NOT RUN.
+# <release-tree>: a built checkout whose migration plan step J reports (default: this repository).
 # Requires docker, node (repository built: npm run build) and the PostgreSQL 17 client in SPATIUM_PG_BIN_DIR.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="${1:?usage: rehearse-recovery.sh <evidence-dir> [<release-tree>]}"
-RELEASE="${2:-}"
+RELEASE="${2:-$REPO}"
 PGBIN="${SPATIUM_PG_BIN_DIR:-/usr/lib/postgresql/17/bin}"
 IMAGE="spatium-rehearsal-pg17-cron"
 SRC_PORT=55481 RST_PORT=55482
@@ -41,7 +44,8 @@ pass() { say "PASS $1${2:+ — $2}"; }
 die()  { say "FAIL $1${2:+ — $2}"; exit 1; }
 psrc() { "$PGBIN/psql" "$SRC_URL" -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
 admin(){ (cd "$1" && DATABASE_URL="$SRC_URL" VIE_DATABASE_SSL_MODE=disable node apps/worker/dist/admin.js "${@:2}"); }
-status_of() { { admin "$REPO" schema-status 2>/dev/null || true; } | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(j.status+" "+(j.problems||j.issues||[]).join(","))})'; }
+status_of() { { admin "$REPO" schema-status --allow-pending true 2>/dev/null || true; } | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(j.status+" "+(j.problems||j.issues||[]).join(","))})'; }
+release() { (cd "$REPO" && DATABASE_URL="$SRC_URL" node "scripts/release/$1" "${@:2}"); }
 ledger() { psrc -c "SELECT version || '|' || coalesce(checksum, '') || '|' || applied_at FROM vie.schema_migrations ORDER BY version"; }
 
 # Disposable targets only.
@@ -65,7 +69,7 @@ sleep 3
 
 # ------------------------------------------------------------------ A. production-like state through 039 with drift
 psrc -c "CREATE EXTENSION pg_cron" >/dev/null
-admin "$REPO" migrate > "$WORK/migrate.json" 2>&1 || die A "migrate through 039 failed"
+admin "$REPO" migrate --to 039_volume_profile_baseline_ranges > "$WORK/migrate.json" 2>&1 || die A "migrate through 039 failed"
 [[ "$(psrc -c "SELECT count(*) || ' ' || max(version) FROM vie.schema_migrations")" == "39 039_volume_profile_baseline_ranges" ]] || die A "ledger is not 001–039"
 # Supabase's own apply log (supabase_migrations.schema_migrations) holds the SQL that production executed, which is
 # byte-identical to the repository files; the ledger holds the drifted values recorded on 22 Dec (from the C1 SQL).
@@ -84,6 +88,7 @@ for (const [, version, recorded] of rows) {
 process.stdout.write(sql);
 JS
 psrc -f "$WORK/drift.sql" >/dev/null
+# Later migrations are pending by design, so status is read the way the database workflow reads it.
 st="$(status_of)"; [[ "$st" == invalid* && "$st" == *checksum_mismatch*019* && "$st" == *025* ]] || die A "expected checksum drift, got: $st"
 drift_n="$(grep -o 'checksum_mismatch:[0-9]*' <<<"$st" | sort -u | wc -l)"
 [[ "$drift_n" -eq 7 ]] || die A "expected 7 drifted versions, got $drift_n ($st)"
@@ -155,22 +160,25 @@ pass H "ledger byte-identical to the original and to the backup copy (incl. appl
 
 # ------------------------------------------------------------------ I. re-apply, idempotency, runner
 sleep 1
-psrc -f "$C1/c1-reconcile-019-025.sql" > /dev/null || die I "re-apply failed"
-psrc -f "$C1/c1-reconcile-019-025.sql" > /dev/null 2>&1 && die I "a second apply was not refused"
+release c1.mjs check > "$WORK/c1.log" || die I "C1 check: $(cat "$WORK/c1.log")"
+release c1.mjs apply > "$WORK/c1.log" || die I "re-apply failed: $(cat "$WORK/c1.log")"
+release c1.mjs apply > "$WORK/c1.log" && die I "a second apply was not refused by the release tool"
+psrc -f "$C1/c1-reconcile-019-025.sql" > /dev/null 2>&1 && die I "a second apply was not refused by the SQL"
+release c1.mjs verify > /dev/null || die I "C1 does not verify"
 cmp -s "$OUT/ledger-1-reconciled.txt" <(ledger) || die I "re-applied ledger differs from the first reconciliation"
-admin "$REPO" migrate > "$WORK/migrate2.json" 2>&1 || die I "migration runner failed after C1"
+admin "$REPO" migrate --to 039_volume_profile_baseline_ranges > "$WORK/migrate2.json" 2>&1 || die I "migration runner failed after C1"
 applied_now="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((j.applied||[]).length)' "$WORK/migrate2.json")"
 [[ "$applied_now" -eq 0 ]] || die I "migration runner applied $applied_now migrations"
 st="$(status_of)"; [[ "$st" == ok* ]] || die I "schema-status: $st"
 events="$(psrc -c "SELECT string_agg(event_type || '=' || n, ', ' ORDER BY event_type) FROM (SELECT event_type, count(*) n FROM vie.audit_events WHERE event_type LIKE 'schema_migration.%' GROUP BY 1) e")"
 pass I "re-applied (ledger equals the first reconciliation); third apply refused; migrate applied 0; schema-status ok; audit: $events"
 
-# ------------------------------------------------------------------ J. 040–050 plan (applies nothing)
-if [[ -n "$RELEASE" && -f "$RELEASE/apps/worker/dist/admin.js" ]]; then
+# ------------------------------------------------------------------ J. 040–051 plan (applies nothing)
+if [[ -f "$RELEASE/apps/worker/dist/admin.js" ]]; then
   before="$(ledger | md5sum)"
-  admin "$RELEASE" migrate --plan true > "$OUT/plan-040-050.json" 2>&1 || die J "plan failed"
-  plan="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const p=(j.plan||[]).map(x=>x.version||x);console.log(j.appliesNothing+" "+p.join(","))' "$OUT/plan-040-050.json")"
-  [[ "$plan" == "true 040_"* && "$plan" == *"050_"* ]] || die J "unexpected plan: $plan"
+  admin "$RELEASE" migrate --plan true > "$OUT/plan-040-051.json" 2>&1 || die J "plan failed"
+  plan="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const p=(j.plan||[]).map(x=>x.version||x);console.log(j.appliesNothing+" "+p.join(","))' "$OUT/plan-040-051.json")"
+  [[ "$plan" == "true 040_"* && "$plan" == *"051_"* ]] || die J "unexpected plan: $plan"
   [[ "$(ledger | md5sum)" == "$before" ]] || die J "the plan changed the ledger"
   pass J "release tree $(git -C "$RELEASE" rev-parse --short HEAD): pending ${plan#true } (appliesNothing=true; ledger unchanged)"
 else
@@ -182,4 +190,39 @@ fi
 [[ "$(psrc -c "SELECT md5(coalesce(string_agg(jobname || schedule || command || active, ',' ORDER BY jobname), '')) FROM cron.job")" == "$cron_before" ]] || die K "cron jobs changed"
 [[ "$(psrc -c "SELECT count(*) FROM vie.scan_bars")" == "$bars" ]] || die K "scan_bars row count changed"
 pass K "no deployment, cleanup, retention change or VACUUM was needed: table set, cron jobs and scan_bars rows unchanged; no Render or production call was made"
+
+# ------------------------------------------------------------------ L. M1 (040–044)
+M1=044_fundamental_forecast_research
+release stage-preflight.mjs before --through "$M1" > "$WORK/pre.log" || die L "preflight: $(cat "$WORK/pre.log")"
+# The scanner is mid-write on a table that 043 references: the stage must stop, complete up to there, and resume.
+psrc -c "BEGIN; LOCK TABLE vie.scan_markets IN ROW EXCLUSIVE MODE; SELECT pg_sleep(6); ROLLBACK" > /dev/null &
+sleep 1
+admin "$REPO" migrate --to "$M1" --lock-timeout-ms 1000 > "$WORK/m1a.json" 2>&1 && die L "the busy table did not stop the stage"
+wait $!
+grep -q "043_fundamental_surge_context failed and was rolled back: .*lock timeout" "$WORK/m1a.json" || die L "unexpected failure: $(cat "$WORK/m1a.json")"
+[[ "$(psrc -c "SELECT max(version) || ' ' || count(*) FILTER (WHERE checksum IS NULL) FROM vie.schema_migrations")" == "042_fundamental_intelligence_foundation 0" ]] || die L "partial stage is not clean"
+st="$(status_of)"; [[ "$st" == ok* ]] || die L "schema-status mid-stage: $st"
+release stage-preflight.mjs before --through "$M1" > "$WORK/pre.log" || die L "preflight before resuming: $(cat "$WORK/pre.log")"
+admin "$REPO" migrate --to "$M1" --lock-timeout-ms 5000 > "$WORK/m1b.json" 2>&1 || die L "resume failed: $(cat "$WORK/m1b.json")"
+release stage-preflight.mjs after --through "$M1" > "$WORK/post.log" || die L "postcheck: $(cat "$WORK/post.log")"
+[[ "$(psrc -c "SELECT md5(coalesce(string_agg(jobname || schedule || command || active, ',' ORDER BY jobname), '')) FROM cron.job")" == "$cron_before" ]] || die L "cron jobs changed"
+[[ "$(psrc -c "SELECT count(*) FROM vie.scan_bars")" == "$bars" ]] || die L "scan_bars row count changed"
+pass L "a busy table stopped the stage at 043 with 040–042 complete and schema-status ok; the same command resumed it; postcheck clean ($(head -1 "$WORK/post.log"))"
+
+# ------------------------------------------------------------------ N. second backup, taken at 044
+BK2="$OUT/backup-044"; rm -rf "${BK2:?}"; mkdir -p "$BK2"
+(cd "$REPO" && SPATIUM_ENVIRONMENT=rehearsal SPATIUM_SOURCE_DATABASE_URL="$SRC_URL" SPATIUM_RESTORE_ADMIN_URL="$RST_URL" \
+  SPATIUM_PG_BIN_DIR="$PGBIN" SPATIUM_OUT_DIR="$BK2" SPATIUM_BACKUP_KEY_PRODUCTION="$KEY" \
+  node scripts/ops/full-backup-oneoff.mjs) > "$OUT/backup-044.log" 2>&1 || { tail -20 "$OUT/backup-044.log" | tee -a "$LOG"; die N "second backup failed"; }
+grep -q "^result: passed" "$OUT/backup-044.log" || die N "second backup did not pass"
+(cd "$BK2" && sha256sum -c --quiet SHA256SUMS) || die N "SHA256SUMS verification failed"
+pass N "$(grep -E '^tables:' "$OUT/backup-044.log"); $(grep -o 'result: passed ([0-9]*/[0-9]* checks)' "$OUT/backup-044.log")"
+
+# ------------------------------------------------------------------ M. M1 rollback
+for v in 044_fundamental_forecast_research 043_fundamental_surge_context 042_fundamental_intelligence_foundation 041_harden_function_search_path 040_strategy_neutral_evaluations; do
+  psrc -1 -f "$REPO/db/migrations/$v.down.sql" > /dev/null || die M "$v down failed"
+done
+cmp -s "$OUT/ledger-1-reconciled.txt" <(ledger) || die M "the ledger is not the reconciled 039 ledger"
+release stage-preflight.mjs before --through "$M1" > "$WORK/pre.log" || die M "schema after rollback: $(cat "$WORK/pre.log")"
+pass M "044 → 040 down: ledger equals the one after C1, every schema object equals level 039, and the stage may run again"
 say "REHEARSAL PASSED"

@@ -45,6 +45,16 @@ PASS K — no deployment, cleanup, retention change or VACUUM was needed: table 
 REHEARSAL PASSED
 ```
 
+## C1 and M1 through the release tools (added 23 Dec 2026)
+
+The script now also runs C1 with `scripts/release/c1.mjs` and continues to level 044. All steps A–N passed locally on 23 Dec:
+
+- **I:** `c1.mjs` applies C1 after the rollback; a second apply is refused.
+- **L:** a transaction holding `vie.scan_markets` stops M1 at 043. 040–042 are complete, `schema-status` is ok, the same command
+  resumes, and the postcheck is clean.
+- **N:** a second full backup at level 044 (134 tables, 44 ledger rows, no drift) restores with 26 of 26 checks.
+- **M:** the down files lead back to the reconciled 039 ledger and the exact 039 schema.
+
 ## Negative control
 One repository checksum in the C1 SQL was corrupted on purpose. A through D passed, and then C1 aborted inside its
 transaction: `C1 aborted: applied SQL does not hash to the repository checksum for 025_volume_surge_thread_history`.

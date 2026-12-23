@@ -9,7 +9,10 @@
 //     nothing: Render does not document which image it resumes, so 046 stays blocked until this check passes.
 // It does not replace the owner's approval: the job also waits for the spatium-production reviewer.
 //
+// C1 (the checksum reconciliation) changes production too, so it needs the same backup and a typed confirmation.
+//
 //   node scripts/release/migrate-guard.mjs --through <version> --backup-run <id> --plan <plan.json>
+//   node scripts/release/migrate-guard.mjs --c1 --confirm "<phrase>" --backup-run <id>
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +25,9 @@ export const LIVE_READER_STAGE = "046_derive_baseline_5m_from_scan_bars";
 export const HEALTH_URL = "https://spatium-mbym.onrender.com/api/app/v1/health";
 export const COMMIT_HEADER = "x-spatium-commit";
 export const READER_FILE = "packages/persistence/src/candle-source.ts";
+
+export const C1_CONFIRM = "reconcile-c1 xvlahjereqrwamjhnqhc";
+export const confirmProblems = phrase => (phrase === C1_CONFIRM ? [] : [`confirm must be exactly: ${C1_CONFIRM}`]);
 
 /** `pending`: the output of `admin migrate --to <through> --plan true`. */
 export function stageProblems(through, pending) {
@@ -78,9 +84,10 @@ export async function readLive(url = HEALTH_URL, { tries = 8, waitMs = 10_000, t
 
 async function main(args) {
   const arg = n => { const i = args.indexOf(n); return i < 0 ? "" : args[i + 1] ?? ""; };
+  const c1 = args.includes("--c1");
   let pending = null;
-  try { pending = JSON.parse(readFileSync(arg("--plan"), "utf8")).plan; } catch { /* reported by stageProblems */ }
-  const problems = stageProblems(arg("--through"), pending);
+  if (!c1) try { pending = JSON.parse(readFileSync(arg("--plan"), "utf8")).plan; } catch { /* reported by stageProblems */ }
+  const problems = c1 ? confirmProblems(arg("--confirm")) : stageProblems(arg("--through"), pending);
   const id = arg("--backup-run");
   if (!/^\d{1,20}$/u.test(id)) problems.push("backup_run must be the numeric id of the one-off full backup run");
   else {
@@ -88,7 +95,7 @@ async function main(args) {
     const get = async p => { const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${id}${p}`, { headers, signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error("GitHub answered " + r.status); return r.json(); };
     try { problems.push(...backupProblems(await get(""), (await get("/artifacts")).artifacts)); } catch (e) { problems.push("backup run could not be checked: " + (e instanceof Error ? e.message : "error")); }
   }
-  if (arg("--through") === LIVE_READER_STAGE) {
+  if (!c1 && arg("--through") === LIVE_READER_STAGE) {
     const live = await readLive();
     let relation = null, hasReader = false;
     if (live?.status === 200 && /^[0-9a-f]{40}$/u.test(live.commit ?? "")) {
@@ -105,7 +112,7 @@ async function main(args) {
     if (found.length === 0) console.log(`live service runs ${live.commit}, which has the 046-safe reader`);
   }
   for (const p of problems) console.log("::error::" + p);
-  if (problems.length === 0) console.log(`migrate guard: ${pending.length} migration(s) through ${arg("--through")}, backup run ${id} verified`);
+  if (problems.length === 0) console.log(`migrate guard: ${c1 ? "C1" : `${pending.length} migration(s) through ${arg("--through")}`}, backup run ${id} verified`);
   return problems.length === 0 ? 0 : 1;
 }
 

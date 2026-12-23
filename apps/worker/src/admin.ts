@@ -7,6 +7,7 @@ import {
   ensureProductLoginRole,
   ensureEngineLoginRole,
   loadMigrationFiles,
+  releaseWriteProblems,
   RegistryRepository,
   validateSchema,
   type Database
@@ -153,13 +154,17 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
   switch (command) {
     case "migrate": {
       // --to <version> applies only up to that migration, so each production step can be approved on its own.
-      const files = migrationsThrough(await loadMigrationFiles(migrationsDirectory()), flags.get("to"));
+      const shipped = await loadMigrationFiles(migrationsDirectory());
+      const files = migrationsThrough(shipped, flags.get("to"));
       if (flags.get("plan") === "true") {
         print({ plan: await pendingMigrations(db, files), appliesNothing: true });
         return;
       }
+      const refused = [...releaseWriteProblems(config.database?.url ?? "", process.env)];
+      if (process.env.SPATIUM_ENVIRONMENT === "production" && flags.get("to") === undefined) refused.push("production migrations are applied one approved stage at a time: --to is required");
+      if (refused.length > 0) throw new Error("migrate refused: " + refused.join("; ") + ".");
       const lock = flags.get("lock-timeout-ms");
-      print(await applyMigrations(db, files, lock === undefined ? {} : { lockTimeoutMs: Number(lock) }));
+      print(await applyMigrations(db, files, { shipped, ...(lock === undefined ? {} : { lockTimeoutMs: Number(lock) }) }));
       return;
     }
     case "product:login-role": {
