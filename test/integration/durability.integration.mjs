@@ -164,6 +164,20 @@ test("[11][12][13][14][15] delivery pass with the mock sender: bounded retries, 
   assert.deepEqual(await tableHash(protectedTables), before, "delivery outcomes never change signal, simulation, portfolio or report state");
 });
 
+test("claim order follows the stored microseconds, also for items due within the same millisecond", async () => {
+  await buildFixture(db, { full: false });
+  const outbox = new OutboxRepository(db);
+  const ids = [];
+  for (let i = 0; i < 5; i++) ids.push((await outbox.enqueue(testIntent("order:" + i))).notificationId);
+  // Due times one microsecond apart within one millisecond, in the reverse of the creation order.
+  const due = new Date(Date.now() - 60_000).toISOString();
+  for (const [i, id] of ids.entries()) {
+    await db.query("UPDATE vie.notification_outbox SET next_attempt_at = $3::timestamptz + (10 - $2::int) * interval '1 microsecond' WHERE notification_id = $1", [id, i, due]);
+  }
+  const claimed = (await outbox.claim("order-worker", 60_000, 100)).map(c => c.notificationId).filter(id => ids.includes(id));
+  assert.deepEqual(claimed, [...ids].reverse());
+});
+
 test("operational alerts are durable, deduplicated, and enqueue exactly one intent per emitted transition", async () => {
   await buildFixture(db, { full: false });
   const policy = { version: "t", approvedStrategies: [], dedupeWindowMs: 0, degradedDebounceMs: 60_000, failingDebounceMs: 0, repeatAfterMs: null, quietHoursUtc: null };
