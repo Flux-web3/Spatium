@@ -38,6 +38,10 @@ Limits: the guard trusts a record, not a live query. Someone who reverts migrati
 the same change. If the service is suspended there is no running instance to keep, so layer 3 alone would then
 mean an outage; layers 1 and 2 are what prevent the merge.
 
+If GitHub Actions does not run at all, Render finds zero checks and does not deploy ([deploys](https://render.com/docs/deploys)).
+On `main` today every check run comes from GitHub Actions. An app that adds its own check runs to `main` commits could make a
+commit look checked before CI starts, so do not add one without reviewing this.
+
 A commit whose guard failed is not deployed later by itself. Fix the cause and push a new commit.
 
 ## Release order
@@ -57,6 +61,10 @@ A commit whose guard failed is not deployed later by itself. Fix the cause and p
 | 11 | Merge PR #80 | owner | Yes: the release; its gate finds 051 |
 | 12 | Verify health and the deployed commit | owner | No |
 | 13 | Only then, each with its own approval: retention, mirror retirement, `VACUUM FULL` | owner | No |
+
+**One merge at a time.** Wait until the previous merge commit has finished CI and, if it deploys, is live. CI cancels a
+running run when a new commit reaches `main`; a commit whose checks were cancelled may never be deployed. A documentation
+merge right after step 4 or step 11 could therefore leave that release undeployed.
 
 Before step 8, the bridge should be the live deploy. If the service is suspended nothing is serving, and step 8 may go
 ahead. If Render later resumes the old `8801c02` image, it serves normally but its 5m baselines are stale until the
