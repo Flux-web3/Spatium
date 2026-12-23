@@ -44,7 +44,8 @@ export function failClosedViolations(root = ROOT) {
   return out;
 }
 
-export function evaluateGate({ root = ROOT, renderText, approvals, deployMigrations = false }) {
+/** `recordedLevel` is for fixtures only; the CLI always reads release/production-ledger.json. */
+export function evaluateGate({ root = ROOT, renderText, approvals, deployMigrations = false, recordedLevel }) {
   const env = renderEnv(renderText);
   const checks = [];
   for (const c of approvals.capabilities) {
@@ -67,7 +68,7 @@ export function evaluateGate({ root = ROOT, renderText, approvals, deployMigrati
   checks.push({ id: "migrations:production_approval", pass: !deployMigrations || unapproved.length === 0,
     detail: pending.length === 0 ? "nothing pending" : `${pending.length} pending (${pending[0]}…${pending.at(-1)}); unapproved: ${unapproved.length}${deployMigrations ? "" : " (informational: --deploy-migrations not requested)"}` });
   // The level the approvals record and the level the deploy guard reads must be the same fact.
-  const recorded = JSON.parse(readFileSync(path.join(root, LEDGER_FILE), "utf8")).latest;
+  const recorded = recordedLevel ?? JSON.parse(readFileSync(path.join(root, LEDGER_FILE), "utf8")).latest;
   checks.push({ id: "migrations:recorded_level", pass: recorded === applied, detail: recorded === applied ? `approvals and ${LEDGER_FILE} both record ${applied}` : `approvals record ${applied}, ${LEDGER_FILE} records ${recorded}` });
   // Old/new application compatibility across the planned release (scripts/release/compat.mjs): analysis
   // only, it never applies a migration or deploys.

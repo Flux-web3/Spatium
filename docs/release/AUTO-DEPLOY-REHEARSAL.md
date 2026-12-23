@@ -1,7 +1,8 @@
 # Auto-deploy rehearsal: the whole release with Render auto-deploy ON
 
 Command: `node scripts/ops/rehearse-auto-deploy.mjs --old <8801c02 checkout> --bridge <PR #85 checkout> --backup <PR #82 checkout>`
-(each built). Last run: 23 Dec 2026, local. **Not production evidence.**
+(each built). Last run: 23 Dec 2026, local, on the merged trees `main` would have after step 4 (bridge) and after
+PR #80 (candidate). **Not production evidence.**
 
 **Real:** PostgreSQL 17; the old, bridge and candidate applications started with the production command under the
 product login role; the baseline engine under the engine login role; the staged migration runner; the one-off backup with
@@ -12,7 +13,7 @@ its restore; C1; the deploy guard and migrate guard rules.
 bot token.
 
 ```
-old 8801c0278c · bridge f6ef17720d · candidate e6e578591f+uncommitted · backup tools 4a74a2c1c8
+old 8801c0278c · bridge ddee012774 · candidate 99bdcfce5d · backup tools 41f086da2a
 PASS 1 — 039 with checksum drift on 019–025; 864 scanner bars; product and engine login roles; 1 cron jobs
 PASS 2a — merge #82, #84 (application unchanged): deploys, healthy, engine evaluates the new bar
 PASS 2b — NEGATIVE CONTROL merge #80 at 039: refused by the deploy guard; with the guard bypassed the new instance answers 503 (ledger_view_missing), the deploy is cancelled and the old instance keeps serving 200
@@ -31,7 +32,7 @@ PASS 7c — rollback: reverting #80 returns main to the bridge, which auto-deplo
 PASS 8 — retention cannot be enabled without backup evidence; until then scan_prune deletes no mirror rows
 PASS 9 — undoing 046 (051→046 down files, then the backfill): no bar missing from the mirror; the old application and engine are fresh again
 PASS 10 — 39 application × schema combinations at every level 039–051 behave as documented
-REHEARSAL PASSED in 120 s
+REHEARSAL PASSED in 150 s
 ```
 
 | Level | Old 8801c02 (health / engine) | Bridge | Candidate |

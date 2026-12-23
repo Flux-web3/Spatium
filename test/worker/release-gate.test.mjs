@@ -33,9 +33,11 @@ test("an unregistered *_ENABLED=true flag blocks the release (fail closed)", () 
 });
 
 test("applying pending migrations needs recorded owner approval", () => {
-  const r = evaluateGate({ renderText: render, approvals, deployMigrations: true });
+  // Pinned level: the rule must keep being tested after production reaches the latest migration.
+  const at039 = { ...approvals, migrations: { ...approvals.migrations, productionApplied: "039_volume_profile_baseline_ranges", pendingApprovedForProduction: [] } };
+  const r = evaluateGate({ renderText: render, approvals: at039, deployMigrations: true });
   assert.equal(r.checks.find(c => c.id === "migrations:production_approval").pass, false);
-  const approved = { ...approvals, migrations: { ...approvals.migrations, pendingApprovedForProduction: loadMigrations().filter(m => m.version > approvals.migrations.productionApplied).map(m => ({ version: m.version, approver: "owner" })) } };
+  const approved = { ...at039, migrations: { ...at039.migrations, pendingApprovedForProduction: loadMigrations().filter(m => m.version > at039.migrations.productionApplied).map(m => ({ version: m.version, approver: "owner" })) } };
   assert.equal(evaluateGate({ renderText: render, approvals: approved, deployMigrations: true }).checks.find(c => c.id === "migrations:production_approval").pass, true);
 });
 
