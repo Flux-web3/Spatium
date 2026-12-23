@@ -139,7 +139,7 @@ Evidence file: `docs/release/evidence/preflight-evidence-20261222.json`.
 | `SPATIUM_DATABASE_URL` is the **session pooler on 5432** | **BLOCKED** (owner) | Strong indirect evidence: the same secret reached production from a GitHub-hosted runner on 22 Dec, so it is not the IPv4-less direct host. The worker's backup, which also shares an exported snapshot with pg_dump, succeeded with it on 10 Dec. The port is not observable; A0′ fails closed on 6543 |
 | Key is 32 bytes and has an **offline copy** | **BLOCKED** (owner) | A worker backup encrypted with the same secret succeeded on 10 Dec. The offline copy is the owner's fact; without it, the artifacts are undecryptable if the secret is lost |
 | Required reviewer on `spatium-production` | **FAIL (inferred none)** | See §1. Either add a required reviewer (Settings → Environments → spatium-production → Required reviewers), or record a written acceptance in the evidence file (`ownerAcceptedNoReviewer`) |
-| Branch protection on `main` | Not configured (observed) | Not an A0′ requirement. Recommended: require PR review and green CI before merge |
+| Branch protection on `main` | Not configured (observed) | Not an A0′ requirement. Recommended after #85: require the *Deploy guard* check, so that a pull request that removes the guard cannot be merged |
 
 **Dispatch procedure** (only after §6 reports READY and the owner approves A0′):
 1. *Actions → SPATIUM one-off full production backup → Run workflow → branch `main`*.
