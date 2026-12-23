@@ -156,7 +156,7 @@ The service exposes only GET/HEAD `/`, `/assets/*` and `/api/v1/*`. Put TLS term
 1. Provision managed PostgreSQL 17 in the same region as the worker. Enable automated daily backups and point-in-time recovery if the plan offers it.
 2. Create a dedicated application role (no superuser). Grant `CREATE` on the database for the first migration, or pre-create schema `vie` owned by the role. `gen_random_uuid()` is built into PostgreSQL 13+.
 3. Store `DATABASE_URL` as a secret environment variable, never in the repository.
-4. Run migrations explicitly, for example as Render's pre-deploy command: `node apps/worker/dist/admin.js migrate`. The worker **never** migrates implicitly. At startup it validates that the applied migrations exactly match the build (versions and SHA-256 checksums) and refuses to ingest otherwise.
+4. Run migrations explicitly, never as part of a deploy (for SPATIUM production: [release/AUTO-DEPLOY-RELEASE.md](release/AUTO-DEPLOY-RELEASE.md)): `node apps/worker/dist/admin.js migrate --to <version>`. The worker **never** migrates implicitly. At startup it validates that the applied migrations exactly match the build (versions and SHA-256 checksums) and refuses to ingest otherwise.
 5. Verify: `node apps/worker/dist/admin.js schema-status` returns `{"status":"ok"}`.
 
 Down migrations are lossy and intended for disposable databases only.
@@ -273,6 +273,6 @@ Production is the only environment for now, on free hosting only: one Render Fre
 ## Render notes for the VIE worker (not executed; not part of the SPATIUM free deployment)
 
 - Service type: Background Worker. Docker image from this repository. Start command: default `CMD`.
-- Pre-deploy command: `node apps/worker/dist/admin.js migrate`.
+- No pre-deploy command: a deploy must never run migrations.
 - Overlapping deploys are safe: the second instance waits on the ingestion lease.
 - Region must be chosen after confirming that Binance and Bybit public endpoints are reachable and permitted from it. The exchanges block some jurisdictions (HTTP 403/451); the worker reports these as `unrecoverable`.

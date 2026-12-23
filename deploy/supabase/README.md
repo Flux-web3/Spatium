@@ -54,9 +54,12 @@ Variables (same page, **Environment variables**), used by the admin workflow:
 
 Actions → SPATIUM database → Run workflow, with one of these operations:
 
-- `migrate` applies pending migrations, creates or re-keys `spatium_app` (only a SCRAM verifier is sent),
-  applies `deploy/supabase/platform.sql` (enables `pg_net` and `pg_cron`, schedules the jobs below), then
-  checks schema status and isolation.
+- `plan` lists the pending migrations and applies nothing.
+- `migrate` applies one approved stage (`through`) and nothing else. It runs from `main` only and needs the run id
+  of a successful one-off full backup from the last 7 days (`backup_run`). Then it checks schema status and
+  isolation. Order and rollback: [docs/release/AUTO-DEPLOY-RELEASE.md](../../docs/release/AUTO-DEPLOY-RELEASE.md).
+- `roles` creates or re-keys `spatium_app` and `spatium_engine` (only a SCRAM verifier is sent) and applies
+  `deploy/supabase/platform.sql` (enables `pg_net` and `pg_cron`, schedules the jobs below).
 - `status` checks schema status and isolation only.
 - `backup` takes an encrypted `pg_dump` of `vie`, `vie_app` and
   `vie_pub` (AES-256-GCM) from a single snapshot, and verifies it. It then restores the dump into a throwaway
@@ -71,7 +74,7 @@ Why backups run here: Supabase Free has no managed backups or point-in-time reco
 regular `pg_dump` exports kept off-site. On Pro, Supabase's own backups are kept 7 days; point-in-time recovery
 is a paid add-on.
 
-These backups do not store passwords for custom roles. After any restore, run `migrate` again to re-key
+These backups do not store passwords for custom roles. After any restore, run `roles` to re-key
 `spatium_app`.
 
 ## Limits of the Free plan (production risks you accept until upgrading)
@@ -85,7 +88,7 @@ These backups do not store passwords for custom roles. After any restore, run `m
 
 ## Platform jobs and Edge Function (free-tier intake)
 
-`deploy/supabase/platform.sql` is idempotent and runs on every `migrate`:
+`deploy/supabase/platform.sql` is idempotent and runs with the `roles` operation:
 
 | Job | Schedule (UTC) | What it does |
 | --- | --- | --- |

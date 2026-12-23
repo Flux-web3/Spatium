@@ -1,0 +1,149 @@
+{
+  "policy": "Every SECURITY DEFINER function must be listed here with its justification, have search_path = pg_catalog, pg_temp, and must not be executable by PUBLIC/anon/authenticated unless the entry says why that is unreachable. Checked statically for migrations >= 041 (scripts/check-migrations.mjs) and against the migrated catalog (test/integration/security-catalog.integration.mjs). Do not add entries without the evidence a reviewer can re-run.",
+  "functions": [
+    {
+      "name": "vie.fi_source_rights_refusal",
+      "since": "042",
+      "justification": "CFIE rights check (042). Necessary: views exposed to vie_product_app call it, and the product role has no USAGE on schema vie; as INVOKER the call fails with 'permission denied for schema vie' (proved 18 Dec 2026, ADR 0016). STABLE, returns text, search_path pinned, no PUBLIC/anon/authenticated EXECUTE (smoke_042).",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie.fi_event_version_display_refusal",
+      "since": "042",
+      "justification": "CFIE display-rights check (042); same necessity evidence and boundary as vie.fi_source_rights_refusal (ADR 0016, smoke_042).",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "public.spatium_telegram_intake",
+      "since": "pre-041",
+      "justification": "Edge webhook intake: validates the webhook secret and stores the update for a role that has no table rights; owner-only EXECUTE.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie.liquidity_assess_and_publish",
+      "since": "pre-041",
+      "justification": "pg_net callback writes liquidity assessments across schemas; owner-only EXECUTE.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie.market_alert_audience",
+      "since": "pre-041",
+      "justification": "Resolves the alert audience across vie/vie_app for the scanner; EXECUTE is PUBLIC but anon/authenticated have no USAGE on schema vie (verified on production 19 Dec 2026). Candidate for REVOKE FROM PUBLIC.",
+      "publicExecuteAccepted": true
+    },
+    {
+      "name": "vie.owner_risk_acceptance_active",
+      "since": "pre-041",
+      "justification": "Reads owner risk acceptance for entitlement checks; vie_engine only.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie.scan_daily_fingerprint",
+      "since": "pre-041",
+      "justification": "Scanner daily fingerprint; EXECUTE PUBLIC but schema vie unreachable for anon/authenticated (verified 19 Dec 2026). Candidate for REVOKE FROM PUBLIC.",
+      "publicExecuteAccepted": true
+    },
+    {
+      "name": "vie.scan_ensure_baseline_series",
+      "since": "pre-041",
+      "justification": "Trigger function (031) attaching the 5m research series; not callable directly.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie.scan_entitlement",
+      "since": "pre-041",
+      "justification": "Entitlement lookup used inside scanner and triggers; EXECUTE PUBLIC but schema vie unreachable for anon/authenticated (verified 19 Dec 2026). Candidate for REVOKE FROM PUBLIC.",
+      "publicExecuteAccepted": true
+    },
+    {
+      "name": "vie.scan_excluded_base",
+      "since": "pre-041",
+      "justification": "Crypto-only universe filter; EXECUTE PUBLIC but schema vie unreachable for anon/authenticated (verified 19 Dec 2026). Candidate for REVOKE FROM PUBLIC.",
+      "publicExecuteAccepted": true
+    },
+    {
+      "name": "vie.scan_mirror_baseline_candle",
+      "since": "pre-041",
+      "justification": "Trigger function (031); trigger dropped by 046, kept for rollback.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie.scan_orderbook_entitlement",
+      "since": "pre-041",
+      "justification": "Order-book entitlement lookup; vie_engine only.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie.scan_orderbook_tick",
+      "since": "pre-041",
+      "justification": "pg_cron order-book tick; owner-only.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie.scan_ticker_entitlement",
+      "since": "pre-041",
+      "justification": "Ticker entitlement lookup; owner-only.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_app.intake_telegram_update",
+      "since": "pre-041",
+      "justification": "Telegram update intake for the edge function; owner-only.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_app.request_wake",
+      "since": "pre-041",
+      "justification": "Wake request debounce from pg_cron; owner-only.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_app.retention_prune",
+      "since": "pre-041",
+      "justification": "pg_cron retention; owner-only.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_app.scan_create_surge_rule",
+      "since": "pre-041",
+      "justification": "Admin action: product role may change scanner rules only through this audited function (no direct table rights).",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_app.scan_set_venue_enabled",
+      "since": "pre-041",
+      "justification": "Admin action through an audited function (product role has no vie USAGE).",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_app.scan_start_forward",
+      "since": "pre-041",
+      "justification": "Admin action through an audited function.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_app.scan_update_settings",
+      "since": "pre-041",
+      "justification": "Admin action through an audited function.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_app.scan_update_surge_rule",
+      "since": "pre-041",
+      "justification": "Admin action through an audited function.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_app.wake_if_work_due",
+      "since": "pre-041",
+      "justification": "pg_cron wake check; owner-only.",
+      "publicExecuteAccepted": false
+    },
+    {
+      "name": "vie_pub.viewer_token_valid",
+      "since": "pre-041",
+      "justification": "Publication viewer token check for vie_publication_reader, which cannot read the grant table.",
+      "publicExecuteAccepted": false
+    }
+  ]
+}

@@ -128,7 +128,7 @@ only with a paid plan the owner authorizes.
 2. **Market-data and publication gates.** Migration 017 records a narrow owner operational-risk decision for Binance/Bybit public REST spot and linear-perpetual klines from NG. Provider rights remain pending/unassessed; this is not provider approval or a licence. Only the specified collection and third-party-display scopes are covered. No fixture or mock data may be shown to users.
 3. **Deployment.** Owner steps remain, in [TELEGRAM-SETUP.md](TELEGRAM-SETUP.md):
    - create the bot;
-   - create the GitHub environment secrets and run the `migrate` workflow;
+   - create the GitHub environment secrets and run the database workflow (`migrate` stages, then `roles`);
    - create the Render Free Blueprint (no payment method on the workspace);
    - run the `SPATIUM admin` workflow: `webhook-set`, the flags, then `bootstrap-owner` after `/myid`;
    - configure the BotFather Mini App and menu button.

@@ -44,7 +44,7 @@ Repository → Settings → Environments → **New environment** `spatium-produc
 
 ## 2. Database (GitHub Actions)
 
-Actions → **SPATIUM database** → Run workflow → `migrate`. A green run means:
+Actions → **SPATIUM database** → Run workflow → `roles` (login roles and platform jobs; migrations are applied separately in stages, see release/AUTO-DEPLOY-RELEASE.md). A green run means:
 
 - migrations 001–014 are applied with recorded checksums;
 - `spatium_app` exists;
@@ -81,7 +81,7 @@ Actions → **SPATIUM database** → Run workflow → `migrate`. A green run mea
 
 3. Deploy. The log must show `product_listening` with `"environment":"production"` and
    `singleton_acquired`. The health URL must answer `{"status":"ok",…}`. If startup logs
-   `product_role_refused`, the runtime is not using `spatium_app`: fix the database user or re-run `migrate`.
+   `product_role_refused`, the runtime is not using `spatium_app`: fix the database user or re-run the `roles` operation.
 4. Set the GitHub variable `SPATIUM_MINIAPP_URL` to the same URL.
 
 ## 5. Webhook (GitHub Actions)

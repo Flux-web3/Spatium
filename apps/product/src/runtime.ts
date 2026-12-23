@@ -3,7 +3,7 @@ import { FakePaymentProvider, FixedWindowLimiter, PostgresProductData, PostgresP
 import { BotApi, TelegramStarsProvider } from "./bot-api.js";
 import type { RuntimeConfig } from "./config.js";
 import { createAdminWeb } from "./admin-web/handler.js";
-import { clientIpOf, createProductServer, loadStaticBundle } from "./server.js";
+import { clientIpOf, createProductServer, deployedCommit, loadStaticBundle } from "./server.js";
 import { deliver, loop, processUpdates, type Log } from "./workers.js";
 import { EngineRunner } from "./engine-runner.js";
 
@@ -45,7 +45,7 @@ export function startRuntime(config: RuntimeConfig, log: Log, onFatal: (exitCode
   const adminCfg = config.admin ?? null;
   const adminWeb = adminCfg === null ? undefined : createAdminWeb({ service, config: adminCfg, fetch: (url, init) => fetch(url, init), clientIp: clientIpOf(config), log, runtime: { webhookIntake: config.webhookIntake, engineConfigured: config.engine !== null } });
   const server = createProductServer({ service, limiter: new FixedWindowLimiter(service.contract.rateLimits), webhookSecret: config.webhookSecret, bundle: loadStaticBundle(config.staticDir),
-    trustProxy: config.trustProxy, proxyHops: config.proxyHops, onUpdateStored: () => updates?.kick(), log, ...(adminWeb === undefined ? {} : { adminWeb }) });
+    trustProxy: config.trustProxy, proxyHops: config.proxyHops, commit: deployedCommit(process.env), onUpdateStored: () => updates?.kick(), log, ...(adminWeb === undefined ? {} : { adminWeb }) });
   server.headersTimeout = 10_000;
   server.requestTimeout = 15_000;
   server.listen(config.port, config.host, () => log("product_listening", { host: config.host, port: config.port, environment: config.product.environment, botConfigured: api !== null,

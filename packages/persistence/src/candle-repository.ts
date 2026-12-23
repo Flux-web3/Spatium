@@ -13,6 +13,7 @@ import {
 } from "@vie-mavi/domain";
 import type pg from "pg";
 import type { Database, Queryable } from "./database.js";
+import { candleReadRelation } from "./candle-source.js";
 
 export type CandleSourceKind = "exchange_rest" | "fixture" | "local_import";
 
@@ -263,13 +264,14 @@ export class CandleRepository {
   }
 
   public async loadCandles(series: CandleSeriesRecord, fromMs?: number, toMs?: number, client: Queryable = this.db): Promise<readonly Candle[]> {
+    const rel = await candleReadRelation(this.db);
     const result = await client.query<{
       open_time: Date; close_time: Date; open_price: string; high_price: string; low_price: string; close_price: string;
       base_volume: string; quote_volume: string | null; trade_count: string | null; source_endpoint: string;
     }>(
       `SELECT open_time, close_time, open_price::text, high_price::text, low_price::text, close_price::text,
               base_volume::text, quote_volume::text, trade_count::text, source_endpoint
-       FROM vie.market_candles WHERE series_id = $1 AND ($2::timestamptz IS NULL OR open_time >= $2) AND ($3::timestamptz IS NULL OR open_time < $3)
+       FROM ${rel} WHERE series_id = $1 AND ($2::timestamptz IS NULL OR open_time >= $2) AND ($3::timestamptz IS NULL OR open_time < $3)
        ORDER BY open_time`,
       [series.seriesId, fromMs === undefined ? null : new Date(fromMs), toMs === undefined ? null : new Date(toMs)]
     );
@@ -290,20 +292,22 @@ export class CandleRepository {
   }
 
   public async latestOpenTime(seriesId: string): Promise<number | null> {
-    const result = await this.db.query<{ latest: Date | null }>("SELECT max(open_time) AS latest FROM vie.market_candles WHERE series_id = $1", [seriesId]);
+    const rel = await candleReadRelation(this.db);
+    const result = await this.db.query<{ latest: Date | null }>(`SELECT max(open_time) AS latest FROM ${rel} WHERE series_id = $1`, [seriesId]);
     return result.rows[0]?.latest?.getTime() ?? null;
   }
 
   /** Counts, coverage and missing-candle gaps of one series. */
   public async seriesStatus(series: CandleSeriesRecord): Promise<SeriesStatus> {
     const tf = TIMEFRAME_MS[series.key.timeframe];
+    const rel = await candleReadRelation(this.db);
     const summary = await this.db.query<{ n: string; first: Date | null; last: Date | null }>(
-      "SELECT count(*)::text AS n, min(open_time) AS first, max(open_time) AS last FROM vie.market_candles WHERE series_id = $1",
+      `SELECT count(*)::text AS n, min(open_time) AS first, max(open_time) AS last FROM ${rel} WHERE series_id = $1`,
       [series.seriesId]
     );
     const gaps = await this.db.query<{ open_time: Date; next_open: Date }>(
       `SELECT open_time, next_open FROM (
-         SELECT open_time, lead(open_time) OVER (ORDER BY open_time) AS next_open FROM vie.market_candles WHERE series_id = $1
+         SELECT open_time, lead(open_time) OVER (ORDER BY open_time) AS next_open FROM ${rel} WHERE series_id = $1
        ) t WHERE next_open IS NOT NULL AND next_open - open_time > vie.timeframe_interval($2) ORDER BY open_time LIMIT 1000`,
       [series.seriesId, series.key.timeframe]
     );

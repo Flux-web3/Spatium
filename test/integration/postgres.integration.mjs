@@ -80,6 +80,7 @@ async function activeSpotMapping(registry, { symbol = "BTCUSDT", now = Date.now(
 
 test("migration runner applies all migrations, is idempotent and detects edited migrations", async () => {
   const all = migrationVersions(MIGRATIONS);
+  assert.ok(all.length >= 40, "every committed migration is on the list (001-040 at the time of writing)");
   assert.equal(all[0], "001_initial");
   const report = await freshSchema();
   assert.deepEqual(report.applied, all);

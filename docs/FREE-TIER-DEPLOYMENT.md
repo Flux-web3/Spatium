@@ -22,7 +22,7 @@ Render Free web service (sleeps after 15 idle minutes) ◀── woken by that r
 pg_cron (Supabase):  every minute   vie_app.wake_if_work_due()  wake only while updates or outbox messages are due
                      hourly         vie_app.retention_prune()   14 d updates, 7 d sessions, 30 d finished messages
                      daily          trim cron.job_run_details   (3 days kept)
-GitHub Actions:      spatium-database.yml  migrate / status / on-demand encrypted backup + restore test
+GitHub Actions:      spatium-database.yml  staged migrate / status / on-demand encrypted backup + restore test
                      spatium-admin.yml     every operator command (no server shell needed)
 ```
 
