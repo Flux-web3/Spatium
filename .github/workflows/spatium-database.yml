@@ -1,4 +1,6 @@
 name: SPATIUM database (Supabase production)
+# release/production-ledger.json cites a migrate run by this title (scripts/release/deploy-guard.mjs).
+run-name: "SPATIUM database: ${{ github.event_name == 'schedule' && 'backup' || inputs.operation }}${{ inputs.operation == 'migrate' && format(' {0}', inputs.through) || '' }}"
 
 # Schema migrations, the runtime login role, exposure checks and the daily encrypted backup with a
 # restore test, run against the Supabase production database. GitHub-hosted runners reach Supabase over
@@ -8,16 +10,26 @@ name: SPATIUM database (Supabase production)
 on:
   workflow_dispatch:
     inputs:
-      operation:
-        description: "status | migrate | backup"
+      through:
+        description: "migrate only: apply up to this stage (044, then 046, then 051; one approved run each)"
         type: choice
-        options: [status, migrate, backup]
+        options: [none, 044_fundamental_forecast_research, 046_derive_baseline_5m_from_scan_bars, 051_product_schema_status]
+        default: none
+      backup_run:
+        description: "migrate only: run id of the successful one-off full backup (at most 7 days old)"
+        type: string
+        default: ""
+      operation:
+        description: "status | plan (read-only) | migrate | roles (login roles, platform jobs) | backup"
+        type: choice
+        options: [status, plan, migrate, roles, backup]
         default: status
   schedule:
     - cron: "17 3 * * *" # daily backup + restore test (UTC)
 
 permissions:
   contents: read
+  actions: read # migrate checks the backup run
 
 concurrency:
   group: spatium-database
@@ -50,7 +62,7 @@ jobs:
         run: |
           missing=""
           [ -n "$DATABASE_URL" ] || missing="$missing SPATIUM_DATABASE_URL"
-          if [ "$OPERATION" = migrate ] && [ -z "$PRODUCT_PASSWORD" ]; then missing="$missing SPATIUM_PRODUCT_DB_PASSWORD"; fi
+          if [ "$OPERATION" = roles ] && [ -z "$PRODUCT_PASSWORD" ]; then missing="$missing SPATIUM_PRODUCT_DB_PASSWORD"; fi
           if [ "$OPERATION" = backup ] && [ -z "$BACKUP_KEY" ]; then missing="$missing SPATIUM_BACKUP_KEY_PRODUCTION"; fi
           if [ -n "$missing" ]; then echo "::error::Missing environment secrets:$missing (deploy/supabase/README.md)"; exit 1; fi
           case "$DATABASE_URL" in *sslmode=*) echo "::error::Remove sslmode from SPATIUM_DATABASE_URL; TLS is set to verify-full by this workflow"; exit 1;; esac
@@ -73,36 +85,54 @@ jobs:
           sudo apt-get install -y -qq postgresql-client-17 >/dev/null
           /usr/lib/postgresql/17/bin/pg_dump --version
 
-      - name: Migrate and (re)key the product login role
+      # Migrations are applied in stages, each its own approved run, before the application that needs them is
+      # merged: Render deploys main automatically (docs/release/AUTO-DEPLOY-RELEASE.md). Nothing here deploys.
+      - name: Migration plan and guard (read-only)
+        if: env.OPERATION == 'migrate' || env.OPERATION == 'plan'
+        env:
+          THROUGH: ${{ inputs.through }}
+          BACKUP_RUN: ${{ inputs.backup_run }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          # Checksum drift or an unknown applied version stops here (pending migrations are expected).
+          node apps/worker/dist/admin.js schema-status --allow-pending true
+          if [ "$OPERATION" = plan ]; then node apps/worker/dist/admin.js migrate --plan true; exit 0; fi
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::migrate runs from main only"; exit 1; }
+          [ "$THROUGH" != none ] || { echo "::error::Choose the stage to apply"; exit 1; }
+          node apps/worker/dist/admin.js migrate --to "$THROUGH" --plan true > "$RUNNER_TEMP/plan.json"
+          cat "$RUNNER_TEMP/plan.json"
+          node scripts/release/migrate-guard.mjs --through "$THROUGH" --backup-run "$BACKUP_RUN" --plan "$RUNNER_TEMP/plan.json"
+
+      - name: Apply the approved stage
         if: env.OPERATION == 'migrate'
+        env:
+          THROUGH: ${{ inputs.through }}
+        run: node apps/worker/dist/admin.js migrate --to "$THROUGH" --lock-timeout-ms 5000
+
+      - name: (Re)key the product login role
+        if: env.OPERATION == 'roles'
         env:
           SPATIUM_PRODUCT_DB_USER: ${{ vars.SPATIUM_PRODUCT_DB_USER || 'spatium_app' }}
           SPATIUM_PRODUCT_DB_PASSWORD: ${{ secrets.SPATIUM_PRODUCT_DB_PASSWORD }}
-        run: |
-          node apps/worker/dist/admin.js migrate
-          node apps/worker/dist/admin.js product:login-role
+        run: node apps/worker/dist/admin.js product:login-role
 
       - name: (Re)key the forward-shadow engine login role (skipped until its secret exists)
-        if: env.OPERATION == 'migrate'
+        if: env.OPERATION == 'roles'
         env:
           SPATIUM_ENGINE_DB_USER: ${{ vars.SPATIUM_ENGINE_DB_USER || 'spatium_engine' }}
           SPATIUM_ENGINE_DB_PASSWORD: ${{ secrets.SPATIUM_ENGINE_DB_PASSWORD }}
         run: node apps/worker/dist/admin.js engine:login-role
 
       - name: Supabase platform jobs (pg_net wake, pg_cron backstop and retention)
-        if: env.OPERATION == 'migrate'
+        if: env.OPERATION == 'roles'
         run: /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -A -v ON_ERROR_STOP=1 -f deploy/supabase/platform.sql
 
       - name: Schema integrity status
         run: |
-          if [ "$OPERATION" = backup ]; then
-            # A pre-migration backup is required before migrations are applied. Pending known
-            # migrations are therefore expected here; checksum drift/unknown applied versions
-            # and an uninitialised schema still fail closed.
-            node apps/worker/dist/admin.js schema-status --allow-pending true
-          else
-            node apps/worker/dist/admin.js schema-status
-          fi
+          # Migrations are applied in stages, and a backup precedes them, so pending known migrations are
+          # expected; checksum drift, unknown applied versions and an uninitialised schema fail closed. The
+          # release is complete when status reports nothing pending (the product schema gate enforces that).
+          node apps/worker/dist/admin.js schema-status --allow-pending true
 
       - name: Exposure and isolation checks
         env:
