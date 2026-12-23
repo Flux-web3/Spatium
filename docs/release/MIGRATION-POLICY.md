@@ -80,7 +80,8 @@ it never connects to a database, applies a migration or deploys.
    | `auto_deploy_must_stay_on` / `manual_deploy_step` | The plan depends on switching auto-deploy off, or on a dashboard deploy that would switch it off. |
    | `migration_files_not_on_main` / `backup_workflow_not_on_main` | The workflow has nothing to run from. |
    | `migration_breaks_serving_application` | The application on `main` would be degraded or broken. |
-   | `migration_degrades_possible_application` | An older image that may still be live would be degraded (warning). |
+   | `migration_before_live_verified` | An older image that may still be live would be degraded. The compatible release must first be seen running (`verify_live`): a merge is not proof of a deploy. |
+   | `verify_live_wrong_application` | The live check names an application that is not on `main`. |
    | `migrate_before_backup` / `missing_backup_before_irreversible` / `destructive_without_backup` | No verified backup first. |
    | `destructive_before_health_verified` | Rows would be deleted before the live release is verified. |
    | `migrate_with_ledger_drift` / `reconcile_before_backup` | C1 is missing or misplaced. |

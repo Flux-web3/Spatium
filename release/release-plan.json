@@ -102,6 +102,12 @@
       "detail": "040-044, additive."
     },
     {
+      "id": "LIVE",
+      "kind": "verify_live",
+      "application": "bridge",
+      "detail": "The live service answers 200 on /api/app/v1/health and x-spatium-commit names a commit of main with the 046-safe reader. scripts/release/migrate-guard.mjs checks it again inside the M2 run. Blocked while Render is suspended."
+    },
+    {
       "id": "M2",
       "kind": "migrate",
       "through": "046_derive_baseline_5m_from_scan_bars",
@@ -168,10 +174,6 @@
     }
   ],
   "acknowledgements": [
-    {
-      "finding": "migration_degrades_possible_application:M2",
-      "reason": "Only if Render resumes the old 8801c02 image instead of main's tip after the suspension: it serves normally, but its 5m baselines stay stale until the latest commit is deployed. Surge alerts read scan_bars and continue."
-    },
     {
       "finding": "vacuum_full_blocks_table:V1",
       "reason": "Owner maintenance window: market_candles reads and writes block for the rewrite. The 500 MB quota is only regained by a rewrite; plain VACUUM only makes space reusable."

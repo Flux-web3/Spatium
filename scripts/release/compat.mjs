@@ -28,7 +28,7 @@ export const DELETION_GATES = ["owner_retention_policy", "owner_run_function"];
 // Owner operations and the function each one calls (created by a release migration).
 export const STEP_FUNCTIONS = { enable_retention: "vie.set_retention_policy", retire_mirror: "vie.retire_redundant_mirror_candles" };
 // There is no "deploy" step: Render deploys main itself (checksPass), so the only way to deploy is a merge.
-export const STEP_KINDS = ["merge", "backup", "ledger_reconcile", "migrate", "record_ledger", "enable_retention", "retire_mirror", "vacuum", "verify"];
+export const STEP_KINDS = ["merge", "backup", "ledger_reconcile", "migrate", "record_ledger", "enable_retention", "retire_mirror", "vacuum", "verify_live", "verify"];
 const DESTRUCTIVE_STEPS = new Set(["enable_retention", "retire_mirror", "vacuum"]);
 
 // ---------------------------------------------------------------- SQL analysis
@@ -262,7 +262,8 @@ function preexistingDeletion(migrations, baseline, d) {
  * Render deploys main automatically, so a `merge` step is also a deploy (unless it changes only ignored paths).
  * The plan's `applications` say what each merged tree needs: the last migration it ships, whether its schema gate
  * refuses pending ones, and whether it reads 5m bars after 046. While the service is suspended a merge may or may
- * not have been deployed, so every application that could be live is checked; `verify` settles which one is.
+ * not have been deployed, so every application that could be live is checked. `verify_live` settles which one is (the
+ * service itself reports its commit), and a migration that degrades any application still possible is an error.
  */
 export function evaluatePlan({ plan, manifest, migrations, production, fileExists = p => existsSync(path.join(ROOT, p)) }) {
   const out = [];
@@ -360,7 +361,7 @@ export function evaluatePlan({ plan, manifest, migrations, production, fileExist
           if (x === "compatible") continue;
           // Degrading the application at main's tip is never acceptable: a compatible release must be merged first.
           if (name === onMain || x === "incompatible") { if (step.applicationStopped !== true) err("migration_breaks_serving_application", step.id, `${v} leaves the serving application (${name}) ${x}`); }
-          else warn("migration_degrades_possible_application", step.id, `${v}: ${name} may still be the live image; ${e.oldAppDetail}`);
+          else err("migration_before_live_verified", step.id, `${v}: ${name} may still be the live image; see the compatible release running (verify_live) first. ${e.oldAppDetail}`);
         }
         if (e.maintenanceWindow) windows.push({ step: step.id, version: v, window: e.maintenanceWindow, locks: e.locks });
       }
@@ -380,6 +381,10 @@ export function evaluatePlan({ plan, manifest, migrations, production, fileExist
     if (step.kind === "vacuum" && step.mode === "full") {
       const later = plan.steps.slice(index + 1).find(s => s.kind === "retire_mirror");
       if (later) err("vacuum_before_retirement", step.id, `${later.id} deletes rows afterwards: this ACCESS EXCLUSIVE window would reclaim nothing it is meant to; schedule it after ${later.id}`);
+    }
+    if (step.kind === "verify_live") {
+      if (step.application !== onMain) err("verify_live_wrong_application", step.id, `main has ${onMain}, not ${step.application}`);
+      else live = new Set([step.application]);
     }
     if (step.kind === "verify") {
       if (onMain !== "candidate") err("verify_before_deploy", step.id, "the release health verification can only follow the merge that deploys the candidate");

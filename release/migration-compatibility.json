@@ -117,7 +117,7 @@
       "reversibility": "schema_only",
       "reversibilityDetail": "The down migration restores the trigger and index; bars not mirrored while it was absent are backfilled only for the window scan_bars still holds.",
       "locks": "ACCESS EXCLUSIVE on scan_bars (DROP TRIGGER) and market_candles (DROP INDEX)",
-      "maintenanceWindow": "lock_timeout 5000 ms; outside the :30 scan and :37 prune. Applied with 045 (M2) to stop storage growth; an old 8801c02 image, if Render resumes it, runs with stale baselines until the latest commit is deployed",
+      "maintenanceWindow": "lock_timeout 5000 ms; outside the :30 scan and :37 prune. Applied with 045 (M2) to stop storage growth; only after the live service is seen running the bridge: an old 8801c02 image would run with stale baselines",
       "requiresBackup": true
     },
     {

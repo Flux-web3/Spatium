@@ -79,6 +79,17 @@ export interface ServerDeps {
    * that process liveness stays observable. The production runtime always supplies it.
    */
   readonly readiness?: { ready(): boolean; state(): { readonly status: string; readonly reason: string | null } };
+  /** Commit of the running image (deployedCommit); sent with every health response. */
+  readonly commit?: string | null;
+}
+
+/** Header that names the running commit. The migrate guard requires it before 046 (scripts/release/migrate-guard.mjs). */
+export const COMMIT_HEADER = "x-spatium-commit";
+
+/** Render sets RENDER_GIT_COMMIT for every deploy (render.com/docs/environment-variables). Anything else is ignored. */
+export function deployedCommit(env: Readonly<Record<string, string | undefined>>): string | null {
+  const c = env.RENDER_GIT_COMMIT ?? "";
+  return /^[0-9a-f]{40}$/u.test(c) ? c : null;
 }
 
 function secretEquals(given: string | undefined, expected: string | null): boolean {
@@ -273,7 +284,7 @@ export function createProductServer(deps: ServerDeps): http.Server {
         const e = m.endpoint;
         const q = strictQuery(url.searchParams, QUERY_ALLOWLISTS[e.id] ?? {});
         if (e.id === "health") {
-          json(res, 200, { status: "ok", label: SHADOW_DISCLOSURE });
+          json(res, 200, { status: "ok", label: SHADOW_DISCLOSURE }, false, deps.commit ? { [COMMIT_HEADER]: deps.commit } : {});
           return;
         }
         let a: Authenticated | null = null;

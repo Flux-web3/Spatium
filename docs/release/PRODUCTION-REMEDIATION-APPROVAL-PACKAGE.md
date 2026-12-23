@@ -231,7 +231,7 @@ Use the new staged CLI (commit after `f3ee60b`):
 If a lock is not acquired in time, the migration rolls back and records nothing (proven by test `[MIG-STAGE]`). The owner simply retries.
 
 **Order (revised 23 Dec 2026, Render auto-deploy stays ON):** first merge #82, #84, #83 and the bridge release #85; then
-A0 → C1 → M1 → M2 → M3 → D5 (merge #80 = deploy) → health verified → RET → R1 → V1. RET, R1 and V1 moved after D5: rows are
+A0 → C1 → M1 → **bridge seen running** → M2 → M3 → D5 (merge #80 = deploy) → health verified → RET → R1 → V1. RET, R1 and V1 moved after D5: rows are
 deleted only once the live release is verified. The table keeps its original step numbers; `release/release-plan.json` and
 [AUTO-DEPLOY-RELEASE.md](AUTO-DEPLOY-RELEASE.md) are authoritative for the order. Migrations run through the *SPATIUM database*
 workflow, one stage per run.
@@ -330,7 +330,7 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 
 | Risk | Detail | Mitigation |
 |---|---|---|
-| Read-only enforcement or disk-full before step 2 | The most likely failure | Do A0 and M1–M2 promptly |
+| Read-only enforcement or disk-full before step 2 | The most likely failure | Do A0, C1 and M1 promptly, and M2 as soon as the bridge is seen running (it is blocked while Render is suspended) |
 | Lock queueing | DDL waits behind a stalled scanner query | `--lock-timeout-ms`; retry |
 | VACUUM FULL disk exhaustion | | §7 ordering |
 | Backup key loss | The backup cannot be restored | Owner key custody |
@@ -345,7 +345,7 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 
 0. **Merge #82, #84, #83, then the bridge #85.** Each is safe to auto-deploy at 039.
 1. **A0**: the blocker for everything after it.
-2. **C1, then M1 + M2 (040–046), as soon as A0 passes.** This stops the 4.5 MB/h growth and frees 54 MB. It deploys no application code and deletes nothing. The bridge reads the same bars from `scan_bars`, so no product behaviour changes.
+2. **C1, then M1 (040–044), as soon as A0 passes. M2 (045–046) once the bridge is seen running** (`AUTO-DEPLOY-RELEASE.md`; blocked while Render is suspended). M2 stops the 4.5 MB/h growth and frees 54 MB. It deploys no application code and deletes nothing. The bridge reads the same bars from `scan_bars`, so no product behaviour changes.
 3. **M3 (047–051).**
 4. **D5**: record level 051, merge PR #80, verify health.
 5. **RET with D1 accepted**, covered by A0, then **R1 → V1** in a window. This brings the database back under the 500 MB threshold (about 490 MB, estimated).

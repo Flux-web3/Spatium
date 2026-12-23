@@ -208,11 +208,18 @@ test("a migration that degrades or breaks the application on main is an error, n
   has(goodPlan(), "migration_breaks_serving_application", m);
 });
 
-test("suspended service: the old image may still be the live one, so its degradation is reported until acknowledged", () => {
+test("suspended service: a merge proves nothing; the degrading migration waits until the bridge is seen running", () => {
   const p = goodPlan(); p.serviceSuspended = true;
-  assert.deepEqual(codes(plan(p).findings), ["migration_degrades_possible_application"]);
-  p.acknowledgements = [{ finding: "migration_degrades_possible_application:M2", reason: "stale baselines only, until the latest commit is deployed" }];
-  assert.deepEqual(codes(plan(p).findings), []);
+  has(p, "migration_before_live_verified");
+  p.acknowledgements = [{ finding: "migration_before_live_verified:M2", reason: "stale baselines only, until the latest commit is deployed" }];
+  has(p, "migration_before_live_verified");
+  p.acknowledgements = [];
+  const live = application => ({ id: "LIVE", kind: "verify_live", application });
+  const withLive = (before, application = "bridge") => { const q = structuredClone(p); q.steps.splice(q.steps.findIndex(s => s.id === before), 0, live(application)); return q; };
+  assert.deepEqual(codes(plan(withLive("M2")).findings), []);
+  has(withLive("BR"), "verify_live_wrong_application");
+  has(withLive("M2", "production"), "verify_live_wrong_application");
+  has(withLive("REC"), "migration_before_live_verified");
   const m = structuredClone(MANIFEST); m.migrations[1].oldApp = "incompatible"; delete m.migrations[1].resolvedBy;
   has(p, "migration_breaks_serving_application", m);
 });
@@ -271,7 +278,9 @@ test("the repository's own manifest, plan and migrations pass the validator (the
   const r = runValidator();
   assert.deepEqual(r.findings.filter(f => f.severity === "error" || f.severity === "warning"), []);
   assert.equal(r.ok, true);
-  assert.ok(r.findings.some(f => f.code === "migration_degrades_possible_application" && f.subject === "M2" && f.severity === "acknowledged"), "046 is flagged for an old image, never silently accepted");
+  const without = runValidator({ plan: { ...REAL, steps: REAL.steps.filter(x => x.id !== "LIVE") } });
+  assert.equal(without.ok, false);
+  assert.ok(without.findings.some(f => f.code === "migration_before_live_verified" && f.subject === "M2" && f.severity === "error"), "046 never runs on the assumption that a merge was deployed");
 });
 
 test("the plan's description of the candidate and of Render must match the tree", () => {
@@ -296,7 +305,7 @@ test("negative controls: the previous release orders are refused", () => {
 test("the real plan: every single-step move is refused unless it keeps every ordering invariant", () => {
   const ids = REAL.steps.map(s => s.id);
   const before = (o, a, b) => o.indexOf(a) < o.indexOf(b);
-  const invariants = [["P82", "A0"], ["A0", "C1"], ["C1", "M1"], ["BR", "M1"], ["M1", "M2"], ["M2", "M3"], ["M3", "REC"], ["REC", "P80"], ["P80", "H1"], ["H1", "RET"], ["H1", "R1"], ["H1", "V1"], ["R1", "V1"], ["P82", "BR"], ["P84", "BR"], ["P83", "BR"]];
+  const invariants = [["P82", "A0"], ["A0", "C1"], ["C1", "M1"], ["BR", "M1"], ["M1", "M2"], ["BR", "LIVE"], ["LIVE", "M2"], ["M2", "M3"], ["M3", "REC"], ["REC", "P80"], ["P80", "H1"], ["H1", "RET"], ["H1", "R1"], ["H1", "V1"], ["R1", "V1"], ["P82", "BR"], ["P84", "BR"], ["P83", "BR"]];
   let accepted = 0, refused = 0;
   for (let i = 0; i < ids.length; i++) for (let j = 0; j < ids.length; j++) {
     if (i === j || j === i + 1) continue;

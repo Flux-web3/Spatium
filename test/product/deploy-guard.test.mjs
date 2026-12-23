@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { describeTree, evaluateDeploy, evidenceRunProblems, ledgerProblems, migrateRunTitle } from "../../scripts/release/deploy-guard.mjs";
-import { BACKUP_WORKFLOW, STAGES, backupProblems, stageProblems } from "../../scripts/release/migrate-guard.mjs";
+import { COMMIT_HEADER, BACKUP_WORKFLOW, LIVE_READER_STAGE, READER_FILE, STAGES, backupProblems, liveProblems, readLive, stageProblems } from "../../scripts/release/migrate-guard.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = p => readFileSync(path.join(ROOT, p), "utf8");
@@ -123,6 +123,25 @@ test("[DG9] workflow wiring: guard before apply, main only, bounded lock, no uns
   assert.match(ci, /types: \[opened, synchronize, reopened, ready_for_review\]/u);
   assert.match(ci, /MODE: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.draft && '--report-only' \|\| '' \}\}\n\s+run: node scripts\/release\/deploy-guard\.mjs --verify-evidence \$MODE/u);
   assert.doesNotMatch(ci, /continue-on-error/u);
+});
+
+test("[DG11] 046 needs the bridge seen running: suspended, unidentified, foreign or pre-bridge images are refused", async () => {
+  const commit = "c".repeat(40);
+  assert.equal(LIVE_READER_STAGE, V("046"));
+  assert.deepEqual(liveProblems({ status: 200, commit }, "identical", true), []);
+  assert.deepEqual(liveProblems({ status: 200, commit }, "ahead", true), [], "main may have moved on");
+  assert.match(liveProblems(null, null, false)[0], /did not answer/u, "suspended");
+  assert.match(liveProblems({ status: 503, commit }, "identical", true)[0], /answered 503/u);
+  assert.match(liveProblems({ status: 200, commit: null }, "identical", true)[0], /does not report its commit/u, "8801c02 sends no commit header");
+  assert.match(liveProblems({ status: 200, commit }, "diverged", true)[0], /not part of main/u);
+  assert.match(liveProblems({ status: 200, commit }, null, true)[0], /not part of main/u, "an unreadable answer is refused");
+  assert.match(liveProblems({ status: 200, commit }, "ahead", false)[0], /046-safe reader/u);
+  assert.ok(readdirSync(path.join(ROOT, path.dirname(READER_FILE))).includes(path.basename(READER_FILE)));
+  // A sleeping instance answers after a retry; a suspended one never does.
+  let n = 0;
+  const waking = async () => { if (++n < 3) throw new Error("starting"); return { status: 200, headers: new Headers({ [COMMIT_HEADER]: commit }) }; };
+  assert.deepEqual(await readLive("https://x.invalid", { waitMs: 0, fetchImpl: waking }), { status: 200, commit });
+  assert.equal(await readLive("https://x.invalid", { waitMs: 0, fetchImpl: async () => { throw new Error("down"); } }), null);
 });
 
 test("[DG10] every down migration the rollback plan uses is shipped", () => {
