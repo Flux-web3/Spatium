@@ -13,9 +13,13 @@ import { backupConfigFromEnv, backupReadiness, ensureDailyBackupJobs, resolveBac
 import { runBackup, verifyBackup } from "./backup/engine.js";
 import { restoreTest } from "./backup/restore.js";
 import { connectionFromUrl } from "./backup/pg-tools.js";
+import { LocalDirectoryDestination } from "./backup/destination.js";
+import { backupFreshness, planRotation } from "./backup/lifecycle.js";
 import type { WorkerConfig } from "./config.js";
 import { previewDelivery, runDeliveryPass } from "./notification-service.js";
 import { operationsStatus } from "./operations-health.js";
+import { collectHealthReport } from "./health-report.js";
+import { PRODUCTION_MEASUREMENT_2026_12_20, STORAGE_SCENARIOS, cleanupProcedure, collectStorageReport, projectStorage } from "./storage-diagnostics.js";
 import { applyRetention, draftRetentionPolicy, planRetention, reconcileRetention } from "./retention-service.js";
 import { migrationsDirectory } from "./services.js";
 
@@ -27,6 +31,12 @@ import { migrationsDirectory } from "./services.js";
  * reference; restores only ever target a new disposable database.
  */
 export const OPERATIONS_USAGE = `VIE-002 operational durability (SHADOW / SIMULATED; real delivery disabled unless fully configured)
+  ops:health                                        Database health report (047); exit 2 failing, 1 degraded
+  ops:health-report                                 Unified health report (B28): database, migrations, 047 checks, storage,
+                                                    backups, Telegram, fundamentals and strategy policy, API probe; read-only
+  ops:storage [--quota-mb n]                        Read-only storage report, capacity status and scenario forecast; exit 2 over quota/critical, 1 warning
+  ops:storage-sample                                Record today's storage sample (050; idempotent per UTC day)
+  ops:storage-cleanup [--apply true --limit n --authorized-by <name>]   Redundant mirror rows (050); dry run by default; apply in production needs SPATIUM_STORAGE_CLEANUP_APPROVED=true
   notifications:status | notifications:dead-letter [--limit n] | notifications:inspect --id <uuid>
   notifications:preview [--limit n]                 What a delivery pass would do (no claim, no send)
   notifications:drain [--execute true] [--batch n]  Dry run by default; --execute needs a ready Telegram adapter
@@ -42,11 +52,13 @@ export const OPERATIONS_USAGE = `VIE-002 operational durability (SHADOW / SIMULA
   retention:apply --policy <id@v> --authorized-by <name> --authorization-ref <ref> --archive-dir <dir>
   retention:reconcile
   backup:status | backup:list
-  backup:run [--job-key <key>]                      Needs SPATIUM_BACKUP_* configuration; refused in production in this build
+  backup:run [--job-key <key>] [--coverage operational|complete]  Needs SPATIUM_BACKUP_* configuration. complete = every row incl. scan_bars/scan_requests + cron.job definitions (required before production migrations)
   backup:schedule                                   Create today's and missed daily jobs (durable); runs only when scheduling is enabled
   backup:verify --backup-id <id>
   backup:restore-test --backup-id <id> [--keep true]   Restore into a NEW disposable database and reconcile
   backup:reconcile                                  Destination artifacts vs recorded manifests and jobs
+  backup:rotate [--apply true]                      Retention rotation plan (dry run); --apply removes expired artifacts, never the newest verified ones
+  ops:backup-status                                 Backup freshness and RPO; exit 2 missing/stale, 1 degraded, 0 ok
   ops:status                                        Subsystem readiness (outbox, telegram, backup, retention)
 `;
 
@@ -84,6 +96,76 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
         backupMaxAgeMs: Number(env.SPATIUM_BACKUP_MAX_AGE_HOURS ?? "26") * 3_600_000
       }));
       return true;
+    case "ops:health": {
+      // Read-only database health report (migration 047). Exit code 2 when a section is failing,
+      // 1 when degraded, so any scheduler (operator cron, pg_cron caller, CI when available) can alert.
+      const present = (await db.query<{ ok: boolean }>("SELECT to_regprocedure('vie.operational_health(integer,integer,integer,integer,numeric,bigint)') IS NOT NULL AS ok")).rows[0]?.ok === true;
+      if (!present) { print({ status: "unavailable", reason: "migration 047 (vie.operational_health) is not applied" }); process.exitCode = 1; return true; }
+      const report = (await db.query<{ r: Record<string, unknown> }>("SELECT vie.operational_health() AS r")).rows[0]!.r;
+      print(report);
+      process.exitCode = report["status"] === "failing" ? 2 : report["status"] === "degraded" ? 1 : 0;
+      return true;
+    }
+    case "ops:health-report": {
+      const approvalsPath = env.SPATIUM_RELEASE_APPROVALS ?? path.resolve(process.cwd(), "release/approvals.json");
+      let approved = new Set<string>();
+      try {
+        const a = JSON.parse(readFileSync(approvalsPath, "utf8")) as { capabilities?: { id: string; approved?: boolean }[] };
+        approved = new Set((a.capabilities ?? []).filter(c => c.approved === true).map(c => c.id));
+      } catch {
+        // Fail closed: without the approvals record nothing counts as approved.
+      }
+      const healthUrl = env.SPATIUM_PRODUCT_HEALTH_URL;
+      const c = backupConfigFromEnv(env);
+      const report = await collectHealthReport({ db, nowMs: now, migrationsDir: migrationsDirectory(),
+        backupMaxAgeHours: c.maxAgeHours, backupReadinessReasons: backupReadiness(c).reasons,
+        telegram: telegramReadiness(telegram), approvedCapabilities: approved,
+        productHealth: healthUrl === undefined || healthUrl === "" ? undefined : async () => {
+          if (!healthUrl.startsWith("https://") && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//u.test(healthUrl)) throw new Error("SPATIUM_PRODUCT_HEALTH_URL must be https (or http on localhost).");
+          const r = await fetch(healthUrl, { signal: AbortSignal.timeout(5_000), redirect: "error" });
+          return { ok: r.ok, status: r.status };
+        } });
+      print(report);
+      process.exitCode = report.exitCode;
+      return true;
+    }
+    case "ops:storage": {
+      const quotaMb = flags.get("quota-mb") === undefined ? 500 : Number(flags.get("quota-mb"));
+      if (!Number.isFinite(quotaMb) || quotaMb <= 0) throw new Error("--quota-mb must be positive.");
+      const live = await collectStorageReport(db, quotaMb * 1_000_000);
+      const model = PRODUCTION_MEASUREMENT_2026_12_20;
+      print({ live, model: { measuredAt: model.measuredAt, source: model.source,
+        scenarios: STORAGE_SCENARIOS.map(sc => ({ id: sc.id, description: sc.description,
+          day0: projectStorage(model, sc, 0).logicalBytes, day7: projectStorage(model, sc, 7).logicalBytes, day30: projectStorage(model, sc, 30).logicalBytes,
+          steadyState: projectStorage(model, sc, 30).steadyStateBytes, unbounded: projectStorage(model, sc, 30).unboundedComponents })) },
+        procedure: cleanupProcedure() });
+      process.exitCode = live.capacity.status === "over_quota" || live.capacity.status === "critical" ? 2 : live.capacity.status === "warning" ? 1 : 0;
+      return true;
+    }
+    case "ops:storage-sample": {
+      const present = (await db.query<{ ok: boolean }>("SELECT to_regprocedure('vie.record_storage_sample(timestamptz)') IS NOT NULL AS ok")).rows[0]?.ok === true;
+      if (!present) throw new Error("Migration 050 (vie.record_storage_sample) is not applied.");
+      print((await db.query<{ r: unknown }>("SELECT vie.record_storage_sample() AS r")).rows[0]!.r);
+      return true;
+    }
+    case "ops:storage-cleanup": {
+      const present = (await db.query<{ ok: boolean }>("SELECT to_regprocedure('vie.retire_redundant_mirror_candles(integer,boolean)') IS NOT NULL AS ok")).rows[0]?.ok === true;
+      if (!present) throw new Error("Migration 050 (vie.retire_redundant_mirror_candles) is not applied.");
+      const apply = flags.get("apply") === "true";
+      const limit = int(flags, "limit", 50_000, 200_000);
+      if (apply) {
+        // Fail closed: deleting rows is allowed without the approval flag only where the
+        // environment is explicitly declared non-production.
+        const environment = env.SPATIUM_ENVIRONMENT ?? env.VIE_ENVIRONMENT ?? env.SPATIUM_PRODUCT_ENVIRONMENT ?? "";
+        const nonProduction = ["development", "test", "local", "ci"].includes(environment);
+        if (!nonProduction && env.SPATIUM_STORAGE_CLEANUP_APPROVED !== "true") {
+          throw new Error(`Refusing to delete rows in environment '${environment || "unset"}': set SPATIUM_STORAGE_CLEANUP_APPROVED=true only after owner approval.`);
+        }
+        required(flags, "authorized-by");
+      }
+      print((await db.query<{ r: unknown }>("SELECT vie.retire_redundant_mirror_candles($1::integer, $2::boolean) AS r", [limit, !apply])).rows[0]!.r);
+      return true;
+    }
     case "notifications:status":
       print({ ...(await outbox.status()), telegram: telegramReadiness(telegram) });
       return true;
@@ -203,6 +285,35 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
         target: "daily backups retained >= 7 days; point-in-time recovery where the provider supports it (provider not selected)" });
       return true;
     }
+    case "ops:backup-status": {
+      const c = backupConfigFromEnv(env);
+      const repo = new BackupRepository(db);
+      const st = await repo.status();
+      const records = (await repo.manifests(500)).map(m => ({ backupId: m.backupId, status: m.status, createdAt: m.createdAt }));
+      const report = backupFreshness({ records, nowMs: now, maxAgeHours: c.maxAgeHours, failedJobs: Number(st["failedJobs"] ?? 0),
+        lastRestoreTestResult: (st["lastRestoreTestResult"] as string | null) ?? null, readinessReasons: backupReadiness(c).reasons });
+      print({ ...report, lastRestoreTestAt: st["lastRestoreTestAt"], lastJobError: st["lastJobError"], scheduleEnabled: c.scheduleEnabled,
+        targets: { rpoHours: c.maxAgeHours, rtoMinutes: 60, retentionDays: c.retentionDays } });
+      process.exitCode = report.exitCode;
+      return true;
+    }
+    case "backup:rotate": {
+      const c = backupConfigFromEnv(env);
+      if (c.destinationDir === null) throw new Error("SPATIUM_BACKUP_DESTINATION_DIR is not configured.");
+      const records = (await new BackupRepository(db).manifests(500)).map(m => ({ backupId: m.backupId, status: m.status, createdAt: m.createdAt }));
+      const plan = planRotation(records, now, { retentionDays: c.retentionDays, minVerifiedKeep: 2 });
+      const apply = flags.get("apply") === "true";
+      const removed: string[] = [];
+      if (apply) {
+        if (c.environment === "production" && env.SPATIUM_BACKUP_ROTATION_APPROVED !== "true") throw new Error("Refusing to delete backups in production without SPATIUM_BACKUP_ROTATION_APPROVED=true (owner approval).");
+        const dest = new LocalDirectoryDestination(c.destinationDir);
+        for (const r of plan.remove) {
+          for (const name of [r.backupId + ".spatium-backup", r.backupId + ".manifest.json"]) if (await dest.remove(name)) removed.push(name);
+        }
+      }
+      print({ dryRun: !apply, ...plan, removedFiles: removed, note: "Manifest rows in vie.backup_manifests are kept as the audit record." });
+      return true;
+    }
     case "backup:list":
       print({ manifests: (await new BackupRepository(db).manifests()).map(m => ({ backupId: m.backupId, status: m.status, artifactUri: m.artifactUri, artifactSha256: m.artifactSha256, createdAt: m.createdAt })) });
       return true;
@@ -223,8 +334,10 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
       const c = backupConfigFromEnv(env);
       const parts = resolveBackupComponents(c, env);
       const jobKey = flags.get("job-key");
+      const coverage = flags.get("coverage") ?? "operational";
+      if (coverage !== "operational" && coverage !== "complete") throw new Error("--coverage must be operational or complete");
       print(await runBackup(db, { ...parts, keyReference: c.keyReference!, tools: c.tools, migrationsDir: migrationsDirectory(), workerId: actor + ":" + process.pid,
-        recordClass: c.environment === "production" ? "production" : "test_only", buildCommit: env.SPATIUM_BUILD_COMMIT ?? "unknown", ...(jobKey === undefined ? {} : { jobKey }) }));
+        recordClass: c.environment === "production" ? "production" : "test_only", buildCommit: env.SPATIUM_BUILD_COMMIT ?? "unknown", coverage, ...(jobKey === undefined ? {} : { jobKey }) }));
       return true;
     }
     case "backup:verify": {
@@ -244,7 +357,7 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
       const restoreToolConnection = connectionFromUrl(env.SPATIUM_RESTORE_TOOL_DATABASE_URL ?? adminUrl);
       const report = await restoreTest({ backupId: required(flags, "backup-id"), destination: parts.destination, keys: parts.keys, tools: c.tools, adminUrl,
         toolConnection: parts.toolConnection, restoreToolConnection, source: db, sourceDatabaseName: source, migrationsDir: migrationsDirectory(), keep: flags.get("keep") === "true",
-        environment: c.environment });
+        environment: c.environment, productionHosts: c.productionHosts });
       print(report);
       // A failed restore test must fail the command, so no caller mistakes it for a verified backup.
       if ((report as { result?: string }).result !== "passed") process.exitCode = 1;

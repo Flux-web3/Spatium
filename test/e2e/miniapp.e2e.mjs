@@ -338,3 +338,35 @@ test("[E8] startapp deep link opens the requested screen; static assets are immu
   assert.deepEqual(problems, []);
   await context.close();
 });
+
+test("[E9] Build 20 volume dashboard: empty state is honest; a public surge on two venues renders as one group; its explanation never claims a cause", async () => {
+  const { page, context, problems } = await openApp(7002, { startParam: "surges" });
+  await screenState(page, "surges", "empty");
+  assert.match(await page.textContent("main"), /No public surges in the last 48 hours/u);
+  // Synthetic surges (FIXTURE, NOT EVIDENCE) on two venues for one pair and interval, via the scanner tables.
+  const ids = [];
+  for (const venue of ["binance", "bybit"]) {
+    const marketId = (await db.query("INSERT INTO vie.scan_markets (venue, product_type, symbol, base_asset) VALUES ($1, 'spot', 'EEFIXUSDT', 'EEFIX') RETURNING market_id", [venue])).rows[0].market_id;
+    ids.push((await db.query(`INSERT INTO vie.volume_surge_events (market_id, venue, product_type, symbol, window_start, window_end, window_turnover, baseline_turnover,
+        multiple, severity, price_open, price_close, price_change_pct, baseline_days, settings, detected_at)
+      VALUES ($1, $2, 'spot', 'EEFIXUSDT', now() - interval '10 minutes', now() - interval '5 minutes', 600, 100, $3, 'high', 1, 1.01, 1, 7, '{}'::jsonb, now() - interval '4 minutes')
+      RETURNING event_id::text`, [marketId, venue, venue === "binance" ? 6 : 5])).rows[0].event_id);
+  }
+  const publicAudience = (await db.query("SELECT vie.market_alert_audience('binance', 'spot', now()) = 'public' AND vie.market_alert_audience('bybit', 'spot', now()) = 'public' AS ok")).rows[0].ok;
+  await page.evaluate(() => { location.hash = "#/"; });
+  await screenState(page, "home");
+  await page.evaluate(() => { location.hash = "#/surges"; });
+  assert.equal(publicAudience, true, "the replay database classifies Binance and Bybit spot as public market data");
+  await screenState(page, "surges", "ready");
+  const text = await page.textContent("main");
+  assert.equal((text.match(/EEFIXUSDT/gu) ?? []).length, 1, "two venues, one group");
+  assert.match(text, /Binance 6\.0× · Bybit 5\.0×/u);
+  assert.match(text, /not signals/u);
+  assert.doesNotMatch(text, /no news|caused by/iu);
+  // Fundamental context is not enabled in this fixture: no context label and no explanation button are offered.
+  assert.doesNotMatch(text, /driver established|context available/iu);
+  assert.equal(await page.$$eval("main button", bs => bs.filter(b => b.textContent === "Explanation").length), 0);
+  assert.ok(ids.length === 2);
+  assert.deepEqual(problems, []);
+  await context.close();
+});

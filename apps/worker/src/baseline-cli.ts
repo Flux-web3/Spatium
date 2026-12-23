@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { TIMEFRAME_MS } from "@vie-mavi/domain";
-import { BaselinePolicyRepository, CandleRepository, type CandleSeriesRecord, type Database } from "@vie-mavi/persistence";
+import { BaselinePolicyRepository, CandleRepository, type CandleSeriesRecord, type Database, candleReadRelation } from "@vie-mavi/persistence";
 import {
   baselinePolicyHash,
   buildBaselinePolicyComparison,
@@ -44,8 +44,9 @@ function readPolicy(flags: Map<string, string>): BaselinePolicyDocument {
 /** Data class of a stored series: fixture, synthetic, local_import or exchange (official endpoints only). */
 export async function seriesDataClass(db: Database, series: CandleSeriesRecord): Promise<"fixture" | "synthetic" | "local_import" | "exchange"> {
   if (series.sourceKind === "fixture") return "fixture";
+  const rel = await candleReadRelation(db);
   const official = (await db.query<{ ok: boolean }>(
-    "SELECT bool_and(source_endpoint = ANY($2::text[])) AS ok FROM vie.market_candles WHERE series_id = $1", [series.seriesId, OFFICIAL_KLINE_ENDPOINT_PREFIXES])).rows[0]?.ok === true;
+    `SELECT bool_and(source_endpoint = ANY($2::text[])) AS ok FROM ${rel} WHERE series_id = $1`, [series.seriesId, OFFICIAL_KLINE_ENDPOINT_PREFIXES])).rows[0]?.ok === true;
   return dataClassOf(series.sourceKind, official) as "synthetic" | "local_import" | "exchange";
 }
 

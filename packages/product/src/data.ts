@@ -1,3 +1,4 @@
+import type { SurgeFeedRow } from "./surge-feed.js";
 import type { Queryable } from "@vie-mavi/persistence";
 import type { Rec } from "./views.js";
 
@@ -46,6 +47,35 @@ export interface ProductData {
   report(kind: string, label: string): Promise<Rec | null>;
   latestReports(): Promise<readonly Rec[]>;
   methodology(): Promise<Rec | null>;
+  /** Fundamental intelligence (ADR 0016). Optional: absent or not provisioned (migrations 042/043 not applied) reads as "not_provisioned". */
+  fundamentalEvents?(q: FundamentalEventQuery): Promise<Provisioned<readonly Rec[]>>;
+  fundamentalEvent?(eventId: string): Promise<Provisioned<Rec | null>>;
+  fundamentalCoverage?(): Promise<Provisioned<readonly Rec[]>>;
+  surgeExplanation?(surgeEventId: string): Promise<Provisioned<Rec | null>>;
+  /** Public-audience surges from the last 48 hours (migration 049); provisioned=false before 049. */
+  recentSurges?(limit: number): Promise<Provisioned<readonly SurgeFeedRow[]>>;
+}
+
+export interface FundamentalEventQuery {
+  readonly category?: string | undefined;
+  readonly assetId?: string | undefined;
+  readonly cursor: { readonly at: string; readonly id: string } | null;
+  readonly limit: number;
+}
+
+/** A read that may run before the fundamentals schema exists: the product never assumes migrations were applied. */
+export type Provisioned<T> = { readonly provisioned: true; readonly value: T } | { readonly provisioned: false };
+
+const NOT_PROVISIONED_CODES: ReadonlySet<string> = new Set(["42P01", "42883"]);
+
+async function provisioned<T>(read: () => Promise<T>): Promise<Provisioned<T>> {
+  try {
+    return { provisioned: true, value: await read() };
+  } catch (e) {
+    // undefined_table / undefined_function: migrations 042/043 are not applied. A missing grant (42501) stays a loud error.
+    if (NOT_PROVISIONED_CODES.has((e as { code?: string } | null)?.code ?? "")) return { provisioned: false };
+    throw e;
+  }
 }
 
 export const MAX_PAGE = 50;
@@ -81,6 +111,24 @@ export class ProductionPublicationsOnly implements ProductData {
   public async report(kind: string, label: string): Promise<Rec | null> { return (await this.live()) ? this.inner.report(kind, label) : null; }
   public async latestReports(): Promise<readonly Rec[]> { return (await this.live()) ? this.inner.latestReports() : []; }
   public async methodology(): Promise<Rec | null> { return (await this.live()) ? this.inner.methodology() : null; }
+  // Fundamentals are not part of the signal publication: their visibility is decided per item by recorded source rights
+  // in the vie_app views (synthetic and unlicensed items are never shown), so they pass through unchanged.
+  public async fundamentalEvents(q: FundamentalEventQuery): Promise<Provisioned<readonly Rec[]>> {
+    return this.inner.fundamentalEvents === undefined ? { provisioned: false } : this.inner.fundamentalEvents(q);
+  }
+  public async fundamentalEvent(eventId: string): Promise<Provisioned<Rec | null>> {
+    return this.inner.fundamentalEvent === undefined ? { provisioned: false } : this.inner.fundamentalEvent(eventId);
+  }
+  public async fundamentalCoverage(): Promise<Provisioned<readonly Rec[]>> {
+    return this.inner.fundamentalCoverage === undefined ? { provisioned: false } : this.inner.fundamentalCoverage();
+  }
+  public async surgeExplanation(surgeEventId: string): Promise<Provisioned<Rec | null>> {
+    return this.inner.surgeExplanation === undefined ? { provisioned: false } : this.inner.surgeExplanation(surgeEventId);
+  }
+  // The surge feed is scanner market data gated by the scanner's own public audience (vie.market_alert_audience), like alerts.
+  public async recentSurges(limit: number): Promise<Provisioned<readonly SurgeFeedRow[]>> {
+    return this.inner.recentSurges === undefined ? { provisioned: false } : this.inner.recentSurges(limit);
+  }
 }
 
 export class PostgresProductData implements ProductData {
@@ -159,5 +207,68 @@ export class PostgresProductData implements ProductData {
 
   public async methodology(): Promise<Rec | null> {
     return (await this.db.query<{ document: Rec }>("SELECT document FROM vie_pub.v_methodology")).rows[0]?.document ?? null;
+  }
+
+  // ---------------------------------------------------------------- fundamental intelligence (vie_app views only)
+
+  public async fundamentalEvents(q: FundamentalEventQuery): Promise<Provisioned<readonly Rec[]>> {
+    return provisioned(async () => (await this.db.query<{ record: Rec }>(
+      `SELECT jsonb_build_object('eventId', e.event_id, 'version', e.version, 'category', e.category, 'status', e.status, 'severity', e.severity,
+                'sourceConfidence', e.source_confidence, 'title', e.title, 'summary', e.summary, 'eventOccurredAt', e.event_occurred_at,
+                'timePrecision', e.time_precision, 'firstPublishedAt', e.first_published_at, 'firstSeenAt', e.first_seen_at,
+                'recordedAt', e.version_recorded_at, 'sources', coalesce(e.sources, '[]'::jsonb),
+                'assets', coalesce((SELECT jsonb_agg(jsonb_build_object('assetId', a.asset_id, 'symbol', a.symbol, 'relationship', a.relationship,
+                                     'confidence', a.confidence) ORDER BY a.symbol) FROM vie_app.v_fi_event_assets a
+                                     WHERE a.event_id = e.event_id AND a.event_version = e.version), '[]'::jsonb)) AS record
+         FROM vie_app.v_fi_events e
+        WHERE ($1::text IS NULL OR e.category = $1)
+          AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM vie_app.v_fi_event_assets a WHERE a.event_id = e.event_id AND a.event_version = e.version AND a.asset_id = $2))
+          AND ($3::timestamptz IS NULL OR (e.version_recorded_at, e.event_id::text) < ($3::timestamptz, $4::text))
+        ORDER BY e.version_recorded_at DESC, e.event_id::text DESC LIMIT $5`,
+      [q.category ?? null, q.assetId ?? null, q.cursor?.at ?? null, q.cursor?.id ?? null, Math.min(q.limit, MAX_PAGE)])).rows.map(r => r.record));
+  }
+
+  public async fundamentalEvent(eventId: string): Promise<Provisioned<Rec | null>> {
+    return provisioned(async () => (await this.db.query<{ record: Rec }>(
+      `SELECT jsonb_build_object('eventId', e.event_id, 'version', e.version, 'category', e.category, 'status', e.status, 'severity', e.severity,
+                'sourceConfidence', e.source_confidence, 'title', e.title, 'summary', e.summary, 'eventOccurredAt', e.event_occurred_at,
+                'timePrecision', e.time_precision, 'firstPublishedAt', e.first_published_at, 'firstSeenAt', e.first_seen_at,
+                'recordedAt', e.version_recorded_at, 'firstRecordedAt', e.first_recorded_at, 'sources', coalesce(e.sources, '[]'::jsonb),
+                'assets', coalesce((SELECT jsonb_agg(jsonb_build_object('assetId', a.asset_id, 'symbol', a.symbol, 'name', a.name, 'relationship', a.relationship,
+                                     'confidence', a.confidence, 'mechanism', a.mechanism) ORDER BY a.symbol) FROM vie_app.v_fi_event_assets a
+                                     WHERE a.event_id = e.event_id AND a.event_version = e.version), '[]'::jsonb)) AS record
+         FROM vie_app.v_fi_events e WHERE e.event_id = $1::uuid`, [eventId])).rows[0]?.record ?? null);
+  }
+
+  public async fundamentalCoverage(): Promise<Provisioned<readonly Rec[]>> {
+    return provisioned(async () => (await this.db.query<{ record: Rec }>(
+      `SELECT jsonb_build_object('sourceId', source_id, 'displayName', display_name, 'sourceClass', source_class, 'enabled', enabled,
+                'ingestRefusal', ingest_refusal, 'displayRefusal', display_refusal, 'lastSuccessAt', last_success_at,
+                'lastFailureAt', last_failure_at, 'observations7d', observations_7d) AS record
+         FROM vie_app.v_fi_source_coverage ORDER BY source_id LIMIT 100`)).rows.map(r => r.record));
+  }
+
+  /** Only surges whose market data may be shown to everyone ('public' audience) are explained; anything else reads as not found. */
+  public async surgeExplanation(surgeEventId: string): Promise<Provisioned<Rec | null>> {
+    return provisioned(async () => (await this.db.query<{ record: Rec }>(
+      `SELECT jsonb_build_object('surgeEventId', surge_event_id, 'venue', venue, 'productType', product_type, 'symbol', symbol,
+                'windowMinutes', window_minutes, 'windowStart', window_start, 'windowEnd', window_end, 'multiple', multiple, 'severity', severity,
+                'assetSymbol', asset_symbol, 'assetName', asset_name, 'methodologyVersion', methodology_version, 'status', status,
+                'causality', causality, 'directionalImpact', directional_impact, 'attributionAsOf', attribution_as_of,
+                'events', events, 'hiddenEventCount', hidden_event_count,
+                -- Migration 048 columns, read through to_jsonb so this query also works before 048 (they are then null).
+                'priceChangePct', to_jsonb(e) -> 'price_change_pct', 'marketConcurrency', to_jsonb(e) -> 'market_concurrency') AS record
+         FROM vie_app.v_fi_surge_explanations e WHERE surge_event_id = $1::uuid AND market_audience = 'public'`, [surgeEventId])).rows[0]?.record ?? null);
+  }
+
+  public async recentSurges(limit: number): Promise<Provisioned<readonly SurgeFeedRow[]>> {
+    return provisioned(async () => (await this.db.query<{ event_id: string; venue: string; product_type: string; symbol: string; window_minutes: number;
+      window_start: Date; window_end: Date; multiple: string; severity: string; price_change_pct: string | null; detected_at: Date; investigation_status: string | null }>(
+      `SELECT event_id, venue, product_type, symbol, window_minutes, window_start, window_end, multiple, severity, price_change_pct, detected_at, investigation_status
+         FROM vie_app.v_public_volume_surges ORDER BY detected_at DESC, event_id LIMIT $1`, [Number.isFinite(limit) ? Math.max(1, Math.min(500, Math.floor(limit))) : 100])).rows.map(r => ({
+      eventId: r.event_id, venue: r.venue, productType: r.product_type, symbol: r.symbol, windowMinutes: Number(r.window_minutes),
+      windowStart: new Date(r.window_start).toISOString(), windowEnd: new Date(r.window_end).toISOString(), multiple: Number(r.multiple), severity: r.severity,
+      priceChangePct: r.price_change_pct === null ? null : Number(r.price_change_pct), detectedAt: new Date(r.detected_at).toISOString(),
+      investigationStatus: r.investigation_status })));
   }
 }

@@ -27,8 +27,10 @@ import {
   runWalkForward,
   runS05Replay,
   s05ConfigHash,
+  s05ResearchStrategy,
+  s05ResearchStrategyFor,
+  validateResearchStrategyConfig,
   summarizeTrades,
-  validateS05Config,
   type BaselinePolicyDocument,
   type BaselineV2Observation,
   type CostModel,
@@ -86,7 +88,7 @@ export class ForwardS05Runner {
     this.db = db;
     this.candles = new CandleRepository(db);
     this.signals = new SignalLifecycleRepository(db);
-    validateS05Config(options.config);
+    validateResearchStrategyConfig(s05ResearchStrategy, options.config);
     this.options = options;
   }
 
@@ -229,6 +231,7 @@ export interface BacktestReport {
  * carry the cost-model label; a positive result is not validation.
  */
 export async function runPersistedBacktest(db: Database, request: BacktestRequest): Promise<readonly BacktestReport[]> {
+  const config = validateResearchStrategyConfig(s05ResearchStrategyFor(request.config), request.config);
   const repo = new CandleRepository(db);
   const research = new ResearchRepository(db);
   const candles = await repo.loadCandles(request.series, undefined, request.toMs);
@@ -239,8 +242,8 @@ export async function runPersistedBacktest(db: Database, request: BacktestReques
     : Object.values(chronologicalSplit(request.fromMs, request.toMs, request.split.trainFraction, request.split.validationFraction, tf));
   const reports: BacktestReport[] = [];
   for (const window of windows) {
-    const runKey = request.runKeyPrefix + ":" + window.label + ":" + s05ConfigHash(request.config).slice(0, 16);
-    const result = runS05Replay({ runId: runKey, candles, config: request.config, costs: request.costs, fill: request.fill, funding: fundingFor(request.series), window });
+    const runKey = request.runKeyPrefix + ":" + window.label + ":" + s05ConfigHash(config).slice(0, 16);
+    const result = runS05Replay({ runId: runKey, candles, config, costs: request.costs, fill: request.fill, funding: fundingFor(request.series), window });
     const summary = summarizeTrades(result.trades, window.startMs, window.endMs);
     const persisted = await research.persistReplay({ result, series: request.series, runKind: "backtest", codeVersion: CODE_VERSION, summary });
     reports.push({
@@ -310,13 +313,14 @@ export interface WalkForwardRequest {
  * but never persisted as evidence.
  */
 export async function runPersistedWalkForward(db: Database, request: WalkForwardRequest): Promise<unknown> {
+  const grid = request.grid.map(config => validateResearchStrategyConfig(s05ResearchStrategyFor(config), config));
   const repo = new CandleRepository(db);
   const research = new ResearchRepository(db);
   const candles = await repo.loadCandles(request.series, undefined, request.toMs);
   const folds = rollingFolds(request.fromMs, request.toMs, request.trainMs, request.testMs);
   if (folds.length === 0) throw new Error("Period too short for one train+test fold.");
   const result = runWalkForward({
-    runId: request.runKeyPrefix, candles, grid: request.grid, folds, costs: request.costs, fill: request.fill,
+    runId: request.runKeyPrefix, candles, grid, folds, costs: request.costs, fill: request.fill,
     funding: fundingFor(request.series), objective: "net_expectancy", minimumTrainingTrades: request.minimumTrainingTrades
   });
   const out = [];

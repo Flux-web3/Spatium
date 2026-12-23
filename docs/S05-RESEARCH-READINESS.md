@@ -4,6 +4,8 @@
 
 **S05 remains a research candidate. It is not validated, not approved and not profitable.**
 
+> **Policy update (13 December 2026, [ADR 0017](DECISIONS/0017-s05-research-baseline-policy.md)):** S05-v1 is the immutable research baseline described here. S05 successor candidates may be researched under their own versions and protocols. S05 is disabled in production. The 12 December "retired" restrictions on plans and runs are lifted, except for the one-shot final OOS, which needs a recorded owner decision. **22 Dec 2026 ([ADR 0018](DECISIONS/0018-s05-discontinued.md)): S05 is discontinued; the successor path described here is closed and every non-v1 version is refused.**
+
 - No qualified real history exists, so **no S05 performance conclusion is possible**.
 - Every number produced in this phase comes from deterministic synthetic fixtures. Those numbers are labelled `fixture_not_evidence` and are never used to rank or promote a configuration.
 

@@ -1,3 +1,5 @@
+import { assetDetailView, groupSurgeFeed } from "./surge-feed.js";
+import { classifyMove, explainSurge, parseConcurrency, type AttributedEvent, type SurgeExplanation } from "@vie-mavi/fundamentals";
 import { randomBytes } from "node:crypto";
 import type { Queryable } from "@vie-mavi/persistence";
 import {
@@ -5,16 +7,16 @@ import {
   SESSION_ABSOLUTE_TTL_SECONDS, SESSION_IDLE_TTL_SECONDS, SESSION_TOKEN_PATTERN, type DataGates, type FeatureDef, type UserFacts
 } from "./access.js";
 import {
-  type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMyId, renderMarket, renderPaySupport, renderPlan, renderRefusal, renderReport,
+  type BotReply, CONSENT_VERSION, REPORT_KIND_ALIASES, parseUpdate, renderConsentRequest, renderHelp, renderMyId, renderMarket, renderSurgeFeed, renderPaySupport, renderPlan, renderRefusal, renderReport,
   renderCouponGift, renderNoPayments, renderRedeem, renderSettings, renderVolumeSettings, renderSignals, renderStop, renderSupport, renderTerms, renderWatchlists, renderWelcome, type BotUpdate, type TgFrom
 } from "./bot.js";
 import {
   effectiveTrialState, entitlementEndMs, firstMonthOffer, planInvoice, recurringEnabled, sellablePlanIds, startTrial, waiveTrial, type CommercialHistory, type CommercialTerms, type InvoiceQuote
 } from "./commercial.js";
 import { featureMap, PUBLIC_FLAGS, type NotificationDef, type ProductContract } from "./contract.js";
-import type { ProductData } from "./data.js";
+import type { ProductData, Provisioned } from "./data.js";
 import { verifyInitData } from "./init-data.js";
-import { dedupeKey, eligible, notBefore, renderNotification, renderVolumeSurgeGroup, signalTransitionEvent, volumeSurgeGroupKey, type GroupedVolumeAlert, type PreviousVolumeSurgeSummary, type ProductEvent, type RecipientFacts } from "./notifications.js";
+import { DRIVER_EXPLANATION_FLAG, dedupeKey, driverExplanationLines, eligible, notBefore, renderNotification, renderVolumeSurgeGroup, signalTransitionEvent, volumeSurgeGroupKey, type GroupedVolumeAlert, type PreviousVolumeSurgeSummary, type ProductEvent, type RecipientFacts } from "./notifications.js";
 import { decidePreCheckout, matchPayment, orderFromQuote, starsInvoiceLinkParams, type PaymentProvider, type PreCheckoutQuery, type SuccessfulPayment } from "./payments.js";
 import { AdminStore, normalizeCouponCode } from "./admin-store.js";
 import type { PostgresProductStore, UserRecord } from "./store.js";
@@ -54,7 +56,21 @@ export interface ProductConfig {
 export const RETENTION_DAYS = Object.freeze({ telegramUpdates: 14, sessions: 7, botMessages: 30 });
 
 export const COMMERCIAL_FLAGS: readonly string[] = ["payments.enabled", "commercial.automation.enabled", "subscriptions.recurring.enabled"];
-export const PUBLICATION_FLAGS: readonly string[] = ["market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled"];
+export const FUNDAMENTALS_DISCLOSURE =
+  "Fundamental context from sources whose terms permit display. A matching event is not proof that it caused a price move; no direction is inferred. Not a signal, forecast or financial advice.";
+
+/** Keyset cursor (recordedAt, eventId UUID) for fundamental events, base64url. */
+export function encodeFundamentalsCursor(at: string, id: string): string {
+  return Buffer.from(at + "|" + id, "utf8").toString("base64url");
+}
+export function decodeFundamentalsCursor(c: string | undefined): { readonly at: string; readonly id: string } | null {
+  if (c === undefined) return null;
+  const [at, id, extra] = Buffer.from(c, "base64url").toString("utf8").split("|");
+  if (at === undefined || id === undefined || extra !== undefined || !Number.isFinite(Date.parse(at)) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(id)) return null;
+  return { at, id };
+}
+
+export const PUBLICATION_FLAGS: readonly string[] = ["market.publication.enabled", "signals.publication.enabled", "performance.publication.enabled", "fundamentals.publication.enabled"];
 
 /** Flags that a staging deployment can never turn on (enforced in ProductService.flags()). */
 export const STAGING_LOCKED_FLAGS: readonly string[] = ["payments.enabled", "commercial.automation.enabled", "subscriptions.recurring.enabled",
@@ -378,6 +394,40 @@ export class ProductService {
     }, pricesAvailable: live.prices.size > 0, priceFeed: { state: live.prices.size > 0 ? "live" : "unavailable", sourcesResponding: live.sources, refreshIntervalMs: MARKET_PRICE_CACHE_TTL_MS, asOf: live.asOf, binancePerpetualState: live.binancePerpetualState } };
   }
 
+  /** Volume dashboard feed (Build 20): grouped public-audience surges with freshness; fundamental status only when surge context is enabled. */
+  public async surges(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "market.surges.view", flags);
+    const contextVisible = this.can(u, "fundamentals.surge_context.view", flags);
+    const label = "Scanner volume observations: each venue against its own baseline. Not a signal, forecast or recommendation.";
+    const base = { label, windowHours: 48, contextVisible, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED" };
+    const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
+    const scannerAt = catalogue.map(i => i.lastSuccessAt).filter((v): v is string => v !== null).sort().at(-1) ?? null;
+    const nowMs = this.now();
+    const scannerState = catalogue.length === 0 ? "unavailable" : scannerAt !== null && nowMs - Date.parse(scannerAt) <= 30 * 60_000 ? "collecting" : "stale";
+    const r = this.data.recentSurges === undefined ? { provisioned: false as const } : await this.data.recentSurges(300);
+    if (!r.provisioned) return { provisioned: false, groups: [], freshness: { latestSurgeAt: null, scannerLastCollectionAt: scannerAt, scannerState }, ...base };
+    const rows = contextVisible ? r.value : r.value.map(x => ({ ...x, investigationStatus: null }));
+    const groups = groupSurgeFeed(rows, { contextVisible, limit: 50 });
+    const latestSurgeAt = r.value.map(x => x.detectedAt).sort().at(-1) ?? null;
+    return { provisioned: true, groups, freshness: { latestSurgeAt, scannerLastCollectionAt: scannerAt, scannerState }, ...base };
+  }
+
+  /** Asset detail (B27): composed from the same rights-filtered rows as the surge feed; no new data path. */
+  public async assetDetail(u: UserRecord, symbol: string): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "market.surges.view", flags);
+    const contextVisible = this.can(u, "fundamentals.surge_context.view", flags);
+    const base = { contextVisible, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED",
+      label: "Scanner volume observations for one asset: each venue against its own baseline. Not a signal, forecast or recommendation." };
+    const catalogue = this.data.marketCatalogue === undefined ? [] : await this.data.marketCatalogue();
+    const r = this.data.recentSurges === undefined ? { provisioned: false as const } : await this.data.recentSurges(500);
+    const view = assetDetailView(symbol, catalogue, r.provisioned ? r.value : [], { contextVisible });
+    return { provisioned: r.provisioned, ...view, ...base };
+  }
+
   public async instruments(u: UserRecord): Promise<Record<string, unknown>> {
     const m = await this.market(u);
     return { instruments: (m["instruments"] as readonly Record<string, unknown>[]).map(i => ({ venue: i["venue"], productType: i["productType"], symbol: i["symbol"] })), label: m["label"] };
@@ -427,6 +477,56 @@ export class ProductService {
     const doc = await this.data.methodology();
     const sections = doc === null ? [] : Object.entries(doc).filter(([, v]) => typeof v === "string").map(([id, body]) => ({ id, title: id.replace(/([A-Z])/gu, " $1").replace(/^./u, c => c.toUpperCase()), body }));
     return { sections, versions: doc === null ? {} : Object.fromEntries(Object.entries(doc).filter(([k, v]) => /version/iu.test(k) && typeof v === "string")), label: SHADOW_DISCLOSURE };
+  }
+
+  // -------------------------------------------------------------------------
+  // Fundamental intelligence (ADR 0016): context only, never a signal or a forecast
+  // -------------------------------------------------------------------------
+  public async fundamentalEvents(u: UserRecord, q: Readonly<Record<string, string>>): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "fundamentals.view", flags);
+    const limit = Number(q["limit"] ?? "20");
+    const cursor = decodeFundamentalsCursor(q["cursor"]);
+    if (q["cursor"] !== undefined && cursor === null) throw new ServiceError("invalid_request", 400, "invalid_cursor");
+    if (this.data.fundamentalEvents === undefined) return { provisioned: false, items: [], nextCursor: null, label: FUNDAMENTALS_DISCLOSURE };
+    const r = await this.data.fundamentalEvents({ category: q["category"], assetId: q["asset"], cursor, limit });
+    if (!r.provisioned) return { provisioned: false, items: [], nextCursor: null, label: FUNDAMENTALS_DISCLOSURE };
+    const last = r.value.at(-1);
+    return {
+      provisioned: true, items: r.value,
+      nextCursor: r.value.length === limit && last !== undefined ? encodeFundamentalsCursor(String(last["recordedAt"]), String(last["eventId"])) : null,
+      label: FUNDAMENTALS_DISCLOSURE
+    };
+  }
+
+  public async fundamentalEvent(u: UserRecord, eventId: string): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "fundamentals.view", flags);
+    const r = this.data.fundamentalEvent === undefined ? { provisioned: false as const } : await this.data.fundamentalEvent(eventId);
+    if (!r.provisioned || r.value === null) throw new ServiceError("not_found", 404);
+    return { provisioned: true, ...r.value, label: FUNDAMENTALS_DISCLOSURE };
+  }
+
+  public async fundamentalCoverage(u: UserRecord): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "fundamentals.view", flags);
+    const r = this.data.fundamentalCoverage === undefined ? { provisioned: false as const } : await this.data.fundamentalCoverage();
+    if (!r.provisioned) return { provisioned: false, sources: [], displayableSources: 0, label: FUNDAMENTALS_DISCLOSURE };
+    const displayable = r.value.filter(s => s["enabled"] === true && s["displayRefusal"] === null).length;
+    return { provisioned: true, sources: r.value, displayableSources: displayable, label: FUNDAMENTALS_DISCLOSURE };
+  }
+
+  /** A surge with no investigation (or one hidden by its market audience) is "not investigated", never "no news". */
+  public async surgeExplanation(u: UserRecord, surgeEventId: string): Promise<Record<string, unknown>> {
+    const flags = await this.requireEnabled();
+    this.requireConsent(u);
+    await this.requireFeature(u, "fundamentals.surge_context.view", flags);
+    const r = this.data.surgeExplanation === undefined ? { provisioned: false as const } : await this.data.surgeExplanation(surgeEventId);
+    const base = { surgeEventId, causality: "NOT_ESTABLISHED", directionalImpact: "NOT_INFERRED", label: FUNDAMENTALS_DISCLOSURE };
+    return surgeExplanationResponse(r, base);
   }
 
   // -------------------------------------------------------------------------
@@ -855,6 +955,23 @@ export class ProductService {
       owner: u.status === "active" && hasRole(this.facts(u), "owner") } };
   }
 
+  /**
+   * Driver section for one surge alert (B27). Any failure to look the surge up (not provisioned, not
+   * public, not a valid id, database error) reads as "not checked", never as "no news" and never as a cause.
+   */
+  public async alertDriverLines(surgeEventId: string, fundamentalsVisible: boolean): Promise<string[]> {
+    let explanation: SurgeExplanation | null = null;
+    if (surgeEventId !== "" && this.data.surgeExplanation !== undefined) {
+      try {
+        const response = surgeExplanationResponse(await this.data.surgeExplanation(surgeEventId), {});
+        explanation = response["investigated"] === true ? response["explanation"] as SurgeExplanation : null;
+      } catch {
+        explanation = null;
+      }
+    }
+    return driverExplanationLines(explanation, fundamentalsVisible);
+  }
+
   /** Enqueue one event for one user if eligible. Returns whether a new message was queued. */
   public async notifyUser(userId: string, e: ProductEvent, q?: Queryable): Promise<boolean> {
     const def = this.notificationDefs.get(e.event);
@@ -958,6 +1075,12 @@ export class ProductService {
     const priority = critical ? "critical" as const : def.priority;
     const notBeforeMs = critical ? this.now() : notBefore(def, r.facts.preferences, this.now());
 
+    // B27: the fundamental-driver section is added only when the owner has turned its flag on.
+    // Flag off (the default): no lookup is made and the alert text is exactly as before.
+    const driver = flags.has(DRIVER_EXPLANATION_FLAG)
+      ? await this.alertDriverLines(String(first.payload["eventId"] ?? ""), this.can(r.user, "fundamentals.surge_context.view", flags))
+      : undefined;
+
     const run = async (client: Queryable): Promise<readonly string[]> => {
       const nowMs = this.now();
       const budget = await this.store.claimUserVolumeBudget(userId, r.facts.preferences.alerts.maxVolumeAlertsPerHour, nowMs, client);
@@ -1043,7 +1166,7 @@ export class ProductService {
         });
       }
 
-      const reply = renderVolumeSurgeGroup(eligibleEntries, this.config.miniAppUrl, previousSurges, contextWindowMinutes);
+      const reply = renderVolumeSurgeGroup(eligibleEntries, this.config.miniAppUrl, previousSurges, contextWindowMinutes, driver);
       const message = {
         dedupeKey: dedupe,
         userId, chatId: r.facts.chatId!, event: "market.volume_surge", feature: def.feature, priority,
@@ -1421,6 +1544,7 @@ export class ProductService {
           return { outcome: "signals" };
         }
         case "market": await send(renderMarket(await this.market(user) as Parameters<typeof renderMarket>[0], app), userId); return { outcome: "market" };
+        case "surges": await send(renderSurgeFeed(await this.surges(user) as Parameters<typeof renderSurgeFeed>[0], app), userId); return { outcome: "surges" };
         case "report": {
           const kind = REPORT_KIND_ALIASES[u.args.toLowerCase() || "daily"];
           if (kind === undefined) { await send({ text: "Usage: /report daily|week|month|quarter|year", buttons: [] }, userId); return { outcome: "report_usage" }; }
@@ -1570,4 +1694,24 @@ function offerUsed(h: CommercialHistory): boolean {
 
 export function newRequestId(): string {
   return "req_" + randomBytes(8).toString("hex");
+}
+
+/**
+ * Assemble the surge-explanation API response (Build 18). Only displayable events (those the view
+ * returned) can explain a surge; hidden events are counted, never used. The raw 048 concurrency summary
+ * is replaced by the derived move classification. Causality/direction are restated last so nothing
+ * upstream can override them.
+ */
+export function surgeExplanationResponse(r: Provisioned<Record<string, unknown> | null>, base: Record<string, unknown>): Record<string, unknown> {
+  const notInvestigated = explainSurge({ investigated: false, events: [], move: classifyMove(null, null) });
+  if (!r.provisioned) return { provisioned: false, investigated: false, events: [], hiddenEventCount: 0, explanation: notInvestigated, ...base };
+  if (r.value === null) return { provisioned: true, investigated: false, events: [], hiddenEventCount: 0, explanation: notInvestigated, ...base };
+  const v = r.value;
+  const rawPct = v["priceChangePct"];
+  const pct = rawPct === null || rawPct === undefined ? null : Number(rawPct);
+  const events = Array.isArray(v["events"]) ? (v["events"] as AttributedEvent[]) : [];
+  const explanation = explainSurge({ investigated: true, events,
+    move: classifyMove(parseConcurrency(v["marketConcurrency"]), pct !== null && Number.isFinite(pct) ? pct : null) });
+  const { marketConcurrency: _raw, ...rest } = v;
+  return { provisioned: true, investigated: true, ...rest, explanation, ...base };
 }

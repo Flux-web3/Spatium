@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/worker/package.json apps/worker/package.json
 COPY packages/domain/package.json packages/domain/package.json
+COPY packages/fundamentals/package.json packages/fundamentals/package.json
 COPY packages/exchange-adapters/package.json packages/exchange-adapters/package.json
 COPY packages/ingestion/package.json packages/ingestion/package.json
 COPY packages/persistence/package.json packages/persistence/package.json
@@ -22,6 +23,8 @@ COPY apps/worker/tsconfig.json apps/worker/tsconfig.json
 COPY apps/worker/src apps/worker/src
 COPY packages/domain/tsconfig.json packages/domain/tsconfig.json
 COPY packages/domain/src packages/domain/src
+COPY packages/fundamentals/tsconfig.json packages/fundamentals/tsconfig.json
+COPY packages/fundamentals/src packages/fundamentals/src
 COPY packages/exchange-adapters/tsconfig.json packages/exchange-adapters/tsconfig.json
 COPY packages/exchange-adapters/src packages/exchange-adapters/src
 COPY packages/ingestion/tsconfig.json packages/ingestion/tsconfig.json
@@ -67,6 +70,8 @@ COPY --from=build --chown=node:node /app/apps/worker/package.json ./apps/worker/
 COPY --from=build --chown=node:node /app/apps/worker/dist ./apps/worker/dist
 COPY --from=build --chown=node:node /app/packages/domain/package.json ./packages/domain/package.json
 COPY --from=build --chown=node:node /app/packages/domain/dist ./packages/domain/dist
+COPY --from=build --chown=node:node /app/packages/fundamentals/package.json ./packages/fundamentals/package.json
+COPY --from=build --chown=node:node /app/packages/fundamentals/dist ./packages/fundamentals/dist
 COPY --from=build --chown=node:node /app/packages/exchange-adapters/package.json ./packages/exchange-adapters/package.json
 COPY --from=build --chown=node:node /app/packages/exchange-adapters/dist ./packages/exchange-adapters/dist
 COPY --from=build --chown=node:node /app/packages/ingestion/package.json ./packages/ingestion/package.json

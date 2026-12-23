@@ -487,7 +487,8 @@ test("[P-VAL-03] query allowlists reject unknown and duplicate parameters for ev
 });
 
 test("[P-VAL-04] contract routing matches every endpoint path, rejects bad parameters and reports method mismatches", () => {
-  const sample = { publicId: "sg_" + "0".repeat(24), kind: "month", label: "2027-01", watchlistId: "wl_" + "0".repeat(24), userId: "usr_" + "0".repeat(24), grantId: "gr_" + "0".repeat(24) };
+  const sample = { publicId: "sg_" + "0".repeat(24), kind: "month", label: "2027-01", watchlistId: "wl_" + "0".repeat(24), userId: "usr_" + "0".repeat(24), grantId: "gr_" + "0".repeat(24),
+    eventId: "00000000-0000-4000-8000-000000000000", surgeEventId: "00000000-0000-4000-8000-000000000000", symbol: "BTCUSDT" };
   for (const e of contract.endpoints) {
     const p = e.path.replace(/\{(\w+)\}/gu, (_, k) => sample[k]);
     const m = matchEndpoint(contract.endpoints, e.method, p);
@@ -498,6 +499,7 @@ test("[P-VAL-04] contract routing matches every endpoint path, rejects bad param
   assert.equal(matchEndpoint(contract.endpoints, "GET", "/api/app/v1/signals/../admin"), null);
   assert.equal(matchEndpoint(contract.endpoints, "PATCH", "/api/app/v1/me"), "method_not_allowed");
   assert.equal(matchEndpoint(contract.endpoints, "GET", "/api/app/v2/me"), null);
+  for (const bad of ["btcusdt", "BTC-USDT", "B", "BTC%2FUSDT", "A".repeat(25)]) assert.equal(matchEndpoint(contract.endpoints, "GET", "/api/app/v1/assets/" + bad), null, bad);
 });
 
 test("[P-VAL-05] the fixed-window limiter enforces each class and bounds its memory", () => {
@@ -532,4 +534,53 @@ test("[P-VIEW-01] views: free-tier delay is exact, cursors round-trip, detail an
   const rep = reportSnapshot({ periodKind: "month", periodLabel: "2027-01", independent: { completed: 3 } });
   assert.equal(rep.disclosure, SHADOW_DISCLOSURE);
   assert.equal(rep.metrics.completed, 3);
+});
+
+test("[P-NOT-B27] driver section: one honest statement per explanation status, never causal, event context only when fundamentals are visible", async () => {
+  const { classifyMove, explainSurge } = await import("../../packages/fundamentals/dist/index.js");
+  const { driverExplanationLines, DRIVER_EXPLANATION_FLAG } = await import("../../packages/product/dist/index.js");
+  const flag = contract.flags.find(f => f.id === DRIVER_EXPLANATION_FLAG);
+  assert.ok(flag !== undefined && flag.default === false && flag.authorization === "owner", "owner-controlled flag, default off");
+
+  const single = classifyMove({ sameInstrumentOtherVenues: 0, sameVenueOtherInstruments: 0, otherInstruments: 0, venuesWithSurges: 1 }, 4);
+  const wide = classifyMove({ sameInstrumentOtherVenues: 2, sameVenueOtherInstruments: 12, otherInstruments: 40, venuesWithSurges: 3 }, 4);
+  assert.equal(wide.scope, "MARKET_WIDE");
+  const event = over => ({ eventId: "ev1", tier: "POTENTIAL_CATALYST", relationship: "DIRECT", status: "CORROBORATED", sourceConfidence: "PRIMARY_CONFIRMED", category: "PROTOCOL_UPGRADE", ...over });
+  const cases = {
+    notChecked: driverExplanationLines(null, true),
+    notInvestigated: driverExplanationLines(explainSurge({ investigated: false, events: [], move: single }), true),
+    noDriver: driverExplanationLines(explainSurge({ investigated: true, events: [], move: single }), true),
+    noDriverWide: driverExplanationLines(explainSurge({ investigated: true, events: [], move: wide }), true),
+    afterMoveOnly: driverExplanationLines(explainSurge({ investigated: true, events: [event({ tier: "PUBLISHED_AFTER_MOVE_CONTEXT" })], move: single }), true),
+    confirmed: driverExplanationLines(explainSurge({ investigated: true, events: [event()], move: single }), true),
+    confirmedHidden: driverExplanationLines(explainSurge({ investigated: true, events: [event()], move: single }), false),
+    possible: driverExplanationLines(explainSurge({ investigated: true, events: [event({ sourceConfidence: "SINGLE_SOURCE" })], move: single }), true)
+  };
+  const scopeLine = "This alert reports unusual trading volume only; it does not say why the market moved.";
+  for (const [name, lines] of Object.entries(cases)) {
+    assert.equal(lines.length, 2, name);
+    assert.equal(lines[1], scopeLine, name);
+    assert.doesNotMatch(lines.join(" "), /caused by|because of|due to|bullish|bearish|buy|sell/iu, name + ": no causal or directional wording");
+  }
+  assert.deepEqual(cases.notChecked, cases.notInvestigated, "a failed lookup reads exactly like an uninvestigated surge");
+  assert.equal(cases.notChecked[0], "Not checked against fundamental events yet, so no fundamental driver is established.");
+  assert.match(cases.noDriver[0], /^No fundamental driver established: SPATIUM found no verified event published before this move\.$/u);
+  assert.match(cases.noDriverWide[0], /many markets moved together in this window\.$/u);
+  assert.deepEqual(cases.afterMoveOnly, cases.noDriver, "news published after the move is never an explanation");
+  assert.match(cases.confirmed[0], /^Fundamental context available \(not a cause\): a verified event was public before this move\. It is not shown to have caused the move\.$/u);
+  assert.match(cases.possible[0], /does not establish it as the driver/u);
+  assert.match(cases.confirmedHidden[0], /^No fundamental driver established\./u, "without fundamentals visibility no event context is described");
+  assert.doesNotMatch(cases.confirmedHidden[0], /verified event/u);
+
+  // Renderer: omitting the section, or passing an empty one, is byte-identical to the pre-B27 call.
+  const entries = [{ alertId: "1", alert: SURGE }, { alertId: "2", alert: { ...SURGE, venue: "okx" } }];
+  for (const args of [[entries, null], [entries, "https://miniapp.example.invalid/"], [[entries[0]], null]]) {
+    const base = renderVolumeSurgeGroup(...args);
+    assert.deepEqual(renderVolumeSurgeGroup(...args, [], 240, undefined), base);
+    assert.deepEqual(renderVolumeSurgeGroup(...args, [], 240, []), base);
+    const withSection = renderVolumeSurgeGroup(...args, [], 240, cases.noDriver);
+    assert.equal(withSection.text.split("\n").at(-1), "Market-data alert only: not a trading signal and not financial advice.", "the disclaimer stays last");
+    assert.ok(withSection.text.includes(cases.noDriver[0]));
+    assert.deepEqual(withSection.buttons, base.buttons);
+  }
 });

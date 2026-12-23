@@ -19,6 +19,22 @@ export type CandleSourceKind = "exchange_rest" | "fixture" | "local_import";
 
 export type SeriesPurpose = "private_historical_research" | "private_forward_research";
 
+/**
+ * Persisted candle_series currently supports these explicit intervals.
+ * 10m/45m have no native exchange kline endpoint; 30m is native at both
+ * providers but is not allowed by the current production DB constraint.
+ * New trade decisions use canonical 5m data. Slower strategy bars are built
+ * from 5m in memory; 1m persistence remains archive/legacy only. Native
+ * higher-interval bars are independent quality-control comparators only.
+ */
+const PERSISTED_CANDLE_TIMEFRAMES = new Set<CandleTimeframe>(["1m", "5m", "15m", "1h", "4h", "1d"]);
+
+function assertPersistableCandleTimeframe(timeframe: CandleTimeframe): void {
+  if (!PERSISTED_CANDLE_TIMEFRAMES.has(timeframe)) {
+    throw new RangeError("Cannot persist " + timeframe + " candles: the current production schema does not allow this interval; use in-memory 5m-derived trade bars until schema and data-rights approval.");
+  }
+}
+
 export interface CandleSeriesRecord {
   readonly seriesId: string;
   readonly key: CandleSeriesKey;
@@ -111,6 +127,7 @@ export class CandleRepository {
 
   public async ensureSeries(key: CandleSeriesKey, sourceKind: CandleSourceKind, provider: string, sourceEndpoint: string | null,
     purpose: SeriesPurpose = "private_historical_research"): Promise<CandleSeriesRecord> {
+    assertPersistableCandleTimeframe(key.timeframe);
     await this.db.query(
       `INSERT INTO vie.candle_series (venue, product_type, symbol, timeframe, source_kind, provider, source_endpoint, purpose)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -201,6 +218,7 @@ export class CandleRepository {
 
   /** Validate and insert candles for one series in one transaction. */
   public async insertCandles(series: CandleSeriesRecord, candles: readonly Candle[], sourceEndpoint: string, fetchedAtMs: number): Promise<InsertCandlesResult> {
+    assertPersistableCandleTimeframe(series.key.timeframe);
     const rejected: { openTimeMs: number; reason: string }[] = [];
     const valid: Candle[] = [];
     for (const candle of candles) {
@@ -289,6 +307,18 @@ export class CandleRepository {
       isFinal: true as const,
       source: series.sourceKind + ":" + row.source_endpoint
     }));
+  }
+
+  /**
+   * Series whose 5m candles are the live scanner's bars (vie.scan_markets.series_5m_id). Since
+   * migration 046 they are read from vie.scan_bars, so REST collection into vie.market_candles
+   * would store the same bars twice; callers skip collection for these ids.
+   */
+  public async scannerDerivedSeriesIds(): Promise<ReadonlySet<string>> {
+    const rel = await candleReadRelation(this.db);
+    if (rel === "vie.market_candles") return new Set();
+    const result = await this.db.query<{ series_id: string }>("SELECT series_5m_id::text AS series_id FROM vie.scan_markets WHERE series_5m_id IS NOT NULL");
+    return new Set(result.rows.map(r => r.series_id));
   }
 
   public async latestOpenTime(seriesId: string): Promise<number | null> {

@@ -6,8 +6,9 @@ import { BackupRepository, Database, OutboxRepository, PortfolioRepository, Sign
 import { hashObject } from "@vie-mavi/research";
 import { decryptFile, sha256File, type KeyProvider } from "./crypto.js";
 import type { BackupDestination } from "./destination.js";
-import { integritySummary, type IntegritySummary } from "./engine.js";
+import { BACKUP_DATA_EXCLUDED, integritySummary, type IntegritySummary } from "./engine.js";
 import { connectionFromUrl, runTool, type PgConnection, type PgToolsConfig } from "./pg-tools.js";
+import { assertRestoreIsolated } from "./lifecycle.js";
 
 /**
  * Automated restore verification into a FRESH disposable PostgreSQL
@@ -41,6 +42,8 @@ export interface RestoreTestOptions {
   readonly keep?: boolean;
   readonly now?: () => number;
   readonly environment: string;
+  /** Hosts that are production databases (SPATIUM_PRODUCTION_DB_HOSTS); a restore target there is refused. */
+  readonly productionHosts?: readonly string[];
 }
 
 export interface RestoreReport {
@@ -84,6 +87,8 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
   const now = o.now ?? Date.now;
   const startedAt = new Date(now()).toISOString();
   const target = o.targetName ?? ("spatium_restore_" + o.backupId.replace(/[^a-z0-9]/gu, "_")).slice(0, 60);
+  // The name is interpolated into CREATE/DROP DATABASE: only plain identifiers are accepted.
+  if (!/^[a-z_][a-z0-9_]{0,62}$/u.test(target)) throw new Error("Invalid restore target database name");
   if (!/^spatium_restore_[a-z0-9_]{3,50}$/u.test(target)) throw new RestoreRefusedError("Restore target must be a new database named spatium_restore_*.");
   if (target === o.sourceDatabaseName) throw new RestoreRefusedError("Restore target must not be the source database.");
   const admin = new Database({ connectionString: o.adminUrl, sslMode: "disable", maxConnections: 2 });
@@ -97,7 +102,19 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
     // Artifact checksum, authenticated decryption, readability.
     const manifest = JSON.parse(await o.destination.readManifest(o.backupId + ".manifest.json")) as {
       artifact: { name: string; sha256: string; plaintextSha256: string }; migrations: { version: string; checksum: string | null }[];
-      integrity: IntegritySummary; requiredRoles: { name: string; login: boolean }[]; recordClass: string; schemas?: string[] };
+      integrity: IntegritySummary; requiredRoles: { name: string; login: boolean }[]; recordClass: string; schemas?: string[];
+      coverage?: string; dataExcluded?: string[];
+      cronJobs?: { status: string; count?: number; artifact?: { name: string; sha256: string; plaintextSha256: string } | null };
+      database?: { systemIdentifier?: string | number | null } };
+    // Source/target separation (Build 24): refuse production hosts, and in production refuse the source cluster.
+    const targetSysid = (await admin.query<{ id: string }>("SELECT system_identifier::text AS id FROM pg_control_system()")).rows[0]!.id;
+    const sourceSysid = manifest.database?.systemIdentifier === undefined || manifest.database.systemIdentifier === null ? null : String(manifest.database.systemIdentifier);
+    try {
+      const iso = assertRestoreIsolated({ environment: o.environment, adminUrl: o.adminUrl, sourceSystemIdentifier: sourceSysid, targetSystemIdentifier: targetSysid, productionHosts: o.productionHosts ?? [] });
+      checks["isolation"] = { ok: true, detail: iso.detail };
+    } catch (e) {
+      throw new RestoreRefusedError((e as Error).message);
+    }
     const local = path.join(work, "artifact");
     await o.destination.fetch(manifest.artifact.name, local);
     checks["artifact_checksum"] = { ok: (await sha256File(local)) === manifest.artifact.sha256, detail: "sha256 vs manifest" };
@@ -108,6 +125,20 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
     checks["plaintext_hash"] = { ok: (await sha256File(plain)) === manifest.artifact.plaintextSha256, detail: "decrypted dump sha256 vs manifest" };
     await runTool(o.tools, "pg_restore", ["--list"], o.toolConnection, { stdinFile: plain });
     checks["archive_readable"] = { ok: true, detail: "pg_restore --list" };
+    checks["coverage"] = { ok: true, detail: (manifest.coverage ?? "operational") + "; data excluded: " + ((manifest.dataExcluded ?? []).join(",") || "none") };
+    if (manifest.cronJobs?.status === "captured" && manifest.cronJobs.artifact) {
+      // The cron.job definitions are verified (checksum, authenticated decryption, readable archive) but not loaded:
+      // the isolated restore server has no pg_cron, and scheduling jobs on a restore copy would be wrong anyway.
+      const cronLocal = path.join(work, "cron-artifact");
+      await o.destination.fetch(manifest.cronJobs.artifact.name, cronLocal);
+      const cronSumOk = (await sha256File(cronLocal)) === manifest.cronJobs.artifact.sha256;
+      const cronPlain = path.join(work, "cron-plain");
+      await decryptFile(cronLocal, cronPlain, o.keys);
+      const cronPlainOk = (await sha256File(cronPlain)) === manifest.cronJobs.artifact.plaintextSha256;
+      const listing = await runTool(o.tools, "pg_restore", ["--list"], o.toolConnection, { stdinFile: cronPlain });
+      const ok = cronSumOk && cronPlainOk && /TABLE DATA cron job/u.test(listing);
+      checks["cron_job_definitions"] = { ok, detail: String(manifest.cronJobs.count ?? 0) + " job definitions; checksum " + (cronSumOk ? "ok" : "mismatch") + "; decrypted and readable; not loaded (restore server has no pg_cron)" };
+    }
     // Fresh database + required roles (NOLOGIN, no passwords).
     await admin.query(`CREATE DATABASE "${target}"`);
     created = true;
@@ -132,7 +163,7 @@ export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport>
       const mismatched = migrations.filter(m => m.checksum !== null && fileSums.get(m.version) !== undefined && fileSums.get(m.version) !== m.checksum).map(m => m.version);
       checks["migration_checksums_vs_files"] = { ok: mismatched.length === 0, detail: mismatched.length === 0 ? "all match" : "mismatch: " + mismatched.join(",") };
       // Row-level integrity: every table's row count and content hash equals the backup-time snapshot.
-      const summary = await integritySummary(restored);
+      const summary = await integritySummary(restored, manifest.dataExcluded ?? BACKUP_DATA_EXCLUDED);
       const tableProblems: string[] = [];
       for (const [table, expected] of Object.entries(manifest.integrity.tables)) {
         const got = summary.tables[table];

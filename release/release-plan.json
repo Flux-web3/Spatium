@@ -1,0 +1,189 @@
+{
+  "policy": "The planned production release sequence, evaluated by scripts/release/compat.mjs. Planning data only: nothing here executes anything. Render auto-deploy stays on, so a merge that changes a non-ignored path is a deploy. Order and rollback: docs/release/AUTO-DEPLOY-RELEASE.md. Owner decisions D1-D6: docs/release/PRODUCTION-REMEDIATION-APPROVAL-PACKAGE.md. Each production-changing step needs its own owner approval.",
+  "autoDeploy": "checksPass",
+  "serviceSuspended": true,
+  "productionApplication": "8801c0278cb05f94acc229ea77e3e200d8a9094b",
+  "productionLedger": "039_volume_profile_baseline_ranges",
+  "ledgerDrift": true,
+  "ledgerDriftDetail": "checksum_mismatch on 019-025 (production read 20 and 22 Dec 2026).",
+  "applications": {
+    "production": {
+      "commit": "8801c0278cb05f94acc229ea77e3e200d8a9094b",
+      "shipsThrough": "039_volume_profile_baseline_ranges",
+      "schemaGate": false,
+      "resolvedReader": false
+    },
+    "bridge": {
+      "pullRequest": 85,
+      "shipsThrough": "051_product_schema_status",
+      "schemaGate": false,
+      "resolvedReader": true
+    },
+    "candidate": {
+      "pullRequest": 80,
+      "shipsThrough": "051_product_schema_status",
+      "schemaGate": true,
+      "resolvedReader": true
+    }
+  },
+  "steps": [
+    {
+      "id": "P82",
+      "kind": "merge",
+      "pullRequest": 82,
+      "application": "production",
+      "deploys": true,
+      "provides": [
+        "one_off_backup"
+      ],
+      "approvalGate": "P82",
+      "rollback": {
+        "method": "revert_merge",
+        "to": "production"
+      },
+      "detail": "One-off full backup workflow and tools. scripts/** is not an ignored path, so Render rebuilds the unchanged application."
+    },
+    {
+      "id": "P84",
+      "kind": "merge",
+      "pullRequest": 84,
+      "application": "production",
+      "deploys": true,
+      "approvalGate": "P84",
+      "rollback": {
+        "method": "revert_merge",
+        "to": "production"
+      },
+      "detail": "Daily backup: no schedule, encrypted sidecars. Rebuilds the unchanged application."
+    },
+    {
+      "id": "P83",
+      "kind": "merge",
+      "pullRequest": 83,
+      "application": "production",
+      "deploys": false,
+      "approvalGate": "P83",
+      "detail": "Auto-deploy runbook and render.yaml pinning tests: docs/** and test/** only, no deploy."
+    },
+    {
+      "id": "BR",
+      "kind": "merge",
+      "pullRequest": 85,
+      "application": "bridge",
+      "deploys": true,
+      "approvalGate": "BR",
+      "rollback": {
+        "method": "revert_merge",
+        "to": "production"
+      },
+      "detail": "Bridge release: migration files, staged migrate, resolved reader, deploy guard. Runs on 039 as before."
+    },
+    {
+      "id": "A0",
+      "kind": "backup",
+      "approvalGate": "A0",
+      "coverage": "complete",
+      "encrypted": true,
+      "restoreVerified": true,
+      "detail": "One-off full backup workflow (PR #82), dispatched from main and restore-verified on a disposable PostgreSQL 17 before anything changes in the database."
+    },
+    {
+      "id": "C1",
+      "kind": "ledger_reconcile",
+      "approvalGate": "C1",
+      "detail": "Checksum reconciliation of 019-025 (PR #82 SQL); ledger rows only, schema untouched."
+    },
+    {
+      "id": "M1",
+      "kind": "migrate",
+      "through": "044_fundamental_forecast_research",
+      "approvalGate": "M1",
+      "rollback": "Expand-only: leave applied (every application unaffected) or run the down migrations 044-040 in reverse.",
+      "detail": "040-044, additive."
+    },
+    {
+      "id": "LIVE",
+      "kind": "verify_live",
+      "application": "bridge",
+      "detail": "The live service answers 200 on /api/app/v1/health and x-spatium-commit names a commit of main with the 046-safe reader. scripts/release/migrate-guard.mjs checks it again inside the M2 run. Blocked while Render is suspended."
+    },
+    {
+      "id": "M2",
+      "kind": "migrate",
+      "through": "046_derive_baseline_5m_from_scan_bars",
+      "approvalGate": "M2",
+      "rollback": "046 down restores the mirror trigger (then scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql re-mirrors the gap, RR3); 045 down restores the append-only triggers. Rows deleted after RET come back only from A0.",
+      "detail": "045 + 046, each its own transaction: stops the ~4.5 MB/hour mirror growth and frees the 53.8 MB index. The bridge reads the same bars from scan_bars, so nothing on main is degraded."
+    },
+    {
+      "id": "M3",
+      "kind": "migrate",
+      "through": "051_product_schema_status",
+      "approvalGate": "M3",
+      "rollback": "Expand/operational only: leave applied, or run 051-047 down (lossless).",
+      "detail": "047-051: storage sampling cron, health report, public surge feed, the product schema gate's ledger view."
+    },
+    {
+      "id": "REC",
+      "kind": "record_ledger",
+      "level": "051_product_schema_status",
+      "evidence": "URL of the successful migrate run for 051 on main; CI checks it on GitHub",
+      "detail": "Commit on PR #80 that updates release/production-ledger.json. Until then the deploy guard refuses the merge."
+    },
+    {
+      "id": "P80",
+      "kind": "merge",
+      "pullRequest": 80,
+      "application": "candidate",
+      "deploys": true,
+      "approvalGate": "P80",
+      "rollback": {
+        "method": "revert_merge",
+        "to": "bridge"
+      },
+      "detail": "The release. Its schema gate finds 051. Never before M3 and REC."
+    },
+    {
+      "id": "H1",
+      "kind": "verify",
+      "detail": "The live deploy is the merge commit; /api/app/v1/health is 200 with gate.status ready; schema status has nothing pending; ops health report. Needs the service to be running."
+    },
+    {
+      "id": "RET",
+      "kind": "enable_retention",
+      "approvalGate": "RET",
+      "window": "after H1; owner-run; the next hourly scan_prune (:37) deletes",
+      "detail": "Enables 045's 10-day mirror retention (decision D1; A0 is the only copy of the 26,549 unique 3-7 Dec rows) with vie.set_retention_policy and the A0 evidence. Replaces the package's former 'automatic' step. Observation retention stays off until D2 (proposed migration 052).",
+      "decision": "D1"
+    },
+    {
+      "id": "R1",
+      "kind": "retire_mirror",
+      "approvalGate": "R1",
+      "window": "owner-run batches, dry run first",
+      "detail": "vie.retire_redundant_mirror_candles: deletes only byte-identical copies held in scan_bars."
+    },
+    {
+      "id": "V1",
+      "kind": "vacuum",
+      "mode": "full",
+      "approvalGate": "V1",
+      "window": "owner maintenance window after R1; SET lock_timeout '10s'; disk headroom >= 2x the expected new size (~100 MB)",
+      "detail": "VACUUM (FULL, ANALYZE) vie.market_candles: the only way freed space returns to the quota. Blocks readers and writers of market_candles while it runs (duration not measured on production).",
+      "table": "vie.market_candles"
+    }
+  ],
+  "acknowledgements": [
+    {
+      "finding": "vacuum_full_blocks_table:V1",
+      "reason": "Owner maintenance window: market_candles reads and writes block for the rewrite. The 500 MB quota is only regained by a rewrite; plain VACUUM only makes space reusable."
+    }
+  ],
+  "evidence": {
+    "compatibilityMatrix": "docs/release/MIGRATION-COMPATIBILITY.md",
+    "rollbackRehearsal": "docs/release/ROLLBACK-RECOVERY-REHEARSAL.md",
+    "backupRestoreRehearsal": "docs/release/ROLLBACK-RECOVERY-REHEARSAL.md",
+    "oldAppCompatibilityTests": "test/integration/old-app-compatibility.integration.mjs",
+    "autoDeployRehearsal": "docs/release/AUTO-DEPLOY-REHEARSAL.md"
+  }
+}

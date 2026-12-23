@@ -1,12 +1,15 @@
 import { decCmp, dec } from "./signed-decimal.js";
 import type { ProductType, Venue } from "./market-data.js";
 
-export type CandleTimeframe = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
+export type CandleTimeframe = "1m" | "5m" | "10m" | "15m" | "30m" | "45m" | "1h" | "4h" | "1d";
 
 export const TIMEFRAME_MS: Readonly<Record<CandleTimeframe, number>> = {
   "1m": 60_000,
   "5m": 300_000,
+  "10m": 600_000,
   "15m": 900_000,
+  "30m": 1_800_000,
+  "45m": 2_700_000,
   "1h": 3_600_000,
   "4h": 14_400_000,
   "1d": 86_400_000

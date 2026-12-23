@@ -12,3 +12,4 @@ export * from "./store.js";
 export * from "./validation.js";
 export * from "./views.js";
 export * from "./admin-store.js";
+export * from "./surge-feed.js";

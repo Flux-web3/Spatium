@@ -118,7 +118,7 @@ export const home: ScreenDef<HomeData> = {
 };
 
 function moreGrid(): VNode {
-  const items: [string, string, IconName, string][] = [["/market", "Market", "market", "Coverage"], ["/watchlists", "Watchlists", "watchlists", "Your lists"], ["/methodology", "Methodology", "methodology", "How it works"]];
+  const items: [string, string, IconName, string][] = [["/market", "Market", "market", "Coverage"], ["/watchlists", "Watchlists", "watchlists", "Your lists"], ["/fundamentals", "Fundamentals", "reports", "Event context"], ["/methodology", "Methodology", "methodology", "How it works"]];
   return h("nav", { class: "more", "aria-label": "More" }, items.map(([p, t, i, sub]) => h("a", { class: "more-item", href: href(p) },
     h("span", { class: "more-icon" }, icon(i, "icon sm")), h("span", { class: "more-text" }, h("span", { class: "more-title" }, t), h("span", { class: "more-sub" }, sub)))));
 }

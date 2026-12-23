@@ -229,7 +229,8 @@ export function validateVie001(input: { readonly thresholds: Thresholds; readonl
     return { id: "vie001_baseline", evidenceClass: input.evidenceClass, state: stateOfChecks(checks, synthetic), checks, outputs: { policyVersion: policy.version, policyHash: hash } };
   }
   const series = input.candles[0]!.series;
-  const support = policy.timeframes[series.timeframe];
+  // Derived intraday timeframes (10m, 45m) have no VIE-001 policy entry: treat them as unsupported, never as supported.
+  const support = (policy.timeframes as Partial<Record<string, string>>)[series.timeframe] ?? "unsupported_no_policy_entry";
   checks.push({ id: "vie001.timeframe_supported", outcome: support === "supported" ? "pass" : "fail", detail: "Timeframe " + series.timeframe + " is " + support + " under the policy.", observed: support, threshold: "supported" });
   const observations = indexObservations(observationsFromCandles(input.candles, policy.volume.measure));
   const tf = TIMEFRAME_MS[series.timeframe];

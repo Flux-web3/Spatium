@@ -1,3 +1,4 @@
+import { CONTEXT_LABELS, type SurgeFeedGroup } from "./surge-feed.js";
 import type { PreCheckoutQuery, SuccessfulPayment } from "./payments.js";
 import type { VolumeTarget } from "./validation.js";
 import { NOT_ADVICE, SHADOW_DISCLOSURE, type SignalSummary } from "./views.js";
@@ -207,6 +208,26 @@ export function renderMarket(overview: { readonly instruments?: readonly { reado
   const lines = ins.slice(0, 20).map(i => i.symbol + " " + i.productType.replace("linear_perpetual", "perp") + " · " + i.venue + " · active signals: " + i.active + " · data: " + i.dataQuality);
   const open = miniAppButton(miniAppUrl, "Open market", "/market");
   return { text: clampText("Market overview" + (overview.asOf ? " (as of " + overview.asOf.slice(0, 16).replace("T", " ") + " UTC)" : "") + "\n\n" + lines.join("\n") + "\n\nPrices are shown only where market-data publication rights are approved."), buttons: open.length === 0 ? [] : [open] };
+}
+
+/** /surges: recent public-audience volume surges grouped per instrument across venues and scanner intervals (Build 20). */
+export function renderSurgeFeed(feed: { readonly provisioned?: boolean; readonly groups?: readonly SurgeFeedGroup[] }, miniAppUrl: string | null): BotReply {
+  const open = miniAppButton(miniAppUrl, "Open volume dashboard", "/surges");
+  const buttons = open.length === 0 ? [] : [open];
+  if (feed.provisioned === false) return { text: "The volume-surge feed is not available yet.", buttons };
+  const groups = feed.groups ?? [];
+  if (groups.length === 0) return { text: "No public volume surges in the last 48 hours.\n\n" + NOT_ADVICE, buttons };
+  const tf = (m: number): string => (m % 60 === 0 ? m / 60 + "h" : m + "m");
+  const venue = (v: string): string => (v === "binance" ? "Binance" : v === "bybit" ? "Bybit" : v);
+  const lines = groups.slice(0, 8).map(g => {
+    const head = (g.severity === "high" ? "🔴 " : "🟠 ") + g.symbol + " " + g.productType.replace("linear_perpetual", "perp")
+      + " · " + g.lastWindowEnd.slice(11, 16) + " UTC";
+    const windows = g.timeframes.map(t => "  " + tf(t.windowMinutes) + ": " + t.venues.map(v => venue(v.venue) + " " + v.multiple.toFixed(1) + "×").join(", "));
+    const context = CONTEXT_LABELS[g.fundamentalContext];
+    return [head, ...windows, ...(context === "" ? [] : ["  " + context])].join("\n");
+  });
+  return { text: clampText("Recent volume surges (each venue against its own baseline)\n\n" + lines.join("\n\n")
+    + "\n\nVolume observations, not signals. A surge with no established driver stays unexplained.\n" + NOT_ADVICE), buttons };
 }
 
 export const REPORT_KIND_ALIASES: Readonly<Record<string, string>> = { daily: "daily", day: "daily", week: "iso_week", weekly: "iso_week", month: "month", monthly: "month", quarter: "quarter", quarterly: "quarter", year: "year", yearly: "year" };

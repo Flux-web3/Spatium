@@ -4,14 +4,15 @@
  * hash after a `?` (telegram-web-app.js parses that form), so the route is the
  * part before the first `?`. Unknown routes fall back to home.
  */
-export type ScreenId = "onboarding" | "home" | "market" | "signals" | "signal_detail" | "performance" | "reports" | "watchlists" | "settings" | "profile_access" | "methodology";
+export type ScreenId = "onboarding" | "home" | "market" | "signals" | "signal_detail" | "performance" | "reports" | "watchlists" | "settings" | "profile_access" | "methodology" | "fundamentals" | "surges" | "surge_detail" | "asset_detail";
 
 export interface Route { readonly screen: ScreenId; readonly params: Readonly<Record<string, string>>; readonly path: string }
 
-/** The 12 contract screens and their routes (config/spatium-product-contract.v1.json → screens). */
+/** The 15 contract screens and their routes (config/spatium-product-contract.v1.json → screens). */
 export const SCREEN_ROUTES: Readonly<Record<ScreenId, string>> = {
   onboarding: "/welcome", home: "/", market: "/market", signals: "/signals", signal_detail: "/signals/:publicId", performance: "/performance",
-  reports: "/reports", watchlists: "/watchlists", settings: "/settings", profile_access: "/account", methodology: "/methodology"
+  reports: "/reports", watchlists: "/watchlists", settings: "/settings", profile_access: "/account", methodology: "/methodology",
+  fundamentals: "/fundamentals", surges: "/surges", surge_detail: "/surges/:surgeEventId", asset_detail: "/assets/:symbol"
 };
 
 const PATTERNS: readonly { screen: ScreenId; re: RegExp; keys: readonly string[] }[] = [
@@ -27,7 +28,11 @@ const PATTERNS: readonly { screen: ScreenId; re: RegExp; keys: readonly string[]
   { screen: "watchlists", re: /^\/watchlists$/u, keys: [] },
   { screen: "settings", re: /^\/settings$/u, keys: [] },
   { screen: "profile_access", re: /^\/account$/u, keys: [] },
-  { screen: "methodology", re: /^\/methodology$/u, keys: [] }
+  { screen: "methodology", re: /^\/methodology$/u, keys: [] },
+  { screen: "fundamentals", re: /^\/fundamentals$/u, keys: [] },
+  { screen: "surges", re: /^\/surges$/u, keys: [] },
+  { screen: "surge_detail", re: /^\/surges\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/u, keys: ["surgeEventId"] },
+  { screen: "asset_detail", re: /^\/assets\/([A-Z0-9]{2,24})$/u, keys: ["symbol"] }
 ];
 
 export function routePath(hash: string): string {
@@ -54,7 +59,7 @@ export function parseRoute(hash: string): Route {
 /** startapp parameter (t.me/<bot>?startapp=...) → route. Same vocabulary as the bot's deep links. */
 export function routeForStartParam(p: string | null): string | null {
   if (p === null) return null;
-  const fixed: Readonly<Record<string, string>> = { signals: "/signals", market: "/market", performance: "/performance", reports: "/reports", watchlists: "/watchlists", settings: "/settings", account: "/account", plan: "/account", methodology: "/methodology" };
+  const fixed: Readonly<Record<string, string>> = { signals: "/signals", market: "/market", performance: "/performance", reports: "/reports", watchlists: "/watchlists", settings: "/settings", account: "/account", plan: "/account", methodology: "/methodology", fundamentals: "/fundamentals", surges: "/surges" };
   if (fixed[p] !== undefined) return fixed[p]!;
   if (/^sg_[0-9a-f]{24}$/u.test(p)) return "/signals/" + p;
   const report = /^report-(daily|iso_week|month|quarter|year)$/u.exec(p);

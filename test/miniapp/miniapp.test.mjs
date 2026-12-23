@@ -16,14 +16,14 @@ import { ACCESS, DEFAULT_PREFERENCES, ME, PLANS, fakeFetch, makeCtx, routes } fr
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const contract = JSON.parse(readFileSync(path.join(ROOT, "config/spatium-product-contract.v1.json"), "utf8"));
-const SAMPLE_PARAMS = { signal_detail: { publicId: "sg_" + "3".padStart(24, "0") } };
+const SAMPLE_PARAMS = { signal_detail: { publicId: "sg_" + "3".padStart(24, "0") }, surge_detail: { surgeEventId: "00000000-0000-4000-8000-0000000000a1" }, asset_detail: { symbol: "SOLUSDT" } };
 const routeFor = id => {
-  const p = SCREEN_ROUTES[id].replace(":publicId", SAMPLE_PARAMS.signal_detail.publicId);
+  const p = SCREEN_ROUTES[id].replace(":publicId", SAMPLE_PARAMS.signal_detail.publicId).replace(":surgeEventId", SAMPLE_PARAMS.surge_detail.surgeEventId).replace(":symbol", SAMPLE_PARAMS.asset_detail.symbol);
   return parseRoute("#" + p);
 };
 
-test("[M01] the 11 contract screens are implemented with the contract's routes and states (the admin panel is a separate website since Stage 12)", () => {
-  assert.equal(contract.screens.length, 11);
+test("[M01] the 15 contract screens are implemented with the contract's routes and states (the admin panel is a separate website since Stage 12)", () => {
+  assert.equal(contract.screens.length, 15);
   assert.equal(SCREENS.admin, undefined);
   for (const s of contract.screens) {
     assert.ok(SCREENS[s.id] !== undefined, "screen " + s.id);
@@ -100,7 +100,7 @@ test("[M04] API client: token in memory only, Bearer auth, failures classified; 
 });
 
 /** AC-UI-04: every screen renders all five states (0 of 11 missing). */
-test("[M05] AC-UI-04: each of the 11 screens renders loading, ready, empty, error and offline", async () => {
+test("[M05] AC-UI-04: each of the 15 screens renders loading, ready, empty, error and offline", async () => {
   const covered = new Map();
   for (const s of contract.screens) {
     const def = SCREENS[s.id];
@@ -142,7 +142,7 @@ test("[M05] AC-UI-04: each of the 11 screens renders loading, ready, empty, erro
   }
   const missing = [...covered.entries()].filter(([, st]) => st.length !== 5);
   assert.deepEqual(missing, [], "screens missing a state");
-  assert.equal(covered.size, 11);
+  assert.equal(covered.size, 15);
 });
 
 test("[M06] every data screen shows the SHADOW / SIMULATED label in its ready state; signal detail carries the not-advice line", async () => {
@@ -318,4 +318,79 @@ test("[M12] static checks: no storage of the session, no innerHTML/eval, CSP-com
   const gz = readdirSync(dir).filter(f => f.endsWith(".js")).reduce((n, f) => n + gzipSync(readFileSync(path.join(dir, f)), { level: 9 }).length, 0);
   assert.equal(gz, manifest.jsGzipBytes);
   assert.ok(gz <= 150 * 1024, "initial JS " + gz + " B gzip > 150 KB");
+});
+
+test("[M-FI] AC-FI-04: the Fundamentals screen states coverage honestly and never implies causality", async () => {
+  const def = SCREENS.fundamentals;
+  const route = parseRoute("#/fundamentals");
+  assert.equal(route.screen, "fundamentals");
+  assert.equal(routeForStartParam("fundamentals"), "/fundamentals");
+  // No approved source: the empty state says so instead of showing a quiet feed.
+  const empty = await makeCtx({ me: ME(), table: routes({ empty: true }) });
+  const r = await runScreen(def, empty.ctx, route, () => true);
+  assert.equal(r.status, "empty");
+  const text = textOf(stateView(def, r, empty.ctx, route));
+  assert.match(text, /No approved sources yet/u);
+  assert.match(text, /coverage gap, not a quiet market/u);
+  assert.match(text, /not mean it caused a price move/u);
+  // Schema not applied: "not available yet", never "no news".
+  const table = { ...routes({ empty: true }), "GET /fundamentals/coverage": { provisioned: false, sources: [], displayableSources: 0, label: "x" }, "GET /fundamentals/events": { provisioned: false, items: [], nextCursor: null, label: "x" } };
+  const np = await makeCtx({ me: ME(), table });
+  const r2 = await runScreen(def, np.ctx, route, () => true);
+  assert.match(textOf(stateView(def, r2, np.ctx, route)), /not been set up/u);
+  // Populated: source attribution and timestamps are shown; no buy/sell language.
+  const ready = await makeCtx({ me: ME() });
+  const r3 = await runScreen(def, ready.ctx, route, () => true);
+  assert.equal(r3.status, "ready");
+  const t3 = textOf(stateView(def, r3, ready.ctx, route));
+  assert.match(t3, /Fixture attribution/u);
+  assert.match(t3, /First seen/u);
+  assert.doesNotMatch(t3, /\b(buy|sell|bullish|bearish|long|short)\b/iu);
+});
+
+test("[M-SV] Build 20: the volume dashboard groups venues and intervals, states freshness, and never presents an unexplained surge as explained", async () => {
+  const { SURGE_ID } = await import("./fixtures.mjs");
+  const def = SCREENS.surges;
+  const route = parseRoute("#/surges");
+  assert.equal(route.screen, "surges");
+  assert.equal(routeForStartParam("surges"), "/surges");
+  assert.equal(parseRoute("#/surges/not-a-uuid").screen, "home", "detail ids are validated");
+  const ready = await makeCtx({ me: ME() });
+  const r = await runScreen(def, ready.ctx, route, () => true);
+  assert.equal(r.status, "ready");
+  const v = stateView(def, r, ready.ctx, route);
+  const text = textOf(v);
+  // One SOL group: both venues on 5m in one line, 15m separately — not three separate notifications.
+  assert.equal(findAll(v, n => n.tag === "li" && n.props.class === "card").length, 1);
+  assert.match(text, /5m.*Binance 6\.2× · Bybit 4\.1×/u);
+  assert.match(text, /15m.*Binance 3\.4×/u);
+  assert.match(text, /No fundamental driver established/u);
+  assert.match(text, /Scanner live/u);
+  assert.match(text, /not signals/u);
+  assert.doesNotMatch(text, /no news|caused by|buy|sell/iu);
+  const btn = findAll(v, n => n.tag === "button" && textOf(n) === "Explanation")[0];
+  btn.props.onclick();
+  assert.deepEqual(ready.events.navigate, ["/surges/" + SURGE_ID]);
+  // Empty: an honest "nothing crossed a threshold", never "no news".
+  const empty = await makeCtx({ me: ME(), table: routes({ empty: true }) });
+  const e = await runScreen(def, empty.ctx, route, () => true);
+  assert.equal(e.status, "empty");
+  assert.match(textOf(stateView(def, e, empty.ctx, route)), /No public surges in the last 48 hours/u);
+  // Feature off: the server's 403 becomes the permission state, not an empty feed.
+  const off = await makeCtx({ me: ME(), fail: { "GET /surges": 403 } });
+  const f = await runScreen(def, off.ctx, route, () => true);
+  assert.equal(f.status, "error");
+  // Detail: the real explanation (from surgeExplanationResponse) is shown with scope and the causality line.
+  const dDef = SCREENS.surge_detail;
+  const dRoute = parseRoute("#/surges/" + SURGE_ID);
+  assert.equal(dRoute.screen, "surge_detail");
+  const d = await runScreen(dDef, ready.ctx, dRoute, () => true);
+  assert.equal(d.status, "ready");
+  const dText = textOf(stateView(dDef, d, ready.ctx, dRoute));
+  assert.match(dText, /No driver established/u);
+  assert.match(dText, /same instrument surged on other venues/u);
+  assert.match(dText, /Causality: not established\. Direction: not inferred\./u);
+  const dn = await runScreen(dDef, empty.ctx, dRoute, () => true);
+  assert.equal(dn.status, "empty");
+  assert.match(textOf(stateView(dDef, dn, empty.ctx, dRoute)), /Not checked yet/u);
 });

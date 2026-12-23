@@ -76,3 +76,5 @@ export { activityRefusal } from "./qualification/source-policy.js";
 export type { QualificationActivity, SourceRightsSnapshot, ActivityRequest } from "./qualification/source-policy.js";
 export { buildTradeFeedReport, reconcileTradesWithKlines, TRADE_FEED_REPORT_VERSION } from "./qualification/trade-feed-report.js";
 export type { TradeFeedReport, KlineReconciliationRow } from "./qualification/trade-feed-report.js";
+
+export { TradeCandleAcquirer } from "./candles/trade-acquisition.js";

@@ -2,6 +2,7 @@ import { BackupRepository, type Database } from "@vie-mavi/persistence";
 import { EnvironmentKeyProvider, EphemeralKeyProvider, type KeyProvider } from "./crypto.js";
 import { LocalDirectoryDestination, type BackupDestination } from "./destination.js";
 import { connectionFromUrl, type PgConnection, type PgToolsConfig } from "./pg-tools.js";
+import { RetryingDestination } from "./lifecycle.js";
 
 /**
  * Backup configuration (all disabled by default). Production needs an
@@ -21,6 +22,8 @@ export interface BackupConfig {
   readonly toolDatabaseUrl: string | null;
   readonly retentionDays: number;
   readonly maxAgeHours: number;
+  readonly uploadAttempts: number;
+  readonly productionHosts: readonly string[];
 }
 
 export function backupConfigFromEnv(env: Readonly<Record<string, string | undefined>>): BackupConfig {
@@ -35,7 +38,9 @@ export function backupConfigFromEnv(env: Readonly<Record<string, string | undefi
     tools: { mode, container: env.SPATIUM_BACKUP_PG_CONTAINER ?? null, binDir: env.SPATIUM_BACKUP_PG_BIN_DIR ?? null },
     toolDatabaseUrl: env.SPATIUM_BACKUP_TOOL_DATABASE_URL ?? env.DATABASE_URL ?? null,
     retentionDays: Number(env.SPATIUM_BACKUP_RETENTION_DAYS ?? "7"),
-    maxAgeHours: Number(env.SPATIUM_BACKUP_MAX_AGE_HOURS ?? "26")
+    maxAgeHours: Number(env.SPATIUM_BACKUP_MAX_AGE_HOURS ?? "26"),
+    uploadAttempts: Number(env.SPATIUM_BACKUP_UPLOAD_ATTEMPTS ?? "3"),
+    productionHosts: (env.SPATIUM_PRODUCTION_DB_HOSTS ?? "").split(",").map(h => h.trim()).filter(h => h !== "")
   };
 }
 
@@ -50,6 +55,8 @@ export function backupReadiness(c: BackupConfig): { ready: boolean; reasons: rea
     if (!c.productionDestinationApproved) reasons.push("production_destination_and_kms_not_approved");
   }
   if (!Number.isInteger(c.retentionDays) || c.retentionDays < 7) reasons.push("retention_days_below_7_day_target");
+  if (!Number.isInteger(c.uploadAttempts) || c.uploadAttempts < 1 || c.uploadAttempts > 10) reasons.push("upload_attempts_out_of_range");
+  if (!(c.maxAgeHours > 0)) reasons.push("max_age_hours_invalid");
   return { ready: reasons.length === 0, reasons };
 }
 
@@ -57,7 +64,8 @@ export function resolveBackupComponents(c: BackupConfig, env: Readonly<Record<st
   const r = backupReadiness(c);
   if (!r.ready) throw new Error("Backup not configured: " + r.reasons.join(", "));
   return {
-    destination: new LocalDirectoryDestination(c.destinationDir!),
+    // Transient upload/download faults are retried (bounded); refusals are not.
+    destination: new RetryingDestination(new LocalDirectoryDestination(c.destinationDir!), { attempts: c.uploadAttempts, baseDelayMs: 500 }),
     keys: c.keyProvider === "ephemeral_test" ? ephemeral ?? new EphemeralKeyProvider() : new EnvironmentKeyProvider(env),
     toolConnection: connectionFromUrl(c.toolDatabaseUrl!)
   };

@@ -29,6 +29,24 @@ export const BACKUP_SCHEMAS = ["vie", "vie_app", "vie_pub"] as const;
 export const BACKUP_DATA_EXCLUDED = ["vie.scan_bars", "vie.scan_requests"] as const;
 const DATA_EXCLUDED_MARK = "data-excluded";
 
+/**
+ * Backup coverage.
+ * - "operational" (the Build 24 default for routine daily backups) leaves out the rows of BACKUP_DATA_EXCLUDED.
+ * - "complete" keeps every row of every table in the application schemas, including vie.scan_bars and
+ *   vie.scan_requests. Where pg_cron exists it also captures the cron.job definitions as a second encrypted
+ *   artifact: several production jobs were created outside the migrations and could not be rebuilt from the
+ *   repository. Use it before any production migration or cleanup.
+ *
+ * Supabase platform schemas (auth, storage, realtime, net, vault, supabase_migrations) are not dumped in either
+ * mode. They are platform-managed, need Supabase's roles to restore, and are not touched by SPATIUM migrations;
+ * vault holds credential material and is never exported.
+ */
+export type BackupCoverage = "operational" | "complete";
+
+export function dataExcludedFor(coverage: BackupCoverage): readonly string[] {
+  return coverage === "complete" ? [] : BACKUP_DATA_EXCLUDED;
+}
+
 export interface IntegritySummary {
   readonly tables: Readonly<Record<string, { readonly rows: number; readonly md5: string }>>;
   readonly views: readonly string[];
@@ -37,13 +55,13 @@ export interface IntegritySummary {
   readonly functions: readonly string[];
 }
 
-export async function integritySummary(c: Queryable): Promise<IntegritySummary> {
+export async function integritySummary(c: Queryable, dataExcluded: readonly string[] = BACKUP_DATA_EXCLUDED): Promise<IntegritySummary> {
   const tables = (await c.query<{ schemaname: string; tablename: string }>(
     "SELECT schemaname, tablename FROM pg_tables WHERE schemaname = ANY($1::text[]) ORDER BY 1, 2", [BACKUP_SCHEMAS]
   )).rows;
   const out: Record<string, { rows: number; md5: string }> = {};
   for (const t of tables) {
-    if ((BACKUP_DATA_EXCLUDED as readonly string[]).includes(t.schemaname + "." + t.tablename)) {
+    if (dataExcluded.includes(t.schemaname + "." + t.tablename)) {
       out[t.schemaname + "." + t.tablename] = { rows: 0, md5: DATA_EXCLUDED_MARK };
       continue;
     }
@@ -76,6 +94,8 @@ export interface BackupOptions {
   readonly workerId: string;
   readonly recordClass: "production" | "test_only";
   readonly buildCommit: string;
+  /** Defaults to "operational" (Build 24 behaviour). "complete" is required before production migrations. */
+  readonly coverage?: BackupCoverage;
   readonly jobKey?: string;
   readonly leaseMs?: number;
   readonly now?: () => number;
@@ -117,15 +137,27 @@ export async function runBackup(db: Database, o: BackupOptions): Promise<BackupR
     const serverMajor = Math.floor(Number(server.v) / 10000);
     if (dumpMajor < serverMajor) throw new Error("pg_dump " + dumpMajor + " cannot back up PostgreSQL " + serverMajor + " (client tools must be >= server major).");
     const plain = path.join(work, "dump.pgcustom");
+    const cronPlain = path.join(work, "cron.pgcustom");
+    const coverage: BackupCoverage = o.coverage ?? "operational";
+    const excluded = dataExcludedFor(coverage);
+    let cronJobs: { jobname: string; schedule: string; active: boolean; command_sha256: string }[] | null = null;
     // 2. Consistent snapshot shared by the integrity summary and pg_dump.
     const summary = await db.withSessionClient(async client => {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY");
       try {
         const snapshot = (await client.query<{ s: string }>("SELECT pg_export_snapshot() AS s")).rows[0]!.s;
-        const s = await integritySummary(client);
+        const s = await integritySummary(client, excluded);
         await runTool(o.tools, "pg_dump", ["--format=custom", "--snapshot=" + snapshot, ...BACKUP_SCHEMAS.flatMap(n => ["--schema=" + n]),
-          ...BACKUP_DATA_EXCLUDED.map(t => "--exclude-table-data=" + t), "--no-password"],
+          ...excluded.map(t => "--exclude-table-data=" + t), "--no-password"],
           o.toolConnection, { stdoutFile: plain });
+        if (coverage === "complete" && (await client.query<{ ok: boolean }>("SELECT to_regclass('cron.job') IS NOT NULL AS ok")).rows[0]!.ok) {
+          // Job definitions only (not run history). Commands are recorded in the manifest by hash, never in clear.
+          cronJobs = (await client.query<{ jobname: string; schedule: string; active: boolean; command_sha256: string }>(
+            "SELECT coalesce(jobname, '') AS jobname, schedule, active, encode(sha256(convert_to(command, 'UTF8')), 'hex') AS command_sha256 FROM cron.job ORDER BY 1, 2"
+          )).rows;
+          await runTool(o.tools, "pg_dump", ["--format=custom", "--snapshot=" + snapshot, "--data-only", "--table=cron.job", "--no-password"],
+            o.toolConnection, { stdoutFile: cronPlain });
+        }
         await client.query("COMMIT");
         return s;
       } catch (error) {
@@ -156,6 +188,21 @@ export async function runBackup(db: Database, o: BackupOptions): Promise<BackupR
     rmSync(roundTrip, { force: true });
     const artifactSha = await sha256File(artifact);
     const bytes = statSync(artifact).size;
+    let cronArtifact: { name: string; bytes: number; sha256: string; plaintextSha256: string } | null = null;
+    const capturedCron = cronJobs as { jobname: string; schedule: string; active: boolean; command_sha256: string }[] | null;
+    if (capturedCron !== null) {
+      const cronName = backupId + ".cron.spatium-backup";
+      const cronFile = path.join(work, cronName);
+      const cronPlainSha = await sha256File(cronPlain);
+      const cronListing = await runTool(o.tools, "pg_restore", ["--list"], o.toolConnection, { stdinFile: cronPlain });
+      if (!/TABLE DATA cron job/u.test(cronListing)) throw new Error("pg_restore --list did not show the cron.job data");
+      await encryptFile(cronPlain, cronFile, o.keys.key(o.keyReference), { backupId, keyReference: o.keyReference, createdAt });
+      const cronCheck = path.join(work, "verify-cron.pgcustom");
+      await decryptFile(cronFile, cronCheck, o.keys);
+      if ((await sha256File(cronCheck)) !== cronPlainSha) throw new Error("Decrypted cron artifact differs from its dump");
+      rmSync(cronCheck, { force: true });
+      cronArtifact = { name: cronName, bytes: statSync(cronFile).size, sha256: await sha256File(cronFile), plaintextSha256: cronPlainSha };
+    }
     const manifest = {
       manifestVersion: "spatium-backup-manifest-v1",
       engineVersion: BACKUP_ENGINE_VERSION,
@@ -163,7 +210,12 @@ export async function runBackup(db: Database, o: BackupOptions): Promise<BackupR
       recordClass: o.recordClass,
       database: { name: server.db, systemIdentifier: server.sysid, serverVersionNum: server.v },
       schemas: [...BACKUP_SCHEMAS],
-      dataExcluded: [...BACKUP_DATA_EXCLUDED],
+      coverage,
+      dataExcluded: [...excluded],
+      platformSchemas: "not dumped: auth, storage, realtime, net, vault and supabase_migrations are platform-managed, untouched by SPATIUM migrations; vault holds credentials and is never exported",
+      cronJobs: capturedCron === null
+        ? (coverage === "complete" ? { status: "not_present" } : { status: "not_captured_operational_coverage" })
+        : { status: "captured", count: capturedCron.length, jobs: capturedCron, artifact: cronArtifact },
       migrations,
       pendingMigrations: schema.pending ?? [],
       createdAt,
@@ -180,6 +232,7 @@ export async function runBackup(db: Database, o: BackupOptions): Promise<BackupR
     };
     if (o.failAt === "before_promote") throw new Error("simulated interruption before promotion");
     // 5. Atomic promotion, then manifest, then record.
+    if (cronArtifact !== null) await o.destination.promote(path.join(work, cronArtifact.name), cronArtifact.name);
     const uri = await o.destination.promote(artifact, backupId + ".spatium-backup");
     await o.destination.writeManifest(backupId + ".manifest.json", canonicalJson(manifest));
     await repo.recordManifest({ backupId, status: "verified", manifest, artifactUri: uri, artifactSha256: artifactSha, artifactBytes: bytes,

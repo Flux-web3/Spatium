@@ -2,6 +2,41 @@ import type { NotificationDef } from "./contract.js";
 import type { Preferences } from "./validation.js";
 import { clampText, miniAppButton, type BotReply } from "./bot.js";
 import { NOT_ADVICE, SHADOW_DISCLOSURE, pct, type Rec } from "./views.js";
+import type { SurgeExplanation } from "@vie-mavi/fundamentals";
+import { CONTEXT_LABELS } from "./surge-feed.js";
+
+/** Owner-controlled flag (B27): adds the fundamental-driver section to volume-surge alerts. Default off. */
+export const DRIVER_EXPLANATION_FLAG = "alerts.driver_explanation.enabled";
+
+/**
+ * The fundamental-driver section of a volume-surge alert (B27). Never causal, never directional.
+ * `explanation` null means nothing could be looked up (not provisioned, or the lookup failed): that is
+ * reported as "not checked", never as "no news". Event context is mentioned only when the caller says
+ * fundamentals may be shown; otherwise the section still tells the truth (no driver is established)
+ * without describing events the reader is not entitled to see.
+ */
+export function driverExplanationLines(explanation: SurgeExplanation | null, fundamentalsVisible: boolean): string[] {
+  // The leading phrase of each line is the shared vocabulary of the bot's /surges feed and the Mini App (CONTEXT_LABELS).
+  const scope = "This alert reports unusual trading volume only; it does not say why the market moved.";
+  if (explanation === null || explanation.status === "NOT_INVESTIGATED") {
+    return [CONTEXT_LABELS.not_checked + " yet, so no fundamental driver is established.", scope];
+  }
+  if (explanation.status === "NO_DRIVER_ESTABLISHED") {
+    return [CONTEXT_LABELS.no_driver_established + ": SPATIUM found no verified event published before this move"
+      + (explanation.move.scope === "MARKET_WIDE" ? "; many markets moved together in this window." : "."), scope];
+  }
+  if (!fundamentalsVisible) return [CONTEXT_LABELS.no_driver_established + ". Related context may exist; see the Mini App when fundamentals are available.", scope];
+  return [CONTEXT_LABELS.context_available + ": " + (explanation.status === "EVENT_CONTEXT_CONFIRMED"
+    ? "a verified event was public before this move. It is not shown to have caused the move."
+    : "a related event was known before this move, but the evidence does not establish it as the driver."), scope];
+}
+
+function withDriverSection(lines: string[], driver: readonly string[] | undefined): string[] {
+  if (driver === undefined || driver.length === 0) return lines;
+  // Insert before the closing not-advice line so the disclaimer stays last.
+  const last = lines.length - 1;
+  return [...lines.slice(0, last), ...driver, "", ...lines.slice(last)];
+}
 
 /**
  * Per-user alert rules: event → template, dedupe key, recipient eligibility
@@ -323,10 +358,11 @@ export function renderVolumeSurgeGroup(
   entries: readonly GroupedVolumeAlert[],
   miniAppUrl: string | null,
   previous: readonly PreviousVolumeSurgeSummary[] = [],
-  contextWindowMinutes = 240
+  contextWindowMinutes = 240,
+  driver?: readonly string[]
 ): BotReply {
   if (entries.length === 0) return { text: "No eligible venue observations.", buttons: [] };
-  if (entries.length === 1) return renderVolumeSurge(entries[0]!.alert, miniAppUrl, previous, contextWindowMinutes);
+  if (entries.length === 1) return renderVolumeSurge(entries[0]!.alert, miniAppUrl, previous, contextWindowMinutes, driver);
 
   const first = entries[0]!.alert;
   const p = first.payload;
@@ -364,14 +400,15 @@ export function renderVolumeSurgeGroup(
     "Market-data alert only: not a trading signal and not financial advice."
   );
   const open = miniAppButton(miniAppUrl, "Open in SPATIUM", "/");
-  return { text: clampText(lines.join("\n")), buttons: open.length === 0 ? [] : [open] };
+  return { text: clampText(withDriverSection(lines, driver).join("\n")), buttons: open.length === 0 ? [] : [open] };
 }
 
 export function renderVolumeSurge(
   a: MarketAlert,
   miniAppUrl: string | null,
   previous: readonly PreviousVolumeSurgeSummary[] = [],
-  contextWindowMinutes = 240
+  contextWindowMinutes = 240,
+  driver?: readonly string[]
 ): BotReply {
   const p = a.payload;
   const minutes = Number(p["windowMinutes"] ?? 60);
@@ -400,7 +437,7 @@ export function renderVolumeSurge(
     "Market-data alert only: not a trading signal and not financial advice."
   ];
   const open = miniAppButton(miniAppUrl, "Open in SPATIUM", "/");
-  return { text: clampText(lines.join("\n")), buttons: open.length === 0 ? [] : [open] };
+  return { text: clampText(withDriverSection(lines, driver).join("\n")), buttons: open.length === 0 ? [] : [open] };
 }
 
 /** Forward-shadow (S05) lifecycle update. Hypothetical: nothing is executed. Owner-only unless the source permits third-party display. */

@@ -20,7 +20,7 @@ import { telegramConfigFromEnv, telegramReadiness } from "@vie-mavi/notification
 import { refreshOperationsHealth } from "./operations-health.js";
 import { CandleRepository } from "@vie-mavi/persistence";
 import { runReportSchedulerPass } from "./performance-service.js";
-import { ForwardS05Runner, computeAndStoreBaseline, seriesLabel } from "./research-service.js";
+import { computeAndStoreBaseline, seriesLabel } from "./research-service.js";
 import {
   costModelFrom,
   createCandleClient,
@@ -29,7 +29,6 @@ import {
   fillModelFrom,
   migrationsDirectory,
   refreshMappingMetadata,
-  resolveS05Config
 } from "./services.js";
 
 interface Shutdownable {
@@ -171,17 +170,21 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
   // One shared pacer for every series in this process.
   const pacer = new SharedRatePacer({ budget: clients.governor, minIntervalMs: config.research.collectorMinIntervalMs });
   const collector = new CandleCollector({ source: createCandleClient(config, clients), store: repo, clock: systemClock, logger, pacer });
-  const forwardStart = config.research.forwardStartMs;
   let running: Promise<void> | null = null;
   let stopped = false;
 
   const cycle = async (): Promise<void> => {
     const now = Date.now();
     const seriesList = await repo.listSeries();
+    const scannerDerived = await repo.scannerDerivedSeriesIds();
     for (const series of seriesList) {
       if (stopped) return;
       const label = seriesLabel(series);
-      if (series.collectionEnabled && series.purpose === "private_forward_research") {
+      if (scannerDerived.has(series.seriesId)) {
+        // Since migration 046 these 5m bars are read from vie.scan_bars (the live scanner writes them);
+        // collecting them again over REST would store every bar twice.
+        health.setComponent("candles:" + label, "ok", { reason: "derived from the live scanner's 5m bars (vie.scan_bars); not collected separately" }, now);
+      } else if (series.collectionEnabled && series.purpose === "private_forward_research") {
         // The research worker's incremental polling is forward collection: only forward-purpose series with an
         // approved private_forward_research entitlement pass; historical series are filled by candles:backfill.
         const report = await collector.collect(series, { mode: "forward" });
@@ -209,21 +212,11 @@ async function runResearch(config: WorkerConfig, logger: Logger, health: HealthR
         health.setComponent("candles:" + label, "disabled", { reason: "collection not enabled (requires approved klines entitlement)" }, now);
       }
       if (series.forwardEvaluationEnabled) {
-        if (forwardStart === null) {
-          health.setComponent("strategy:" + label, "not_ready", { reason: "VIE_S05_FORWARD_START not configured" }, now);
-          continue;
-        }
-        const runner = new ForwardS05Runner(db, {
-          config: resolveS05Config(config.research.s05ConfigPath, series.key.timeframe === "4h" ? "4h" : "1d"),
-          costs: costModelFrom(config.research.costs),
-          fill: fillModelFrom(config),
-          forwardStartMs: forwardStart,
-          freshnessGraceMs: config.research.freshnessGraceMs,
-          now: Date.now,
-          health,
-          logger
-        });
-        await runner.runOnce(series);
+        health.setComponent("strategy:" + label, "disabled", {
+          reason: "S05 is disabled in production (research only). No intraday trade strategy has passed the deployment gate.",
+          storedTimeframe: series.key.timeframe,
+          permittedTradeTimeframes: ["1m", "5m", "10m", "15m", "30m", "45m", "1h"]
+        }, now);
       }
     }
     if (config.research.reportsEnabled && !stopped) {

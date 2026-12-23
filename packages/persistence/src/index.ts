@@ -11,7 +11,7 @@ export { candleReadRelation, resetCandleReadRelation, RESOLVED_CANDLES, STORED_C
 export type { CandleSeriesRecord, CandleSourceKind, InsertCandlesResult, SeriesStatus, SeriesPurpose, BackfillCheckpointRecord } from "./candle-repository.js";
 export { SignalLifecycleRepository, SignalConflictError, eventPayload, eventFromRow, issuanceFingerprint, issuanceFingerprintDocument, ISSUANCE_FINGERPRINT_VERSION } from "./signal-repository.js";
 export type { IssueSignalInput, StoredSignal, SignalConflictCode } from "./signal-repository.js";
-export { ResearchRepository, ResearchRunConflictError, SimulationConflictError, SIMULATION_VERSION, ensureS05StrategyVersion, insertEvaluations, insertBlockedEvaluation, insertSimulation, s05RuleSpecification, saveBaselineObservation } from "./research-repository.js";
+export { ResearchRepository, ResearchRunConflictError, SimulationConflictError, SIMULATION_VERSION, ensureS05StrategyVersion, ensureResearchStrategyVersion, s05ParameterSpecification, insertEvaluations, insertStrategyEvaluationRecords, insertBlockedEvaluation, insertSimulation, s05RuleSpecification, saveBaselineObservation } from "./research-repository.js";
 export type { RunKind, EvaluationContext } from "./research-repository.js";
 export {
   BenchmarkPolicyRepository, PortfolioRepository, ReportRepository, ReportJobRepository, ViewerAccessRepository, PublicationRepository,
@@ -33,3 +33,5 @@ export { FeatureRepository, AnomalyRepository, FeatureConflictError } from "./fe
 export { AggregateReader } from "./aggregate-reader.js";
 export type { MappingSeriesInfo } from "./aggregate-reader.js";
 export { scramSha256Verifier, ensureProductLoginRole, ensureEngineLoginRole } from "./login-role.js";
+export { FundamentalsRepository, FundamentalsConflictError, RIGHTS_FLAGS, EVENT_STUDY_METHODOLOGY } from "./fundamentals-repository.js";
+export type { SourceRecord, RightsInput, RightsFlag, IngestionRunOutcome, SurgeCandidate, InvestigationOutcome, EventStudyCandidate, EventStudyOutcome } from "./fundamentals-repository.js";

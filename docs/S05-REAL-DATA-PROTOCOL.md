@@ -4,6 +4,8 @@
 
 S05 stays: daily primary, 4h research-only, long-only, research-only, no live execution, price-only (VIE-001 RVOL parameters are unresolved and **not** used). This protocol is not a strategy approval and makes no profitability claim.
 
+> **13 December 2026 ([ADR 0017](DECISIONS/0017-s05-research-baseline-policy.md)):** this protocol defines the immutable **S05-v1 research baseline**. Its hash and its matrix hash are pinned in `packages/research/src/s05-policy.ts`. A successor candidate needs its own frozen protocol: a successor `baseConfig.version` (`s05-vN[-name]`, N ≥ 2) and a different `protocolId`. The one-shot final out-of-sample run is refused in this build until the owner records that decision. S05 is disabled in production. **22 Dec 2026 ([ADR 0018](DECISIONS/0018-s05-discontinued.md)): S05 is discontinued; the successor path described here is closed and every non-v1 version is refused.**
+
 | Element | Frozen value |
 |---|---|
 | Dataset eligibility | data class `exchange` or `local_import` (synthetic never); latest coverage report `pass` and its data snapshot hash equal to the current candles; rights entitlement approved for the series' purpose |

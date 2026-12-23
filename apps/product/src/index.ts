@@ -5,3 +5,4 @@ export * from "./server.js";
 export * from "./workers.js";
 export * from "./operator.js";
 export * from "./engine-runner.js";
+export * from "./schema-gate.js";

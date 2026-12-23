@@ -300,5 +300,9 @@ export const QUERY_ALLOWLISTS: Readonly<Record<string, Readonly<Record<string, R
   "reports.list": { kind: /^(daily|iso_week|month|quarter|year)$/u, cursor: /^[A-Za-z0-9_-]{1,96}$/u, limit: /^([1-9]|[1-4]\d|50)$/u },
   "performance.breakdown": { by: /^(strategy|instrument|venue|productType)$/u },
   "admin.users.search": { q: /^[A-Za-z0-9_@ .-]{1,64}$/u, cursor: /^[A-Za-z0-9_-]{1,96}$/u, limit: /^([1-9]|[1-4]\d|50)$/u },
-  "admin.audit.list": { cursor: /^[A-Za-z0-9_-]{1,96}$/u, limit: /^([1-9]|[1-4]\d|50)$/u }
+  "admin.audit.list": { cursor: /^[A-Za-z0-9_-]{1,96}$/u, limit: /^([1-9]|[1-4]\d|50)$/u },
+  "fundamentals.events": {
+    category: /^[A-Z][A-Z_]{1,47}$/u, asset: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+    cursor: /^[A-Za-z0-9_-]{1,128}$/u, limit: /^([1-9]|[1-4]\d|50)$/u
+  }
 };
