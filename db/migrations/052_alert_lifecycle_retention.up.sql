@@ -1,22 +1,28 @@
 -- 052: temporary alert records, permanent alert counts (docs/ALERT-LIFECYCLE.md).
--- destructive-reviewed: deletes nothing at apply time. DELETE appears only inside vie_app.alert_purge, which removes individual alert records past their retention (default 24 hours, owner requirement of 23 Dec 2026) after the statistics triggers below have counted them in the same transaction. Rows being fanned out or sent are skipped.
+-- destructive-reviewed: deletes nothing at apply time. DELETE appears only inside vie_app.alert_purge and vie.surge_event_purge, which remove individual alert records past their retention (default 24 hours, owner requirement of 23 Dec 2026) while the statistics triggers below count them in the same transaction. Rows being fanned out or sent are skipped.
 --
--- An individual alert is either
---   * a vie_app.market_alerts row (the scanner's queue entry for one market event), or
---   * a vie_app.bot_messages row that carries an alert to one user (vie_app.is_alert_message).
--- Both hold a full payload and were kept for 30 days (never-fanned-out queue rows: forever). They are needed only
--- while the alert can still be sent, retried, corrected or quoted in a follow-up, so they now expire.
+-- An individual alert is stored in up to four places, each with its full contents:
+--   * vie.volume_surge_events and vie.liquidity_assessments: the detected event and its order-book assessment,
+--   * vie_app.market_alerts: the scanner's queue entry for that event, and
+--   * vie_app.bot_messages: the message that carries it to one user (vie_app.is_alert_message).
+-- The first two were kept forever, the others for 30 days (never-fanned-out queue rows: forever). They are needed
+-- only while the alert can still be assessed, sent, retried, corrected or quoted in a follow-up, so they now expire.
 --
 -- What stays forever is a count, never a payload:
 --   vie_app.alert_market_stats  per UTC day, kind, venue, product, symbol and window
 --   vie_app.alert_user_stats    per UTC day, user and event
+--   vie.surge_event_stats       per UTC day, venue, product, symbol and rule: detections and liquidity results
 -- A row is counted by an AFTER DELETE trigger, in the transaction that deletes it, whichever code path deletes it.
 -- It is therefore either still stored or counted: never both, never neither. The v_alert_*_counts views add the two.
 --
 -- Account notices (access, payments) and ordinary bot replies are not alerts: their dedupe keys must outlive a day
 -- (an "access ends soon" notice is re-evaluated for three days), so they keep the 30-day rule of 014/015.
--- vie.volume_surge_events is not an alert record: it is the scanner's append-only detection log, which drives the
--- rule cooldown (up to 7 days) and is referenced by the liquidity and fundamentals evidence. It is not touched.
+--
+-- Deleting a detected event must not make the scanner announce it again. Two things did depend on the stored row:
+--   * the rule cooldown (up to 7 days) looked for an earlier event: it now also reads a timestamp per market and rule;
+--   * an event without an assessment is queued as a new alert: both rows therefore go in one transaction, and a
+--     deferred constraint refuses to commit an assessment's deletion while its event is still there.
+-- An event that a fundamentals investigation (043) cites is evidence for that investigation: it and its assessment stay.
 --
 -- Compatible with the previous release: columns are added with triggers that fill them, nothing is removed.
 
@@ -26,6 +32,8 @@ BEGIN
   IF to_regclass('vie_app.market_alerts') IS NULL OR to_regclass('vie_app.bot_messages') IS NULL THEN RAISE EXCEPTION '052 requires vie_app.market_alerts and vie_app.bot_messages'; END IF;
 END
 $pre$;
+-- All locks at once, in the order the scanner and the delivery worker take them, so neither can deadlock with this.
+LOCK TABLE vie.scan_surge_rule_state, vie.volume_surge_events, vie.liquidity_assessments, vie_app.market_alerts, vie_app.bot_messages IN ACCESS EXCLUSIVE MODE;
 
 -- ---------------------------------------------------------------------------
 -- Settings: one row. Change it with vie_app.alert_set_retention(hours, actor); no deploy needed.
@@ -220,6 +228,155 @@ CREATE VIEW vie_app.v_alert_user_counts WITH (security_invoker = true) AS
    GROUP BY 1, 2, 3;
 
 -- ---------------------------------------------------------------------------
+-- Detected surges and their liquidity assessments
+-- ---------------------------------------------------------------------------
+CREATE TABLE vie.surge_event_stats (
+  day DATE NOT NULL,
+  venue TEXT NOT NULL,
+  product_type TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  rule_id TEXT NOT NULL,
+  events BIGINT NOT NULL CHECK (events >= 0),
+  high BIGINT NOT NULL CHECK (high >= 0),
+  critical BIGINT NOT NULL CHECK (critical >= 0),
+  tier_a BIGINT NOT NULL CHECK (tier_a >= 0),
+  tier_b BIGINT NOT NULL CHECK (tier_b >= 0),
+  tier_c BIGINT NOT NULL CHECK (tier_c >= 0),
+  unverified BIGINT NOT NULL CHECK (unverified >= 0),  -- no usable order book
+  qualified BIGINT NOT NULL CHECK (qualified >= 0),
+  PRIMARY KEY (day, venue, product_type, symbol, rule_id)
+);
+COMMENT ON TABLE vie.surge_event_stats IS 'Permanent counts of detected surges and their liquidity results. Holds only deleted events; read vie_app.v_surge_event_counts for totals (052).';
+CREATE TRIGGER surge_event_stats_permanent BEFORE UPDATE OR DELETE ON vie.surge_event_stats FOR EACH ROW EXECUTE FUNCTION vie_app.alert_stats_guard();
+CREATE TRIGGER surge_event_stats_no_truncate BEFORE TRUNCATE ON vie.surge_event_stats FOR EACH STATEMENT EXECUTE FUNCTION vie_app.alert_stats_guard();
+
+-- The cooldown's memory: when each rule last fired per market. The trigger is created before the backfill: it waits
+-- for a running scan and holds back the next one, so no event can fall between the two.
+ALTER TABLE vie.scan_surge_rule_state ADD COLUMN last_surge_window_end TIMESTAMPTZ;
+CREATE FUNCTION vie.surge_event_remember() RETURNS TRIGGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  UPDATE vie.scan_surge_rule_state SET last_surge_window_end = GREATEST(last_surge_window_end, NEW.window_end)
+   WHERE market_id = NEW.market_id AND rule_id = NEW.rule_id;
+  RETURN NULL;
+END;
+$$;
+CREATE TRIGGER volume_surge_events_remember AFTER INSERT ON vie.volume_surge_events
+  FOR EACH ROW EXECUTE FUNCTION vie.surge_event_remember();
+UPDATE vie.scan_surge_rule_state s SET last_surge_window_end = e.w
+  FROM (SELECT market_id, rule_id, max(window_end) AS w FROM vie.volume_surge_events GROUP BY 1, 2) e
+ WHERE e.market_id = s.market_id AND e.rule_id = s.rule_id;
+
+-- vie.scan_detect (028) with one more line in its cooldown check; nothing else changes. Edited in place, so the rest
+-- of the function is exactly what is installed. Refuses if the expected text is not there exactly once.
+DO $detect$
+DECLARE
+  v_def TEXT := pg_get_functiondef('vie.scan_detect(integer, timestamptz)'::regprocedure);
+  c_old CONSTANT TEXT := 'ELSIF EXISTS (
+      SELECT 1 FROM vie.volume_surge_events e WHERE';
+  c_new CONSTANT TEXT := 'ELSIF EXISTS (
+      SELECT 1 FROM vie.scan_surge_rule_state c WHERE c.market_id=p_market_id AND c.rule_id=r.rule_id
+        AND c.last_surge_window_end>v_window_end-make_interval(mins=>r.cooldown_minutes)
+      UNION ALL
+      SELECT 1 FROM vie.volume_surge_events e WHERE';
+BEGIN
+  IF (length(v_def) - length(replace(v_def, c_old, ''))) <> length(c_old) THEN RAISE EXCEPTION '052: vie.scan_detect is not the version of migration 028'; END IF;
+  EXECUTE replace(v_def, c_old, c_new);
+END
+$detect$;
+
+-- Events stay immutable. Only their removal at the end of the retention period (at least 2 hours) is new.
+CREATE FUNCTION vie.surge_event_guard() RETURNS TRIGGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND OLD.detected_at <= now() - interval '2 hours' THEN RETURN OLD; END IF;
+  RAISE EXCEPTION 'Rows in vie.volume_surge_events are append-only until their retention period is over' USING ERRCODE = '55000';
+END;
+$$;
+DROP TRIGGER volume_surge_events_append_only ON vie.volume_surge_events;
+CREATE TRIGGER volume_surge_events_append_only BEFORE UPDATE OR DELETE ON vie.volume_surge_events
+  FOR EACH ROW EXECUTE FUNCTION vie.surge_event_guard();
+CREATE INDEX volume_surge_events_detected_idx ON vie.volume_surge_events (detected_at);
+
+CREATE FUNCTION vie.surge_assessment_guard() RETURNS TRIGGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM vie.volume_surge_events WHERE event_id = OLD.event_id)
+     AND NOT EXISTS (SELECT 1 FROM vie.liquidity_assessments WHERE event_id = OLD.event_id) THEN
+    RAISE EXCEPTION 'a liquidity assessment is deleted only together with its surge event' USING ERRCODE = '55000';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+CREATE CONSTRAINT TRIGGER liquidity_assessments_with_event AFTER DELETE ON vie.liquidity_assessments
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION vie.surge_assessment_guard();
+
+CREATE FUNCTION vie.count_deleted_surge_events() RETURNS TRIGGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO vie.surge_event_stats AS s (day, venue, product_type, symbol, rule_id, events, high, critical, tier_a, tier_b, tier_c, unverified, qualified)
+  SELECT (g.detected_at AT TIME ZONE 'UTC')::date, g.venue, g.product_type, g.symbol, g.rule_id,
+         count(*), count(*) FILTER (WHERE g.severity = 'high'), count(*) FILTER (WHERE g.severity = 'critical'), 0, 0, 0, 0, 0
+    FROM gone g GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5
+  ON CONFLICT (day, venue, product_type, symbol, rule_id) DO UPDATE
+    SET events = s.events + EXCLUDED.events, high = s.high + EXCLUDED.high, critical = s.critical + EXCLUDED.critical;
+  RETURN NULL;
+END;
+$$;
+CREATE TRIGGER volume_surge_events_count_deleted AFTER DELETE ON vie.volume_surge_events
+  REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION vie.count_deleted_surge_events();
+-- The event is still there when its assessment goes (foreign key), and says which day and rule to count it under.
+CREATE FUNCTION vie.count_deleted_assessments() RETURNS TRIGGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO vie.surge_event_stats AS s (day, venue, product_type, symbol, rule_id, events, high, critical, tier_a, tier_b, tier_c, unverified, qualified)
+  SELECT (e.detected_at AT TIME ZONE 'UTC')::date, e.venue, e.product_type, e.symbol, e.rule_id, 0, 0, 0,
+         count(*) FILTER (WHERE g.liquidity_tier = 'A'), count(*) FILTER (WHERE g.liquidity_tier = 'B'), count(*) FILTER (WHERE g.liquidity_tier = 'C'),
+         count(*) FILTER (WHERE g.assessment_status = 'unverified'), count(*) FILTER (WHERE g.tradeability_status = 'qualified')
+    FROM gone g JOIN vie.volume_surge_events e USING (event_id) GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5
+  ON CONFLICT (day, venue, product_type, symbol, rule_id) DO UPDATE
+    SET tier_a = s.tier_a + EXCLUDED.tier_a, tier_b = s.tier_b + EXCLUDED.tier_b, tier_c = s.tier_c + EXCLUDED.tier_c,
+        unverified = s.unverified + EXCLUDED.unverified, qualified = s.qualified + EXCLUDED.qualified;
+  RETURN NULL;
+END;
+$$;
+CREATE TRIGGER liquidity_assessments_count_deleted AFTER DELETE ON vie.liquidity_assessments
+  REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION vie.count_deleted_assessments();
+
+CREATE VIEW vie_app.v_surge_event_counts AS
+  SELECT day, venue, product_type, symbol, rule_id, sum(events)::bigint AS events, sum(high)::bigint AS high, sum(critical)::bigint AS critical,
+         sum(tier_a)::bigint AS tier_a, sum(tier_b)::bigint AS tier_b, sum(tier_c)::bigint AS tier_c,
+         sum(unverified)::bigint AS unverified, sum(qualified)::bigint AS qualified
+    FROM (SELECT * FROM vie.surge_event_stats
+          UNION ALL
+          SELECT (e.detected_at AT TIME ZONE 'UTC')::date, e.venue, e.product_type, e.symbol, e.rule_id, 1, (e.severity = 'high')::int, (e.severity = 'critical')::int,
+                 COALESCE(a.liquidity_tier = 'A', false)::int, COALESCE(a.liquidity_tier = 'B', false)::int, COALESCE(a.liquidity_tier = 'C', false)::int,
+                 COALESCE(a.assessment_status = 'unverified', false)::int, COALESCE(a.tradeability_status = 'qualified', false)::int
+            FROM vie.volume_surge_events e LEFT JOIN vie.liquidity_assessments a USING (event_id)) x
+   GROUP BY 1, 2, 3, 4, 5;
+
+-- Delete events detected before the cutoff, with their assessments. An event that is being assessed (its row or its
+-- assessment is locked, or an order-book request is open) or is cited by an investigation is left alone.
+CREATE FUNCTION vie.surge_event_purge(p_cutoff TIMESTAMPTZ, p_limit INTEGER) RETURNS INTEGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_ids UUID[]; v_n INTEGER;
+BEGIN
+  v_ids := ARRAY(SELECT e.event_id FROM vie.volume_surge_events e
+                  WHERE e.detected_at <= p_cutoff
+                    AND NOT EXISTS (SELECT 1 FROM vie.fi_surge_investigations i WHERE i.surge_event_id = e.event_id)
+                    AND NOT EXISTS (SELECT 1 FROM vie.liquidity_orderbook_requests r WHERE r.event_id = e.event_id)
+                  ORDER BY e.detected_at LIMIT p_limit FOR UPDATE OF e SKIP LOCKED);
+  v_ids := ARRAY(SELECT x FROM unnest(v_ids) x WHERE NOT EXISTS (SELECT 1 FROM vie.liquidity_assessments a WHERE a.event_id = x)
+                 UNION ALL
+                 SELECT l.event_id FROM (SELECT a.event_id FROM vie.liquidity_assessments a WHERE a.event_id = ANY (v_ids) FOR UPDATE SKIP LOCKED) l);
+  DELETE FROM vie.liquidity_assessments WHERE event_id = ANY (v_ids);
+  DELETE FROM vie.volume_surge_events WHERE event_id = ANY (v_ids);
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Purge
 -- ---------------------------------------------------------------------------
 -- Close queued alerts that are too old to send, in one statement: a backlog left by a sleeping service neither
@@ -248,6 +405,7 @@ DECLARE
   v_closed INTEGER;
   v_alerts INTEGER;
   v_messages INTEGER;
+  v_events INTEGER;
   v_n INTEGER;
   v_result JSONB;
 BEGIN
@@ -280,6 +438,16 @@ BEGIN
   v_messages := v_messages + v_n;
 
   v_result := jsonb_build_object('closedObsolete', v_closed, 'deletedAlerts', v_alerts, 'deletedMessages', v_messages);
+  -- On its own: a scanner row that cannot go now (a new reference, a deadlock) must not hold back the deletions above.
+  BEGIN
+    SET CONSTRAINTS vie.liquidity_assessments_with_event DEFERRED; -- a previous call in this transaction left it IMMEDIATE
+    v_events := vie.surge_event_purge(v_cutoff, p_limit);
+    SET CONSTRAINTS vie.liquidity_assessments_with_event IMMEDIATE;
+    v_result := v_result || jsonb_build_object('deletedEvents', v_events);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'surge event purge failed: %', SQLERRM;
+    v_result := v_result || jsonb_build_object('eventError', SQLSTATE);
+  END;
   UPDATE vie_app.alert_lifecycle SET last_purge_at = clock_timestamp(), last_purge = v_result;
   RETURN v_result;
 END;
@@ -350,10 +518,13 @@ REVOKE ALL ON vie_app.alert_lifecycle, vie_app.alert_market_stats, vie_app.alert
 REVOKE ALL ON FUNCTION vie_app.alert_set_expiry(), vie_app.alert_stats_guard(), vie_app.count_deleted_market_alerts(), vie_app.count_deleted_alert_messages(),
   vie_app.is_alert_message(TEXT, TEXT), vie_app.market_alert_max_age(TEXT), vie_app.expire_market_alerts(TIMESTAMPTZ),
   vie_app.alert_purge(TIMESTAMPTZ, INTEGER), vie_app.alert_set_retention(INTEGER, TEXT), vie_app.retention_prune() FROM PUBLIC;
+REVOKE ALL ON vie.surge_event_stats, vie_app.v_surge_event_counts FROM PUBLIC;
+REVOKE ALL ON FUNCTION vie.surge_event_remember(), vie.surge_event_guard(), vie.surge_assessment_guard(), vie.count_deleted_surge_events(),
+  vie.count_deleted_assessments(), vie.surge_event_purge(TIMESTAMPTZ, INTEGER) FROM PUBLIC;
 DO $g$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vie_product_app') THEN
-    GRANT SELECT ON vie_app.alert_lifecycle, vie_app.alert_market_stats, vie_app.alert_user_stats, vie_app.v_alert_market_counts, vie_app.v_alert_user_counts TO vie_product_app;
+    GRANT SELECT ON vie_app.alert_lifecycle, vie_app.alert_market_stats, vie_app.alert_user_stats, vie_app.v_alert_market_counts, vie_app.v_alert_user_counts, vie_app.v_surge_event_counts TO vie_product_app;
     -- The operator CLI changes the retention under this role (audited).
     GRANT UPDATE (retention_hours, purge_enabled, updated_at, updated_by) ON vie_app.alert_lifecycle TO vie_product_app;
     -- This role may delete outbox rows (erasure, retention), so its deletes must be able to count. The guard

@@ -22,11 +22,13 @@ let app = null, role = null;
 const HOUR = 3_600_000, MIN = 60_000;
 let clock = Date.now();
 const now = () => clock;
-test.after(async () => { await app?.close(); if (role !== null) await admin.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`); await admin.close(); });
+test.after(async () => { await app?.close(); await admin.query("DROP SCHEMA IF EXISTS net CASCADE"); if (role !== null) await admin.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`); await admin.close(); });
 
 const one = async (sql, params = []) => (await admin.query(sql, params)).rows[0];
 const n = async (sql, params = []) => Number((await one("SELECT count(*) AS n FROM " + sql, params)).n);
-const purge = (atMs, limit = 10_000) => one("SELECT vie_app.alert_purge($1, $2) AS r", [new Date(atMs), limit]).then(r => r.r);
+const purgeAll = (atMs, limit = 10_000) => one("SELECT vie_app.alert_purge($1, $2) AS r", [new Date(atMs), limit]).then(r => r.r);
+/** For the tests without scanner rows: the event part must succeed and find nothing. */
+const purge = async (atMs, limit) => { const { deletedEvents, ...r } = await purgeAll(atMs, limit); if (r.skipped === undefined) assert.equal(deletedEvents, 0, JSON.stringify(r)); return r; };
 
 async function fresh({ level = null, users = 1 } = {}) {
   await app?.close(); app = null;
@@ -274,8 +276,8 @@ test("[AL08] an alert waiting for its other exchanges is reported as waiting, so
   assert.equal(reads, 1);
 });
 
-test("[AL09] before migration 052 the same application closes a backlog, delivers, and reports that retention is not available", async () => {
-  const { service, store } = await fresh({ level: "051" });
+for (const level of ["039", "044", "051"]) test(`[AL09] at migration level ${level} the same application closes a backlog, delivers, and reports that retention is not available; 052 is then applied under it`, async () => {
+  const { service, store } = await fresh({ level });
   for (let i = 0; i < 60; i++) await surge("B" + i + "USDT", { ageMs: 2 * HOUR, detectedMsAgo: 2 * HOUR });
   await surge("AAAUSDT");
   const r = await service.fanOutMarketAlerts();
@@ -291,4 +293,189 @@ test("[AL09] before migration 052 the same application closes a backlog, deliver
   assert.equal((await store.alertRetention()).hours, 24);
   assert.deepEqual(await purge(clock + 25 * HOUR), { closedObsolete: 0, deletedAlerts: 61, deletedMessages: 1 });
   assert.equal((await service.admin.alertTotals()).alerts, 61);
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Detected surges and their liquidity assessments (vie.volume_surge_events, vie.liquidity_assessments)
+// ---------------------------------------------------------------------------------------------------
+async function market(symbol) {
+  return (await one("INSERT INTO vie.scan_markets (venue, product_type, symbol, base_asset, active, quote_volume_24h) VALUES ('binance', 'spot', $1, $2, true, 900000000) RETURNING market_id", [symbol, symbol.replace("USDT", "")])).market_id;
+}
+/** One detected surge, optionally assessed. */
+async function event(marketId, symbol, ageMs, { severity = "high", tier = "A", ruleId = "surge_1h_1_3d" } = {}) {
+  const at = Date.now() - ageMs;
+  const id = (await one(`INSERT INTO vie.volume_surge_events (market_id, venue, product_type, symbol, window_start, window_end, window_turnover, baseline_turnover, multiple, severity, price_open, price_close, price_change_pct, quote_volume_24h, baseline_days, settings, detected_at, rule_id, window_minutes)
+    VALUES ($1, 'binance', 'spot', $2, $3, $4, 80, 10, 8, $5, 1, 1.1, 10, 900000000, 7, '{}', $4, $6, 60) RETURNING event_id`, [marketId, symbol, new Date(at - HOUR), new Date(at), severity, ruleId])).event_id;
+  if (tier !== null) await admin.query(`INSERT INTO vie.liquidity_assessments (event_id, market_id, venue, product_type, symbol, assessed_at, liquidity_tier, tradeability_status, assessment_status, policy_version, retry_count, refresh_count)
+    VALUES ($1, $2, 'binance', 'spot', $3, $4, $5, $6, $7, 'spatium-liquidity-v1-provisional', 4, 4)`, [id, marketId, symbol, new Date(at), tier === "unverified" ? null : tier, tier === "unverified" ? "unverified" : tier === "C" ? "restricted" : "qualified", tier === "unverified" ? "unverified" : "assessed"]);
+  return id;
+}
+const surgeTotals = async () => (await admin.query("SELECT day::text, symbol, rule_id, events, high, critical, tier_a, tier_b, tier_c, unverified, qualified FROM vie_app.v_surge_event_counts ORDER BY 1, 2, 3")).rows;
+/** pg_net as the scanner sees it; there is nothing to fetch. */
+const withPgNet = () => admin.query("CREATE SCHEMA IF NOT EXISTS net; CREATE TABLE IF NOT EXISTS net._http_response (id BIGINT, status_code INTEGER, content TEXT, headers JSONB, timed_out BOOLEAN, error_msg TEXT, created TIMESTAMPTZ)");
+
+test("[AL10] a detected surge and its assessment expire together at 24 hours, the counts stay, and the scanner does not queue the old event again", async () => {
+  await fresh();
+  await withPgNet();
+  await admin.query("UPDATE vie.scan_liquidity_policies SET qualified_from = now() - interval '30 days'");
+  const m = await market("AAAUSDT");
+  const old = await event(m, "AAAUSDT", 25 * HOUR), critical = await event(m, "AAAUSDT", 26 * HOUR, { severity: "critical", tier: "C" });
+  await event(m, "AAAUSDT", 27 * HOUR, { tier: "unverified" });
+  const young = await event(m, "AAAUSDT", 23 * HOUR);
+  const before = await surgeTotals();
+  assert.deepEqual(before.reduce((a, r) => [a[0] + Number(r.events), a[1] + Number(r.critical), a[2] + Number(r.tier_a), a[3] + Number(r.tier_c), a[4] + Number(r.unverified), a[5] + Number(r.qualified)], [0, 0, 0, 0, 0, 0]), [4, 1, 2, 1, 1, 2]);
+  const tick = () => admin.query("SELECT vie.scan_orderbook_tick()");
+
+  // Why both must go at once: an event without its assessment looks new to the scanner. The database refuses that.
+  await assert.rejects(admin.query("DELETE FROM vie.liquidity_assessments WHERE event_id = $1", [old]), /only together with its surge event/u);
+  await assert.rejects(admin.query("DELETE FROM vie.volume_surge_events WHERE event_id = $1", [old]), /foreign key/u);
+  await assert.rejects(admin.query("UPDATE vie.volume_surge_events SET multiple = 9 WHERE event_id = $1", [old]), /append-only/u);
+  await tick();
+  assert.equal(await n("vie_app.market_alerts"), 0);
+
+  assert.deepEqual(await purgeAll(Date.now()), { closedObsolete: 0, deletedAlerts: 0, deletedMessages: 0, deletedEvents: 3 });
+  assert.deepEqual((await admin.query("SELECT event_id FROM vie.volume_surge_events UNION SELECT event_id FROM vie.liquidity_assessments")).rows, [{ event_id: young }]);
+  assert.deepEqual(await surgeTotals(), before, "the same totals, now from the counts");
+  await tick(); await tick();
+  assert.equal(await n("vie_app.market_alerts"), 0, "nothing is announced again");
+  assert.equal((await one("SELECT vie.liquidity_assess_and_publish($1, NULL, now(), 'LATE_RESPONSE') AS r", [critical])).r, null, "a late order-book result for a deleted event is ignored");
+  assert.equal(await n("vie_app.market_alerts"), 0);
+
+  // The control: the same event without an assessment is queued by the scanner, so the checks above can fail.
+  await event(m, "AAAUSDT", 28 * HOUR, { tier: null });
+  await tick();
+  assert.equal(await n("vie_app.market_alerts"), 1);
+  await assert.rejects(admin.query("DELETE FROM vie.volume_surge_events WHERE detected_at > now() - interval '1 minute'").then(async () => { await event(m, "AAAUSDT", MIN, { tier: null }); return admin.query("DELETE FROM vie.volume_surge_events WHERE detected_at > now() - interval '1 hour'"); }), /append-only/u, "a recent event cannot be deleted by anyone");
+  for (const sql of ["DELETE FROM vie.surge_event_stats", "UPDATE vie.surge_event_stats SET events = events - 1", "TRUNCATE vie.surge_event_stats"]) await assert.rejects(admin.query(sql), /permanent|only increase/u, sql);
+});
+
+test("[AL10b] two cleanups in one transaction both work", async () => {
+  await fresh();
+  const m = await market("AAAUSDT");
+  await event(m, "AAAUSDT", 25 * HOUR); await event(m, "AAAUSDT", 26 * HOUR);
+  const c = await admin.pool.connect();
+  try {
+    await c.query("BEGIN");
+    for (let i = 0; i < 2; i++) assert.equal((await c.query("SELECT vie_app.alert_purge(now(), 1) AS r")).rows[0].r.deletedEvents, 1, "cleanup " + (i + 1));
+    await c.query("COMMIT");
+  } finally { c.release(); }
+  assert.deepEqual([await n("vie.volume_surge_events"), await n("vie.liquidity_assessments")], [0, 0]);
+});
+
+test("[AL11] a rule's cooldown outlives the deleted event: the real detector stays quiet until the cooldown is over", async () => {
+  await fresh();
+  await admin.query("UPDATE vie.scan_surge_rules SET enabled = (rule_id = 'surge_30m_3d')");
+  await admin.query("UPDATE vie.scan_surge_rules SET cooldown_minutes = 10080 WHERE rule_id = 'surge_30m_3d'");
+  const m = await market("AAAUSDT");
+  const slot = 30 * MIN, t0 = Math.floor((Date.now() - 9 * 24 * HOUR) / slot) * slot;
+  /** Seven quiet days in this half-hour slot, then a half hour at 20 times the volume that ends at `end`; returns the detector's event id. */
+  const spike = async end => {
+    await admin.query(`INSERT INTO vie.scan_bars (market_id, open_time, open_price, high_price, low_price, close_price, base_volume, quote_volume, fetched_at)
+      SELECT $1, t, 1, 1, 1, 1, 1, CASE d WHEN 0 THEN 2000000 ELSE 100000 END, t + interval '5 minutes'
+        FROM generate_series(0, 7) d, LATERAL (SELECT $2::timestamptz - d * interval '1 day' - i * interval '5 minutes' AS t FROM generate_series(1, 6) i) b ON CONFLICT DO NOTHING`, [m, new Date(end)]);
+    return (await one("SELECT vie.scan_detect($1, $2) AS id", [m, new Date(end + 30_000)])).id;
+  };
+  const status = async () => (await one("SELECT last_eval_status AS s FROM vie.scan_surge_rule_state WHERE market_id = $1 AND rule_id = 'surge_30m_3d'", [m])).s;
+  assert.notEqual(await spike(t0), null);
+  assert.equal((await purgeAll(t0 + 25 * HOUR)).deletedEvents, 1);
+  assert.equal(await n("vie.volume_surge_events"), 0);
+  assert.equal(await spike(t0 + 26 * HOUR), null);
+  assert.equal(await status(), "cooldown");
+  assert.equal(await spike(t0 + 7 * 24 * HOUR - slot), null, "one window before the end of the 7 days");
+  assert.notEqual(await spike(t0 + 7 * 24 * HOUR + 14 * HOUR), null, "a new surge after the cooldown is still detected");
+  // The control: without the remembered time the detector repeats itself.
+  await purgeAll(Date.now() + 24 * HOUR);
+  await admin.query("UPDATE vie.scan_surge_rule_state SET last_surge_window_end = NULL");
+  assert.notEqual(await spike(t0 + 8 * 24 * HOUR + 6 * HOUR), null);
+});
+
+test("[AL12] an interrupted purge changes nothing: a killed connection leaves every record and count as it was, and the next run completes it", async () => {
+  const { service, ids } = await fresh();
+  const m = await market("AAAUSDT");
+  for (let i = 0; i < 20; i++) await event(m, "AAAUSDT", 25 * HOUR + i * MIN);
+  await admin.query(`INSERT INTO vie_app.market_alerts (kind, source_ref, venue, product_type, symbol, audience, severity, payload, created_at, fanned_out_at, recipients)
+    SELECT 'volume_surge', 'fixture:' || i, 'binance', 'spot', 'AAAUSDT', 'public', 'high', '{"windowMinutes": 60}', now() - interval '25 hours', now() - interval '25 hours', 1 FROM generate_series(1, 20) i`);
+  await admin.query(`INSERT INTO vie_app.bot_messages (dedupe_key, user_id, chat_id, event, priority, body, state, sent_at, created_at)
+    SELECT 'x|' || i, $1, 6100, 'market.volume_surge', 'high', '{}', 'sent', now() - interval '25 hours', now() - interval '25 hours' FROM generate_series(1, 20) i`, [ids[0]]);
+  const state = async () => ({ stored: [await n("vie_app.market_alerts"), await n("vie_app.bot_messages"), await n("vie.volume_surge_events"), await n("vie.liquidity_assessments")],
+    counted: [await n("vie_app.alert_market_stats"), await n("vie_app.alert_user_stats"), await n("vie.surge_event_stats")], market: await marketTotals(), user: await userTotals(ids[0]), surges: await surgeTotals() });
+  const before = await state();
+  assert.deepEqual([before.stored, before.counted], [[20, 20, 20, 20], [0, 0, 0]]);
+  // Stop inside the last step, after the alerts, the messages and the assessments were deleted and counted.
+  await admin.query(`CREATE FUNCTION vie.test_hang() RETURNS TRIGGER LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(30); RETURN OLD; END';
+    CREATE TRIGGER zz_hang BEFORE DELETE ON vie.volume_surge_events FOR EACH STATEMENT EXECUTE FUNCTION vie.test_hang()`);
+  const doomed = new Database({ connectionString: url, sslMode: "disable", maxConnections: 1 });
+  const run = doomed.query("SELECT vie_app.alert_purge()").then(() => "finished", e => e.message);
+  let pid = null;
+  for (let i = 0; i < 100 && pid === null; i++) { pid = (await admin.query("SELECT pid FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND query LIKE '%alert_purge%' AND pid <> pg_backend_pid()")).rows[0]?.pid ?? null; if (pid === null) await sleep(50); }
+  assert.notEqual(pid, null, "the purge reached its last step");
+  assert.equal((await one("SELECT vie_app.alert_purge() AS r")).r.skipped, "another purge is running");
+  await admin.query("SELECT pg_terminate_backend($1)", [pid]);
+  assert.match(await run, /terminat|connection/iu);
+  await doomed.close().catch(() => {});
+  assert.deepEqual(await state(), before);
+
+  // An error in the scanner part alone does not hold back the alert records; it is reported and retried.
+  await admin.query("CREATE OR REPLACE FUNCTION vie.test_hang() RETURNS TRIGGER LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''fixture''; END'");
+  assert.deepEqual(await purgeAll(Date.now()), { closedObsolete: 0, deletedAlerts: 20, deletedMessages: 20, eventError: "P0001" });
+  assert.deepEqual((await state()).stored, [0, 0, 20, 20], "event and assessment both still there");
+  await admin.query("DROP FUNCTION vie.test_hang() CASCADE");
+  assert.equal((await purgeAll(Date.now())).deletedEvents, 20);
+  const after = await state();
+  assert.deepEqual([after.stored, after.market, after.user, after.surges], [[0, 0, 0, 0], before.market, before.user, before.surges]);
+  assert.equal((await service.admin.alertTotals()).alerts, 20);
+});
+
+test("[AL13] an event in use is left alone: being assessed, waiting for its order book, or cited by an investigation; concurrent purges count once", async () => {
+  await fresh();
+  const m = await market("AAAUSDT");
+  const assessing = await event(m, "AAAUSDT", 30 * HOUR, { tier: null }), waiting = await event(m, "AAAUSDT", 31 * HOUR), cited = await event(m, "AAAUSDT", 32 * HOUR), revising = await event(m, "AAAUSDT", 33 * HOUR);
+  for (let i = 0; i < 300; i++) await event(m, "AAAUSDT", 40 * HOUR + i * MIN);
+  await admin.query("INSERT INTO vie.liquidity_orderbook_requests (request_id, event_id, market_id, venue, product_type, symbol, url) VALUES (1, $1, $2, 'binance', 'spot', 'AAAUSDT', 'https://example.invalid')", [waiting, m]);
+  const before = await surgeTotals();
+  const worker = await admin.pool.connect();
+  try {
+    await worker.query("BEGIN");
+    await worker.query("SET LOCAL session_replication_role = replica"); // the citation itself is the fixture, not its evidence
+    await worker.query(`INSERT INTO vie.fi_surge_investigations (surge_event_id, market_id, crosswalk_id, asset_id, methodology_version, move_started_at, observed_at, attribution_as_of, status, event_count, potential_catalyst_count, source_policy_versions, input_metrics, attribution_hash)
+      VALUES ($1, $2, gen_random_uuid(), 'fixture', 'fixture-v1', now() - interval '33 hours', now() - interval '32 hours', now() - interval '32 hours', 'NO_MATCHING_EVENT_CONTEXT', 0, 0, '[]', '{}', repeat('a', 64))`, [cited, m]);
+    await worker.query("COMMIT");
+    await worker.query("BEGIN");
+    await worker.query("INSERT INTO vie.liquidity_assessments (event_id, market_id, venue, product_type, symbol, assessed_at, tradeability_status, assessment_status, policy_version) VALUES ($1, $2, 'binance', 'spot', 'AAAUSDT', now(), 'unverified', 'unverified', 'x')", [assessing, m]);
+    await worker.query("UPDATE vie.liquidity_assessments SET revision = revision + 1 WHERE event_id = $1", [revising]);
+    const results = await Promise.all([1, 2, 3, 4].map(() => purgeAll(Date.now(), 100)));
+    assert.ok(results.every(r => r.eventError === undefined), JSON.stringify(results));
+    let removed = results.reduce((a, r) => a + (r.deletedEvents ?? 0), 0);
+    for (let i = 0; i < 5; i++) removed += (await purgeAll(Date.now(), 100)).deletedEvents;
+    assert.equal(removed, 300, "locked rows neither block the purge nor go with it");
+    await worker.query("COMMIT");
+  } finally { worker.release(); }
+  assert.equal((await purgeAll(Date.now())).deletedEvents, 2, "free again");
+  assert.deepEqual((await admin.query("SELECT e.event_id FROM vie.volume_surge_events e JOIN vie.liquidity_assessments a USING (event_id) ORDER BY e.detected_at")).rows.map(r => r.event_id), [cited, waiting]);
+  const total = (rows, k) => rows.reduce((a, r) => a + Number(r[k]), 0), after = await surgeTotals();
+  for (const k of ["events", "high", "tier_a", "qualified"]) assert.equal(total(after, k), total(before, k), k);
+  assert.equal(total(after, "unverified"), 1, "the assessment written meanwhile is counted too");
+});
+
+test("[AL14] a worker that dies after claiming a message, and a Telegram outage, lose nothing: each alert arrives once", async () => {
+  const { service, another, store, ids } = await fresh();
+  service.stillEligible = async () => ({ ok: true, reason: null });
+  const s2 = another(); s2.stillEligible = service.stillEligible;
+  for (let i = 0; i < 40; i++) await store.enqueue({ dedupeKey: "signal|" + i, userId: ids[0], chatId: String(1000 + i), event: "signal.confirmed", feature: null, priority: "high", body: { reply: { text: "n" + i, buttons: [] } }, notBeforeMs: clock });
+  // Dies with 25 claimed and the first 10 sent and recorded.
+  let calls = 0;
+  const first = telegram(async () => { if (++calls > 10) throw new Error("process killed"); return null; });
+  await assert.rejects(send(service, first), /process killed/u);
+  assert.equal(await n("vie_app.bot_messages WHERE state = 'sending'"), 15);
+  const second = telegram();
+  assert.equal((await send(s2, second)).sent, 15, "the other worker takes what was not claimed");
+  assert.equal((await send(s2, second)).sent, 0, "and not what may still be in progress");
+  clock += 61_000;
+  const outage = telegram(async () => ({ ok: false, blocked: false, permanent: false, retryAfterSeconds: null, description: "network" }));
+  assert.equal((await send(s2, outage)).failed, 15);
+  for (let i = 0; i < 12 && second.sent.length < 30; i++) { clock += 5 * MIN; await send(s2, second); }
+  const texts = [...first.sent, ...second.sent].map(s => s.text);
+  assert.equal(texts.length, 40);
+  assert.equal(new Set(texts).size, 40);
+  assert.equal(await n("vie_app.bot_messages WHERE state = 'sent'"), 40);
 });

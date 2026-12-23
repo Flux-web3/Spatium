@@ -1,12 +1,12 @@
 -- Reverse migration 052. The previous retention rules return (30 days).
--- The counts in alert_market_stats and alert_user_stats exist nowhere else: the records they were made from are
+-- The counts in alert_market_stats, alert_user_stats and vie.surge_event_stats exist nowhere else: the records they were made from are
 -- gone. The rollback refuses to drop them unless the session says they were exported or may be lost:
 --   SET spatium.discard_alert_statistics = 'yes';
 DO $pre$
 BEGIN
-  IF (EXISTS (SELECT 1 FROM vie_app.alert_market_stats) OR EXISTS (SELECT 1 FROM vie_app.alert_user_stats))
+  IF (EXISTS (SELECT 1 FROM vie_app.alert_market_stats) OR EXISTS (SELECT 1 FROM vie_app.alert_user_stats) OR EXISTS (SELECT 1 FROM vie.surge_event_stats))
      AND current_setting('spatium.discard_alert_statistics', true) IS DISTINCT FROM 'yes' THEN
-    RAISE EXCEPTION '052 rollback would discard permanent alert statistics: export alert_market_stats and alert_user_stats, then SET spatium.discard_alert_statistics = ''yes''';
+    RAISE EXCEPTION '052 rollback would discard permanent alert statistics: export alert_market_stats, alert_user_stats and vie.surge_event_stats, then SET spatium.discard_alert_statistics = ''yes''';
   END IF;
 END
 $pre$;
@@ -46,6 +46,34 @@ REVOKE ALL ON FUNCTION vie_app.retention_prune() FROM PUBLIC;
 
 -- On Supabase the five-minute job must go first, or it fails until it is removed:
 --   SELECT cron.unschedule('spatium-alert-expiry');
+-- Detected surges: append-only again. A rule's cooldown is read from the stored events alone, so one that fired more than
+-- the retention period ago is forgotten.
+DO $detect$
+DECLARE
+  v_def TEXT := pg_get_functiondef('vie.scan_detect(integer, timestamptz)'::regprocedure);
+  c_new CONSTANT TEXT := '
+      SELECT 1 FROM vie.scan_surge_rule_state c WHERE c.market_id=p_market_id AND c.rule_id=r.rule_id
+        AND c.last_surge_window_end>v_window_end-make_interval(mins=>r.cooldown_minutes)
+      UNION ALL';
+BEGIN
+  IF (length(v_def) - length(replace(v_def, c_new, ''))) <> length(c_new) THEN RAISE EXCEPTION '052 rollback: vie.scan_detect is not the version of migration 052'; END IF;
+  EXECUTE replace(v_def, c_new, '');
+END
+$detect$;
+DROP VIEW vie_app.v_surge_event_counts;
+DROP TRIGGER volume_surge_events_remember ON vie.volume_surge_events;
+DROP TRIGGER volume_surge_events_count_deleted ON vie.volume_surge_events;
+DROP TRIGGER volume_surge_events_append_only ON vie.volume_surge_events;
+CREATE TRIGGER volume_surge_events_append_only BEFORE UPDATE OR DELETE ON vie.volume_surge_events
+  FOR EACH ROW EXECUTE FUNCTION vie.reject_mutation();
+DROP TRIGGER liquidity_assessments_with_event ON vie.liquidity_assessments;
+DROP TRIGGER liquidity_assessments_count_deleted ON vie.liquidity_assessments;
+DROP INDEX vie.volume_surge_events_detected_idx;
+ALTER TABLE vie.scan_surge_rule_state DROP COLUMN last_surge_window_end;
+DROP FUNCTION vie.surge_event_purge(TIMESTAMPTZ, INTEGER), vie.surge_event_remember(), vie.surge_event_guard(), vie.surge_assessment_guard(),
+  vie.count_deleted_surge_events(), vie.count_deleted_assessments();
+DROP TABLE vie.surge_event_stats;
+
 DROP VIEW vie_app.v_alert_market_counts, vie_app.v_alert_user_counts;
 DROP TRIGGER market_alerts_count_deleted ON vie_app.market_alerts;
 DROP TRIGGER market_alerts_set_expiry ON vie_app.market_alerts;
