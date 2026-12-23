@@ -62,8 +62,10 @@ Actions → SPATIUM production database → Run workflow, with one of these oper
 - `migrate` applies one approved stage (`through`) and nothing else. It runs from `main` only and needs the run id
   of a successful one-off full backup from the last 7 days (`backup_run`). A stage without a schema reference is refused (today: all but `044_…`). Then it checks schema status and
   isolation. Order and rollback: [docs/release/AUTO-DEPLOY-RELEASE.md](../../docs/release/AUTO-DEPLOY-RELEASE.md).
+- `roles-check` prints what `roles` would change, and a code. It changes nothing.
 - `roles` creates or re-keys `spatium_app` and `spatium_engine` (only a SCRAM verifier is sent) and applies
-  `deploy/supabase/platform.sql` (enables `pg_net` and `pg_cron`, schedules the jobs below).
+  `deploy/supabase/platform.sql` (enables `pg_net` and `pg_cron`, schedules the jobs below), in one transaction. It needs `confirm` = `roles <code>` and a
+  `backup_run` of the last 7 days: [production access](../../docs/release/PRODUCTION-ACCESS.md#3-the-roles-operation).
 - `status` checks schema status and isolation only.
 - `backup` takes an encrypted `pg_dump` of `vie`, `vie_app` and
   `vie_pub` (AES-256-GCM) from a single snapshot, and verifies it. It then restores the dump into a throwaway
@@ -78,7 +80,7 @@ Why backups run here: Supabase Free has no managed backups or point-in-time reco
 regular `pg_dump` exports kept off-site. On Pro, Supabase's own backups are kept 7 days; point-in-time recovery
 is a paid add-on.
 
-These backups do not store passwords for custom roles. After any restore, run `roles` to re-key
+These backups do not store passwords for custom roles. After any restore, run `roles-check` and `roles` to re-key
 `spatium_app`.
 
 ## Limits of the Free plan (production risks you accept until upgrading)
@@ -98,7 +100,7 @@ These backups do not store passwords for custom roles. After any restore, run `r
 | --- | --- | --- |
 | `spatium-wake-backstop` | every minute | `vie_app.wake_if_work_due()`: when updates or outbox messages are due, asks pg_net to `GET` the service's health URL (at most once per 50 s). With no work, no request is sent. |
 | `spatium-retention` | hourly at :23 | `vie_app.retention_prune()`: processed updates 14 d, sessions 7 d, finished messages 30 d; from migration 052 also `alert_purge()` |
-| `spatium-alert-expiry` | every 5 minutes | `vie_app.alert_purge()`: closes alerts too old to send and deletes alert records past their retention (24 h). Created only when migration 052 is applied: run `roles` once after it. See [ALERT-LIFECYCLE](../../docs/ALERT-LIFECYCLE.md) |
+| `spatium-alert-expiry` | every 5 minutes | `vie_app.alert_purge()`: closes alerts too old to send and deletes alert records past their retention (24 h). Created only when migration 052 is applied: run `roles` once after it (blocked until 052 has a reference schema). See [ALERT-LIFECYCLE](../../docs/ALERT-LIFECYCLE.md) |
 | `spatium-cron-history` | daily 04:41 | Deletes `cron.job_run_details` older than 3 days |
 
 The Edge Function `supabase/functions/telegram-webhook` receives Telegram updates. It is deployed with

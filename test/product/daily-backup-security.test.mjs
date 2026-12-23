@@ -225,7 +225,7 @@ test("workflow: backup is main-only, install steps never see the database URL, t
   for (const name of ["Install and build", "PostgreSQL 17 client tools", "Isolated PostgreSQL 17 for the restore test"]) assert.match(step(name), /^ {10}DATABASE_URL: ""/mu, name);
   assert.match(step("Checkout"), /persist-credentials: false/u);
   const cleanup = step("Remove the restore server and its data");
-  assert.match(cleanup, /always\(\) && env\.OPERATION == 'backup'/u);
+  assert.match(cleanup, /always\(\) && steps\.approved\.outcome == 'success' && env\.OPERATION == 'backup'/u, "also after a failure, but never in a run that was not approved");
   assert.match(cleanup, /docker rm --force --volumes spatium-restore/u);
   assert.match(WORKFLOW, /^permissions:\n  contents: read\n(?:  actions: read[^\n]*\n)?\n/mu, "read-only token");
   assert.doesNotMatch(WORKFLOW, /event_name == 'schedule'/u);

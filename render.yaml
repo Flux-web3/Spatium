@@ -8,7 +8,7 @@
 # Database: Supabase Postgres through the session pooler (IPv4, port 5432), verify-full TLS against the pinned
 # Supabase Root 2021 CA. Values marked sync: false are entered by the owner in the Render dashboard (secret
 # manager); nothing secret is stored in this file. Migrations, the login role, backups and all operator
-# commands run from GitHub Actions (.github/workflows/spatium-database.yml, spatium-admin.yml): the free plan
+# commands run from GitHub Actions (.github/workflows/spatium-production-database.yml, spatium-admin.yml): the free plan
 # has no Shell.
 #
 # Build minutes: deploys run only after CI passes and only when runtime files change (buildFilter).

@@ -84,7 +84,7 @@ Evidence file: `docs/release/evidence/preflight-evidence-20261222.json`.
 - **Local integration merge.** `8801c02` + #83 + #84 + #82 + #80 merged without conflict. The full suite then
   ran on the merged tree (results in the readiness report).
 - No PR needs a rebase or amendment for merge mechanics.
-- #82's workflow uses `concurrency: spatium-database`, the same group as #84's daily job, so the two never run
+- #82's workflow uses `concurrency: spatium-database`, the same group as the database workflow, so the two never run
   together.
 - No PR references a file that only another unmerged PR creates.
 
@@ -131,7 +131,7 @@ Evidence file: `docs/release/evidence/preflight-evidence-20261222.json`.
 | Restore evidence | 26 checks, including per-table row count and fingerprint, ledger preserved, cron definitions restored, views execute, append-only guards enforced. Report uploaded encrypted; log shows pass/fail names only |
 | No plaintext | Plaintext only in a runner temp directory, removed in `finally`. Only ciphertext is in the upload directory |
 | No data in logs | Client-tool and PostgreSQL errors are reduced to error lines with quoted and keyed values removed; the password is masked. **Found and fixed this round:** previously up to 2,000 characters of raw `pg_restore` stderr were printed, and a failed `COPY` echoes row data |
-| Concurrency | `group: spatium-database` serialises with the daily database job |
+| Concurrency | `group: spatium-database` serialises with the database workflow |
 
 **What only the owner can verify:**
 

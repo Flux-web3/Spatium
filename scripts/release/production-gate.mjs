@@ -10,7 +10,12 @@
 //               another ref than the branch main.
 //   approved  (first step after checkout in the production job)
 //             - all of the above about the run and the environment, again, after the wait for the approval;
-//             - GitHub has no approval of this run for the environment, or has a rejection.
+//             - GitHub has no approval of this run for the environment, or has a rejection;
+//             - no approval comes from an account that the environment lists as a required reviewer. An approval by a
+//               member of a listed team is refused too: this token cannot read who is in a team.
+//
+// What the approval proves: a listed GitHub account approved this run. Not which person used the account, and not that a
+// second person looked: the account that starts a run may approve it unless the environment prevents self-review.
 //
 // Everything that cannot be read is refused. It prints no secret and no reviewer's name: the logs are public.
 //
@@ -42,12 +47,18 @@ export function secretScopeProblems(names) {
   return names.split(/\s+/u).filter(n => n !== "").map(n => `${n} exists as a repository secret: any workflow on any branch could read it without approval. Keep it in the environment ${ENVIRONMENT} only`);
 }
 
+/** Account ids of the required reviewers listed by name. An id stays with the account when its login changes. */
+const reviewerIds = environment => (Array.isArray(environment?.protection_rules) ? environment.protection_rules : [])
+  .filter(r => r?.type === "required_reviewers" && Array.isArray(r.reviewers)).flatMap(r => r.reviewers)
+  .filter(r => r?.type === "User" && Number.isSafeInteger(r.reviewer?.id)).map(r => r.reviewer.id);
+
 /** `environment`: GET /environments/{name}. `policies`: GET …/deployment-branch-policies. null: could not be read. */
 export function environmentProblems(environment, policies) {
   if (environment === null || typeof environment !== "object" || environment.name !== ENVIRONMENT) return [`the environment ${ENVIRONMENT} does not exist or could not be read`];
   const out = [];
   const rules = Array.isArray(environment.protection_rules) ? environment.protection_rules : [];
   if (!rules.some(r => r?.type === "required_reviewers" && Array.isArray(r.reviewers) && r.reviewers.length > 0)) out.push(`${ENVIRONMENT} has no required reviewer: runs would start without approval`);
+  else if (reviewerIds(environment).length === 0) out.push(`${ENVIRONMENT} lists no account as required reviewer: the members of a team cannot be read here, so an approval could not be checked`);
   if (environment.can_admins_bypass !== false) out.push(environment.can_admins_bypass === true ? `administrators can bypass the rules of ${ENVIRONMENT}` : `whether administrators can bypass the rules of ${ENVIRONMENT} could not be read`);
   const list = policies?.branch_policies;
   const onlyMain = environment.deployment_branch_policy?.custom_branch_policies === true && Array.isArray(list) && list.length === 1 && policies.total_count === 1 && list[0].name === "main" && list[0].type === "branch";
@@ -55,12 +66,14 @@ export function environmentProblems(environment, policies) {
   return out;
 }
 
-/** `reviews`: GET /actions/runs/{id}/approvals, or null. */
-export function approvalProblems(reviews) {
+/** `reviews`: GET /actions/runs/{id}/approvals, or null. `environment`: as above. */
+export function approvalProblems(reviews, environment) {
   if (!Array.isArray(reviews)) return ["the approval of this run could not be read"];
   const own = reviews.filter(r => Array.isArray(r?.environments) && r.environments.some(e => e?.name === ENVIRONMENT));
   if (own.some(r => r.state !== "approved")) return [`this run was not approved for ${ENVIRONMENT}`];
-  return own.some(r => r.user?.type === "User") ? [] : [`GitHub records no approval of this run for ${ENVIRONMENT}`];
+  if (own.length === 0) return [`GitHub records no approval of this run for ${ENVIRONMENT}`];
+  const listed = reviewerIds(environment);
+  return own.some(r => r.user?.type === "User" && listed.includes(r.user.id)) ? [] : [`no approval of this run comes from an account that ${ENVIRONMENT} lists as required reviewer`];
 }
 
 async function main([phase, ...rest]) {
@@ -79,8 +92,9 @@ async function main([phase, ...rest]) {
   const problems = runProblems(env, (await get("git/ref/heads/main"))?.object?.sha ?? null);
   if (problems.length === 0) {
     if (phase === "entry") problems.push(...secretScopeProblems(env.REPOSITORY_LEVEL_SECRETS));
-    problems.push(...environmentProblems(await get("environments/" + ENVIRONMENT), await get(`environments/${ENVIRONMENT}/deployment-branch-policies`)));
-    if (phase === "approved") problems.push(...(/^\d+$/u.test(env.GITHUB_RUN_ID ?? "") ? approvalProblems(await get(`actions/runs/${env.GITHUB_RUN_ID}/approvals`)) : ["the run id is unknown"]));
+    const environment = await get("environments/" + ENVIRONMENT);
+    problems.push(...environmentProblems(environment, await get(`environments/${ENVIRONMENT}/deployment-branch-policies`)));
+    if (phase === "approved") problems.push(...(/^\d+$/u.test(env.GITHUB_RUN_ID ?? "") ? approvalProblems(await get(`actions/runs/${env.GITHUB_RUN_ID}/approvals`), environment) : ["the run id is unknown"]));
   }
   for (const p of problems) console.log("::error::" + p);
   console.log(problems.length === 0 ? `production gate (${phase}): OK` : `production gate (${phase}): REFUSED. Nothing in production was read or changed (docs/release/PRODUCTION-ACCESS.md)`);

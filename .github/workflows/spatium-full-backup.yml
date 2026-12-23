@@ -68,9 +68,6 @@ jobs:
       SPATIUM_RESTORE_ADMIN_URL: postgres://postgres:restore-only-local@127.0.0.1:55432/postgres
       SPATIUM_PG_BIN_DIR: /usr/lib/postgresql/17/bin
     steps:
-      - name: Upload directory (runner temp; only encrypted files are written here)
-        run: echo "SPATIUM_OUT_DIR=$RUNNER_TEMP/spatium-full-backup" >> "$GITHUB_ENV"
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +78,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/release/production-gate.mjs approved
+
+      - name: Upload directory (runner temp; only encrypted files are written here)
+        run: echo "SPATIUM_OUT_DIR=$RUNNER_TEMP/spatium-full-backup" >> "$GITHUB_ENV"
 
       - name: Required secrets are present (values are never printed)
         env:

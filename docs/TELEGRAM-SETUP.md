@@ -46,11 +46,12 @@ configured protection rules* and allow only the branch `main` to deploy. The wor
 
 ## 2. Database (GitHub Actions)
 
-Actions → **SPATIUM production database** → Run workflow → `roles` (login roles and platform jobs; migrations are applied separately in stages, see release/AUTO-DEPLOY-RELEASE.md). A green run means:
+Actions → **SPATIUM production database** → Run workflow → `roles-check`, then `roles` with the code it prints and the id of a recent full backup run
+([production access](release/PRODUCTION-ACCESS.md#3-the-roles-operation)). Migrations are applied separately, in stages ([release order](release/AUTO-DEPLOY-RELEASE.md)). A green `roles` run means:
 
-- migrations 001–014 are applied with recorded checksums;
+- the applied migrations have the recorded checksums and the schema is exactly as expected;
 - `spatium_app` exists;
-- `pg_net` and `pg_cron` are enabled, and the three `spatium-*` jobs are scheduled;
+- `pg_net` and `pg_cron` are enabled, and the `spatium-*` jobs of `deploy/supabase/platform.sql` are scheduled;
 - Supabase's API roles cannot reach any SPATIUM schema, and only `service_role` can call the single intake
   function.
 

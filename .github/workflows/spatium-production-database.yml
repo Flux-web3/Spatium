@@ -19,24 +19,24 @@ on:
         options: [none, 044_fundamental_forecast_research, 046_derive_baseline_5m_from_scan_bars, 051_product_schema_status, 052_alert_lifecycle_retention]
         default: none
       backup_run:
-        description: "migrate and c1-apply: run id of the successful one-off full backup (at most 7 days old)"
+        description: "migrate, c1-apply and roles: run id of the successful one-off full backup (at most 7 days old)"
         type: string
         default: ""
       confirm:
-        description: "c1-apply only: type  reconcile-c1 xvlahjereqrwamjhnqhc"
+        description: "c1-apply: type  reconcile-c1 xvlahjereqrwamjhnqhc   roles: type the phrase that roles-check printed"
         type: string
         default: ""
       operation:
-        description: "status | plan | c1-check (read-only) | c1-apply | migrate | roles (login roles, platform jobs) | backup"
+        description: "status | plan | c1-check (read-only) | c1-apply | migrate | roles-check (read-only) | roles (login roles, scheduled jobs) | backup"
         type: choice
-        options: [status, plan, c1-check, c1-apply, migrate, roles, backup]
+        options: [status, plan, c1-check, c1-apply, migrate, roles-check, roles, backup]
         default: status
   # No schedule: backups run only when the owner starts one. The restore test uses a throwaway PostgreSQL on
   # the runner, never the production cluster. Restoring a schedule needs a separate owner decision.
 
 permissions:
   contents: read
-  actions: read # the gate reads the environment and the approval; migrate and c1-apply check the backup run
+  actions: read # the gate reads the environment and the approval; migrate, c1-apply and roles check the backup run
 
 concurrency:
   group: spatium-database
@@ -100,7 +100,7 @@ jobs:
         run: |
           missing=""
           [ -n "$DATABASE_URL" ] || missing="$missing SPATIUM_DATABASE_URL"
-          if [ "$OPERATION" = roles ] && [ -z "$PRODUCT_PASSWORD" ]; then missing="$missing SPATIUM_PRODUCT_DB_PASSWORD"; fi
+          if [[ "$OPERATION" = roles* ]] && [ -z "$PRODUCT_PASSWORD" ]; then missing="$missing SPATIUM_PRODUCT_DB_PASSWORD"; fi
           if [ "$OPERATION" = backup ] && [ -z "$BACKUP_KEY" ]; then missing="$missing SPATIUM_BACKUP_KEY_PRODUCTION"; fi
           if [ -n "$missing" ]; then echo "::error::Missing environment secrets:$missing (deploy/supabase/README.md)"; exit 1; fi
           case "$DATABASE_URL" in *sslmode=*) echo "::error::Remove sslmode from SPATIUM_DATABASE_URL; TLS is set to verify-full by this workflow"; exit 1;; esac
@@ -197,27 +197,36 @@ jobs:
           THROUGH: ${{ inputs.through }}
         run: node scripts/release/stage-preflight.mjs after --through "$THROUGH"
 
-      - name: (Re)key the product login role
+      # Login role passwords, extensions and scheduled jobs. The plan is printed with a code; `roles` runs only the plan
+      # whose code was typed in, in one transaction, and checks the result before it commits (scripts/release/roles.mjs).
+      - name: Roles plan and guard (read-only)
+        if: env.OPERATION == 'roles-check' || env.OPERATION == 'roles'
+        env:
+          DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
+          SPATIUM_PRODUCT_DB_USER: ${{ vars.SPATIUM_PRODUCT_DB_USER || 'spatium_app' }}
+          SPATIUM_PRODUCT_DB_PASSWORD: ${{ secrets.SPATIUM_PRODUCT_DB_PASSWORD }}
+          SPATIUM_ENGINE_DB_USER: ${{ vars.SPATIUM_ENGINE_DB_USER || 'spatium_engine' }}
+          SPATIUM_ENGINE_DB_PASSWORD: ${{ secrets.SPATIUM_ENGINE_DB_PASSWORD }}
+          CONFIRM: ${{ inputs.confirm }}
+          BACKUP_RUN: ${{ inputs.backup_run }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$OPERATION" = roles ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::roles runs from main only"; exit 1; }
+            node scripts/release/migrate-guard.mjs --roles --confirm "$CONFIRM" --backup-run "$BACKUP_RUN"
+          fi
+          node scripts/release/roles.mjs check
+
+      - name: Apply the confirmed roles plan
         if: env.OPERATION == 'roles'
         env:
           DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
           SPATIUM_PRODUCT_DB_USER: ${{ vars.SPATIUM_PRODUCT_DB_USER || 'spatium_app' }}
           SPATIUM_PRODUCT_DB_PASSWORD: ${{ secrets.SPATIUM_PRODUCT_DB_PASSWORD }}
-        run: node apps/worker/dist/admin.js product:login-role
-
-      - name: (Re)key the forward-shadow engine login role (skipped until its secret exists)
-        if: env.OPERATION == 'roles'
-        env:
-          DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
           SPATIUM_ENGINE_DB_USER: ${{ vars.SPATIUM_ENGINE_DB_USER || 'spatium_engine' }}
           SPATIUM_ENGINE_DB_PASSWORD: ${{ secrets.SPATIUM_ENGINE_DB_PASSWORD }}
-        run: node apps/worker/dist/admin.js engine:login-role
-
-      - name: Supabase platform jobs (pg_net wake, pg_cron backstop and retention)
-        if: env.OPERATION == 'roles'
-        env:
-          DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
-        run: /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -A -v ON_ERROR_STOP=1 -f deploy/supabase/platform.sql
+          CONFIRM: ${{ inputs.confirm }}
+        run: node scripts/release/roles.mjs apply --confirm "$CONFIRM"
 
       # c1-check runs while the 019-025 drift still exists and has already printed the state of the ledger.
       - name: Schema integrity status
@@ -316,7 +325,7 @@ jobs:
           fi
 
       - name: Remove the restore server and its data
-        if: ${{ always() && env.OPERATION == 'backup' }}
+        if: ${{ always() && steps.approved.outcome == 'success' && env.OPERATION == 'backup' }}
         run: docker rm --force --volumes spatium-restore > /dev/null 2>&1 || true
 
       - name: Encrypt the manifest and restore report (the repository is public)
@@ -335,7 +344,7 @@ jobs:
           fi
 
       - name: Keep the encrypted artifact, manifest and restore report (30 days; ciphertext only)
-        if: ${{ always() && env.OPERATION == 'backup' && steps.seal.outputs.upload == 'true' }}
+        if: ${{ always() && steps.approved.outcome == 'success' && env.OPERATION == 'backup' && steps.seal.outputs.upload == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spatium-backup-${{ github.run_id }}

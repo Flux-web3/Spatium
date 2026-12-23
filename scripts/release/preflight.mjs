@@ -105,7 +105,7 @@ export const REPO_CHECKS = [
         ["ciphertext-only check", "SPATIUM-BACKUP-1"],
         ["hash list check", "sha256sum -c SHA256SUMS"],
         ["upload fails when empty", "if-no-files-found: error"],
-        ["serialised with the daily database job", "group: spatium-database"],
+        ["serialised with the database workflow", "group: spatium-database"],
         ["key format check", "base64 32-byte key"]
       ];
       const missing = need.filter(([, s]) => !t.includes(s)).map(([n]) => n);

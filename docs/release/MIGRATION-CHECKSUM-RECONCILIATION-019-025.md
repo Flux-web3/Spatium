@@ -1,13 +1,13 @@
 # Migration checksum reconciliation 019–025 (approval C1)
 
-Status: **proposed. Nothing in production has been changed.** The SQL in `docs/release/sql/` was rehearsed locally only. Running it needs separate owner approval (C1). Run it after a verified full backup exists, through the *SPATIUM database* workflow (`c1-apply`): [C1-M1-RUNBOOK.md](C1-M1-RUNBOOK.md).
+Status: **applied to production on 23 Dec 2026 at 13:47:56 UTC** (run 51343781546, `c1-apply`, after backup run 51341553346). The rest of this document describes the state before that and the reasons. C1 is not run again. Its workflow is now *SPATIUM production database* (`.github/workflows/spatium-production-database.yml`), where `c1-check` reports the state: [C1-M1-RUNBOOK.md](C1-M1-RUNBOOK.md).
 
 ## Problem
 
 Production's `vie.schema_migrations` records checksums for 019–025 that match no repository file. Because of that:
 
 - `applyMigrations` throws `Checksum mismatch for applied migration 019_…`, so migrations 040–050 cannot be applied.
-- `validateSchema` reports `checksum_mismatch:019…025`. The daily database workflow's schema gate therefore fails, and **no scheduled production backup has succeeded since 10 Dec 2026 05:51 UTC**.
+- `validateSchema` reports `checksum_mismatch:019…025`. The schema gate of the daily database backup (its schedule was removed on 23 Dec) therefore failed, and **no scheduled production backup has succeeded since 10 Dec 2026 05:51 UTC**.
 - The engine `backup:run` and the 26-check `restore.ts` refuse the drift too.
 
 All other ledger rows (001–018 and 026–039) match the repository.

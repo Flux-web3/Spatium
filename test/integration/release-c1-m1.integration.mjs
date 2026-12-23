@@ -14,6 +14,7 @@ import { Database, applyMigrations, ensureEngineLoginRole, ensureProductLoginRol
 import { applyC1, c1Rows, c1State } from "../../scripts/release/c1.mjs";
 import { readOnly } from "../../scripts/release/lib/database.mjs";
 import { FINGERPRINT_FILE, changesBetween, expectedAt, fingerprintProblems, loadReference, readFingerprint } from "../../scripts/release/lib/schema-fingerprint.mjs";
+import { PLATFORM_SQL, applyRoles, migrationJobs, platformPlan, rolesState } from "../../scripts/release/roles.mjs";
 import { STAGE, stageState } from "../../scripts/release/stage-preflight.mjs";
 
 const url = process.env.VIE_TEST_DATABASE_URL;
@@ -500,4 +501,99 @@ test("[CM17] a COMMIT refused by the server is a rollback; C1 cannot be rolled b
     assert.deepEqual(await ledger(db), was);
     assert.equal(await c1Events(db), events);
   }, { c1: true });
+});
+
+// --- roles: login roles and scheduled jobs. Real pg_cron and the whole of platform.sql run in scripts/ops/rehearse-recovery.sh;
+// here cron is a table with the same behaviour, and the two CREATE EXTENSION lines are left out.
+const PLATFORM = readFileSync(PLATFORM_SQL, "utf8").replace(/^CREATE EXTENSION .*$/gmu, "");
+const LOGINS = { product: { role: PRODUCT, password: "n-" + randomBytes(12).toString("hex") }, engine: { role: ENGINE, password: "e-" + randomBytes(12).toString("hex") } };
+const CRON = `CREATE SCHEMA cron;
+  CREATE TABLE cron.job (jobid bigserial PRIMARY KEY, schedule text, command text, database text DEFAULT current_database(), username text DEFAULT current_user, active boolean DEFAULT true, jobname text, UNIQUE (jobname, username));
+  CREATE FUNCTION cron.schedule(text, text, text) RETURNS bigint LANGUAGE sql AS 'INSERT INTO cron.job (jobname, schedule, command) VALUES ($1, $2, $3) ON CONFLICT (jobname, username) DO UPDATE SET schedule = $2, command = $3 RETURNING jobid';
+  SELECT cron.schedule('spatium-liquidity-qualification', '30 seconds', 'SELECT vie.scan_orderbook_tick()'), cron.schedule('someone-elses', '0 0 * * *', 'SELECT 1');`;
+const rolesCheck = (db, logins = LOGINS, sql = PLATFORM) => readOnly(db, c => rolesState(c, logins, { sql }));
+const jobRows = async db => (await db.query("SELECT jobname, schedule, command, active FROM cron.job ORDER BY jobid")).rows;
+async function signsIn(name, { role, password }) {
+  const db = new Database({ connectionString: at(name, role, password), sslMode: "disable", maxConnections: 1 });
+  try { await db.query("SELECT 1"); return true; } catch (e) { assert.match(e.message, /password authentication failed/u); return false; } finally { await db.close(); }
+}
+const old = role => ({ role, password: PASSWORD });
+
+test("[C1M1-R1] roles: the check changes nothing; the confirmed plan is applied whole, exactly once per reviewed state", async () => withDb(async (db, name) => {
+  await db.query(CRON);
+  const jobs = await jobRows(db), rows = await ledger(db), s = await rolesCheck(db);
+  assert.deepEqual(s.problems, []);
+  assert.deepEqual(s.plan.roles, { [PRODUCT]: "set password", [ENGINE]: "set password" });
+  assert.equal(Object.keys(s.plan.jobs).length, 5, "the alert job waits for 052");
+  assert.ok(Object.values(s.plan.jobs).every(v => v.startsWith("create")));
+  assert.ok(!JSON.stringify(s).includes(LOGINS.product.password) && !JSON.stringify(s).includes(LOGINS.engine.password));
+  assert.deepEqual([await jobRows(db), await signsIn(name, LOGINS.product), await signsIn(name, old(PRODUCT))], [jobs, false, true], "the check wrote nothing");
+
+  const schema = await fingerprint(db);
+  assert.deepEqual(await applyRoles(db, LOGINS, "roles " + s.code, { sql: PLATFORM }), { ok: true, problems: [] });
+  assert.deepEqual([await signsIn(name, LOGINS.product), await signsIn(name, LOGINS.engine), await signsIn(name, old(PRODUCT))], [true, true, false]);
+  const now = await jobRows(db);
+  assert.deepEqual(now.slice(0, 2), jobs, "a migration's job and another owner's job are as before");
+  assert.deepEqual(now.slice(2).map(j => j.jobname).sort(), platformPlan(PLATFORM).jobs.filter(j => j.needs === null).map(j => j.name).sort());
+  assert.deepEqual([await fingerprint(db), await ledger(db)], [schema, rows], "schema and ledger are unchanged");
+  const again = await rolesCheck(db);
+  assert.ok(Object.values(again.plan.jobs).every(v => v === "unchanged"));
+  assert.match((await applyRoles(db, LOGINS, "roles " + s.code, { sql: PLATFORM })).problems.join(), /not the one that was reviewed/u, "the old code does not run on the new state");
+}, { c1: true }));
+
+test("[C1M1-R2] roles: anything unexpected is refused, and nothing is left behind", async () => {
+  for (const pw of [LOGINS.product, LOGINS.engine]) await (pw.role === PRODUCT ? ensureProductLoginRole : ensureEngineLoginRole)(admin, pw.role, PASSWORD);
+  const attempt = (label, message, { prepare = "", logins = LOGINS, sql = PLATFORM, confirm, c1 = true, level = null } = {}) => withDb(async (db, name) => {
+    await db.query(CRON);
+    if (level !== null) await applyMigrations(db, through(level), { shipped: FILES });
+    if (prepare !== "") await db.query(prepare);
+    const jobs = await jobRows(db), own = open(name); // database settings apply to new connections
+    let r;
+    try { const s = await rolesCheck(own, logins, sql); r = await applyRoles(own, logins, confirm ?? "roles " + s.code, { sql }); } finally { await own.close(); }
+    assert.equal(r.ok, false, label);
+    assert.match(r.problems.join("\n"), message, label);
+    assert.deepEqual(await jobRows(db), jobs, label + ": jobs");
+    assert.deepEqual([await signsIn(name, old(PRODUCT)), await signsIn(name, old(ENGINE))], [true, true], label + ": passwords");
+    assert.equal((await db.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [PRODUCT + "_x"])).rowCount, 0, label + ": roles");
+  }, { c1 });
+  const job = (name, extra = "") => `SELECT cron.schedule('${name}', '* * * * *', 'SELECT 1'); ${extra}`;
+  await attempt("no confirmation", /not the one that was reviewed/u, { confirm: "" });
+  await attempt("another code", /not the one that was reviewed/u, { confirm: "roles 000000000000" });
+  await attempt("C1 is not complete", /C1 is not complete/u, { c1: false });
+  await attempt("inside a stage", /inside a migration stage/u, { level: "042" });
+  await attempt("no reference schema for this level", /no reference schema for level 046/u, { level: "046" });
+  await attempt("schema drift", /schema .*sessions/u, { prepare: "ALTER TABLE vie_app.sessions ADD COLUMN x int" });
+  await attempt("read-only database", /read-only/u, { prepare: `DO $$BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_read_only = on', current_database()); END$$` });
+  await attempt("no password", /PASSWORD is not set/u, { logins: { ...LOGINS, product: { role: PRODUCT, password: "" } } });
+  await attempt("a short password", /shorter than 16/u, { logins: { ...LOGINS, engine: { role: ENGINE, password: "short" } } });
+  await attempt("one password for both", /must not share a password/u, { logins: { product: LOGINS.product, engine: { role: ENGINE, password: LOGINS.product.password } } });
+  await attempt("one role for both", /two different login role names/u, { logins: { product: LOGINS.product, engine: { role: PRODUCT, password: LOGINS.engine.password } } });
+  await attempt("a misspelled role", /another login role of vie_product_app does/u, { logins: { ...LOGINS, product: { role: PRODUCT + "_x", password: LOGINS.product.password } } });
+  await attempt("a privileged role", /not a plain login role/u, { logins: { ...LOGINS, product: { role: decodeURIComponent(new URL(url).username), password: LOGINS.product.password } } });
+  await attempt("an unknown job of ours", /neither platform\.sql nor a migration/u, { prepare: job("spatium-unknown") });
+  await attempt("a paused job", /is paused/u, { prepare: job("spatium-retention", "UPDATE cron.job SET active = false WHERE jobname = 'spatium-retention'") });
+  await attempt("a job of another user", /belongs to another user/u, { prepare: job("spatium-retention", "UPDATE cron.job SET username = 'x' WHERE jobname = 'spatium-retention'") });
+  await attempt("the last statement fails", /violates check constraint/u, { prepare: "ALTER TABLE cron.job ADD CHECK (jobname <> 'spatium-cron-history')" });
+  await attempt("the job has another effect than planned", /not what platform\.sql describes/u, { prepare: "CREATE OR REPLACE FUNCTION cron.schedule(text, text, text) RETURNS bigint LANGUAGE sql AS 'SELECT 1::bigint'" });
+  await attempt("a job that is not ours changes", /does not own changed/u, { prepare: "CREATE FUNCTION cron.t() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN UPDATE cron.job SET active = false WHERE jobname = 'someone-elses'; RETURN NULL; END$$; CREATE TRIGGER t AFTER INSERT ON cron.job EXECUTE FUNCTION cron.t()" });
+  await withDb(async (db, name) => {
+    await db.query(CRON);
+    const s = await rolesCheck(db);
+    await db.query("SELECT cron.schedule('spatium-retention', '1 1 1 1 1', 'SELECT 1')");
+    assert.match((await applyRoles(db, LOGINS, "roles " + s.code, { sql: PLATFORM })).problems.join(), /not the one that was reviewed/u, "the state changed after the check");
+    assert.equal(await signsIn(name, old(PRODUCT)), true);
+  }, { c1: true });
+  await withDb(async db => {
+    await db.query(CRON);
+    const s = await rolesCheck(db), c = await db.pool.connect();
+    try { await c.query("SELECT pg_advisory_lock(4216001003)"); assert.match((await applyRoles(db, LOGINS, "roles " + s.code, { sql: PLATFORM })).problems.join(), /a migration is running/u); } finally { c.release(true); }
+  }, { c1: true });
+});
+
+test("[C1M1-R3] roles: platform.sql holds nothing but known statements, and migration jobs are recognised", () => {
+  const sql = readFileSync(PLATFORM_SQL, "utf8");
+  assert.deepEqual(platformPlan(sql).extensions, ["pg_net", "pg_cron"]);
+  assert.equal(platformPlan(sql).jobs.length, 6);
+  assert.deepEqual([...migrationJobs()].sort(), ["spatium-liquidity-qualification", "spatium-storage-sample"]);
+  for (const extra of ["DROP TABLE vie.scan_bars;", "SELECT cron.unschedule('spatium-retention');", "CREATE EXTENSION dblink;", "SELECT cron.schedule('other', '* * * * *', $$SELECT 1$$);", "SELECT cron.schedule('spatium-retention', '* * * * *', $$SELECT 1$$);"]) assert.throws(() => platformPlan(sql + extra), /platform\.sql/u, extra);
 });

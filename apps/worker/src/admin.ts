@@ -145,6 +145,13 @@ function print(value: unknown): void {
   process.stdout.write(JSON.stringify(value, (_key, inner: unknown) => typeof inner === "bigint" ? inner.toString() : inner, 2) + "\n");
 }
 
+/** In production these two run inside scripts/release/roles.mjs, behind its plan, backup check and confirmation. */
+function refuseProductionRoleChange(url: string | undefined): void {
+  if (process.env.SPATIUM_ENVIRONMENT === "production" || releaseWriteProblems(url ?? "", process.env).length > 0) {
+    throw new Error("refused: production login roles change only through the roles operation of the database workflow (docs/release/PRODUCTION-ACCESS.md).");
+  }
+}
+
 async function run(config: WorkerConfig, db: Database, command: string, flags: Map<string, string>): Promise<void> {
   const logger = new JsonLogger(config.logLevel, { service: "vie-admin" });
   const registry = new RegistryRepository(db);
@@ -173,6 +180,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const role = process.env.SPATIUM_PRODUCT_DB_USER ?? "";
       const file = process.env.SPATIUM_PRODUCT_DB_PASSWORD_FILE;
       const password = (file !== undefined && file !== "" ? readFileSync(file, "utf8") : process.env.SPATIUM_PRODUCT_DB_PASSWORD ?? "").trim();
+      refuseProductionRoleChange(config.database?.url);
       if (role === "" || password === "") throw new Error("SPATIUM_PRODUCT_DB_USER and SPATIUM_PRODUCT_DB_PASSWORD(_FILE) are required.");
       print(await ensureProductLoginRole(db, role, password));
       return;
@@ -184,6 +192,7 @@ async function run(config: WorkerConfig, db: Database, command: string, flags: M
       const role = process.env.SPATIUM_ENGINE_DB_USER ?? "";
       const file = process.env.SPATIUM_ENGINE_DB_PASSWORD_FILE;
       const password = (file !== undefined && file !== "" ? readFileSync(file, "utf8") : process.env.SPATIUM_ENGINE_DB_PASSWORD ?? "").trim();
+      refuseProductionRoleChange(config.database?.url);
       if (role === "") throw new Error("SPATIUM_ENGINE_DB_USER is required.");
       if (password === "") { print({ role, status: "skipped", reason: "SPATIUM_ENGINE_DB_PASSWORD not set; the forward-shadow engine stays disabled" }); return; }
       print(await ensureEngineLoginRole(db, role, password));

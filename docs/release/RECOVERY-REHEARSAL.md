@@ -54,6 +54,7 @@ The script now also runs C1 with `scripts/release/c1.mjs` and continues to level
   resumes, and the postcheck is clean.
 - **N:** a second full backup at level 044 (134 tables, 44 ledger rows, no drift) restores with 26 of 26 checks.
 - **M:** the down files lead back to the reconciled 039 ledger and the exact 039 schema.
+- **O** (added later on 23 Dec): `roles.mjs` at level 044 with real pg_cron and all of `platform.sql`: the check writes nothing, a wrong and a used code are refused, both login roles and the jobs are as planned, the schema is unchanged. `pg_net` is an empty stand-in, because the test image has no package for it.
 
 ## Negative control
 One repository checksum in the C1 SQL was corrupted on purpose. A through D passed, and then C1 aborted inside its
