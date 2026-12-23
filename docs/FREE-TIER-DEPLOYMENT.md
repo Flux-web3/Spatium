@@ -22,7 +22,7 @@ Render Free web service (sleeps after 15 idle minutes) ◀── woken by that r
 pg_cron (Supabase):  every minute   vie_app.wake_if_work_due()  wake only while updates or outbox messages are due
                      hourly         vie_app.retention_prune()   14 d updates, 7 d sessions, 30 d finished messages
                      daily          trim cron.job_run_details   (3 days kept)
-GitHub Actions:      spatium-database.yml  migrate / status / daily encrypted backup + restore test
+GitHub Actions:      spatium-database.yml  migrate / status / on-demand encrypted backup + restore test
                      spatium-admin.yml     every operator command (no server shell needed)
 ```
 
@@ -58,15 +58,15 @@ search results on 2026-12-08 and must be checked on the Render billing page.
 | Egress | Free quota (organization) | Small JSON rows | Restriction, not a charge |
 | pg_net / pg_cron | Included | 1,440 backstop runs a day, each a single query; a wake request only while work is due. Market scanner (Stage 13): one tick every 30 s and an hourly prune; at most 30 exchange requests per venue and product per tick, about one per market per 5 minutes in steady state | n/a |
 | Scanner storage | within 500 MB | Live baseline before the 34-day change: database 105 MB, `vie.scan_bars` 72 MB / 533,940 rows across 121 markets, and daily candles 9.6 MB / 40,421 rows. Linear estimate for a 34-day 5m working set is about 153 MB for `scan_bars` and about 186 MB total database size, leaving roughly 314 MB of the 500 MB quota. The 5m set is re-collectable and is not in backups; monitor actual table/database size after rollout. | Prune window is `bar_retention_days` |
-| Backups / PITR | None | GitHub Actions daily encrypted `pg_dump` with a restore test | n/a |
-| Pausing | Free projects pause after a week of inactivity | The bot's own traffic and the daily backup touch the database daily. This is a side effect of required functions, not a keep-alive ping. If both stop for a week the project pauses and the bot stops until it is restored in the dashboard. | Supabase docs |
+| Backups / PITR | None | GitHub Actions encrypted `pg_dump` with a restore test, run by hand (no schedule) | n/a |
+| Pausing | Free projects pause after a week of inactivity | The bot's own traffic touches the database daily; no backup is scheduled. This is a side effect of required functions, not a keep-alive ping. If that traffic stops for a week, for example while Render is suspended, the project pauses and the bot stops until it is restored in the dashboard. | Supabase docs |
 
 Supabase Free cannot incur usage charges ("you will not be charged while using the Free Plan"; overage leads
 to restrictions). Do not upgrade the organization: on Pro, overage is billable when the spend cap is off.
 
 ## 4. GitHub Actions
 
-The repository is private. CI uses about 2 jobs of 5-8 minutes per push; the daily backup about 5 minutes; an
+The repository is private. CI uses about 2 jobs of 5-8 minutes per push; a manual backup about 5 minutes; an
 admin or rights run about 3 minutes. GitHub Free includes 2,000 minutes per month for private repositories. Keep the
 account's Actions spending limit at $0 so that exhausting the quota blocks runs instead of billing.
 

@@ -12,6 +12,7 @@ import { BackupRepository, OutboxRepository, RetentionRepository, type Database,
 import { backupConfigFromEnv, backupReadiness, ensureDailyBackupJobs, resolveBackupComponents } from "./backup/config.js";
 import { runBackup, verifyBackup } from "./backup/engine.js";
 import { restoreTest } from "./backup/restore.js";
+import { connectionFromUrl } from "./backup/pg-tools.js";
 import type { WorkerConfig } from "./config.js";
 import { previewDelivery, runDeliveryPass } from "./notification-service.js";
 import { operationsStatus } from "./operations-health.js";
@@ -238,9 +239,15 @@ export async function runOperationsCommand(_config: WorkerConfig, db: Database, 
       const adminUrl = env.SPATIUM_RESTORE_ADMIN_DATABASE_URL;
       if (adminUrl === undefined || adminUrl === "") throw new Error("SPATIUM_RESTORE_ADMIN_DATABASE_URL is required (a connection allowed to CREATE DATABASE for the disposable target).");
       const source = new URL(env.DATABASE_URL ?? "postgres://x/unknown").pathname.replace(/^\//u, "");
-      print(await restoreTest({ backupId: required(flags, "backup-id"), destination: parts.destination, keys: parts.keys, tools: c.tools, adminUrl,
-        toolConnection: parts.toolConnection, source: db, sourceDatabaseName: source, migrationsDir: migrationsDirectory(), keep: flags.get("keep") === "true",
-        environment: c.environment }));
+      // pg_restore must reach the server where the disposable database is created (adminUrl), not the
+      // source. SPATIUM_RESTORE_TOOL_DATABASE_URL overrides the tool-side address (e.g. inside a container).
+      const restoreToolConnection = connectionFromUrl(env.SPATIUM_RESTORE_TOOL_DATABASE_URL ?? adminUrl);
+      const report = await restoreTest({ backupId: required(flags, "backup-id"), destination: parts.destination, keys: parts.keys, tools: c.tools, adminUrl,
+        toolConnection: parts.toolConnection, restoreToolConnection, source: db, sourceDatabaseName: source, migrationsDir: migrationsDirectory(), keep: flags.get("keep") === "true",
+        environment: c.environment });
+      print(report);
+      // A failed restore test must fail the command, so no caller mistakes it for a verified backup.
+      if ((report as { result?: string }).result !== "passed") process.exitCode = 1;
       return true;
     }
     case "backup:reconcile": {

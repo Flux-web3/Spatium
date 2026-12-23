@@ -1,6 +1,6 @@
 name: SPATIUM database (Supabase production)
 
-# Schema migrations, the runtime login role, exposure checks and the daily encrypted backup with a
+# Schema migrations, the runtime login role, exposure checks and the on-demand encrypted backup with a
 # restore test, run against the Supabase production database. GitHub-hosted runners reach Supabase over
 # IPv4 through the session pooler (Supavisor, port 5432). Credentials live only in the
 # "spatium-production" environment secrets (see deploy/supabase/README.md); nothing is printed.
@@ -13,8 +13,8 @@ on:
         type: choice
         options: [status, migrate, backup]
         default: status
-  # No schedule: the daily backup stays off until its restore test no longer runs on the production cluster
-  # (it creates a scratch database there, on a nearly full 1 GB disk). Run "backup" manually meanwhile.
+  # No schedule: backups run only when the owner starts one. The restore test uses a throwaway PostgreSQL on
+  # the runner, never the production cluster. Restoring a schedule needs a separate owner decision.
 
 permissions:
   contents: read
@@ -135,6 +135,19 @@ jobs:
           SELECT * FROM vie_app.due_work();
           SQL
 
+      # The restore test must not create a database on the production cluster (nearly full 1 GB disk), and its
+      # admin connection has no TLS, so it only ever talks to this loopback server.
+      - name: Isolated PostgreSQL 17 for the restore test
+        if: env.OPERATION == 'backup'
+        run: |
+          docker run --detach --name spatium-restore --env POSTGRES_PASSWORD=restore-only-local \
+            --publish 127.0.0.1:55432:5432 postgres:17 > /dev/null
+          for _ in $(seq 1 60); do
+            if docker exec spatium-restore pg_isready --host 127.0.0.1 --username postgres > /dev/null 2>&1; then echo "restore server ready"; exit 0; fi
+            sleep 1
+          done
+          echo "::error::The isolated restore server did not start"; exit 1
+
       - name: Encrypted backup and restore test
         if: env.OPERATION == 'backup'
         env:
@@ -144,7 +157,7 @@ jobs:
           SPATIUM_BACKUP_PG_BIN_DIR: /usr/lib/postgresql/17/bin
           SPATIUM_BACKUP_RETENTION_DAYS: "30"
           SPATIUM_BACKUP_PRODUCTION_DESTINATION_APPROVED: "true"
-          SPATIUM_RESTORE_ADMIN_DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
+          SPATIUM_RESTORE_ADMIN_DATABASE_URL: postgres://postgres:restore-only-local@127.0.0.1:55432/postgres?sslmode=disable
         # The repository is public: raw stderr, PostgreSQL errors and restore-check details never reach the log.
         # backup-run-summary.mjs prints allowlisted fields only and keeps the full output in an encrypted file.
         run: |

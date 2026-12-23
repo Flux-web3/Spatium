@@ -9,6 +9,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { after, test } from "node:test";
 import { ARTIFACT_MAGIC, decryptFile, encryptFile } from "../../apps/worker/dist/backup/crypto.js";
+import { RestoreRefusedError, assertLocalRestoreServer, restoreTest } from "../../apps/worker/dist/backup/restore.js";
 import { summarize } from "../../scripts/ops/backup-run-summary.mjs";
 
 const SEAL = "scripts/ops/encrypt-backup-sidecars.mjs";
@@ -191,4 +192,37 @@ test("workflow: upload happens only after sealing succeeded, and only ciphertext
   assert.match(upload, /if-no-files-found: error/u);
   assert.match(upload, /retention-days: 30/u);
   assert.ok(WORKFLOW.indexOf("id: seal") < WORKFLOW.indexOf("actions/upload-artifact@"), "sealing runs before upload");
+});
+
+// --- The restore test never reaches production ----------------------------------------------------------------
+
+test("restore: a remote restore server is refused before any connection; loopback is accepted", async () => {
+  for (const url of [SECRETS[1], "postgres://u:p@192.0.2.1:5432/postgres", "postgres://u:p@localhost.example.com/postgres",
+    "postgres://u:p@127.0.0.1:5432/postgres?host=db.example.com", "postgres://u:p@127.0.0.1:5432/postgres?hostaddr=192.0.2.1"]) {
+    assert.throws(() => assertLocalRestoreServer(url), e => e instanceof RestoreRefusedError && !e.message.includes("hunter2"));
+    // Only adminUrl is given: reaching the destination or a database would fail with a different error.
+    await assert.rejects(restoreTest({ adminUrl: url, backupId: "bk-1", environment: "production" }), RestoreRefusedError);
+  }
+  for (const url of ["postgres://u:p@127.0.0.1:55432/postgres?sslmode=disable", "postgres://u:p@localhost/postgres", "postgres://u:p@[::1]:5432/postgres"]) assertLocalRestoreServer(url);
+});
+
+test("workflow: the restore test uses an isolated loopback PostgreSQL 17, never the production secret", () => {
+  const backup = step("Encrypted backup and restore test");
+  const admin = /SPATIUM_RESTORE_ADMIN_DATABASE_URL: (\S.*)/u.exec(backup)[1];
+  assert.doesNotMatch(admin, /secrets\./u);
+  assertLocalRestoreServer(admin);
+  assert.equal(new URL(admin).searchParams.get("sslmode"), "disable", "overrides the job's PGSSLMODE=verify-full for pg_restore on loopback only");
+  assert.match(WORKFLOW, /^      PGSSLMODE: verify-full$/mu, "production connections stay verify-full");
+  assert.match(WORKFLOW, /^      VIE_DATABASE_SSL_MODE: verify-full$/mu);
+  const server = step("Isolated PostgreSQL 17 for the restore test");
+  assert.match(server, /if: env\.OPERATION == 'backup'/u);
+  assert.match(server, /--publish 127\.0\.0\.1:55432:5432 postgres:17/u);
+  assert.ok(WORKFLOW.indexOf("Isolated PostgreSQL 17 for the restore test") < WORKFLOW.indexOf("Encrypted backup and restore test"));
+});
+
+test("documentation does not promise a scheduled backup", () => {
+  const readme = readFileSync("deploy/supabase/README.md", "utf8");
+  assert.doesNotMatch(readme, /runs daily|daily schedule|03:17/u);
+  assert.match(readme, /no automatic backup/u);
+  assert.doesNotMatch(readFileSync("docs/FREE-TIER-DEPLOYMENT.md", "utf8"), /daily encrypted|the daily backup/u);
 });
