@@ -66,6 +66,16 @@ export class RestoreRefusedError extends Error {
   }
 }
 
+/**
+ * The restore server is reached without TLS, so it must be on this machine. This also keeps a restore test
+ * off a managed production cluster: a remote admin URL is refused before any connection is opened.
+ */
+export function assertLocalRestoreServer(adminUrl: string): void {
+  const u = new URL(adminUrl);
+  const local = ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && !u.searchParams.has("host") && !u.searchParams.has("hostaddr");
+  if (!local) throw new RestoreRefusedError("The restore server must be an isolated PostgreSQL on this machine (loopback); a remote server is refused.");
+}
+
 function targetUrl(adminUrl: string, database: string): string {
   const u = new URL(adminUrl);
   u.pathname = "/" + database;
@@ -73,6 +83,7 @@ function targetUrl(adminUrl: string, database: string): string {
 }
 
 export async function restoreTest(o: RestoreTestOptions): Promise<RestoreReport> {
+  assertLocalRestoreServer(o.adminUrl);
   const now = o.now ?? Date.now;
   const startedAt = new Date(now()).toISOString();
   const target = o.targetName ?? ("spatium_restore_" + o.backupId.replace(/[^a-z0-9]/gu, "_")).slice(0, 60);

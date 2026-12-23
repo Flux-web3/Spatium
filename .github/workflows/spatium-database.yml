@@ -2,7 +2,7 @@ name: SPATIUM database (Supabase production)
 # release/production-ledger.json cites a migrate run by this title (scripts/release/deploy-guard.mjs).
 run-name: "SPATIUM database: ${{ github.event_name == 'schedule' && 'backup' || inputs.operation }}${{ inputs.operation == 'migrate' && format(' {0}', inputs.through) || '' }}"
 
-# Schema migrations, the runtime login role, exposure checks and the daily encrypted backup with a
+# Schema migrations, the runtime login role, exposure checks and the on-demand encrypted backup with a
 # restore test, run against the Supabase production database. GitHub-hosted runners reach Supabase over
 # IPv4 through the session pooler (Supavisor, port 5432). Credentials live only in the
 # "spatium-production" environment secrets (see deploy/supabase/README.md); nothing is printed.
@@ -24,8 +24,8 @@ on:
         type: choice
         options: [status, plan, migrate, roles, backup]
         default: status
-  schedule:
-    - cron: "17 3 * * *" # daily backup + restore test (UTC)
+  # No schedule: backups run only when the owner starts one. The restore test uses a throwaway PostgreSQL on
+  # the runner, never the production cluster. Restoring a schedule needs a separate owner decision.
 
 permissions:
   contents: read
@@ -165,6 +165,19 @@ jobs:
           SELECT * FROM vie_app.due_work();
           SQL
 
+      # The restore test must not create a database on the production cluster (nearly full 1 GB disk), and its
+      # admin connection has no TLS, so it only ever talks to this loopback server.
+      - name: Isolated PostgreSQL 17 for the restore test
+        if: env.OPERATION == 'backup'
+        run: |
+          docker run --detach --name spatium-restore --env POSTGRES_PASSWORD=restore-only-local \
+            --publish 127.0.0.1:55432:5432 postgres:17 > /dev/null
+          for _ in $(seq 1 60); do
+            if docker exec spatium-restore pg_isready --host 127.0.0.1 --username postgres > /dev/null 2>&1; then echo "restore server ready"; exit 0; fi
+            sleep 1
+          done
+          echo "::error::The isolated restore server did not start"; exit 1
+
       - name: Encrypted backup and restore test
         if: env.OPERATION == 'backup'
         env:
@@ -174,41 +187,53 @@ jobs:
           SPATIUM_BACKUP_PG_BIN_DIR: /usr/lib/postgresql/17/bin
           SPATIUM_BACKUP_RETENTION_DAYS: "30"
           SPATIUM_BACKUP_PRODUCTION_DESTINATION_APPROVED: "true"
-          SPATIUM_RESTORE_ADMIN_DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
+          SPATIUM_RESTORE_ADMIN_DATABASE_URL: postgres://postgres:restore-only-local@127.0.0.1:55432/postgres?sslmode=disable
+        # The repository is public: raw stderr, PostgreSQL errors and restore-check details never reach the log.
+        # backup-run-summary.mjs prints allowlisted fields only and keeps the full output in an encrypted file.
         run: |
           set -euo pipefail
-          mkdir -p "$SPATIUM_BACKUP_DESTINATION_DIR"
-          if ! node apps/worker/dist/admin.js backup:run --job-key "gha:${{ github.run_id }}" > "$RUNNER_TEMP/backup.json" 2> "$RUNNER_TEMP/backup.stderr"; then
-            cat "$RUNNER_TEMP/backup.stderr" >&2 || true
-            cat "$RUNNER_TEMP/backup.json" >&2 || true
+          dest="$SPATIUM_BACKUP_DESTINATION_DIR"
+          mkdir -p "$dest"
+          summary() { node scripts/ops/backup-run-summary.mjs "$1" "$RUNNER_TEMP/$1.json" "$RUNNER_TEMP/$1.stderr" "$dest" || echo "::warning::summary unavailable"; }
+          backup_status=0
+          node apps/worker/dist/admin.js backup:run --job-key "gha:${{ github.run_id }}" > "$RUNNER_TEMP/backup.json" 2> "$RUNNER_TEMP/backup.stderr" || backup_status=$?
+          summary backup
+          if [ "$backup_status" -ne 0 ] || ! jq -e '.status == "completed" and ((.backupId // "") | length > 0)' "$RUNNER_TEMP/backup.json" > /dev/null 2>&1; then
+            echo "::error::Backup did not complete (details are in the encrypted artifact)"
             exit 1
           fi
-          if [ -s "$RUNNER_TEMP/backup.stderr" ]; then cat "$RUNNER_TEMP/backup.stderr" >&2; fi
-          jq -e 'if .status == "completed" and ((.backupId // "") | length > 0) then {status, backupId, error} else error("backup did not complete: " + (.error // "unknown")) end' "$RUNNER_TEMP/backup.json"
           id="$(jq -er '.backupId' "$RUNNER_TEMP/backup.json")"
           restore_status=0
           node apps/worker/dist/admin.js backup:restore-test --backup-id "$id" > "$RUNNER_TEMP/restore.json" 2> "$RUNNER_TEMP/restore.stderr" || restore_status=$?
           if [ -s "$RUNNER_TEMP/restore.json" ]; then
-            cp "$RUNNER_TEMP/restore.json" "$SPATIUM_BACKUP_DESTINATION_DIR/${id}.restore-report.json"
+            cp "$RUNNER_TEMP/restore.json" "$dest/${id}.restore-report.json"
           fi
-          if [ -s "$RUNNER_TEMP/restore.stderr" ]; then cat "$RUNNER_TEMP/restore.stderr" >&2 || true; fi
-          if [ "$restore_status" -ne 0 ]; then
-            cat "$RUNNER_TEMP/restore.json" >&2 || true
-            exit "$restore_status"
+          summary restore
+          if [ "$restore_status" -ne 0 ] || ! jq -e '.result == "passed" and ((.backupId // "") | length > 0)' "$RUNNER_TEMP/restore.json" > /dev/null 2>&1; then
+            echo "::error::Restore test failed (failed check names above; details are in the encrypted artifact)"
+            exit 1
           fi
-          jq -e '
-            if .result == "passed" and ((.backupId // "") | length > 0)
-            then {backupId, result, targetDatabase}
-            else error("restore test failed for backup " + (.backupId // "unknown") + ": " +
-              ((.checks // {}) | to_entries | map(select(.value.ok != true) | .key + ": " + (.value.detail // "failed")) | join("; ")))
-            end
-          ' "$RUNNER_TEMP/restore.json"
 
-      - name: Keep the encrypted artifact and restore report (30 days)
+      - name: Encrypt the manifest and restore report (the repository is public)
+        id: seal
         if: ${{ always() && env.OPERATION == 'backup' }}
+        env:
+          SPATIUM_BACKUP_KEY_PRODUCTION: ${{ secrets.SPATIUM_BACKUP_KEY_PRODUCTION }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/spatium-backups"
+          if [ -d "$dir" ] && [ -n "$(ls -A "$dir")" ]; then
+            node scripts/ops/encrypt-backup-sidecars.mjs "$dir"
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nothing to upload"
+          fi
+
+      - name: Keep the encrypted artifact, manifest and restore report (30 days; ciphertext only)
+        if: ${{ always() && env.OPERATION == 'backup' && steps.seal.outputs.upload == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spatium-backup-${{ github.run_id }}
           path: ${{ runner.temp }}/spatium-backups
           retention-days: 30
-          if-no-files-found: warn
+          if-no-files-found: error
