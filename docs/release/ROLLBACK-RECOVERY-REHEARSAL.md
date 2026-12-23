@@ -143,9 +143,10 @@ so nothing is degraded, and F2 below applies only to an old `8801c02` image.
 - **Detection:** the owner decides to roll back. The validator lists what a rollback runs against
   (`app_rollback_degraded`: 046).
 - **Recovery:**
-  1. Revert the PR #80 merge on `main` through a pull request. `main` is then the bridge, which runs on 051 (AD7c).
+  1. Revert the PR #80 merge on `main` through a pull request. `main` is then the bridge, which runs on 051 (7c).
      Its merge auto-deploys. Never use the dashboard rollback: it switches auto-deploy off.
-  2. No migration is reverted. Going back to `8801c02` itself is refused by the deploy guard (AD7a).
+  2. No migration is reverted. Do not go back to `8801c02` itself. The guard's rules refuse it (7a), but reverting the
+     bridge also removes the guard job, so CI would not stop it unless `main` is protected and requires that check.
 - **Data-loss exposure:**
   - None in the database.
   - Data written by the release into 040–051 objects stays; the old app ignores it. Examples:

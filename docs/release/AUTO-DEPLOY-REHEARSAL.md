@@ -26,7 +26,7 @@ PASS 6c@044 — NEGATIVE CONTROL merge #80 early: refused by the guard; with a f
 PASS 6b — failure during a stage: lock timeout, transaction rolled back, ledger at 044; the live bridge stays healthy and fresh; the same stage is run again
 PASS 6c@046 — NEGATIVE CONTROL merge #80 early: refused by the guard; with a falsified ledger record it answers 503 and the bridge keeps serving
 PASS 6d — 044, 046, 051 applied one stage at a time; no table lost a row (113 tables compared)
-PASS 7a — NEGATIVE CONTROL reverting main to the old application at 051: refused by the guard
+PASS 7a — NEGATIVE CONTROL reverting main to the old application at 051: refused by the guard's rules (evaluated outside that tree: such a revert also removes the guard job from CI)
 PASS 7b — merge #80 with 051 applied and recorded: guard passes, schema gate ready, healthy, engine fresh
 PASS 7c — rollback: reverting #80 returns main to the bridge, which auto-deploys and runs on 051
 PASS 8 — retention cannot be enabled without backup evidence; until then scan_prune deletes no mirror rows

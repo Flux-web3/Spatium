@@ -124,8 +124,8 @@ reads it through `market_candles_resolved`.
 
 **Rolling back:**
 - **The bridge** reads through the resolved view and is not degraded. It is the rollback target.
-- **Running `8801c02`** after 046 brings the degradation back. It is not an outage. The deploy guard refuses a revert
-  that far; it can only happen if Render resumes the old image after the suspension.
+- **Running `8801c02`** after 046 brings the degradation back. It is not an outage. The guard's rules refuse a
+  revert to it once 046 is applied, but that revert also removes the guard job: only branch protection would stop it.
 - **Removing the degradation:** run 051→046 down, then `scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql`.
   046 down restores the trigger for new bars only; the backfill re-mirrors the eight-day window the old
   engine reads (RR3).

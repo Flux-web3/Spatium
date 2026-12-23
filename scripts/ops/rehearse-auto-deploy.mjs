@@ -241,7 +241,7 @@ async function main() {
   // ---- 7. the release, and rollback by revert
   r = await autoDeploy("old", db, record("051")); assert.equal(r.by, "deploy guard");
   assert.deepEqual(r.problems.sort(), ["reader_predates_046", "tree_missing_applied_migration"]);
-  pass("7a", "NEGATIVE CONTROL reverting main to the old application at 051: refused by the guard");
+  pass("7a", "NEGATIVE CONTROL reverting main to the old application at 051: refused by the guard's rules (evaluated outside that tree: such a revert also removes the guard job from CI)");
   r = await autoDeploy("candidate", db, record("051")); assert.ok(r.deployed); assert.equal(live.app, "candidate");
   assert.equal(engine("candidate", db), "fresh");
   pass("7b", "merge #80 with 051 applied and recorded: guard passes, schema gate ready, healthy, engine fresh");
