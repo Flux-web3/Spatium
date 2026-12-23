@@ -53,7 +53,7 @@ A commit whose guard failed is not deployed later by itself. Fix the cause and p
 | 7 | *SPATIUM database* → `migrate`, stage `044_…`, with the A0′ run id | owner | No |
 | 8 | `migrate`, stage `046_…` | owner | No |
 | 9 | `migrate`, stage `051_…` | owner | No |
-| 10 | On PR #80: record level 051 and the step 9 run in `release/production-ledger.json`; mark ready; CI green | session + owner | No |
+| 10 | On PR #80: record level 051 and the step 9 run in `release/production-ledger.json`, and the same level in `release/approvals.json` (`productionApplied`); mark ready; CI green | session + owner | No |
 | 11 | Merge PR #80 | owner | Yes: the release; its gate finds 051 |
 | 12 | Verify health and the deployed commit | owner | No |
 | 13 | Only then, each with its own approval: retention, mirror retirement, `VACUUM FULL` | owner | No |
