@@ -68,7 +68,8 @@ The 5m alert rule remains disabled. Five-minute candles are retained as source d
 - **Venue data is never pooled.** The grouped message displays each exchange's multiple, turnover, baseline, sample count and price move separately. Future venue identifiers participate without changing the logical grouping key.
 - One per-user all-exchanges cooldown and hourly budget apply to the logical group. Every constituent venue event is still persisted and marked fanned out independently.
 - The message states the exact interval, completed UTC window, baseline method/lookback/sample count, detection time and "Market-data alert only: not a trading signal and not financial advice."
-- Alerts older than 20 minutes when the web service wakes are not sent (they would no longer be current).
+- Alerts older than 20 minutes when the web service wakes are not sent (they would no longer be current). They are closed in one statement before fresh alerts are handled.
+- An individual alert record is deleted 24 hours after it was queued; its counts are permanent. See [ALERT-LIFECYCLE](ALERT-LIFECYCLE.md).
 
 The owner can edit each global scanner profile's lookback and its lower surge trigger (1.5×–5×) from the admin website. High (5×–15×) and critical (>15×) severity boundaries are fixed. Users can independently edit delivery thresholds, turnover floors, baseline sample floors, scopes, cooldowns and hourly caps in the Mini App or Telegram. Personal rules do not mutate the shared scanner profiles. Database constraints enforce both the 30-minute alert minimum and each built-in profile's lookback range.
 

@@ -1,5 +1,5 @@
--- SPATIUM Supabase platform jobs (production). Applied by .github/workflows/spatium-database.yml (migrate),
--- after the migrations, as the database owner. Idempotent: cron.schedule replaces a job of the same name.
+-- SPATIUM Supabase platform jobs (production). Applied by .github/workflows/spatium-database.yml (operation
+-- "roles"), after the migrations, as the database owner. Idempotent: cron.schedule replaces a job of the same name.
 -- Requires migrations 014 and 016. Uses only Supabase Free features: pg_net and pg_cron, no paid add-on.
 \set ON_ERROR_STOP on
 
@@ -12,6 +12,11 @@ SELECT cron.schedule('spatium-wake-backstop', '* * * * *', $$SELECT vie_app.wake
 
 -- Retention independent of the web service (hourly).
 SELECT cron.schedule('spatium-retention', '23 * * * *', $$SELECT vie_app.retention_prune()$$);
+
+-- Delete individual alert records once their retention period is over (migration 052), every five minutes. Counts are
+-- kept. The hourly job above does the same, so retention also holds before this job exists. Skipped until 052 is applied.
+SELECT cron.schedule('spatium-alert-expiry', '*/5 * * * *', $$SELECT vie_app.alert_purge()$$)
+ WHERE to_regprocedure('vie_app.alert_purge(timestamptz, integer)') IS NOT NULL;
 
 -- Live market scan (migration 016), every 30 seconds: read the pg_net responses, store closed candles, detect
 -- volume surges, queue alerts and send the next public market-data requests. It requests nothing for a venue

@@ -105,7 +105,7 @@ test("[CM1] the reference schema equals a clean build of every level from 039 to
   }, { c1: true });
 });
 
-test("[CM2] fresh installation through 051 in one run and in stages: every checksum recorded, a second run applies nothing", async () => {
+test("[CM2] fresh installation through 052 in one run and in stages: every checksum recorded, a second run applies nothing", async () => {
   await withDb(async db => {
     const all = await applyMigrations(db, FILES);
     assert.equal(all.applied.length, FILES.length);
@@ -117,7 +117,7 @@ test("[CM2] fresh installation through 051 in one run and in stages: every check
     // 001 alone predates the checksum column: its row is completed once the column exists.
     const first = migrationsThrough(FILES, FILES[0].version);
     await applyMigrations(db, first, { shipped: FILES });
-    for (const n of ["020", "039", "044", "051"]) {
+    for (const n of ["020", "039", "044", "051", "052"]) {
       await applyMigrations(db, through(n), { shipped: FILES });
       assert.ok(complete(await ledger(db)), "checksums at " + n);
       assert.equal((await validateSchema(db, FILES, { allowPending: true })).status, "ok");

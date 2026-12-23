@@ -11,7 +11,7 @@
 #   E  C1 reconciliation              F  exactly 7 checksum cells changed, the other 32 rows unchanged
 #   G  C1 post-check, schema-status   H  guarded rollback: ledger byte-identical to the original and to the backup
 #   I  re-apply C1, re-run refused, migration runner is a no-op
-#   J  migration plan 040–051 (applies nothing; ledger unchanged)
+#   J  migration plan 040–052 (applies nothing; ledger unchanged)
 #   K  nothing deployed, cleaned up, retained or vacuumed (cron jobs and the table set are unchanged)
 #   L  M1 through the release tools: preflight, a stage stopped by a busy table, resume, postcheck
 #   N  a second full backup at level 044, restored and verified: M2 needs one when A0′ is over 7 days old by then
@@ -173,12 +173,12 @@ st="$(status_of)"; [[ "$st" == ok* ]] || die I "schema-status: $st"
 events="$(psrc -c "SELECT string_agg(event_type || '=' || n, ', ' ORDER BY event_type) FROM (SELECT event_type, count(*) n FROM vie.audit_events WHERE event_type LIKE 'schema_migration.%' GROUP BY 1) e")"
 pass I "re-applied (ledger equals the first reconciliation); third apply refused; migrate applied 0; schema-status ok; audit: $events"
 
-# ------------------------------------------------------------------ J. 040–051 plan (applies nothing)
+# ------------------------------------------------------------------ J. 040–052 plan (applies nothing)
 if [[ -f "$RELEASE/apps/worker/dist/admin.js" ]]; then
   before="$(ledger | md5sum)"
   admin "$RELEASE" migrate --plan true > "$OUT/plan-040-051.json" 2>&1 || die J "plan failed"
   plan="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const p=(j.plan||[]).map(x=>x.version||x);console.log(j.appliesNothing+" "+p.join(","))' "$OUT/plan-040-051.json")"
-  [[ "$plan" == "true 040_"* && "$plan" == *"051_"* ]] || die J "unexpected plan: $plan"
+  [[ "$plan" == "true 040_"* && "$plan" == *"052_"* ]] || die J "unexpected plan: $plan"
   [[ "$(ledger | md5sum)" == "$before" ]] || die J "the plan changed the ledger"
   pass J "release tree $(git -C "$RELEASE" rev-parse --short HEAD): pending ${plan#true } (appliesNothing=true; ledger unchanged)"
 else

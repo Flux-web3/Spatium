@@ -15,10 +15,10 @@ on:
       command:
         description: "Command"
         type: choice
-        options: [preflight, status, flags, queue, flag, webhook-set, webhook-remove, bootstrap-owner, link-github, user, role, erase-user]
+        options: [preflight, status, flags, queue, flag, webhook-set, webhook-remove, bootstrap-owner, link-github, user, role, erase-user, alert-retention]
         default: preflight
       arg:
-        description: "flag: <flag id>=on|off   role: <usr_…>:support|admin:on|off"
+        description: "flag: <flag id>=on|off   role: <usr_…>:support|admin:on|off   alert-retention: hours, 2-168 (empty shows the setting)"
         type: string
         default: ""
       telegram_id:
@@ -112,6 +112,8 @@ jobs:
             link-github) id_ok "$TELEGRAM_ID" || fail "telegram_id must be numeric"; reason_ok || fail "reason is required"
                   [[ "$GITHUB_ACTOR_ID_VALUE" =~ ^[1-9][0-9]{0,19}$ ]] || fail "GitHub did not provide a numeric actor id" ;;
             user) id_ok "$TELEGRAM_ID" || fail "telegram_id must be numeric" ;;
+            alert-retention) [ -z "$ARG" ] || { [[ "$ARG" =~ ^[0-9]{1,3}$ ]] && [ "$((10#$ARG))" -ge 2 ] && [ "$((10#$ARG))" -le 168 ]; } || fail "arg must be a number of hours from 2 to 168"
+                  [ -z "$ARG" ] || reason_ok || fail "reason is required" ;;
             webhook-set|webhook-remove) [[ "$CONFIRM_BOT" =~ ^@?[A-Za-z0-9_]{5,64}$ ]] || fail "confirm_bot must be the bot username"
                   [ "${#RELEASE_AUTHORIZATION}" -ge 8 ] && [ "${#RELEASE_AUTHORIZATION}" -le 200 ] || fail "release_authorization is required (8-200 characters)" ;;
             *) fail "unknown command" ;;
@@ -141,6 +143,7 @@ jobs:
             bootstrap-owner|erase-user) args=("$COMMAND" --telegram-id "$TELEGRAM_ID" --reason "$reason") ;;
             link-github) args=(link-github --telegram-id "$TELEGRAM_ID" --github-id "$GITHUB_ACTOR_ID_VALUE" --github-login "$GITHUB_ACTOR_LOGIN" --reason "$reason") ;;
             user) args=(user --telegram-id "$TELEGRAM_ID") ;;
+            alert-retention) args=(alert-retention); [ -z "$ARG" ] || args+=("$ARG" --reason "$reason") ;;
             webhook-set|webhook-remove)
               args=(telegram "$COMMAND" --confirm "$CONFIRM_BOT" --release-authorization "$RELEASE_AUTHORIZATION [$run_ref]")
               if [ "$DROP_PENDING" = true ]; then args+=(--drop-pending-updates); fi ;;

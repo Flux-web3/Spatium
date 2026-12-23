@@ -45,6 +45,11 @@ export interface RuntimeConfig {
   readonly engine: { readonly databaseUrl: string; readonly script: string } | null;
   /** S05 is retired; keep its runner disabled unless a replacement strategy is explicitly enabled. */
   readonly strategyEngineEnabled: boolean;
+  /**
+   * VIE-001 baseline research pass (apps/worker/src/baseline-pass.ts), every five minutes while the service is awake.
+   * Off by default: no product feature reads its observations, and it sent about 15 MB an hour (Dec 2026 incident).
+   */
+  readonly baselineEngineEnabled: boolean;
   readonly trustProxy: boolean;
   readonly proxyHops: number;
   /**
@@ -127,6 +132,7 @@ export function loadRuntimeConfig(env: Env): RuntimeConfig {
     loops: { updates: bool(env, "SPATIUM_LOOP_UPDATES", true), delivery: bool(env, "SPATIUM_LOOP_DELIVERY", true), fanOut: bool(env, "SPATIUM_LOOP_FANOUT", true), sweep: bool(env, "SPATIUM_LOOP_SWEEP", true) },
     engine: engineConfig(env, databaseUrl),
     strategyEngineEnabled: bool(env, "SPATIUM_STRATEGY_ENGINE_ENABLED", false),
+    baselineEngineEnabled: bool(env, "SPATIUM_BASELINE_ENGINE_ENABLED", false),
     trustProxy: bool(env, "SPATIUM_TRUST_PROXY", false),
     proxyHops,
     admin: adminConfig(env, environment, miniAppUrl, botToken)

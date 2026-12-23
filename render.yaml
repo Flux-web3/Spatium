@@ -66,8 +66,12 @@ services:
         sync: false
       - key: SPATIUM_ENGINE_DB_PASSWORD
         sync: false
-      # Retired S05 strategy stays off; the independent VIE-001 baseline loop may still run.
+      # Retired S05 strategy stays off.
       - key: SPATIUM_STRATEGY_ENGINE_ENABLED
+        value: "false"
+      # VIE-001 baseline research stays off: no product feature needs it and it uses the 5 GB monthly bandwidth
+      # allowance (docs/ALERT-LIFECYCLE.md, "Traffic").
+      - key: SPATIUM_BASELINE_ENGINE_ENABLED
         value: "false"
       - key: SPATIUM_WEBHOOK_INTAKE
         value: edge

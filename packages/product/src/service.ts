@@ -46,8 +46,9 @@ export interface ProductConfig {
 }
 
 /**
- * vie_app retention (enforced by sweep(), every minute): processed Telegram updates 14 days; sessions 7 days after
- * revocation or last use; delivered/skipped/dead bot messages 30 days. Users, entitlements, orders, payment events
+ * vie_app retention (enforced by sweep(), every five minutes): processed Telegram updates 14 days; sessions 7 days after
+ * revocation or last use; delivered/skipped/dead bot messages 30 days (alerts: 24 hours once migration 052 is applied,
+ * see docs/ALERT-LIFECYCLE.md). Users, entitlements, orders, payment events
  * and the audit log are kept (financial and security records); personal display data is removed on request with the
  * operator erase-user command. See docs/OPERATIONS.md (vie_app retention).
  */
@@ -1148,9 +1149,13 @@ export class ProductService {
    * Fan market alerts queued by the database scanner out to eligible users. Owner-audience alerts (the source's
    * terms allow internal display only) go to owners and nobody else; public alerts go to every alert candidate,
    * filtered per user by entitlement, preferences, watchlist and assessed liquidity qualification. Alerts that waited too long (the service was
-   * asleep or down) are closed without sending: "volume 5× in the last hour" is wrong an hour later.
+   * asleep or down) are closed without sending: "volume 5× in the last hour" is wrong an hour later. They are closed
+   * in bulk before anything is claimed, so a backlog never delays a fresh alert. `waiting` counts alerts left for the
+   * next run (inside the aggregation grace, or beyond this batch).
    */
-  public async fanOutMarketAlerts(batch = 50): Promise<{ readonly alerts: number; readonly queued: number; readonly expired: number; readonly suppressed: number }> {
+  public async fanOutMarketAlerts(batch = 50): Promise<{ readonly alerts: number; readonly queued: number; readonly expired: number; readonly suppressed: number; readonly waiting: number }> {
+    const work = await this.store.expireObsoleteMarketAlerts(this.now(), MARKET_ALERT_MAX_AGE_MS);
+    if (work.pending === 0 && !work.digestDue) return { alerts: work.expired, queued: 0, expired: work.expired, suppressed: 0, waiting: 0 };
     const flags = await this.flags();
     const enabled = flags.has("product.enabled");
     return this.store.tx(async q => {
@@ -1231,14 +1236,25 @@ export class ProductService {
           if (queuedDigest) queued++;
         }
       }
-      return { alerts: claimed.length, queued, expired, suppressed };
+      return { alerts: claimed.length + work.expired, queued, expired: expired + work.expired, suppressed,
+        waiting: Math.max(0, work.pending - claimed.length) };
     });
   }
 
-  /** Compare the current publication with alerted state and fan signal and report events out to eligible users. */
+  /** The publication that the last complete fan-out covered; see fanOut. */
+  private fannedOutPublication: string | null = null;
+
+  /**
+   * Compare the current publication with alerted state and fan signal and report events out to eligible users. A
+   * publication is immutable and every event of a complete run is recorded, so an unchanged publication has nothing
+   * new: the run stops after one small query instead of reading every signal again.
+   */
   public async fanOut(): Promise<{ readonly signalEvents: number; readonly reportEvents: number; readonly queued: number }> {
     const flags = await this.flags();
     if (!flags.has("product.enabled")) return { signalEvents: 0, reportEvents: 0, queued: 0 };
+    const current = await this.data.status();
+    const publication = current === null ? "none" : [current.mode, current.asOf, current.publishedAt].join("|");
+    if (publication === this.fannedOutPublication) return { signalEvents: 0, reportEvents: 0, queued: 0 };
     const known = await this.store.signalStates();
     const signals = await this.data.allSignals(5000);
     const candidates = await this.store.alertCandidates();
@@ -1263,6 +1279,7 @@ export class ProductService {
       for (const userId of candidates) if (await this.notifyUser(userId, { event: "report.published", snapshot: s })) queued++;
       await this.store.markReportAlerted(id);
     }
+    this.fannedOutPublication = publication;
     return { signalEvents, reportEvents, queued };
   }
 
@@ -1280,12 +1297,13 @@ export class ProductService {
       if (await this.notifyUser(g.userId, { event: "access.ended", grantId: g.grantId, state: "expired", endsAt: new Date(g.endsAtMs).toISOString(), tier: "pro" })) ended++;
     }
     for (const userId of expiredTrials) await this.store.audit({ actorKind: "system", actorId: null, action: "trial.expired", entity: "user", entityId: userId, requestId: null }, undefined, nowMs);
+    const expiredAlertMessages = await this.store.expireObsoleteMessages(nowMs);
     const prunedUpdates = await this.store.pruneUpdates(nowMs - RETENTION_DAYS.telegramUpdates * 86_400_000);
     const prunedSessions = await this.store.pruneSessions(nowMs - RETENTION_DAYS.sessions * 86_400_000);
     const prunedMessages = await this.store.pruneMessages(nowMs - RETENTION_DAYS.botMessages * 86_400_000);
     const prunedVolumeCooldowns = await this.store.pruneUserVolumeCooldowns(nowMs - 90 * 86_400_000);
     const prunedVolumeBudgets = await this.store.pruneUserVolumeBudgets(nowMs - 7 * 86_400_000);
-    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, prunedUpdates, prunedSessions, prunedMessages, prunedVolumeCooldowns, prunedVolumeBudgets };
+    return { expiredOrders, expiredTrials: expiredTrials.length, warned, ended, expiredAlertMessages, prunedUpdates, prunedSessions, prunedMessages, prunedVolumeCooldowns, prunedVolumeBudgets };
   }
 
   // -------------------------------------------------------------------------

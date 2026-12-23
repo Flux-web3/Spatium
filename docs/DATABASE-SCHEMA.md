@@ -288,6 +288,12 @@ Rollback restores the kline-only scanner functions and removes the active risk h
 event history and pending entitlement rows. Provider rights remain pending/not-assessed; owner acceptance is not provider approval.
 See [VIE-010](VIE-010-LIVE-MARKET-SCANNING.md) and the [rights register](MARKET-DATA-RIGHTS-REGISTER.md).
 
+## Migration 052: alert lifecycle
+
+Individual alerts (`vie_app.market_alerts`, alert rows in `vie_app.bot_messages`) get `expires_at` and are deleted after the retention in
+`vie_app.alert_lifecycle` (24 hours). `AFTER DELETE` triggers add them to the permanent `vie_app.alert_market_stats` and
+`vie_app.alert_user_stats`; read totals from `v_alert_market_counts` and `v_alert_user_counts`. See [ALERT-LIFECYCLE](ALERT-LIFECYCLE.md).
+
 ## Still outstanding
 
 - VIE-001 owner decision on baseline parameters (implementation uses provisional, versioned values; issue #1). The legacy `baseline_snapshots` table is unused by the current slot-aligned implementation.

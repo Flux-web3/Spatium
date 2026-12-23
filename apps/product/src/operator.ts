@@ -9,6 +9,7 @@ import { edgeWebhookUrl, ProductConfigError, type Env, type RuntimeConfig } from
  *
  *   flags                                                   effective flags
  *   flag <id> on|off --reason "<text>"                      store a flag override
+ *   alert-retention [<hours> --reason "<text>"]             show, or set (2-168), how long alert records are kept
  *   user --telegram-id <id>                                 look up a registered user by Telegram user id
  *   erase-user --telegram-id <id> --reason "<text>"         remove a user's personal data (account stays suspended)
  *   bootstrap-owner --telegram-id <id> --reason "<text>"    one-time: make an existing registered user the first owner
@@ -146,6 +147,16 @@ export async function runOperator(argv: readonly string[], deps: OperatorDeps): 
         }
         await service.store.setFlag(a1!, a2 === "on", reason, op, now());
         out({ flag: a1, enabled: a2 === "on" });
+        return 0;
+      }
+      case "alert-retention": {
+        const current = await service.store.alertRetention();
+        if (current === null) throw new OperatorError(3, "alert retention needs migration 052, which is not applied to this database");
+        if (a1 === undefined) { out(current); return 0; }
+        const op = needOperator();
+        const hours = Number(a1);
+        if (!/^\d{1,3}$/u.test(a1) || hours < 2 || hours > 168) throw new OperatorError(2, "usage: alert-retention <2-168 hours> --reason \"<text>\"");
+        out(await service.store.setAlertRetention(hours, op, reasonOf(), now()));
         return 0;
       }
       case "user": {

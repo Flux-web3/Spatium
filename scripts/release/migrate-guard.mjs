@@ -16,9 +16,10 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/** Production stages: expand (040-044), mirror change (045-046), expand and gate view (047-051). */
-export const STAGES = ["044_fundamental_forecast_research", "046_derive_baseline_5m_from_scan_bars", "051_product_schema_status"];
-const STAGE_START = ["040", "045", "047"];
+/** Production stages: expand (040-044), mirror change (045-046), expand and gate view (047-051),
+ * alert lifecycle (052: deletes individual alert records after the retention period, docs/ALERT-LIFECYCLE.md). */
+export const STAGES = ["044_fundamental_forecast_research", "046_derive_baseline_5m_from_scan_bars", "051_product_schema_status", "052_alert_lifecycle_retention"];
+const STAGE_START = ["040", "045", "047", "052"];
 export const BACKUP_WORKFLOW = ".github/workflows/spatium-full-backup.yml";
 export const BACKUP_ARTIFACT = "spatium-full-backup-"; // + run id
 export const MAX_BACKUP_AGE_DAYS = 7;

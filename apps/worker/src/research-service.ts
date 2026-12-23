@@ -267,7 +267,8 @@ export async function computeAndStoreBaseline(
   observationOpenTimeMs: number,
   policy: BaselinePolicyDocument = proposedBaselinePolicy(),
   persist = false,
-  registeredBy = "vie-worker"
+  registeredBy = "vie-worker",
+  evaluatedAtMs = Date.now()
 ): Promise<BaselineV2Observation> {
   const repo = new CandleRepository(db);
   const from = observationOpenTimeMs - 8 * 86_400_000;
@@ -278,7 +279,7 @@ export async function computeAndStoreBaseline(
     observations: indexObservations(observationsFromCandles(candles, policy.volume.measure)),
     historyStartMs: status.firstOpenTimeMs ?? observationOpenTimeMs,
     observationOpenTimeMs,
-    evaluatedAtMs: Date.now(),
+    evaluatedAtMs,
     policy
   });
   if (persist) {

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Database, Queryable } from "@vie-mavi/persistence";
-import type { AuditEntry, PostgresProductStore } from "./store.js";
+import type { AlertRetention, AuditEntry, PostgresProductStore } from "./store.js";
 
 /**
  * Persistence for the admin website and coupon codes (migration 015). Every query is parameterised.
@@ -16,6 +16,9 @@ export interface ScannerStatus {
   readonly engine: Readonly<Record<string, unknown>> | null;
   readonly surges: readonly Readonly<Record<string, unknown>>[];
   readonly log: readonly Readonly<Record<string, unknown>>[];
+  /** Alert counts since records began, and the retention of individual records. Null until migration 052 is applied. */
+  readonly alertTotals: { readonly alerts: number; readonly reached: number; readonly expired: number; readonly symbols: number; readonly delivered: number; readonly undelivered: number;
+    readonly retention: AlertRetention; readonly topSymbols: readonly { readonly symbol: string; readonly alerts: number }[] } | null;
   readonly alerts: { readonly pending: number; readonly fannedOut24h: number; readonly recipients24h: number; readonly public24h: number };
 }
 const ms = (v: Date | null): number | null => (v === null ? null : v.getTime());
@@ -400,12 +403,27 @@ export class AdminStore {
                 coalesce(sum(recipients) FILTER (WHERE fanned_out_at > now() - interval '24 hours'), 0)::text AS recipients24,
                 count(*) FILTER (WHERE fanned_out_at > now() - interval '24 hours' AND audience = 'public')::text AS public24
            FROM vie_app.market_alerts`)).rows[0]!;
-      return { settings, venues, rules, engine, surges, log,
+      return { settings, venues, rules, engine, surges, log, alertTotals: await this.alertTotals(),
         alerts: { pending: Number(alerts["pending"]), fannedOut24h: Number(alerts["sent24"]), recipients24h: Number(alerts["recipients24"]), public24h: Number(alerts["public24"]) } };
     } catch (e) {
       if ((e as { code?: string }).code === "42P01") return null; // migration 016 not applied yet
       throw e;
     }
+  }
+
+  /** Permanent counts (migration 052): deleted and stored alert records together, so a purge never changes them. */
+  public async alertTotals(): Promise<ScannerStatus["alertTotals"]> {
+    const retention = await this.product.alertRetention();
+    if (retention === null) return null;
+    const m = (await this.db.query<Record<string, string>>(
+      `SELECT coalesce(sum(alerts), 0)::text AS alerts, coalesce(sum(reached), 0)::text AS reached, coalesce(sum(expired), 0)::text AS expired,
+              count(DISTINCT symbol)::text AS symbols FROM vie_app.v_alert_market_counts`)).rows[0]!;
+    const u = (await this.db.query<Record<string, string>>(
+      `SELECT coalesce(sum(delivered), 0)::text AS delivered, coalesce(sum(skipped + failed + expired), 0)::text AS undelivered FROM vie_app.v_alert_user_counts`)).rows[0]!;
+    const top = (await this.db.query<{ symbol: string; alerts: string }>(
+      "SELECT symbol, sum(alerts)::text AS alerts FROM vie_app.v_alert_market_counts GROUP BY symbol ORDER BY sum(alerts) DESC, symbol LIMIT 10")).rows;
+    return { alerts: Number(m["alerts"]), reached: Number(m["reached"]), expired: Number(m["expired"]), symbols: Number(m["symbols"]),
+      delivered: Number(u["delivered"]), undelivered: Number(u["undelivered"]), retention, topSymbols: top.map(t => ({ symbol: t.symbol, alerts: Number(t.alerts) })) };
   }
 
   public async setScanVenue(venue: string, productType: string, enabled: boolean, reason: string, actorUserId: string, requestId: string, nowMs: number): Promise<void> {
