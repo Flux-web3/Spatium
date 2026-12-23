@@ -71,7 +71,7 @@ Why backups run here: Supabase Free has no managed backups or point-in-time reco
 regular `pg_dump` exports kept off-site. On Pro, the daily backups are kept 7 days; point-in-time recovery
 is a paid add-on.
 
-These backups do not store passwords for custom roles. After any restore, run `migrate` again to re-key
+Daily backups do not store passwords for custom roles. After any restore, run `migrate` again to re-key
 `spatium_app`.
 
 ## Limits of the Free plan (production risks you accept until upgrading)

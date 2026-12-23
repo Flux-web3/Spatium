@@ -224,5 +224,7 @@ test("documentation does not promise a scheduled backup", () => {
   const readme = readFileSync("deploy/supabase/README.md", "utf8");
   assert.doesNotMatch(readme, /runs daily|daily schedule|03:17/u);
   assert.match(readme, /no automatic backup/u);
-  assert.doesNotMatch(readFileSync("docs/FREE-TIER-DEPLOYMENT.md", "utf8"), /daily encrypted|the daily backup/u);
+  const freeTier = readFileSync("docs/FREE-TIER-DEPLOYMENT.md", "utf8");
+  assert.match(freeTier, /run by hand \(no schedule\)/u);
+  assert.doesNotMatch(freeTier, /the daily backup/u);
 });
