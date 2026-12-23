@@ -28,6 +28,9 @@ All seven commits named in the brief are ancestors of the RC and **none is on ma
 
 ## 2. Deployment topology
 
+> **Superseded (22–23 Dec 2026):** `spatium-mbym` auto-deploys `main` when checks pass, and stays that way by owner decision. A
+> merge **is** a deploy. Current order: [AUTO-DEPLOY-RELEASE.md](AUTO-DEPLOY-RELEASE.md). The text below records the 20 Dec view.
+
 The earlier assumption was "merge to main = deploy". It is wrong for the live service.
 
 | Target | Source | Trigger | Live commit |
@@ -67,7 +70,7 @@ Two consequences:
    main lacks.
    - Keep #74, #76 and #77 open and untouched until the owner reviews it.
    - After merge, the owner closes them as superseded.
-2. **Do not deploy on merge.**
+2. **Do not deploy on merge.** (Superseded, see §2: a merge deploys, so #80 merges last.)
    - Production changes follow the approval list in the final report: backup, migrations
      040 → 050 in order, storage cleanup, VACUUM FULL, then an API deploy.
    - `scripts/release-gate.mjs` blocks the migration step until each version is approved in

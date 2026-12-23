@@ -230,6 +230,12 @@ Use the new staged CLI (commit after `f3ee60b`):
 
 If a lock is not acquired in time, the migration rolls back and records nothing (proven by test `[MIG-STAGE]`). The owner simply retries.
 
+**Order (revised 23 Dec 2026, Render auto-deploy stays ON):** first merge #82, #84, #83 and the bridge release #85; then
+A0 → C1 → M1 → M2 → M3 → D5 (merge #80 = deploy) → health verified → RET → R1 → V1. RET, R1 and V1 moved after D5: rows are
+deleted only once the live release is verified. The table keeps its original step numbers; `release/release-plan.json` and
+[AUTO-DEPLOY-RELEASE.md](AUTO-DEPLOY-RELEASE.md) are authoritative for the order. Migrations run through the *SPATIUM database*
+workflow, one stage per run.
+
 | Step | Approval | Action | Check before continuing |
 |---|---|---|---|
 | 0 | **A0** | Complete backup and isolated restore (§1.4) | `result: passed`; checksums recorded; artifacts copied off-machine |
@@ -241,11 +247,11 @@ If a lock is not acquired in time, the migration rolls back and records nothing 
 | 5 | **R1** | `SELECT * FROM vie.retire_redundant_mirror_candles(50000, true);` (dry run, owner), review the result, then repeat with `false` in 50k batches | `storage_cleanup_runs` rows; `market_candles_resolved` counts unchanged |
 | 6 | **V1** | Maintenance window: `SET statement_timeout = 0; SET lock_timeout = '10s'; VACUUM (FULL, ANALYZE) vie.market_candles;` | Disk headroom ≥ 2 × expected new size (~100 MB) before starting |
 | 7 | **D2 → M4, V2** | After the owner decides observation retention: write, review and test migration 052. Apply it, let it prune, then `VACUUM (FULL, ANALYZE) vie.volume_baseline_observations` in a window. | DB size < 450 MB |
-| 8 | **D5** | Merge PR #80 and deploy its code when Render is available (D6) | §8 check 9 |
+| 8 | **D5** | Record level 051 on PR #80, then merge it. The merge auto-deploys. | §8 check 9 |
 
 **Not proposed:** manual `DELETE`, `TRUNCATE`, cleanup `--apply`, or VACUUM FULL outside steps 6–7.
 
-**Machine check of this order:** `release/release-plan.json` encodes these steps. `node scripts/release/compat.mjs` (also run in CI by `scripts/release-gate.mjs`) refuses any order that deploys before 051, migrates before C1 or a verified A0, enables retention without D1 or A0, or plans a VACUUM FULL without a window. It lists every degraded window and owner-acknowledged warning (§11).
+**Machine check of this order:** `release/release-plan.json` encodes these steps. `node scripts/release/compat.mjs` (also run in CI by `scripts/release-gate.mjs`) refuses any order whose merge would deploy before 051, migrates before C1 or a verified A0, enables retention without D1 or A0, or plans a VACUUM FULL without a window. It lists every degraded window and owner-acknowledged warning (§11).
 
 ---
 
@@ -317,7 +323,7 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 | **D2** | Observation retention: 045 sets 14 days, which is not viable (~220–350 MB). | Choose 2–3 days, or whatever the baseline methodology actually needs. A new migration 052 implements it. |
 | **D3** | Lower `bar_retention_days` from 15 to 10? | Optional; only if headroom is still short after V1 and V2 |
 | **D4** | `spatium-wake-backstop` pings every minute (45 failures/7 days). Is that consistent with the no-keep-alive rule? It was created outside the repository. | Owner review |
-| **D5** | Merge PR #80, set `release.approvedCommit`, deploy (manual Render deploy, PR #83) | Only after C1 and M1–M3 and the Render decision. Record it in the release state machine (`docs/release/RELEASE-STATE-MACHINE.md`). |
+| **D5** | Set `release.approvedCommit`, merge PR #80 (auto-deploys) | Only after C1 and M1–M3 and the Render decision. Record it in the release state machine (`docs/release/RELEASE-STATE-MACHINE.md`). |
 | **D6** | Render is suspended (quota). Wait for the reset or change plan (paid)? | Owner. Uptime this month (~492 h, under 750) does not explain the suspension; the owner's billing page will show the cause. |
 
 **Risks:**
@@ -330,19 +336,20 @@ Checks 1–7 were rehearsed against a local PostgreSQL 17 migrated with `migrate
 | Backup key loss | The backup cannot be restored | Owner key custody |
 | `auth` schema not backed up | 59 rows, platform-managed | Separate decision |
 | Baseline engine conflicts | The fix (`d4023417`) is not live until D5 | — |
-| Production backup and schema checks refuse 040–051 | The nightly backup on `main` already fails on the 019–025 drift and keeps failing until `main` carries the release (F1, `docs/release/MIGRATION-COMPATIBILITY.md`) | A0 is the release's backup; merge PR #80 with D5 |
-| Production baselines go stale after 046 | Only if Render resumes before D5 (F2) | D5 promptly; or 046 down plus the backfill SQL (RR3) |
+| Production backup and schema checks refuse 040–051 | The nightly backup on `main` already fails on the 019–025 drift until C1 (F1, `docs/release/MIGRATION-COMPATIBILITY.md`) | Resolved for 040–051 by the bridge release; A0 is the release's backup |
+| Production baselines go stale after 046 | Only if Render resumes the old `8801c02` image (F2) | Deploy the latest commit on `main` (the bridge) |
 
 ---
 
 ## 10. Recommended minimal safe release
 
-1. **A0 now**: the only blocker for everything else.
-2. **C1, then M1 + M2 (040–046), as soon as A0 passes.** This stops the 4.5 MB/h growth and frees 54 MB. It deploys no application code and deletes nothing. With Render suspended no product behaviour changes; if Render resumes first, the production baselines go stale until D5 (F2).
-2a. **RET with D1 accepted**: enable mirror retention, covered by A0.
-3. **M3 (047–050)**, then **R1 → V1** in a window. This brings the database back under the 500 MB threshold (about 490 MB, estimated).
-4. **D2 → 052 → V2** for durable headroom.
-5. **D5/D6**: merge PR #80 and deploy only once the Render service can run. Never deploy before 050 is applied.
+0. **Merge #82, #84, #83, then the bridge #85.** Each is safe to auto-deploy at 039.
+1. **A0**: the blocker for everything after it.
+2. **C1, then M1 + M2 (040–046), as soon as A0 passes.** This stops the 4.5 MB/h growth and frees 54 MB. It deploys no application code and deletes nothing. The bridge reads the same bars from `scan_bars`, so no product behaviour changes.
+3. **M3 (047–051).**
+4. **D5**: record level 051, merge PR #80, verify health.
+5. **RET with D1 accepted**, covered by A0, then **R1 → V1** in a window. This brings the database back under the 500 MB threshold (about 490 MB, estimated).
+6. **D2 → 052 → V2** for durable headroom.
 
 **Approval tracks** (the release certificate now reports them separately, as `tracks`):
 - **CI evidence**: GitHub Actions passing for the exact candidate commit.

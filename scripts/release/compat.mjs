@@ -10,7 +10,7 @@
 //                                                        from a checkout of the production application
 //
 // It compares (1) the production application's database references, (2) the candidate's references,
-// (3) the planned release sequence (release/release-plan.json) and (4) each migration's SQL, against the
+// (3) the planned release sequence (release/release-plan.json), in which a merge to main is a deploy, and (4) each migration's SQL, against the
 // classification in release/migration-compatibility.json, and reports deploy-before-migration and
 // migration-before-deploy hazards, unsafe coexistence, irreversible steps without backup or recovery
 // evidence, and the maintenance windows the plan needs. Exit 1 on any error or unacknowledged warning.
@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { LEDGER_FILE, describeTree } from "./deploy-guard.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const CLASSES = ["expand", "migrate", "contract", "operational"];
@@ -26,7 +27,8 @@ export const REVERSIBILITY = ["lossless", "schema_only", "irreversible_data"];
 export const DELETION_GATES = ["owner_retention_policy", "owner_run_function"];
 // Owner operations and the function each one calls (created by a release migration).
 export const STEP_FUNCTIONS = { enable_retention: "vie.set_retention_policy", retire_mirror: "vie.retire_redundant_mirror_candles" };
-export const STEP_KINDS = ["backup", "ledger_reconcile", "migrate", "deploy", "enable_retention", "retire_mirror", "vacuum", "verify"];
+// There is no "deploy" step: Render deploys main itself (checksPass), so the only way to deploy is a merge.
+export const STEP_KINDS = ["merge", "backup", "ledger_reconcile", "migrate", "record_ledger", "enable_retention", "retire_mirror", "vacuum", "verify"];
 const DESTRUCTIVE_STEPS = new Set(["enable_retention", "retire_mirror", "vacuum"]);
 
 // ---------------------------------------------------------------- SQL analysis
@@ -224,6 +226,8 @@ export function checkManifest({ migrations, manifest, production, candidateRefs,
     bad(e.reversibility === "irreversible_data" && e.requiresBackup !== true, "irreversible_without_backup", "irreversible entries require a verified backup before they are applied");
     bad(e.oldApp !== "compatible" && (e.maintenanceWindow == null || e.maintenanceWindow.length < 10), "incompatible_without_window", "say when and how long the old application runs degraded");
 
+    bad(e.resolvedBy !== undefined && (e.oldApp === "compatible" || e.resolvedBy !== "resolvedReader"), "resolved_by_invalid", "resolvedBy names the application property that removes a degradation (resolvedReader)");
+
     // Candidate dependency claims against the candidate's code.
     const createdHere = a.created.map(objectName).filter(o => candRefs.has(o));
     if (createdHere.length > 0 && e.candidateRequires === false && !/fall(s)? ?back|not provisioned|null when absent|42P01|reporting only|operator|hardening|not read/iu.test(e.candidateDetail)) {
@@ -254,107 +258,172 @@ function preexistingDeletion(migrations, baseline, d) {
 /**
  * Walk the planned release steps in order and report hazards. Errors can never be acknowledged; a
  * warning passes only when plan.acknowledgements names it (code:stepId) with a reason.
+ *
+ * Render deploys main automatically, so a `merge` step is also a deploy (unless it changes only ignored paths).
+ * The plan's `applications` say what each merged tree needs: the last migration it ships, whether its schema gate
+ * refuses pending ones, and whether it reads 5m bars after 046. While the service is suspended a merge may or may
+ * not have been deployed, so every application that could be live is checked; `verify` settles which one is.
  */
 export function evaluatePlan({ plan, manifest, migrations, production, fileExists = p => existsSync(path.join(ROOT, p)) }) {
   const out = [];
+  const err = (code, subject, detail) => out.push(finding("error", code, subject, detail));
+  const warn = (code, subject, detail) => out.push(finding("warning", code, subject, detail));
   const entries = new Map(manifest.migrations.map(e => [e.version, e]));
   const shipped = migrations.map(m => m.version);
   const latest = shipped.at(-1);
+  const apps = plan.applications ?? {};
   let applied = plan.productionLedger;
-  const appliedSet = () => shipped.filter(v => v <= applied);
-  let serving = "production";       // which application version is serving traffic
+  let recorded = plan.productionLedger;   // the level the deploy guard on main compares with
+  let onMain = "production";              // application at main's tip: the database workflow runs from it
+  let live = new Set(["production"]);     // applications that may be serving
+  let verified = false;
   let backupVerified = false;
   let ledgerReconciled = plan.ledgerDrift !== true;
+  const provided = new Set();
   const windows = [];
   const seen = new Set();
-  if (!shipped.includes(plan.productionLedger)) out.push(finding("error", "plan_unknown_ledger", plan.productionLedger, "productionLedger is not a shipped migration"));
+  // Effect of an applied migration on one application.
+  const effect = (name, v) => {
+    const e = entries.get(v);
+    if (e === undefined || v <= manifest.baseline) return "compatible";
+    if (e.oldApp !== "compatible" && e.resolvedBy && apps[name]?.[e.resolvedBy] === true) return "compatible";
+    return e.oldApp;
+  };
+  if (!shipped.includes(plan.productionLedger)) err("plan_unknown_ledger", plan.productionLedger, "productionLedger is not a shipped migration");
+  if (plan.autoDeploy !== "checksPass") err("auto_deploy_must_stay_on", "plan", `autoDeploy is ${plan.autoDeploy ?? "not declared"}; Render auto-deploy stays on (owner decision), so the plan must be safe with checksPass`);
+  for (const k of ["production", "candidate"]) if (apps[k] === undefined) err("plan_unknown_application", k, "describe it under applications");
+  for (const [k, a] of Object.entries(apps)) if (!shipped.includes(a.shipsThrough)) err("plan_unknown_migration", k, `shipsThrough ${a.shipsThrough}`);
+  if (apps.candidate && apps.candidate.shipsThrough !== latest) err("plan_application_mismatch", "candidate", `ships through ${latest}`);
   // An owner operation calls a function that a migration creates: it cannot run before that migration is applied.
   const createdBy = fn => migrations.find(m => new RegExp(`CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${fn.replace(".", "\\.")}\\s*\\(`, "iu").test(stripSqlComments(m.sql)))?.version ?? null;
   for (const [index, step] of plan.steps.entries()) {
-    if (seen.has(step.id)) out.push(finding("error", "plan_duplicate_step", step.id, "step ids are unique"));
+    if (seen.has(step.id)) err("plan_duplicate_step", step.id, "step ids are unique");
     seen.add(step.id);
-    if (!STEP_KINDS.includes(step.kind)) { out.push(finding("error", "plan_bad_step_kind", step.id, String(step.kind))); continue; }
-    if (DESTRUCTIVE_STEPS.has(step.kind) || step.kind === "migrate" || step.kind === "deploy" || step.kind === "ledger_reconcile") {
-      if (typeof step.approvalGate !== "string" || step.approvalGate.length < 2) out.push(finding("error", "step_without_approval_gate", step.id, "every production-changing step names its own owner approval gate"));
+    if (step.kind === "deploy") { err("manual_deploy_step", step.id, "deploying a specific commit from the dashboard switches Render auto-deploy off; the merge is the deploy"); continue; }
+    if (!STEP_KINDS.includes(step.kind)) { err("plan_bad_step_kind", step.id, String(step.kind)); continue; }
+    if (DESTRUCTIVE_STEPS.has(step.kind) || ["merge", "backup", "migrate", "ledger_reconcile"].includes(step.kind)) {
+      if (typeof step.approvalGate !== "string" || step.approvalGate.length < 2) err("step_without_approval_gate", step.id, "every production-changing step names its own owner approval gate");
+    }
+    if (step.kind === "merge") {
+      const app = apps[step.application];
+      if (app === undefined) { err("plan_unknown_application", step.id, String(step.application)); continue; }
+      if (typeof step.deploys !== "boolean") err("merge_without_deploy_effect", step.id, "say whether the merge changes a path that deploys");
+      if (step.application !== onMain && step.deploys !== true) err("merge_deploy_effect_wrong", step.id, "a merge that changes the application on main always deploys");
+      // The state main is in after this merge must work on the database as it is now.
+      if (app.shipsThrough < applied) err("merge_drops_applied_migrations", step.id, `main would ship through ${app.shipsThrough} while production is at ${applied}`);
+      if (step.deploys === true) {
+        const missing = shipped.filter(v => v > applied && v <= app.shipsThrough);
+        if (app.schemaGate === true && missing.length > 0) err("merge_deploys_before_migration", step.id, `the merge auto-deploys an application whose schema gate refuses readiness until ${missing.length} more migration(s) are applied (${missing[0]}…${missing.at(-1)})`);
+        if (app.schemaGate === true && !ledgerReconciled) err("merge_deploys_with_ledger_drift", step.id, "the schema gate refuses checksum drift; reconcile (C1) first");
+        if (app.schemaGate === true && missing.length === 0 && recorded !== applied) err("merge_without_recorded_level", step.id, `the deploy guard on main still reads ${recorded}; record ${applied} with its evidence first`);
+        const bad = shipped.filter(v => v <= applied && effect(step.application, v) !== "compatible");
+        if (bad.length > 0) err("merge_deploys_after_incompatible_migration", step.id, `${step.application} does not work fully on ${bad.join(", ")}`);
+        // Rollback under auto-deploy is a revert on main: its result must also be deployable.
+        const back = apps[step.rollback?.to];
+        if (step.rollback?.method !== "revert_merge") err("merge_without_revert_rollback", step.id, "roll back by reverting the merge on main: a dashboard rollback switches auto-deploy off");
+        if (back === undefined) err("merge_without_rollback_target", step.id, "name the application the revert returns main to");
+        else {
+          if (back.shipsThrough < applied) err("rollback_drops_applied_migrations", step.id, `${step.rollback.to} ships through ${back.shipsThrough}; production is at ${applied}`);
+          const degraded = shipped.filter(v => v <= applied && effect(step.rollback.to, v) !== "compatible");
+          if (degraded.length > 0) warn("app_rollback_degraded", step.id, `reverting to ${step.rollback.to} runs it against ${degraded.join(", ")}`);
+        }
+        live = plan.serviceSuspended === true ? new Set([...live, step.application]) : new Set([step.application]);
+        verified = false;
+      }
+      onMain = step.application;
+      for (const x of step.provides ?? []) provided.add(x);
     }
     if (step.kind === "backup") {
-      if (step.coverage !== "complete" || step.encrypted !== true || step.restoreVerified !== true) out.push(finding("error", "backup_not_verifiable", step.id, "a release backup must be complete, encrypted and restore-verified"));
+      if (!provided.has("one_off_backup")) err("backup_workflow_not_on_main", step.id, "the one-off backup runs from main only; merge it first");
+      if (step.coverage !== "complete" || step.encrypted !== true || step.restoreVerified !== true) err("backup_not_verifiable", step.id, "a release backup must be complete, encrypted and restore-verified");
       else backupVerified = true;
     }
     if (step.kind === "ledger_reconcile") {
-      if (!backupVerified) out.push(finding("error", "reconcile_before_backup", step.id, "C1 rewrites ledger rows; take and verify the backup first"));
+      if (!backupVerified) err("reconcile_before_backup", step.id, "C1 rewrites ledger rows; take and verify the backup first");
       ledgerReconciled = true;
     }
     if (step.kind === "migrate") {
       const target = step.through;
-      if (!shipped.includes(target)) { out.push(finding("error", "plan_unknown_migration", step.id, String(target))); continue; }
-      if (target <= applied) { out.push(finding("error", "plan_migration_order", step.id, `${target} is not after ${applied}`)); continue; }
-      if (!ledgerReconciled) out.push(finding("error", "migrate_with_ledger_drift", step.id, "the database workflow refuses checksum drift; reconcile (C1) first"));
+      if (!shipped.includes(target)) { err("plan_unknown_migration", step.id, String(target)); continue; }
+      if (target <= applied) { err("plan_migration_order", step.id, `${target} is not after ${applied}`); continue; }
+      if ((apps[onMain]?.shipsThrough ?? "") < target) err("migration_files_not_on_main", step.id, `the database workflow runs from main, which ships through ${apps[onMain]?.shipsThrough}`);
+      if (!backupVerified) err("migrate_before_backup", step.id, "no migration runs before a verified backup");
+      if (!ledgerReconciled) err("migrate_with_ledger_drift", step.id, "the database workflow refuses checksum drift; reconcile (C1) first");
+      if (step.rollback === undefined || String(step.rollback).length < 10) err("missing_rollback_plan", step.id, "each migration step states its rollback");
       const batch = shipped.filter(v => v > applied && v <= target);
       for (const v of batch) {
         const e = entries.get(v);
-        if (e === undefined) { out.push(finding("error", "plan_unclassified_migration", step.id, v)); continue; }
-        if ((e.requiresBackup || e.reversibility === "irreversible_data" || e.destructive) && !backupVerified) out.push(finding("error", "missing_backup_before_irreversible", step.id, `${v} (${e.reversibility}) needs a verified backup earlier in the plan`));
-        if (serving === "production") {
-          if (e.oldApp === "incompatible" && step.applicationStopped !== true) out.push(finding("error", "migration_before_deploy_incompatible", step.id, `${v} breaks the serving production application`));
-          if (e.oldApp === "degraded") out.push(finding("warning", "migration_before_deploy_degraded", step.id, `${v}: ${e.oldAppDetail}`));
+        if (e === undefined) { err("plan_unclassified_migration", step.id, v); continue; }
+        if ((e.requiresBackup || e.reversibility === "irreversible_data" || e.destructive) && !backupVerified) err("missing_backup_before_irreversible", step.id, `${v} (${e.reversibility}) needs a verified backup earlier in the plan`);
+        for (const name of live) {
+          const x = effect(name, v);
+          if (x === "compatible") continue;
+          // Degrading the application at main's tip is never acceptable: a compatible release must be merged first.
+          if (name === onMain || x === "incompatible") { if (step.applicationStopped !== true) err("migration_breaks_serving_application", step.id, `${v} leaves the serving application (${name}) ${x}`); }
+          else warn("migration_degrades_possible_application", step.id, `${v}: ${name} may still be the live image; ${e.oldAppDetail}`);
         }
         if (e.maintenanceWindow) windows.push({ step: step.id, version: v, window: e.maintenanceWindow, locks: e.locks });
-        if (step.rollback === undefined || String(step.rollback).length < 10) out.push(finding("error", "missing_rollback_plan", step.id, "each migration step states its rollback"));
-      }
-      if (serving === "production" && production.ledgerRule?.toleratesUnknownApplied === false && batch.length > 0) {
-        out.push(finding("warning", "old_tooling_refuses_new_migrations", step.id, production.ledgerRule.detail));
       }
       applied = target;
     }
-    if (step.kind === "deploy") {
-      const missing = shipped.filter(v => v > applied);
-      if (missing.length > 0) out.push(finding("error", "deploy_before_migration", step.id, `the candidate's schema gate refuses readiness until ${missing.length} more migration(s) are applied (${missing[0]}…${missing.at(-1)}); deploying now is an outage`));
-      if (step.commit !== "HEAD" && (step.commit === undefined || !/^[0-9a-f]{40}$/u.test(step.commit))) out.push(finding("error", "deploy_without_commit", step.id, "name the candidate commit (40 hex) or HEAD: the tree being validated; the release record pins the exact SHA"));
-      if (step.rollbackTo === undefined || !/^[0-9a-f]{40}$/u.test(step.rollbackTo)) out.push(finding("error", "deploy_without_rollback_target", step.id, "name the commit to roll back to"));
-      else {
-        // Rolling back the application is only safe if every applied migration keeps the old app working.
-        const unsafe = appliedSet().filter(v => v > manifest.baseline && entries.get(v)?.oldApp !== "compatible");
-        if (unsafe.length > 0) out.push(finding("warning", "app_rollback_degraded", step.id, `rolling back to ${step.rollbackTo.slice(0, 7)} runs it against ${unsafe.join(", ")} (${unsafe.map(v => entries.get(v)?.oldApp).join(", ")})`));
-      }
-      serving = "candidate";
+    if (step.kind === "record_ledger") {
+      if (step.level !== applied) err("recorded_level_not_applied", step.id, `records ${step.level}; production would be at ${applied}`);
+      if (typeof step.evidence !== "string" || step.evidence.length < 10) err("recorded_level_without_evidence", step.id, "cite the migrate run");
+      recorded = step.level;
     }
     if (STEP_FUNCTIONS[step.kind]) {
       const fn = STEP_FUNCTIONS[step.kind];
       const by = createdBy(fn);
-      if (by === null) out.push(finding("error", "step_function_missing", step.id, `no shipped migration creates ${fn}`));
-      else if (applied < by) out.push(finding("error", "step_before_its_migration", step.id, `${step.kind} calls ${fn}, which ${by} creates; the plan has applied only through ${applied}`));
+      if (by === null) err("step_function_missing", step.id, `no shipped migration creates ${fn}`);
+      else if (applied < by) err("step_before_its_migration", step.id, `${step.kind} calls ${fn}, which ${by} creates; the plan has applied only through ${applied}`);
     }
     if (step.kind === "vacuum" && step.mode === "full") {
       const later = plan.steps.slice(index + 1).find(s => s.kind === "retire_mirror");
-      if (later) out.push(finding("error", "vacuum_before_retirement", step.id, `${later.id} deletes rows afterwards: this ACCESS EXCLUSIVE window would reclaim nothing it is meant to; schedule it after ${later.id}`));
+      if (later) err("vacuum_before_retirement", step.id, `${later.id} deletes rows afterwards: this ACCESS EXCLUSIVE window would reclaim nothing it is meant to; schedule it after ${later.id}`);
     }
-    if (step.kind === "verify" && serving !== "candidate") out.push(finding("error", "verify_before_deploy", step.id, "the release health verification can only follow the deploy of the candidate"));
+    if (step.kind === "verify") {
+      if (onMain !== "candidate") err("verify_before_deploy", step.id, "the release health verification can only follow the merge that deploys the candidate");
+      else { verified = true; live = new Set(["candidate"]); }
+    }
     if (DESTRUCTIVE_STEPS.has(step.kind)) {
-      if (!backupVerified) out.push(finding("error", "destructive_without_backup", step.id, `${step.kind} deletes or rewrites data; a verified backup must come first`));
+      if (!backupVerified) err("destructive_without_backup", step.id, `${step.kind} deletes or rewrites data; a verified backup must come first`);
+      if (!verified) err("destructive_before_health_verified", step.id, "delete or rewrite data only after the live release is verified: until then a rollback or an older image may still need the rows");
       if (step.kind === "vacuum" && step.mode === "full") {
         // VACUUM FULL rewrites the table under ACCESS EXCLUSIVE: readers and writers of that table block for its
         // duration. Allowed only as an owner maintenance window, acknowledged as such.
-        if (typeof step.window !== "string" || step.window.length < 10) out.push(finding("error", "vacuum_full_without_window", step.id, "VACUUM FULL needs a declared maintenance window"));
-        else out.push(finding("warning", "vacuum_full_blocks_table", step.id, `ACCESS EXCLUSIVE on ${step.table ?? "the table"} for the rewrite: ${step.window}`));
+        if (typeof step.window !== "string" || step.window.length < 10) err("vacuum_full_without_window", step.id, "VACUUM FULL needs a declared maintenance window");
+        else warn("vacuum_full_blocks_table", step.id, `ACCESS EXCLUSIVE on ${step.table ?? "the table"} for the rewrite: ${step.window}`);
       }
-      if (step.kind === "enable_retention" && (typeof step.decision !== "string" || step.decision.length < 2)) out.push(finding("error", "retention_without_decision", step.id, "enabling retention needs the owner's recorded retention decision"));
+      if (step.kind === "enable_retention" && (typeof step.decision !== "string" || step.decision.length < 2)) err("retention_without_decision", step.id, "enabling retention needs the owner's recorded retention decision");
       windows.push({ step: step.id, version: null, window: step.window ?? "owner-scheduled", locks: step.kind === "vacuum" ? (step.mode === "full" ? "ACCESS EXCLUSIVE (VACUUM FULL rewrite)" : "SHARE UPDATE EXCLUSIVE (plain VACUUM)") : "row deletes" });
     }
   }
-  if (applied !== latest) out.push(finding("error", "plan_incomplete", "plan", `the plan ends at ${applied}; the candidate ships ${latest}`));
-  if (serving !== "candidate") out.push(finding("error", "plan_without_deploy", "plan", "the plan never deploys the candidate"));
+  if (applied !== latest) err("plan_incomplete", "plan", `the plan ends at ${applied}; the candidate ships ${latest}`);
+  if (onMain !== "candidate") err("plan_without_deploy", "plan", "the plan never merges (and so never deploys) the candidate");
   const irreversible = plan.steps.some(s => DESTRUCTIVE_STEPS.has(s.kind)) || manifest.migrations.some(e => e.reversibility === "irreversible_data");
-  for (const [k, p] of Object.entries(plan.evidence ?? {})) if (!fileExists(p)) out.push(finding("error", "evidence_missing", k, p + " does not exist"));
-  if (irreversible) for (const k of ["backupRestoreRehearsal", "rollbackRehearsal"]) if (!plan.evidence?.[k]) out.push(finding("error", "recovery_evidence_missing", k, "irreversible steps need recorded recovery evidence"));
+  for (const [k, p] of Object.entries(plan.evidence ?? {})) if (!fileExists(p)) err("evidence_missing", k, p + " does not exist");
+  if (irreversible) for (const k of ["backupRestoreRehearsal", "rollbackRehearsal"]) if (!plan.evidence?.[k]) err("recovery_evidence_missing", k, "irreversible steps need recorded recovery evidence");
   // Acknowledgements downgrade named warnings only.
   const acks = new Map((plan.acknowledgements ?? []).map(a => [a.finding, a]));
   for (const f of out) {
     const key = `${f.code}:${f.subject}`;
     if (f.severity === "warning" && acks.has(key) && String(acks.get(key).reason ?? "").length >= 20) { f.severity = "acknowledged"; f.reason = acks.get(key).reason; acks.delete(key); }
   }
-  for (const key of acks.keys()) out.push(finding("error", "stale_acknowledgement", key, "acknowledges a finding that does not occur (or an error, which cannot be acknowledged)"));
+  for (const key of acks.keys()) err("stale_acknowledgement", key, "acknowledges a finding that does not occur (or an error, which cannot be acknowledged)");
   return { findings: out, windows };
+}
+
+/** The plan's statements about the candidate and the recorded level must match this tree (deploy-guard.mjs). */
+export function checkPlanAgainstTree({ plan, tree, ledger, manifest }) {
+  const out = [];
+  const c = plan.applications?.candidate ?? {};
+  for (const [k, v] of [["shipsThrough", tree.shipped.at(-1)], ["schemaGate", tree.schemaGate], ["resolvedReader", tree.resolvedReader]]) {
+    if (c[k] !== v) out.push(finding("error", "plan_application_mismatch", "candidate", `${k} is ${v} in this tree; the plan says ${c[k]}`));
+  }
+  if (tree.render.trigger !== plan.autoDeploy) out.push(finding("error", "plan_application_mismatch", "autoDeploy", `render.yaml says ${tree.render.trigger}`));
+  if (ledger.latest < plan.productionLedger) out.push(finding("error", "plan_unknown_ledger", "production-ledger", `${ledger.latest} is recorded; the plan starts at ${plan.productionLedger}`));
+  if (plan.productionLedger !== manifest.baseline) out.push(finding("error", "plan_unknown_ledger", "baseline", "the manifest baseline and the plan's starting level differ"));
+  return out;
 }
 
 // ---------------------------------------------------------------- driver
@@ -372,7 +441,8 @@ export function runValidator({ root = ROOT, plan, manifest, production, candidat
   candidateRefs ??= scanTree(root);
   const manifestFindings = checkManifest({ migrations, manifest, production, candidateRefs });
   const { findings, windows } = evaluatePlan({ plan, manifest, migrations, production, fileExists: p => existsSync(path.join(root, p)) });
-  const all = [...manifestFindings, ...findings];
+  const treeFindings = checkPlanAgainstTree({ plan, manifest, tree: describeTree(root), ledger: JSON.parse(readFileSync(path.join(root, LEDGER_FILE), "utf8")) });
+  const all = [...manifestFindings, ...treeFindings, ...findings];
   const blocking = all.filter(f => f.severity === "error" || f.severity === "warning");
   const digest = createHash("sha256").update(JSON.stringify({ manifest, plan, production, migrations: migrations.map(m => [m.version, createHash("sha256").update(m.sql).digest("hex")]) })).digest("hex");
   return { ok: blocking.length === 0, findings: all, windows, inputsSha256: digest };

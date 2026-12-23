@@ -103,7 +103,8 @@
       "version": "046_derive_baseline_5m_from_scan_bars",
       "class": "contract",
       "oldApp": "degraded",
-      "oldAppDetail": "Drops the scan_bars -> market_candles 5m mirror trigger. The production baseline engine reads 5m bars from market_candles (candle-repository.ts loadCandles), so after 046 it sees no new bars and VIE-001 v2 baseline observations stop refreshing until the release is deployed (test OC2). Surge rules read scan_bars and are unaffected. The production admin can no longer set bar_retention_days below 9 (CHECK; refused, not corrupted).",
+      "resolvedBy": "resolvedReader",
+      "oldAppDetail": "Drops the scan_bars -> market_candles 5m mirror trigger. The production baseline engine reads 5m bars from market_candles (candle-repository.ts loadCandles), so after 046 it sees no new bars and VIE-001 v2 baseline observations stop refreshing until an application with the resolved reader is deployed: the bridge release (PR #85) or the candidate (tests OC2, BR1). Surge rules read scan_bars and are unaffected. The production admin can no longer set bar_retention_days below 9 (CHECK; refused, not corrupted).",
       "candidateRequires": false,
       "candidateDetail": "The release reads market_candles_resolved when present and falls back to market_candles, so it works on either side of 046.",
       "changesExistingData": false,
@@ -116,7 +117,7 @@
       "reversibility": "schema_only",
       "reversibilityDetail": "The down migration restores the trigger and index; bars not mirrored while it was absent are backfilled only for the window scan_bars still holds.",
       "locks": "ACCESS EXCLUSIVE on scan_bars (DROP TRIGGER) and market_candles (DROP INDEX)",
-      "maintenanceWindow": "lock_timeout 5000 ms; outside the :30 scan and :37 prune. Applied with 045 (M2) to stop storage growth; the production application runs degraded from M2 until D5 if it is serving",
+      "maintenanceWindow": "lock_timeout 5000 ms; outside the :30 scan and :37 prune. Applied with 045 (M2) to stop storage growth; an old 8801c02 image, if Render resumes it, runs with stale baselines until the latest commit is deployed",
       "requiresBackup": true
     },
     {

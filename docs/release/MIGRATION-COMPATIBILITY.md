@@ -1,7 +1,7 @@
 # Migration compatibility matrix: 040–051, production application vs this release
 
 **Production application:** `8801c02` (what Render last deployed; Render is suspended today).
-**Candidate:** PR #80. **Production ledger:** 001–039, with checksum drift on 019–025.
+**Bridge:** PR #85 (the old application plus the migrations and the resolved reader). **Candidate:** PR #80. **Production ledger:** 001–039, with checksum drift on 019–025.
 **Machine-readable source:** `release/migration-compatibility.json`. `scripts/release/compat.mjs` checks every
 claim below against the migration SQL and against both applications' database references, on every CI run
 (policy: [MIGRATION-POLICY.md](MIGRATION-POLICY.md)).
@@ -43,26 +43,53 @@ Columns, in order:
 | 043 surge context | expand | yes | no (fallback) | New objects only. | yes | yes | yes | no |
 | 044 forecast research | expand | yes | no | New objects only; forecasts fixed `NOT_RELEASED`. | yes | yes | yes | no |
 | **045** retention | operational | yes | no | Swaps the append-only triggers for guards that still refuse application mutations; replaces `scan_prune`. **Deletes nothing when applied** (see F3). | yes (OC3; full suites) | yes | yes | no; brief ACCESS EXCLUSIVE on two tables |
-| **046** derived 5m baseline | **contract** | **degraded** | no (resolved view with fallback) | **Drops the `scan_bars → market_candles` mirror trigger** and one index; adds `bar_retention_days ≥ 9` CHECK. | queries run, but **the 5m read returns no new bars** (OC2) | yes, with reduced old-app function | yes, degraded (see F2) | **baseline observations go stale** under the old app; surge alerts unaffected |
+| **046** derived 5m baseline | **contract** | **degraded** | no (resolved view with fallback) | **Drops the `scan_bars → market_candles` mirror trigger** and one index; adds `bar_retention_days ≥ 9` CHECK. | queries run, but **the 5m read returns no new bars** (OC2) | yes, with reduced old-app function | yes, degraded (F2); the bridge is not affected | **baseline observations go stale** under the old app; surge alerts unaffected |
 | 047 operational health | expand | yes | no (operator report) | New function. | yes | yes | yes | no |
 | **048** surge market scope | expand | yes | no (`to_jsonb` read, null when absent) | `CREATE OR REPLACE VIEW vie_app.v_fi_surge_explanations` appends 2 columns; existing columns and grants kept. | yes: the old app does not read this view | yes | yes | no |
 | **049** public surge feed | expand | yes | **yes** (no fallback) | New view granted to `vie_product_app`. | yes | yes | yes | no |
 | **050** storage growth control | operational | yes | no | New tables and functions; a daily `spatium-storage-sample` cron job that writes and trims only its own table; the mirror guard additionally allows owner-run retirement of byte-identical copies. **Deletes nothing when applied.** | yes | yes | yes | no |
 | **051** product schema status | expand | yes | **yes** (the product schema gate) | New view `vie_app.v_schema_migrations` and append-only `vie.schema_migration_compatibility`. | yes | yes | yes | no |
 
-**Consequence for the plan:** the candidate refuses readiness until **every** shipped migration is applied
-(product schema gate). Deploying it before 051 is therefore an outage, and the validator reports it as
-`deploy_before_migration`. The release has to run migrate-then-deploy.
+## Every application on every level
 
-046 is the only step that reduces the old application's function, yet the plan applies it early: with 045, in
-M2, as the approval package does. Reasons:
-- It stops ~4.5 MB/hour of mirror growth on a database that is already over its 500 MB threshold.
-- Render is suspended, so no production application is degraded today.
-- If Render resumes before D5, the production baseline goes stale until D5; surge alerts continue.
+Measured by `scripts/ops/rehearse-auto-deploy.mjs` (step 10): the real applications and the real baseline engine on
+PostgreSQL 17, each level applied one migration at a time. Values are health status / baseline of a new bar.
 
-The validator reports this as `migration_before_deploy_degraded:M2`, owner-acknowledged in the plan.
-Postponing 046 to just before D5 would shorten that window, at the cost of continued growth toward disk-full
-for as long as the deploy is blocked.
+| Level | Old `8801c02` | Bridge (PR #85) | Candidate (PR #80) |
+|---|---|---|---|
+| 039 | 200 / fresh | 200 / fresh | **503**, refused by its schema gate |
+| 040–045 | 200 / fresh | 200 / fresh | **503** |
+| 046–050 | 200 / **stale** | 200 / fresh | **503** |
+| 051 | 200 / **stale** | 200 / fresh | 200 / fresh |
+
+The old application's own suites pass on the stage levels 044, 046 and 051 (integration 117/117, Mini App E2E 8/8 at each).
+
+**Consequence:** with auto-deploy ON, the bridge is the only tree that may be on `main` while migrations are applied, and
+the candidate may be merged only at 051. Order: [AUTO-DEPLOY-RELEASE.md](AUTO-DEPLOY-RELEASE.md).
+
+## Per-migration audit
+
+The columns answer: what the old application reads or writes there, whether the down file restores the old behaviour,
+what is deleted, and what happens to scheduled jobs. "Safe while the old application is deployed" is **yes** for all
+twelve; 046 with stale baselines.
+
+| Migration | Objects | Old application's use | Down migration | Data deleted or hidden | Jobs |
+|---|---|---|---|---|---|
+| 040 | alters `strategy_evaluations` (2 columns, CHECKs) | writes it, listing columns; defaults apply | drops the 2 columns and what the candidate wrote in them | none | none |
+| 041 | alters 50 functions (`search_path`) | calls them; bodies unchanged | resets `search_path` | none | none |
+| 042 | creates the fundamentals tables, views, functions | none | drops them and any rows in them | none | none |
+| 043 | creates the surge context tables, views, functions | none | drops them | none | none |
+| 044 | creates the forecast tables | none | drops them | none | none |
+| **045** | replaces 2 append-only triggers and `scan_prune`; creates the retention policy tables | engine reads `market_candles`, writes observations; the cron job calls `scan_prune` | restores the triggers and the old `scan_prune`; rows deleted by an enabled policy come back only from a backup | none on apply; both policies are off | hourly `scan_prune` runs the new body; same deletions as before until the owner enables a policy |
+| **046** | drops the `scan_bars` mirror trigger and one index; creates `market_candles_resolved`; adds a CHECK | engine reads `market_candles`: **no new bars** | restores trigger and index; missed bars need the backfill SQL, for as long as `scan_bars` holds them | none; new bars are readable only through the view | none |
+| 047 | creates `operational_health` | none | drops it | none | none |
+| 048 | replaces one view of 043 | none | restores the view | none | none |
+| 049 | creates `v_public_volume_surges` | none | drops it | none | none |
+| **050** | creates storage tables and functions; replaces `storage_diagnostics` and the candle guard | none directly; the guard still refuses its deletes | drops them; retired copies stay readable only through 046's view | none on apply; retirement is owner-run with a dry run by default | adds a daily storage sample that trims its own table |
+| 051 | creates the ledger view and the declarations table | none | drops them; the candidate then refuses to serve | none | none |
+
+**After the mirror was retired (R1), 046 must not be reverted** without copying the retired bars back first: the old
+reader would miss them.
 
 ## Findings
 
@@ -80,13 +107,8 @@ for as long as the deploy is blocked.
 in the run logs, e.g. run 51033427618: `checksum_mismatch:019…025`. OC1 reproduces this with the `8801c02`
 code.
 
-**Containment:**
-- A0 (the release's one-off full backup, PR #82) is the release's backup.
-- The release's database workflow runs from the release tree, which accepts 040–051.
-- The window closes when PR #80 merges to `main`.
-
-**Status in the validator:** reported as `old_tooling_refuses_new_migrations` for M1–M3. Owner-acknowledged
-in `release/release-plan.json`.
+**Resolved by the bridge release:** its tooling ships 040–051 and is on `main` before the first migration runs (test
+BR1). A0′ remains the release's backup. The 019–025 drift stops the schema check until C1.
 
 ### F2: 046 is a contract step for the production application
 
@@ -101,7 +123,9 @@ in `release/release-plan.json`.
 reads it through `market_candles_resolved`.
 
 **Rolling back:**
-- **Rolling back the app** to `8801c02` after 046 brings the degradation back. It is not an outage.
+- **The bridge** reads through the resolved view and is not degraded. It is the rollback target.
+- **Running `8801c02`** after 046 brings the degradation back. It is not an outage. The deploy guard refuses a revert
+  that far; it can only happen if Render resumes the old image after the suspension.
 - **Removing the degradation:** run 051→046 down, then `scripts/ops/sql/backfill-baseline-mirror-after-046-rollback.sql`.
   046 down restores the trigger for new bars only; the backfill re-mirrors the eight-day window the old
   engine reads (RR3).

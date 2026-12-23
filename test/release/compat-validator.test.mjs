@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { analyseMigrationSql, checkManifest, evaluatePlan, extractDbReferences, runValidator, statements } from "../../scripts/release/compat.mjs";
+import { analyseMigrationSql, checkManifest, checkPlanAgainstTree, evaluatePlan, extractDbReferences, runValidator, statements } from "../../scripts/release/compat.mjs";
 
 const codes = findings => findings.filter(f => f.severity === "error" || f.severity === "warning").map(f => f.code).sort();
 
@@ -123,157 +123,190 @@ test("code reference extraction", () => {
 const MIGS = [...BASE, { version: "003_add", sql: "" }, { version: "004_contract", sql: "" }];
 const MANIFEST = { baseline: "002_prune", migrations: [
   entry("003_add"),
-  entry("004_contract", { class: "contract", oldApp: "degraded", maintenanceWindow: "apply right before deploy", reversibility: "schema_only", requiresBackup: true })
+  entry("004_contract", { class: "contract", oldApp: "degraded", resolvedBy: "resolvedReader", maintenanceWindow: "apply after the bridge", reversibility: "schema_only", requiresBackup: true })
 ] };
-const SHA = "a".repeat(40), OLD = "b".repeat(40);
+const APPS = {
+  production: { shipsThrough: "002_prune", schemaGate: false, resolvedReader: false },
+  bridge: { shipsThrough: "004_contract", schemaGate: false, resolvedReader: true },
+  candidate: { shipsThrough: "004_contract", schemaGate: true, resolvedReader: true }
+};
+const revert = to => ({ method: "revert_merge", to });
 const goodPlan = () => ({
+  autoDeploy: "checksPass", serviceSuspended: false, applications: structuredClone(APPS),
   productionLedger: "002_prune", ledgerDrift: false,
   steps: [
+    { id: "BK", kind: "merge", application: "production", deploys: true, provides: ["one_off_backup"], approvalGate: "BK", rollback: revert("production") },
+    { id: "BR", kind: "merge", application: "bridge", deploys: true, approvalGate: "BR", rollback: revert("production") },
     { id: "A0", kind: "backup", approvalGate: "A0", coverage: "complete", encrypted: true, restoreVerified: true },
     { id: "M1", kind: "migrate", through: "003_add", approvalGate: "M1", rollback: "down migration 003" },
     { id: "M2", kind: "migrate", through: "004_contract", approvalGate: "M2", rollback: "down migration 004" },
-    { id: "D1", kind: "deploy", commit: SHA, rollbackTo: OLD, approvalGate: "D1" }
+    { id: "REC", kind: "record_ledger", level: "004_contract", evidence: "the migrate run URL" },
+    { id: "CAND", kind: "merge", application: "candidate", deploys: true, approvalGate: "CAND", rollback: revert("bridge") }
   ],
-  acknowledgements: [
-    { finding: "migration_before_deploy_degraded:M2", reason: "applied immediately before the deploy" },
-    { finding: "app_rollback_degraded:D1", reason: "rollback is degraded, not an outage" }
-  ],
-  evidence: {}
+  acknowledgements: [], evidence: {}
 });
-const plan = (p, prod = production) => evaluatePlan({ plan: p, manifest: MANIFEST, migrations: MIGS, production: prod, fileExists: () => true });
+const plan = (p, m = MANIFEST) => evaluatePlan({ plan: p, manifest: m, migrations: MIGS, production, fileExists: () => true });
+const step = (p, id) => p.steps.find(s => s.id === id);
+/** The good plan with its steps in another order (ids left out are dropped). */
+const ordered = (...ids) => { const p = goodPlan(); p.steps = ids.map(id => step(p, id)); return p; };
+const has = (p, code, m) => assert.ok(codes(plan(p, m).findings).includes(code), `${code} expected in ${codes(plan(p, m).findings).join(", ")}`);
 
-test("a well-ordered plan passes with its warnings acknowledged and reports maintenance windows", () => {
+test("a well-ordered plan passes with nothing to acknowledge and reports maintenance windows", () => {
   const r = plan(goodPlan());
-  assert.deepEqual(codes(r.findings), []);
-  assert.deepEqual(r.findings.map(f => f.severity), ["acknowledged", "acknowledged"]);
+  assert.deepEqual(r.findings, []);
   assert.deepEqual(r.windows.map(w => w.version), ["004_contract"]);
 });
 
-test("hazard: deploy before migration (the candidate's gate would refuse readiness: outage)", () => {
-  const p = goodPlan();
-  p.steps = [p.steps[0], p.steps[1], p.steps[3], p.steps[2]];
-  p.acknowledgements = [];
-  const c = codes(plan(p).findings);
-  assert.ok(c.includes("deploy_before_migration"));
+test("auto-deploy: a merge that deploys the gated application before its schema is refused at every earlier point", () => {
+  has(ordered("BK", "CAND", "A0", "M1", "M2", "REC"), "merge_deploys_before_migration");
+  has(ordered("BK", "BR", "CAND", "A0", "M1", "M2", "REC"), "merge_deploys_before_migration");
+  has(ordered("BK", "BR", "A0", "M1", "CAND", "M2", "REC"), "merge_deploys_before_migration");
+  has(ordered("BK", "BR", "A0", "M1", "M2", "CAND", "REC"), "merge_without_recorded_level");
+  const drift = goodPlan(); drift.ledgerDrift = true;
+  has(drift, "merge_deploys_with_ledger_drift");
 });
 
-test("hazard: migration before deploy that breaks the serving production app", () => {
+test("auto-deploy: it cannot be planned away; a dashboard deploy or rollback is refused", () => {
+  for (const v of ["off", "commit", undefined]) { const p = goodPlan(); p.autoDeploy = v; has(p, "auto_deploy_must_stay_on"); }
+  const d = goodPlan(); step(d, "CAND").kind = "deploy";
+  has(d, "manual_deploy_step");
+  has(d, "plan_without_deploy");
+  const r = goodPlan(); step(r, "CAND").rollback = { method: "render_dashboard", to: "bridge" };
+  has(r, "merge_without_revert_rollback");
+  const n = goodPlan(); delete step(n, "CAND").rollback;
+  has(n, "merge_without_rollback_target");
+});
+
+test("auto-deploy: a merge cannot hide that it deploys", () => {
+  const p = goodPlan(); step(p, "CAND").deploys = false;
+  has(p, "merge_deploy_effect_wrong");
+  const q = goodPlan(); delete step(q, "BK").deploys;
+  has(q, "merge_without_deploy_effect");
+});
+
+test("migrations come from main: without the bridge there is nothing to apply", () => {
+  has(ordered("BK", "A0", "M1", "M2", "REC", "CAND"), "migration_files_not_on_main");
+  has(ordered("BR", "A0", "M1", "M2", "REC", "CAND"), "backup_workflow_not_on_main");
+});
+
+test("main never goes back behind the applied migrations; reverting the release must return to a compatible application", () => {
+  const p = ordered("BR", "A0", "M1", "M2", "BK", "REC", "CAND");
+  has(p, "merge_drops_applied_migrations");
+  has(p, "merge_deploys_after_incompatible_migration");
+  const q = goodPlan(); step(q, "CAND").rollback = revert("production");
+  has(q, "rollback_drops_applied_migrations");
+  has(q, "app_rollback_degraded");
+});
+
+test("a migration that degrades or breaks the application on main is an error, not something to acknowledge", () => {
+  const noReader = goodPlan(); noReader.applications.bridge.resolvedReader = false;
+  has(noReader, "migration_breaks_serving_application");
+  noReader.acknowledgements = [{ finding: "migration_breaks_serving_application:M2", reason: "trying to wave through an error" }];
+  has(noReader, "stale_acknowledgement");
   const m = structuredClone(MANIFEST);
-  m.migrations[1].oldApp = "incompatible";
-  const r = evaluatePlan({ plan: goodPlan(), manifest: m, migrations: MIGS, production, fileExists: () => true });
-  assert.ok(codes(r.findings).includes("migration_before_deploy_incompatible"));
-  const stopped = goodPlan();
-  stopped.steps[2].applicationStopped = true;
-  stopped.acknowledgements = [{ finding: "app_rollback_degraded:D1", reason: "rollback is degraded, not an outage" }];
-  const r2 = evaluatePlan({ plan: stopped, manifest: m, migrations: MIGS, production, fileExists: () => true });
-  assert.ok(!codes(r2.findings).includes("migration_before_deploy_incompatible"), "a planned maintenance window (application stopped) is the remedy");
+  m.migrations[1].oldApp = "incompatible"; delete m.migrations[1].resolvedBy;
+  has(goodPlan(), "migration_breaks_serving_application", m);
 });
 
-test("hazard: an unacknowledged degraded window blocks; an acknowledgement of an error is refused", () => {
-  const p = goodPlan();
-  p.acknowledgements = [];
-  assert.deepEqual(codes(plan(p).findings), ["app_rollback_degraded", "migration_before_deploy_degraded"]);
-  const q = goodPlan();
-  q.steps.splice(0, 1);
-  q.acknowledgements.push({ finding: "missing_backup_before_irreversible:M2", reason: "trying to wave through an error" });
-  const c = codes(plan(q).findings);
-  assert.ok(c.includes("missing_backup_before_irreversible"));
-  assert.ok(c.includes("stale_acknowledgement"));
+test("suspended service: the old image may still be the live one, so its degradation is reported until acknowledged", () => {
+  const p = goodPlan(); p.serviceSuspended = true;
+  assert.deepEqual(codes(plan(p).findings), ["migration_degrades_possible_application"]);
+  p.acknowledgements = [{ finding: "migration_degrades_possible_application:M2", reason: "stale baselines only, until the latest commit is deployed" }];
+  assert.deepEqual(codes(plan(p).findings), []);
+  const m = structuredClone(MANIFEST); m.migrations[1].oldApp = "incompatible"; delete m.migrations[1].resolvedBy;
+  has(p, "migration_breaks_serving_application", m);
 });
 
-test("hazard: irreversible or destructive steps without a verified backup or owner decision; VACUUM FULL windows", () => {
-  const p = goodPlan();
-  p.steps[0].restoreVerified = false;
-  p.steps.push({ id: "RET", kind: "enable_retention", approvalGate: "RET" }, { id: "V1", kind: "vacuum", mode: "full", approvalGate: "V1" });
-  const c = codes(plan(p).findings);
-  for (const k of ["backup_not_verifiable", "missing_backup_before_irreversible", "destructive_without_backup", "vacuum_full_without_window", "retention_without_decision", "recovery_evidence_missing"]) assert.ok(c.includes(k), k);
+test("hazard: no migration, reconciliation or destructive step without a verified backup", () => {
+  const p = goodPlan(); step(p, "A0").restoreVerified = false;
+  p.steps.push({ id: "H1", kind: "verify" }, { id: "RET", kind: "enable_retention", approvalGate: "RET" }, { id: "V1", kind: "vacuum", mode: "full", approvalGate: "V1" });
+  for (const k of ["backup_not_verifiable", "migrate_before_backup", "missing_backup_before_irreversible", "destructive_without_backup", "vacuum_full_without_window", "retention_without_decision", "recovery_evidence_missing"]) has(p, k);
+  has(ordered("BK", "BR", "M1", "A0", "M2", "REC", "CAND"), "migrate_before_backup");
+});
+
+test("hazard: rows are deleted or rewritten only after the live release is verified", () => {
   const full = goodPlan();
   full.evidence = { backupRestoreRehearsal: "r.md", rollbackRehearsal: "r.md" };
-  full.steps.push({ id: "V1", kind: "vacuum", mode: "full", table: "vie.market_candles", approvalGate: "V1", window: "owner maintenance window, product paused" });
-  assert.ok(codes(plan(full).findings).includes("vacuum_full_blocks_table"), "a planned VACUUM FULL is reported until the owner acknowledges the window");
+  const v1 = { id: "V1", kind: "vacuum", mode: "full", table: "vie.market_candles", approvalGate: "V1", window: "owner maintenance window, product paused" };
+  full.steps.push(v1);
+  has(full, "destructive_before_health_verified");
+  full.steps.splice(-1, 0, { id: "H1", kind: "verify" });
+  assert.deepEqual(codes(plan(full).findings), ["vacuum_full_blocks_table"], "reported until the owner acknowledges the window");
   full.acknowledgements.push({ finding: "vacuum_full_blocks_table:V1", reason: "owner accepts the table lock for the rewrite window" });
   assert.deepEqual(codes(plan(full).findings), []);
   assert.equal(plan(full).windows.at(-1).locks, "ACCESS EXCLUSIVE (VACUUM FULL rewrite)");
 });
 
 test("hazard: ledger drift must be reconciled after the backup and before any migration", () => {
-  const p = goodPlan();
-  p.ledgerDrift = true;
-  assert.ok(codes(plan(p).findings).includes("migrate_with_ledger_drift"));
+  const p = goodPlan(); p.ledgerDrift = true;
+  has(p, "migrate_with_ledger_drift");
   p.steps.splice(0, 0, { id: "C1", kind: "ledger_reconcile", approvalGate: "C1" });
   const c = codes(plan(p).findings);
   assert.ok(c.includes("reconcile_before_backup"));
   assert.ok(!c.includes("migrate_with_ledger_drift"));
 });
 
-test("hazard: missing rollback plan, approval gate, commit, rollback target; incomplete or out-of-order plans", () => {
+test("hazard: missing rollback plan or approval gate; a recorded level that was not applied; incomplete or out-of-order plans", () => {
   const p = goodPlan();
-  delete p.steps[1].rollback;
-  delete p.steps[2].approvalGate;
-  p.steps[3].commit = "main";
-  delete p.steps[3].rollbackTo;
-  p.acknowledgements = [{ finding: "migration_before_deploy_degraded:M2", reason: "applied immediately before the deploy" }];
-  assert.deepEqual(codes(plan(p).findings), ["deploy_without_commit", "deploy_without_rollback_target", "missing_rollback_plan", "step_without_approval_gate"]);
-  const q = goodPlan();
-  q.steps = [q.steps[0], q.steps[2], q.steps[1]];
-  q.acknowledgements = [{ finding: "migration_before_deploy_degraded:M2", reason: "applied immediately before the deploy" }];
-  assert.deepEqual(codes(plan(q).findings), ["plan_migration_order", "plan_without_deploy"]);
-  const r = goodPlan();
-  r.steps.splice(2, 1);
-  r.acknowledgements = [];
-  assert.ok(codes(plan(r).findings).includes("plan_incomplete"));
+  delete step(p, "M1").rollback; delete step(p, "M2").approvalGate; delete step(p, "CAND").approvalGate;
+  assert.deepEqual(codes(plan(p).findings), ["missing_rollback_plan", "step_without_approval_gate", "step_without_approval_gate"]);
+  has(ordered("BK", "BR", "A0", "M2", "M1", "REC", "CAND"), "plan_migration_order");
+  has(ordered("BK", "BR", "A0", "M1", "M2"), "plan_without_deploy");
+  has(ordered("BK", "BR", "A0", "M1", "REC", "CAND"), "recorded_level_not_applied");
+  has(ordered("BK", "BR", "A0", "M1"), "plan_incomplete");
+  const e = goodPlan(); delete step(e, "REC").evidence;
+  has(e, "recorded_level_without_evidence");
 });
 
-test("hazard: production tooling that refuses unknown migrations is reported for every migrate step before the deploy", () => {
-  const prod = { ...production, ledgerRule: { toleratesUnknownApplied: false, detail: "old backup refuses" } };
-  const c = plan(goodPlan(), prod).findings.filter(f => f.code === "old_tooling_refuses_new_migrations").map(f => f.subject);
-  assert.deepEqual(c, ["M1", "M2"]);
+test("resolvedBy cannot be used to excuse anything but a declared degradation", () => {
+  assert.deepEqual(codes(check([{ version: "003_e", sql: "SELECT 1;" }], [entry("003_e", { resolvedBy: "resolvedReader" })])), ["resolved_by_invalid"]);
+  assert.deepEqual(codes(check([{ version: "003_e", sql: "SELECT 1;" }], [entry("003_e", { oldApp: "degraded", maintenanceWindow: "declared window", resolvedBy: "schemaGate" })])), ["resolved_by_invalid"]);
 });
+
+// ---------------------------------------------------------------- the real release
+
+const REAL = JSON.parse(readFileSync(new URL("../../release/release-plan.json", import.meta.url), "utf8"));
 
 test("the repository's own manifest, plan and migrations pass the validator (the real 040-051 release)", () => {
   const r = runValidator();
-  const blocking = r.findings.filter(f => f.severity === "error" || f.severity === "warning");
-  assert.deepEqual(blocking, []);
+  assert.deepEqual(r.findings.filter(f => f.severity === "error" || f.severity === "warning"), []);
   assert.equal(r.ok, true);
-  assert.ok(r.findings.some(f => f.code === "migration_before_deploy_degraded" && f.subject === "M2" && f.severity === "acknowledged"), "046 is flagged and owner-acknowledged, never silently accepted");
+  assert.ok(r.findings.some(f => f.code === "migration_degrades_possible_application" && f.subject === "M2" && f.severity === "acknowledged"), "046 is flagged for an old image, never silently accepted");
 });
 
-test("the real plan is refused if the deploy is moved before the last migration", () => {
-  const p = JSON.parse(readFileSync(new URL("../../release/release-plan.json", import.meta.url), "utf8"));
-  const d = p.steps.findIndex(s => s.kind === "deploy");
-  assert.ok(d > 0);
-  const [dep] = p.steps.splice(d, 1);
-  p.steps.splice(2, 0, dep);
-  const r = runValidator({ plan: p });
-  assert.ok(r.findings.some(f => f.code === "deploy_before_migration" && f.severity === "error"));
-  assert.equal(r.ok, false);
+test("the plan's description of the candidate and of Render must match the tree", () => {
+  const tree = { shipped: ["051_product_schema_status"], schemaGate: true, resolvedReader: true, render: { trigger: "checksPass" } };
+  const args = { plan: REAL, tree, ledger: { latest: REAL.productionLedger }, manifest: { baseline: REAL.productionLedger } };
+  assert.deepEqual(checkPlanAgainstTree(args), []);
+  for (const bad of [{ schemaGate: false }, { resolvedReader: false }, { shipped: ["050_x"] }, { render: { trigger: "off" } }]) assert.deepEqual(codes(checkPlanAgainstTree({ ...args, tree: { ...tree, ...bad } })), ["plan_application_mismatch"]);
 });
 
-// Every single-step move of the real release plan: the validator must refuse each unsafe order, and the only orders
-// it accepts are the known-safe ones (retention enabled later, mirror retirement after it, the deploy any time after
-// the last migration). A new accepted order fails this test until it is reviewed.
-test("the real plan: every single-step move is refused unless it is a reviewed safe order", () => {
-  const base = JSON.parse(readFileSync(new URL("../../release/release-plan.json", import.meta.url), "utf8"));
-  const safe = new Set([
-    "A0>C1>M1>M2>M3>RET>R1>V1>D5>H1", "A0>C1>M1>M2>M3>R1>RET>V1>D5>H1", "A0>C1>M1>M2>M3>R1>V1>RET>D5>H1",
-    "A0>C1>M1>M2>M3>R1>V1>D5>RET>H1", "A0>C1>M1>M2>RET>M3>R1>D5>V1>H1", "A0>C1>M1>M2>RET>M3>D5>R1>V1>H1"
-  ]);
-  const accepted = new Set();
-  const ids = base.steps.map(s => s.id);
+// The order used before the bridge: every merge first, or the release merged with its migrations still pending.
+test("negative controls: the previous release orders are refused", () => {
+  const run = (...ids) => codes(runValidator({ plan: { ...REAL, steps: ids.map(id => REAL.steps.find(s => s.id === id)) } }).findings);
+  assert.ok(run("P83", "P84", "P82", "A0", "C1", "M1", "M2", "M3", "REC", "P80", "H1").includes("migration_files_not_on_main"));
+  assert.ok(run("P82", "P84", "P83", "P80", "A0", "C1", "M1", "M2", "M3", "REC", "H1").includes("merge_deploys_before_migration"));
+  assert.ok(run("P82", "P84", "P83", "BR", "P80", "A0", "C1", "M1", "M2", "M3", "REC", "H1").includes("merge_deploys_before_migration"));
+  const reason = plan => runValidator({ plan }).ok;
+  assert.equal(reason({ ...REAL, autoDeploy: "off" }), false);
+});
+
+// Every single-step move of the real plan. An accepted order must keep the safety invariants below, checked
+// independently of the validator; anything else must be refused.
+test("the real plan: every single-step move is refused unless it keeps every ordering invariant", () => {
+  const ids = REAL.steps.map(s => s.id);
+  const before = (o, a, b) => o.indexOf(a) < o.indexOf(b);
+  const invariants = [["P82", "A0"], ["A0", "C1"], ["C1", "M1"], ["BR", "M1"], ["M1", "M2"], ["M2", "M3"], ["M3", "REC"], ["REC", "P80"], ["P80", "H1"], ["H1", "RET"], ["H1", "R1"], ["H1", "V1"], ["R1", "V1"], ["P82", "BR"], ["P84", "BR"], ["P83", "BR"]];
+  let accepted = 0, refused = 0;
   for (let i = 0; i < ids.length; i++) for (let j = 0; j < ids.length; j++) {
     if (i === j || j === i + 1) continue;
-    const steps = [...base.steps];
+    const steps = [...REAL.steps];
     const [s] = steps.splice(i, 1);
     steps.splice(j > i ? j - 1 : j, 0, s);
-    if (runValidator({ plan: { ...base, steps } }).ok) accepted.add(steps.map(x => x.id).join(">"));
+    const order = steps.map(x => x.id);
+    const safe = invariants.every(([a, b]) => before(order, a, b));
+    const ok = runValidator({ plan: { ...REAL, steps } }).ok;
+    if (ok) { accepted++; assert.ok(safe, "unsafe order accepted: " + order.join(">")); } else refused++;
   }
-  assert.deepEqual([...accepted].filter(o => !safe.has(o)), [], "unreviewed orders accepted");
-  const codesFor = order => { const steps = order.split(">").map(id => base.steps.find(s => s.id === id)); return codes(runValidator({ plan: { ...base, steps } }).findings.filter(f => f.severity === "error")); };
-  assert.ok(codesFor("A0>C1>M1>RET>M2>M3>R1>V1>D5>H1").includes("step_before_its_migration"), "retention before 045 exists");
-  assert.ok(codesFor("A0>C1>M1>M2>RET>R1>M3>V1>D5>H1").includes("step_before_its_migration"), "retirement before 050 exists");
-  assert.ok(codesFor("A0>C1>M1>M2>RET>M3>V1>R1>D5>H1").includes("vacuum_before_retirement"));
-  assert.ok(codesFor("A0>C1>M1>M2>RET>M3>R1>V1>H1>D5").includes("verify_before_deploy"));
-  assert.ok(codesFor("C1>A0>M1>M2>RET>M3>R1>V1>D5>H1").includes("reconcile_before_backup"));
-  assert.ok(codesFor("A0>M1>C1>M2>RET>M3>R1>V1>D5>H1").includes("migrate_with_ledger_drift"));
-  assert.ok(codesFor("A0>C1>M1>M2>RET>D5>M3>R1>V1>H1").includes("deploy_before_migration"));
+  assert.ok(refused > 100 && accepted > 5, `${accepted} accepted, ${refused} refused`);
 });

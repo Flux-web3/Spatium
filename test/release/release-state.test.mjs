@@ -14,12 +14,12 @@ const RUN = "https://github.com/example/repo/actions/runs/123";
 const owner = what => ({ approver: "owner", approvedAt: "2026-12-22T10:00:00Z", statement: `I approve ${what} for this candidate` });
 const EVIDENCE = {
   candidate_reviewed: { candidateCommit: CAND, pullRequest: "https://github.com/example/repo/pull/80", ciRun: RUN, ciConclusion: "success", review: owner("the code review") },
-  deployment_protection_verified: { renderAutoDeploy: false, productionEnvironmentProtected: true, verifiedBy: "owner", method: "Render dashboard and GitHub environment settings, read only" },
+  deployment_protection_verified: { renderAutoDeploy: "checksPass", deployGuardOnMain: true, productionEnvironmentProtected: true, verifiedBy: "owner", method: "Render dashboard and GitHub environment settings, read only" },
   backup_verified: { coverage: "complete", encrypted: true, manifestSha256: "e".repeat(64), backupRun: RUN, restoreVerified: true, restoreEvidence: "restore on disposable PG17, row counts matched", takenAt: "2026-12-22T09:00:00Z", approval: owner("A0") },
   migration_history_reconciled: { ledgerVerdict: "ok", ledgerLatest: "039_volume_profile_baseline_ranges", reconciliation: "applied", reconciliationEvidence: "C1 run: 7 rows updated, verdict ok", approval: owner("C1") },
   migrations_validated: { validationRun: RUN, commit: CAND, result: "success" },
   migration_compatibility_confirmed: { validatorOk: true, validatorInputsSha256: "f".repeat(64), commit: CAND, acknowledged: ["migration_before_deploy_degraded:M3"], approval: owner("the acknowledged warnings") },
-  application_deployment_authorized: { commit: CAND, migrationsApproved: ["M1", "M2", "M3"], rollbackTo: PROD, approval: owner("M1-M3 and the manual deploy") },
+  application_deployment_authorized: { commit: CAND, migrationsApproved: ["M1", "M2", "M3"], rollbackTo: PROD, approval: owner("M1-M3 and the merge that deploys") },
   deployment_health_verified: { deployedCommit: CAND, productGate: "ready", workerSchema: "ok", checkedAt: "2026-12-22T12:00:00Z", checkedBy: "owner" },
   release_certified: { certificateSha256: "a".repeat(64), approval: owner("certification") }
 };
@@ -54,7 +54,8 @@ test("each state rejects missing or contradictory evidence", () => {
   const cases = [
     [0, { ...EVIDENCE.candidate_reviewed, ciConclusion: "failure" }, /ciConclusion/u],
     [0, { ...EVIDENCE.candidate_reviewed, candidateCommit: "0".repeat(40) }, /differs from the record/u],
-    [1, { ...EVIDENCE.deployment_protection_verified, renderAutoDeploy: true }, /renderAutoDeploy/u],
+    [1, { ...EVIDENCE.deployment_protection_verified, renderAutoDeploy: "off" }, /renderAutoDeploy/u],
+    [1, { ...EVIDENCE.deployment_protection_verified, deployGuardOnMain: false }, /deployGuardOnMain/u],
     [2, { ...EVIDENCE.backup_verified, coverage: "partial" }, /coverage/u],
     [2, { ...EVIDENCE.backup_verified, restoreVerified: false }, /restoreVerified/u],
     [3, { ...EVIDENCE.migration_history_reconciled, ledgerVerdict: "invalid" }, /ledgerVerdict/u],

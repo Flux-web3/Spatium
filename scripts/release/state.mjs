@@ -59,7 +59,8 @@ export const REQUIREMENTS = {
     ...approvalProblems(e.review, "review")
   ],
   deployment_protection_verified: e => [
-    ...(e.renderAutoDeploy === false ? [] : ["renderAutoDeploy must be verified false (manual deploys only)"]),
+    ...(e.renderAutoDeploy === "checksPass" ? [] : ["renderAutoDeploy must be verified as checksPass (it stays on; CI blocks unsafe commits)"]),
+    ...(e.deployGuardOnMain === true ? [] : ["deployGuardOnMain must be verified (the deploy guard job runs on main)"]),
     ...(e.productionEnvironmentProtected === true ? [] : ["productionEnvironmentProtected must be verified (required reviewer on the production environment)"]),
     ...(isText(e.verifiedBy, 2) ? [] : ["verifiedBy required"]),
     ...(isText(e.method, 10) ? [] : ["method: how it was verified"])

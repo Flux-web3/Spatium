@@ -14,7 +14,8 @@ is A0's own restore verification.
 | RR1–RR4 | `test/integration/release-rollback.integration.mjs` | CI (integration job) |
 | SG1–SG16 | `test/integration/product-schema-gate.integration.mjs` | CI |
 | OC0–OC4 | `test/integration/old-app-compatibility.integration.mjs`, the `8801c02` build against the release schema | `scripts/ops/rehearse-release-compatibility.sh` (needs the old build; skipped in CI) |
-| Old suites | `8801c02`'s own integration (117/117) and Mini App E2E (8/8) suites against the 051 schema | same script |
+| AD1–AD10 | The whole release with auto-deploy ON: old, bridge and candidate applications, every merge, stage, failed deploy and revert | `scripts/ops/rehearse-auto-deploy.mjs`; report: [AUTO-DEPLOY-REHEARSAL.md](AUTO-DEPLOY-REHEARSAL.md) |
+| Old suites | `8801c02`'s own integration (117/117) and Mini App E2E (8/8) suites against the 044, 046 and 051 schemas | same script |
 | A–K | Encrypted backup, restore verification, C1 apply/rollback/re-apply | PR #82 `docs/release/RECOVERY-REHEARSAL.md` (`scripts/ops/rehearse-recovery.sh`) |
 
 **Availability:**
@@ -58,6 +59,9 @@ This is Render's documented deploy behaviour. It was not exercised against Rende
   `lock_timeout` (5 s in the runbook). Schedule the step outside the :30 scan and the :37 prune.
 
 ### 3. Migrations succeed, then the deploy fails
+**With the bridge on `main`** (the planned order) the serving instance is the bridge: it reads through the resolved view,
+so nothing is degraded, and F2 below applies only to an old `8801c02` image.
+
 - **Detection:**
   - Render deploy failure, or the health check stays 503.
   - The product logs `schema_gate_refused`.
@@ -139,13 +143,14 @@ This is Render's documented deploy behaviour. It was not exercised against Rende
 - **Detection:** the owner decides to roll back. The validator lists what a rollback runs against
   (`app_rollback_degraded`: 046).
 - **Recovery:**
-  1. Manual Render deploy of `8801c02` (PR #83: manual deploys).
-  2. Optionally, scenario 3(b) to end the F2 degradation.
+  1. Revert the PR #80 merge on `main` through a pull request. `main` is then the bridge, which runs on 051 (AD7c).
+     Its merge auto-deploys. Never use the dashboard rollback: it switches auto-deploy off.
+  2. No migration is reverted. Going back to `8801c02` itself is refused by the deploy guard (AD7a).
 - **Data-loss exposure:**
   - None in the database.
   - Data written by the release into 040–051 objects stays; the old app ignores it. Examples:
     `evaluation_payload`, fundamentals tables, storage samples.
-- **Availability:** no outage. The rollback is degraded as in F2.
+- **Availability:** no outage and no degradation.
 
 ### 9. Irreversible step: recovery from backup
 - **Scope:** the only irreversible data path in this release is 045 retention, and only after the owner
@@ -176,7 +181,11 @@ This is Render's documented deploy behaviour. It was not exercised against Rende
 - The production A0 run and its restore verification.
 - C1 on production.
 - M1–M3 timings under production load.
-- A Render manual deploy and rollback of these commits.
-- The nightly backup on `main` after the merge.
+- Render itself: an auto-deploy, a cancelled deploy, and resuming the suspended service (Render does not document which
+  commit it runs after a suspension).
+- A backup on `main` after the merge.
+
+**C1 on a restored copy:** C1 compares with Supabase's own apply log (`supabase_migrations`), which A0′ does not contain.
+On a database restored elsewhere from A0′, C1 refuses until that log exists. In the original project it is there.
 
 All are gated in `release/release-plan.json` and the release state machine.

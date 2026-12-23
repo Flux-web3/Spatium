@@ -119,20 +119,23 @@ To confirm:
 
 ## Migration-before-deployment sequence (this release)
 
-1. Merge PR #83 and confirm auto-deploy is **Off** in the Render dashboard (owner).
-2. A0 backup passes.
-3. C1 reconciles the 019–025 checksums. Until it does, any instance of this release refuses readiness with
-   `checksum_mismatch:019…025`.
-4. M1, M2 and M3 apply 040–**051** with `--lock-timeout-ms 5000`. M3 is now `--to 051_product_schema_status`.
-5. Verify: `admin.js schema-status` reports `ok` with no `pending`.
-6. D5: merge PR #80 and deploy manually. The new instance becomes healthy only if steps 3–5 are complete.
-   Otherwise Render fails the deploy, and the old instance, if running, keeps serving.
+Render auto-deploy stays on, so merging this release is deploying it. The full order is in
+[AUTO-DEPLOY-RELEASE.md](AUTO-DEPLOY-RELEASE.md). For the gate it means:
+
+1. The bridge release (no gate) carries 040–051 to `main`.
+2. A0′ passes, C1 reconciles 019–025, and the three migrate stages apply 040–**051**.
+3. The level is recorded in `release/production-ledger.json`; the deploy guard then passes.
+4. PR #80 merges and auto-deploys. The gate finds 051 and opens.
+
+If the release were deployed without this, the gate keeps the health path at 503. Render cancels the deploy after 15
+minutes and keeps the running instance. If the service has no running instance, that is an outage; the deploy guard
+exists to stop the merge before that.
 
 **Consequence for future migrations.**
 - A running instance keeps serving when the ledger gains a newer version that is declared
   previous-release-compatible: expand migrations from 052 on (SG14).
 - An undeclared version (contract or operational) closes the gate until the matching code is deployed. Ship such
-  migrations with the release that needs them, and apply them immediately before its manual deploy.
+  migrations through a bridge release whose gate accepts them, before the release that needs them.
 - The release plan validator (`scripts/release/compat.mjs`) reports either case.
 
 ## Evidence

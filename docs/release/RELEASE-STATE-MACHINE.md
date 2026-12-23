@@ -20,12 +20,12 @@ node scripts/release/state.mjs verify  release-record.json
 | # | State | Required evidence (checked by the tool) | Approval |
 |---|---|---|---|
 | 1 | `candidate_reviewed` | Candidate commit (must equal the record's), PR URL, CI run URL, CI conclusion `success` | Owner review |
-| 2 | `deployment_protection_verified` | Render `autoDeploy` verified **false** (PR #83); production GitHub environment has a required reviewer; who verified and how | — |
+| 2 | `deployment_protection_verified` | Render auto-deploy verified **on** with `checksPass`; the deploy guard job runs on `main`; production GitHub environment has a required reviewer; who verified and how | — |
 | 3 | `backup_verified` | A0: coverage `complete`, encrypted, manifest SHA-256, backup run URL, restore verified with evidence, time taken | Owner (A0) |
 | 4 | `migration_history_reconciled` | Ledger verdict `ok`, ledger latest, reconciliation `not_needed` or `applied` with evidence; C1 only after state 3 | Owner (C1), if applied |
 | 5 | `migrations_validated` | `validate-migrations` (PostgreSQL 17) run URL for the candidate commit, result `success` | — |
 | 6 | `migration_compatibility_confirmed` | `scripts/release/compat.mjs` ok, its inputs SHA-256, candidate commit, the acknowledged warnings listed | Owner accepts the acknowledged warnings |
-| 7 | `application_deployment_authorized` | Candidate commit, the migration steps approved (M1–M3), rollback commit | Owner (M1–M3 and the D5 deploy) |
+| 7 | `application_deployment_authorized` | Candidate commit, the migration steps approved (M1–M3), rollback commit | Owner (M1–M3 and the merge P80, which deploys) |
 | 8 | `deployment_health_verified` | Deployed commit equals the authorized candidate; product `/api/app/v1/health` gate `ready`; worker schema `ok`; when and by whom | — |
 | 9 | `release_certified` | Release certificate SHA-256 (`ops:release-certificate`) | Owner |
 
@@ -47,13 +47,13 @@ node scripts/release/state.mjs verify  release-record.json
 - **Separation from CI.**
   - Ordinary CI runs the validator and the tests.
   - Production credentials and destructive operations (A0, C1, migrations, RET, R1, V1, deploys) stay with
-    the owner, in protected workflows or the Render dashboard.
+    the owner, in protected workflows or by merging.
   - The state machine records their evidence. It never performs them.
 
 **Execution steps vs approval gates.** The record's states are approval and verification gates. The
 execution steps they authorize are named in `release/release-plan.json`:
 - A0 and C1 are covered by states 3 and 4;
-- M1, M2, M3 and D5 (merge and manual deploy) by state 7;
+- M1, M2, M3 and P80 (the merge that deploys the release) by state 7;
 - H1 by state 8.
 
 RET, R1 and V1 come after certification. Each has its own owner approval. Step IDs follow the approval package
