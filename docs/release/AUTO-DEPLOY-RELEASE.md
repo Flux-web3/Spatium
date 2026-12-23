@@ -19,6 +19,7 @@ The bridge release breaks the cycle. It is the deployed application plus:
 | `packages/persistence/src/candle-source.ts` and its use in `candle-repository.ts` | 5m readers use `vie.market_candles_resolved` when it exists, `vie.market_candles` before 046. |
 | `packages/persistence/src/migrations.ts`, `admin migrate --to/--plan/--lock-timeout-ms` | Staged, bounded migration runs. |
 | `.github/workflows/spatium-database.yml` | `migrate` applies one approved stage, from `main`, only with a recent restore-verified backup run. Role keys and platform jobs moved to their own `roles` operation. |
+| `x-spatium-commit` header on the health endpoint | Names the running commit, so the migrate guard can see that the bridge is live before 046. |
 | `scripts/release/deploy-guard.mjs` and its CI job | A check on `main` that fails while production lacks the schema the tree needs. |
 
 It has no product schema gate and needs no migration, so it runs on every level from 039 to 051.
@@ -58,7 +59,7 @@ A commit whose guard failed is not deployed later by itself. Fix the cause and p
 | 5 | A0′: dispatch *SPATIUM one-off full production backup*; keep the artifact offsite | owner | No |
 | 6 | C1: checksum reconciliation of 019–025 | owner | No |
 | 7 | *SPATIUM database* → `migrate`, stage `044_…`, with the A0′ run id | owner | No |
-| 8 | `migrate`, stage `046_…` | owner | No |
+| 8 | **Bridge seen running** (below), then `migrate`, stage `046_…` | owner | No |
 | 9 | `migrate`, stage `051_…` | owner | No |
 | 10 | On PR #80: record level 051 and the step 9 run in `release/production-ledger.json`, and the same level in `release/approvals.json` (`productionApplied`); mark ready; CI green | session + owner | No |
 | 11 | Merge PR #80 | owner | Yes: the release; its gate finds 051 |
@@ -69,12 +70,36 @@ A commit whose guard failed is not deployed later by itself. Fix the cause and p
 running run when a new commit reaches `main`; a commit whose checks were cancelled may never be deployed. A documentation
 merge right after step 4 or step 11 could therefore leave that release undeployed.
 
-Before step 8, the bridge should be the live deploy. If the service is suspended nothing is serving, and step 8 may go
-ahead. If Render later resumes the old `8801c02` image, it serves normally but its 5m baselines are stale until the
-latest commit is deployed. Render does not document what it deploys after a suspension: check the live commit first.
+**Dispatch nothing from `main` until the last merge is live.** A workflow run started on `main` adds its check to the
+same commit, and Render deploys only when every check passed. A failed backup run could keep that commit undeployed.
 
-Steps 7–9 may run while the service is suspended. No step needs the service to be up except step 12, and step 13
-waits for step 12.
+### 046 waits until the bridge is seen running
+
+Owner rule, 23 Dec 2026. A merged pull request is not a deployed one, and 046 stops the 5m copy that `8801c02` reads.
+**While the service is suspended, step 8 is BLOCKED, and with it steps 9 to 13.** Steps 5 to 7 do not depend on it.
+
+Render does not document whether it deploys commits merged during a suspension, or which image it resumes. The guard
+therefore asks the service itself. Before 046, `scripts/release/migrate-guard.mjs` requires that:
+
+1. `/api/app/v1/health` answers 200 (it waits about two minutes for a sleeping instance);
+2. the answer carries `x-spatium-commit`, which `8801c02` never sends;
+3. that commit is part of `main` and contains `packages/persistence/src/candle-source.ts`, the 046-safe reader.
+
+If the service is running but not the bridge:
+
+1. Check that CI on `main`'s last commit is green and wait for the automatic deploy.
+2. If none starts, trigger a deploy of `main`'s last commit **through the Render API** (needs the owner's approval). The API
+   does not switch auto-deploy off ([deploys](https://render.com/docs/deploys)); the 20 Dec deploy was one, and it
+   stayed on. The dashboard's *Deploy a specific commit* does switch it off.
+3. Check the header, then that auto-deploy is still `checksPass`.
+
+As of 23 Dec no automatic `checksPass` deploy has been observed on this service: the five most recent deploys were all
+started through the API. Treat the first merge as the test of it, and never assume a merge was deployed.
+
+**Quota.** Free services stop for the rest of the month at 5 GB of outbound traffic or 750 instance hours
+([free](https://render.com/docs/free), [bandwidth](https://render.com/docs/outbound-bandwidth)). The service sent about
+5.8 GB between 8 and 21 Dec, so bandwidth is the likely cause (the owner's billing page confirms it). At the same rate,
+about 0.5 GB a day, a new month's allowance lasts nine to ten days. Do steps 8 to 12 early in the month.
 
 ## Rolling back
 
@@ -92,6 +117,7 @@ used ([rollbacks](https://render.com/docs/rollbacks), [deploys](https://render.c
 
 ## Backup rules
 
+- 046 also needs the live service to report a commit with the 046-safe reader.
 - No migration runs without a successful A0′ run from `main`, at most 7 days old, whose encrypted artifact still exists.
   `scripts/release/migrate-guard.mjs` checks this on GitHub. The backup run succeeds only after a verified restore.
 - Applying 040–051 deletes no rows. Deletion starts only with a separate owner action (retention, retirement), after

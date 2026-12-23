@@ -3,7 +3,10 @@
 // migration is applied and refuses unless:
 //   - the target is one of the approved stages, and exactly the next one (no stage is skipped or combined);
 //   - a complete, restore-verified one-off backup run on main succeeded within MAX_BACKUP_AGE_DAYS and its
-//     encrypted artifact still exists.
+//     encrypted artifact still exists;
+//   - for the 046 stage: the live service answers, and reports a commit of main that has the 046-safe reader
+//     (owner rule, 23 Dec 2026). A merged pull request is not a deployed one, and a suspended service proves
+//     nothing: Render does not document which image it resumes, so 046 stays blocked until this check passes.
 // It does not replace the owner's approval: the job also waits for the spatium-production reviewer.
 //
 //   node scripts/release/migrate-guard.mjs --through <version> --backup-run <id> --plan <plan.json>
@@ -15,6 +18,10 @@ export const STAGES = ["044_fundamental_forecast_research", "046_derive_baseline
 const STAGE_START = ["040", "045", "047"];
 export const BACKUP_WORKFLOW = ".github/workflows/spatium-full-backup.yml";
 export const MAX_BACKUP_AGE_DAYS = 7;
+export const LIVE_READER_STAGE = "046_derive_baseline_5m_from_scan_bars";
+export const HEALTH_URL = "https://spatium-mbym.onrender.com/api/app/v1/health";
+export const COMMIT_HEADER = "x-spatium-commit";
+export const READER_FILE = "packages/persistence/src/candle-source.ts";
 
 /** `pending`: the output of `admin migrate --to <through> --plan true`. */
 export function stageProblems(through, pending) {
@@ -41,6 +48,34 @@ export function backupProblems(run, artifacts, now = Date.now()) {
   return out;
 }
 
+/**
+ * `live`: { status, commit } from the health endpoint, or null when it did not answer. `relation`: GitHub's compare
+ * status of commit...main ("ahead" or "identical" when main contains it). `hasReader`: READER_FILE exists there.
+ */
+export function liveProblems(live, relation, hasReader) {
+  if (live === null || live === undefined) return ["the live service did not answer: it is suspended, down or not deployed. 046 is blocked until the bridge is seen running"];
+  if (live.status !== 200) return [`the live service answered ${live.status}, not 200`];
+  if (!/^[0-9a-f]{40}$/u.test(live.commit ?? "")) return ["the live service does not report its commit: it is older than the bridge release (8801c02 reads the 5m mirror that 046 stops)"];
+  const out = [];
+  if (relation !== "ahead" && relation !== "identical") out.push(`the live commit ${live.commit.slice(0, 7)} is not part of main (${relation ?? "unknown"})`);
+  if (hasReader !== true) out.push(`the live commit ${live.commit.slice(0, 7)} does not have the 046-safe reader (${READER_FILE})`);
+  return out;
+}
+
+/** Ask the live service, allowing about two minutes for a sleeping free instance to start. */
+export async function readLive(url = HEALTH_URL, { tries = 8, waitMs = 10_000, timeoutMs = 20_000, fetchImpl = fetch } = {}) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    if (i > 0) await new Promise(r => setTimeout(r, waitMs));
+    try {
+      const r = await fetchImpl(url, { redirect: "error", headers: { "user-agent": "migrate-guard" }, signal: AbortSignal.timeout(timeoutMs) });
+      last = { status: r.status, commit: r.headers.get(COMMIT_HEADER) };
+      if (r.status === 200) return last;
+    } catch { /* not reachable yet */ }
+  }
+  return last;
+}
+
 async function main(args) {
   const arg = n => { const i = args.indexOf(n); return i < 0 ? "" : args[i + 1] ?? ""; };
   let pending = null;
@@ -52,6 +87,22 @@ async function main(args) {
     const headers = { accept: "application/vnd.github+json", "user-agent": "migrate-guard", authorization: "Bearer " + (process.env.GITHUB_TOKEN ?? "") };
     const get = async p => { const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${id}${p}`, { headers, signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error("GitHub answered " + r.status); return r.json(); };
     try { problems.push(...backupProblems(await get(""), (await get("/artifacts")).artifacts)); } catch (e) { problems.push("backup run could not be checked: " + (e instanceof Error ? e.message : "error")); }
+  }
+  if (arg("--through") === LIVE_READER_STAGE) {
+    const live = await readLive();
+    let relation = null, hasReader = false;
+    if (live?.status === 200 && /^[0-9a-f]{40}$/u.test(live.commit ?? "")) {
+      const headers = { accept: "application/vnd.github+json", "user-agent": "migrate-guard", authorization: "Bearer " + (process.env.GITHUB_TOKEN ?? "") };
+      const get = p => fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/${p}`, { headers, signal: AbortSignal.timeout(20_000) });
+      try {
+        const c = await get(`compare/${live.commit}...${process.env.GITHUB_SHA}`);
+        relation = c.ok ? (await c.json()).status : null;
+        hasReader = (await get(`contents/${READER_FILE}?ref=${live.commit}`)).ok;
+      } catch { /* reported by liveProblems */ }
+    }
+    const found = liveProblems(live, relation, hasReader);
+    problems.push(...found);
+    if (found.length === 0) console.log(`live service runs ${live.commit}, which has the 046-safe reader`);
   }
   for (const p of problems) console.log("::error::" + p);
   if (problems.length === 0) console.log(`migrate guard: ${pending.length} migration(s) through ${arg("--through")}, backup run ${id} verified`);
