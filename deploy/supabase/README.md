@@ -54,7 +54,9 @@ Variables (same page, **Environment variables**), used by the admin workflow:
 
 Actions → SPATIUM database → Run workflow, with one of these operations:
 
-- `plan` lists the pending migrations and applies nothing.
+- `plan` lists the pending migrations and applies nothing. With `through` set to `044_…` it also runs that stage's preflight.
+- `c1-check` reports the state of the 019–025 checksum reconciliation (read-only). `c1-apply` performs it once. Steps, failures and rollback:
+  [docs/release/C1-M1-RUNBOOK.md](../../docs/release/C1-M1-RUNBOOK.md).
 - `migrate` applies one approved stage (`through`) and nothing else. It runs from `main` only and needs the run id
   of a successful one-off full backup from the last 7 days (`backup_run`). Then it checks schema status and
   isolation. Order and rollback: [docs/release/AUTO-DEPLOY-RELEASE.md](../../docs/release/AUTO-DEPLOY-RELEASE.md).

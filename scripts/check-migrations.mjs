@@ -69,6 +69,8 @@ export function checkMigrations(root = ROOT) {
   migrations.forEach((m, i) => {
     if (m.number !== i + 1) problems.push(`${m.upFile}: expected number ${String(i + 1).padStart(3, "0")} (numbering must be contiguous from 001)`);
     if (!m.hasDown) problems.push(`${m.upFile}: missing ${m.downFile}`);
+    // A rollback that keeps its ledger row leaves a ledger that claims a schema it does not have, and the runner then skips it.
+    else if (m.number >= 3 && !new RegExp(`DELETE\\s+FROM\\s+vie\\.schema_migrations\\s+WHERE\\s+version\\s*=\\s*'${m.version}'`, "iu").test(m.down)) problems.push(`${m.downFile}: does not remove its own vie.schema_migrations row`);
     const recorded = /INSERT INTO vie\.schema_migrations\s*\(version\)\s*VALUES\s*\('([^']+)'\)/u.exec(m.up)?.[1];
     if (recorded !== undefined && recorded !== m.version) problems.push(`${m.upFile}: records version '${recorded}' but the file is ${m.version}`);
     if (m.number < STRICT_FROM) return;

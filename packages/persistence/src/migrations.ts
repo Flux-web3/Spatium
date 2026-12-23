@@ -80,23 +80,26 @@ async function ledgerViewRows(db: Database, options: LedgerReadOptions = {}): Pr
   });
 }
 
+async function readLedger(q: Q): Promise<{ readonly rows: readonly AppliedRow[]; readonly hasChecksum: boolean } | null> {
+  const exists = await q.query<{ present: boolean; compat: boolean }>(
+    "SELECT to_regclass('vie.schema_migrations') IS NOT NULL AS present, to_regclass('vie.schema_migration_compatibility') IS NOT NULL AS compat"
+  );
+  if (exists.rows[0]?.present !== true) return null;
+  const column = await q.query<{ present: boolean }>(
+    "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'vie' AND table_name = 'schema_migrations' AND column_name = 'checksum') AS present"
+  );
+  const hasChecksum = column.rows[0]?.present === true;
+  const checksum = hasChecksum ? "m.checksum" : "NULL::text";
+  const compatible = exists.rows[0]?.compat === true ? "coalesce(c.previous_release_compatible, false)" : "false";
+  const join = exists.rows[0]?.compat === true ? " LEFT JOIN vie.schema_migration_compatibility c ON c.version = m.version" : "";
+  const rows = await q.query<{ version: string; checksum: string | null; compatible: boolean }>(
+    `SELECT m.version, ${checksum} AS checksum, ${compatible} AS compatible FROM vie.schema_migrations m${join} ORDER BY m.version`
+  );
+  return { hasChecksum, rows: rows.rows.map(r => ({ version: r.version, checksum: r.checksum, previousReleaseCompatible: r.compatible === true })) };
+}
+
 async function appliedMigrations(db: Database, options: LedgerReadOptions = {}): Promise<readonly AppliedRow[] | null> {
-  return bounded(db, options, async q => {
-    const exists = await q.query<{ present: boolean; compat: boolean }>(
-      "SELECT to_regclass('vie.schema_migrations') IS NOT NULL AS present, to_regclass('vie.schema_migration_compatibility') IS NOT NULL AS compat"
-    );
-    if (exists.rows[0]?.present !== true) return null;
-    const hasChecksum = await q.query<{ present: boolean }>(
-      "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'vie' AND table_name = 'schema_migrations' AND column_name = 'checksum') AS present"
-    );
-    const checksum = hasChecksum.rows[0]?.present === true ? "m.checksum" : "NULL::text";
-    const compatible = exists.rows[0]?.compat === true ? "coalesce(c.previous_release_compatible, false)" : "false";
-    const join = exists.rows[0]?.compat === true ? " LEFT JOIN vie.schema_migration_compatibility c ON c.version = m.version" : "";
-    const rows = await q.query<{ version: string; checksum: string | null; compatible: boolean }>(
-      `SELECT m.version, ${checksum} AS checksum, ${compatible} AS compatible FROM vie.schema_migrations m${join} ORDER BY m.version`
-    );
-    return rows.rows.map(r => ({ version: r.version, checksum: r.checksum, previousReleaseCompatible: r.compatible === true }));
-  });
+  return bounded(db, options, async q => (await readLedger(q))?.rows ?? null);
 }
 
 export interface MigrationReport {
@@ -104,18 +107,14 @@ export interface MigrationReport {
   readonly alreadyApplied: readonly string[];
 }
 
-/**
- * Apply pending migrations in order, each in its own transaction, under a
- * session advisory lock. Checksums of previously applied files are recorded
- * (backfilled once) and verified, so an edited historical migration is
- * detected instead of silently diverging.
- */
 export interface ApplyMigrationsOptions {
   /**
    * Session lock_timeout for the migration transactions. A migration that needs an ACCESS EXCLUSIVE lock (DROP
    * TRIGGER, DROP INDEX) then fails and rolls back instead of queueing every reader and writer behind it.
    */
   readonly lockTimeoutMs?: number;
+  /** Every migration this build ships, when `files` is only one stage of them. Defaults to `files`. */
+  readonly shipped?: readonly MigrationFile[];
 }
 
 /** The pending prefix up to and including `to` (inclusive). Refuses an unknown target so a typo cannot apply everything. */
@@ -131,58 +130,114 @@ export async function pendingMigrations(db: Database, files: readonly MigrationF
   return files.filter(f => !applied.has(f.version)).map(f => f.version);
 }
 
+/**
+ * Why this ledger must not be migrated, or []. Besides the shared rules (known versions, matching checksums) the
+ * applied versions must be an unbroken prefix of the shipped ones. A database from before the checksum column
+ * existed has none recorded; that alone is accepted, and its checksums are recorded once the column exists.
+ */
+export function unexpectedLedgerState(rows: readonly AppliedRow[], shipped: readonly MigrationFile[], hasChecksum = true): readonly string[] {
+  const result = evaluateLedger(rows, shipped, { allowPending: true });
+  const problems = (result.status === "ok" ? [] : [...result.problems]).filter(p => hasChecksum || !p.startsWith("checksum_not_recorded:"));
+  const applied = new Set(rows.map(r => r.version));
+  const newest = shipped.filter(f => applied.has(f.version)).at(-1)?.version ?? "";
+  for (const f of shipped) if (f.version < newest && !applied.has(f.version)) problems.push("migration_gap:" + f.version);
+  return problems;
+}
+
+/**
+ * After a failed COMMIT: does the same session still answer, and is the version absent? Only that proves a rollback.
+ * The error code does not: a pooler that lost the database session answers with an ordinary-looking SQLSTATE (XX000).
+ */
+async function provenAbsent(q: Q, version: string): Promise<boolean> {
+  try { return !((await readLedger(q))?.rows ?? []).some(r => r.version === version); } catch { return false; }
+}
+
+/**
+ * Apply pending migrations in order, each in its own transaction, under a session advisory lock.
+ *
+ * Fails closed: the whole ledger is checked before the first migration, and re-read before each one. An unknown
+ * version, a gap, checksum drift, a missing checksum or a change made by someone else stops the run.
+ *
+ * Each migration's checksum is written in the migration's own transaction. A run that stops part-way therefore
+ * leaves complete ledger rows and the same command resumes it. (Recording them after the loop left NULL checksums
+ * that schema-status refuses, and let a later build stamp its own files' hashes on SQL it had not applied: the
+ * origin of the 019-025 drift.)
+ */
 export async function applyMigrations(db: Database, files: readonly MigrationFile[], options: ApplyMigrationsOptions = {}): Promise<MigrationReport> {
+  const lockMs = options.lockTimeoutMs;
+  if (lockMs !== undefined && (!Number.isInteger(lockMs) || lockMs < 100 || lockMs > 600_000)) throw new Error("lockTimeoutMs must be an integer between 100 and 600000.");
+  const shipped = options.shipped ?? files;
   const client = await db.pool.connect();
+  const q = client as unknown as Q;
+  // The server may end the session between two queries; the next query then reports it.
+  const onError = (): void => undefined;
+  client.on("error", onError);
   const applied: string[] = [];
   const already: string[] = [];
+  let unusable = false;
   try {
+    if (lockMs !== undefined) await client.query("SELECT set_config('lock_timeout', $1, false)", [String(lockMs) + "ms"]);
     await client.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK_KEY]);
-    if (options.lockTimeoutMs !== undefined) {
-      if (!Number.isInteger(options.lockTimeoutMs) || options.lockTimeoutMs < 100 || options.lockTimeoutMs > 600_000) throw new Error("lockTimeoutMs must be an integer between 100 and 600000.");
-      await client.query("SELECT set_config('lock_timeout', $1, false)", [String(options.lockTimeoutMs) + "ms"]);
-    }
+
+    const start = await readLedger(q);
+    let expected = start?.rows ?? [];
+    const drifted = expected.find(r => r.checksum !== null && shipped.some(f => f.version === r.version && f.checksum !== r.checksum));
+    if (drifted !== undefined) throw new Error("Checksum mismatch for applied migration " + drifted.version + ".");
+    const problems = unexpectedLedgerState(expected, shipped, start?.hasChecksum ?? false);
+    if (problems.length > 0) throw new Error("Unexpected migration ledger, nothing applied: " + problems.join(", ") + ".");
+    // Only rows from before the checksum column existed, and rows this run writes, may have their checksum recorded.
+    const unrecorded = new Set(start?.hasChecksum === true ? [] : expected.map(r => r.version));
+
     for (const file of files) {
-      const current = await appliedMigrations(db);
-      const existing = current?.find(row => row.version === file.version);
-      if (existing !== undefined) {
-        if (existing.checksum !== null && existing.checksum !== file.checksum) {
-          throw new Error("Checksum mismatch for applied migration " + file.version + ".");
-        }
-        already.push(file.version);
-        continue;
-      }
+      if (expected.some(r => r.version === file.version)) { already.push(file.version); continue; }
+      let committing = false;
       try {
         await client.query("BEGIN");
+        const before = (await readLedger(q))?.rows ?? [];
+        if (!sameLedger(before, expected)) throw new Error("the ledger was changed by someone else during this run");
         await client.query(file.sql);
-        const versionRow = await client.query("SELECT 1 FROM vie.schema_migrations WHERE version = $1", [file.version]);
-        if (versionRow.rowCount === 0) {
-          await client.query("INSERT INTO vie.schema_migrations (version) VALUES ($1)", [file.version]);
+        const recorded = ((await readLedger(q))?.rows ?? []).map(r => r.version);
+        const extra = recorded.filter(version => version !== file.version && !expected.some(r => r.version === version));
+        if (extra.length > 0 || expected.some(r => !recorded.includes(r.version))) throw new Error("the migration changed other ledger rows");
+        if (!recorded.includes(file.version)) await client.query("INSERT INTO vie.schema_migrations (version) VALUES ($1)", [file.version]);
+        unrecorded.add(file.version);
+        if ((await readLedger(q))?.hasChecksum === true) {
+          for (const version of unrecorded) {
+            await client.query("UPDATE vie.schema_migrations SET checksum = $2 WHERE version = $1 AND checksum IS NULL", [version, shipped.find(f => f.version === version)?.checksum ?? file.checksum]);
+          }
         }
+        const after = await readLedger(q);
+        const changed = expected.find(r => !unrecorded.has(r.version) && after?.rows.find(a => a.version === r.version)?.checksum !== r.checksum);
+        if (changed !== undefined) throw new Error("the migration changed the checksum of " + changed.version);
+        const own = after?.rows.find(r => r.version === file.version);
+        if (own === undefined || (after?.hasChecksum === true && own.checksum !== file.checksum)) throw new Error("its checksum was not recorded");
+        committing = true;
         await client.query("COMMIT");
+        expected = after?.rows ?? [];
+        if (after?.hasChecksum === true) unrecorded.clear();
       } catch (error) {
-        await client.query("ROLLBACK").catch(() => undefined);
-        throw new Error("Migration " + file.version + " failed and was rolled back: " +
-          (error instanceof Error ? error.message : String(error)), { cause: error });
+        await client.query("ROLLBACK").catch(() => { unusable = true; });
+        const unknown = committing && (unusable || !(await provenAbsent(q, file.version)));
+        if (unknown) unusable = true;
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(unknown
+          ? "Migration " + file.version + ": the connection was lost during COMMIT, so its outcome is unknown. Read the ledger (schema-status) before running anything else: " + detail
+          : "Migration " + file.version + " failed and was rolled back: " + detail, { cause: error });
       }
       applied.push(file.version);
     }
-    // Record checksums now that the checksum column exists.
-    const hasChecksum = await client.query(
-      "SELECT 1 FROM information_schema.columns WHERE table_schema = 'vie' AND table_name = 'schema_migrations' AND column_name = 'checksum'"
-    );
-    if ((hasChecksum.rowCount ?? 0) > 0) {
-      for (const file of files) {
-        await client.query(
-          "UPDATE vie.schema_migrations SET checksum = $2 WHERE version = $1 AND checksum IS NULL",
-          [file.version, file.checksum]
-        );
-      }
-    }
   } finally {
-    await client.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK_KEY]).catch(() => undefined);
-    client.release();
+    await client.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK_KEY]).catch(() => { unusable = true; });
+    if (lockMs !== undefined) await client.query("RESET lock_timeout").catch(() => { unusable = true; });
+    client.off("error", onError);
+    // A session that may still hold the advisory lock or an open transaction must not return to the pool.
+    client.release(unusable);
   }
   return { applied, alreadyApplied: already };
+}
+
+function sameLedger(a: readonly AppliedRow[], b: readonly AppliedRow[]): boolean {
+  return a.length === b.length && a.every((row, i) => row.version === b[i]?.version && row.checksum === b[i]?.checksum);
 }
 
 export type SchemaValidation =

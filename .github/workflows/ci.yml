@@ -46,6 +46,10 @@ jobs:
       - name: PostgreSQL 17 repository, transaction and restart integration tests
         run: bash test/postgres/run-integration.sh
 
+      # Between release stages production runs this application on an earlier schema (docs/release/C1-M1-RUNBOOK.md).
+      - name: Application against the schema after M1 (level 044)
+        run: bash test/postgres/run-level-compat.sh 044
+
       - name: Worker safe-mode smoke (no exchange or database connections)
         run: node apps/worker/dist/main.js --once
 

@@ -9,19 +9,26 @@
 //     nothing: Render does not document which image it resumes, so 046 stays blocked until this check passes.
 // It does not replace the owner's approval: the job also waits for the spatium-production reviewer.
 //
+// C1 (the checksum reconciliation) changes production too, so it needs the same backup and a typed confirmation.
+//
 //   node scripts/release/migrate-guard.mjs --through <version> --backup-run <id> --plan <plan.json>
-import { readFileSync } from "node:fs";
+//   node scripts/release/migrate-guard.mjs --c1 --confirm "<phrase>" --backup-run <id>
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** Production stages: expand (040-044), mirror change (045-046), expand and gate view (047-051). */
 export const STAGES = ["044_fundamental_forecast_research", "046_derive_baseline_5m_from_scan_bars", "051_product_schema_status"];
 const STAGE_START = ["040", "045", "047"];
 export const BACKUP_WORKFLOW = ".github/workflows/spatium-full-backup.yml";
+export const BACKUP_ARTIFACT = "spatium-full-backup-"; // + run id
 export const MAX_BACKUP_AGE_DAYS = 7;
 export const LIVE_READER_STAGE = "046_derive_baseline_5m_from_scan_bars";
 export const HEALTH_URL = "https://spatium-mbym.onrender.com/api/app/v1/health";
 export const COMMIT_HEADER = "x-spatium-commit";
 export const READER_FILE = "packages/persistence/src/candle-source.ts";
+
+export const C1_CONFIRM = "reconcile-c1 xvlahjereqrwamjhnqhc";
+export const confirmProblems = phrase => (phrase === C1_CONFIRM ? [] : [`confirm must be exactly: ${C1_CONFIRM}`]);
 
 /** `pending`: the output of `admin migrate --to <through> --plan true`. */
 export function stageProblems(through, pending) {
@@ -44,7 +51,10 @@ export function backupProblems(run, artifacts, now = Date.now()) {
   if (Number.isNaN(at)) out.push("the backup run has no completion time");
   else if (now - at > MAX_BACKUP_AGE_DAYS * 86_400_000) out.push(`the backup is older than ${MAX_BACKUP_AGE_DAYS} days`);
   else if (at > now + 300_000) out.push("the backup run time is in the future");
-  if (!Array.isArray(artifacts) || !artifacts.some(a => a.expired === false && a.size_in_bytes > 0)) out.push("the encrypted backup artifact is missing or expired");
+  const kept = (Array.isArray(artifacts) ? artifacts : []).filter(a => a.name === BACKUP_ARTIFACT + run?.id && a.expired === false && a.size_in_bytes > 0);
+  if (kept.length === 0) out.push("the encrypted backup artifact is missing or expired");
+  // The run's own time can move after it finished; the artifact's creation time is when this backup was stored.
+  else if (!kept.some(a => now - Date.parse(a.created_at) <= MAX_BACKUP_AGE_DAYS * 86_400_000)) out.push(`the backup artifact is older than ${MAX_BACKUP_AGE_DAYS} days`);
   return out;
 }
 
@@ -78,9 +88,10 @@ export async function readLive(url = HEALTH_URL, { tries = 8, waitMs = 10_000, t
 
 async function main(args) {
   const arg = n => { const i = args.indexOf(n); return i < 0 ? "" : args[i + 1] ?? ""; };
+  const c1 = args.includes("--c1");
   let pending = null;
-  try { pending = JSON.parse(readFileSync(arg("--plan"), "utf8")).plan; } catch { /* reported by stageProblems */ }
-  const problems = stageProblems(arg("--through"), pending);
+  if (!c1) try { pending = JSON.parse(readFileSync(arg("--plan"), "utf8")).plan; } catch { /* reported by stageProblems */ }
+  const problems = c1 ? confirmProblems(arg("--confirm")) : stageProblems(arg("--through"), pending);
   const id = arg("--backup-run");
   if (!/^\d{1,20}$/u.test(id)) problems.push("backup_run must be the numeric id of the one-off full backup run");
   else {
@@ -88,7 +99,7 @@ async function main(args) {
     const get = async p => { const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${id}${p}`, { headers, signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error("GitHub answered " + r.status); return r.json(); };
     try { problems.push(...backupProblems(await get(""), (await get("/artifacts")).artifacts)); } catch (e) { problems.push("backup run could not be checked: " + (e instanceof Error ? e.message : "error")); }
   }
-  if (arg("--through") === LIVE_READER_STAGE) {
+  if (!c1 && arg("--through") === LIVE_READER_STAGE) {
     const live = await readLive();
     let relation = null, hasReader = false;
     if (live?.status === 200 && /^[0-9a-f]{40}$/u.test(live.commit ?? "")) {
@@ -105,8 +116,9 @@ async function main(args) {
     if (found.length === 0) console.log(`live service runs ${live.commit}, which has the 046-safe reader`);
   }
   for (const p of problems) console.log("::error::" + p);
-  if (problems.length === 0) console.log(`migrate guard: ${pending.length} migration(s) through ${arg("--through")}, backup run ${id} verified`);
+  if (problems.length === 0) console.log(`migrate guard: ${c1 ? "C1" : `${pending.length} migration(s) through ${arg("--through")}`}, backup run ${id} verified`);
   return problems.length === 0 ? 0 : 1;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+// realpath: started through a symbolic link, a plain comparison would skip main() and exit 0 without checking anything.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

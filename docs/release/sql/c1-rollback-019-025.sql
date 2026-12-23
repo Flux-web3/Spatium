@@ -17,6 +17,10 @@ BEGIN
      <= (SELECT count(*) FROM vie.audit_events WHERE event_type = 'schema_migration.checksum_reconciliation_reverted') THEN
     RAISE EXCEPTION 'rollback aborted: the latest reconciliation was already reverted';
   END IF;
+  -- C1 can only be applied again at level 039, and the runner refuses the drift, so undoing it later strands the ledger.
+  IF (SELECT max(version) FROM vie.schema_migrations) <> '039_volume_profile_baseline_ranges' THEN
+    RAISE EXCEPTION 'rollback aborted: a later migration is applied';
+  END IF;
   IF EXISTS (SELECT 1 FROM c1_revert r JOIN vie.schema_migrations m USING (version) WHERE m.checksum IS DISTINCT FROM r.current) THEN
     RAISE EXCEPTION 'rollback aborted: ledger changed since reconciliation';
   END IF;

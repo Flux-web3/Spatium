@@ -16,20 +16,24 @@ on:
         options: [none, 044_fundamental_forecast_research, 046_derive_baseline_5m_from_scan_bars, 051_product_schema_status]
         default: none
       backup_run:
-        description: "migrate only: run id of the successful one-off full backup (at most 7 days old)"
+        description: "migrate and c1-apply: run id of the successful one-off full backup (at most 7 days old)"
+        type: string
+        default: ""
+      confirm:
+        description: "c1-apply only: type  reconcile-c1 xvlahjereqrwamjhnqhc"
         type: string
         default: ""
       operation:
-        description: "status | plan (read-only) | migrate | roles (login roles, platform jobs) | backup"
+        description: "status | plan | c1-check (read-only) | c1-apply | migrate | roles (login roles, platform jobs) | backup"
         type: choice
-        options: [status, plan, migrate, roles, backup]
+        options: [status, plan, c1-check, c1-apply, migrate, roles, backup]
         default: status
   # No schedule: backups run only when the owner starts one. The restore test uses a throwaway PostgreSQL on
   # the runner, never the production cluster. Restoring a schedule needs a separate owner decision.
 
 permissions:
   contents: read
-  actions: read # migrate checks the backup run
+  actions: read # migrate and c1-apply check the backup run
 
 concurrency:
   group: spatium-database
@@ -91,6 +95,26 @@ jobs:
           sudo apt-get install -y -qq postgresql-client-17 >/dev/null
           /usr/lib/postgresql/17/bin/pg_dump --version
 
+      # C1 (docs/release/C1-M1-RUNBOOK.md): one reviewed transaction, once, before the first migration stage.
+      - name: C1 state and guard (read-only)
+        if: env.OPERATION == 'c1-check' || env.OPERATION == 'c1-apply'
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          BACKUP_RUN: ${{ inputs.backup_run }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$OPERATION" = c1-apply ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::c1-apply runs from main only"; exit 1; }
+            node scripts/release/migrate-guard.mjs --c1 --confirm "$CONFIRM" --backup-run "$BACKUP_RUN"
+            node scripts/release/c1.mjs check
+          else
+            node scripts/release/c1.mjs status
+          fi
+
+      - name: Apply C1
+        if: env.OPERATION == 'c1-apply'
+        run: node scripts/release/c1.mjs apply
+
       # Migrations are applied in stages, each its own approved run, before the application that needs them is
       # merged: Render deploys main automatically (docs/release/AUTO-DEPLOY-RELEASE.md). Nothing here deploys.
       - name: Migration plan and guard (read-only)
@@ -102,18 +126,35 @@ jobs:
         run: |
           # Checksum drift or an unknown applied version stops here (pending migrations are expected).
           node apps/worker/dist/admin.js schema-status --allow-pending true
-          if [ "$OPERATION" = plan ]; then node apps/worker/dist/admin.js migrate --plan true; exit 0; fi
+          if [ "$OPERATION" = plan ]; then
+            node apps/worker/dist/admin.js migrate --plan true
+            if [ "$THROUGH" = 044_fundamental_forecast_research ]; then
+              # Nothing left to apply: repeat the check after the stage, for a run that ended before it could report.
+              node apps/worker/dist/admin.js migrate --to "$THROUGH" --plan true > "$RUNNER_TEMP/plan.json"
+              phase=before
+              if [ "$(jq '.plan | length' "$RUNNER_TEMP/plan.json")" = 0 ]; then phase=after; fi
+              node scripts/release/stage-preflight.mjs "$phase" --through "$THROUGH"
+            fi
+            exit 0
+          fi
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::migrate runs from main only"; exit 1; }
           [ "$THROUGH" != none ] || { echo "::error::Choose the stage to apply"; exit 1; }
           node apps/worker/dist/admin.js migrate --to "$THROUGH" --plan true > "$RUNNER_TEMP/plan.json"
           cat "$RUNNER_TEMP/plan.json"
           node scripts/release/migrate-guard.mjs --through "$THROUGH" --backup-run "$BACKUP_RUN" --plan "$RUNNER_TEMP/plan.json"
+          # C1 complete, exact schema of the current level, nothing holding the tables this stage locks.
+          if [ "$THROUGH" = 044_fundamental_forecast_research ]; then node scripts/release/stage-preflight.mjs before --through "$THROUGH"; fi
 
       - name: Apply the approved stage
         if: env.OPERATION == 'migrate'
         env:
           THROUGH: ${{ inputs.through }}
         run: node apps/worker/dist/admin.js migrate --to "$THROUGH" --lock-timeout-ms 5000
+
+      # A failure here does not undo the stage: the migrations are committed. Stop and read docs/release/C1-M1-RUNBOOK.md.
+      - name: Verify the applied stage (read-only)
+        if: env.OPERATION == 'migrate' && inputs.through == '044_fundamental_forecast_research'
+        run: node scripts/release/stage-preflight.mjs after --through 044_fundamental_forecast_research
 
       - name: (Re)key the product login role
         if: env.OPERATION == 'roles'
@@ -133,7 +174,9 @@ jobs:
         if: env.OPERATION == 'roles'
         run: /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -A -v ON_ERROR_STOP=1 -f deploy/supabase/platform.sql
 
+      # c1-check runs while the 019-025 drift still exists and has already printed the state of the ledger.
       - name: Schema integrity status
+        if: env.OPERATION != 'c1-check'
         run: |
           # Migrations are applied in stages, and a backup precedes them, so pending known migrations are
           # expected; checksum drift, unknown applied versions and an uninitialised schema fail closed. The
