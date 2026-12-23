@@ -1,0 +1,36 @@
+{
+  "recordedAt": "2026-12-22T22:45:00Z",
+  "note": "Read-only observations for scripts/release/preflight.mjs. No value here is a secret. Owner-only items are absent on purpose: the preflight reports them BLOCKED until the owner records them.",
+  "observations": {
+    "render.service": {
+      "observedAt": "2026-12-22T22:34:00Z",
+      "source": "Render API GET service srv-dcc1si4ipgvc738m2dm0 (read-only)",
+      "value": { "name": "spatium-mbym", "autoDeploy": "yes", "autoDeployTrigger": "checksPass", "branch": "main", "healthCheckPath": "/api/app/v1/health", "plan": "free", "suspended": "suspended", "suspenders": ["billing"] }
+    },
+    "render.blueprint": {
+      "observedAt": "2026-12-22T22:34:00Z",
+      "source": "Render API GET blueprint exs-dcc1r6e8bjmc73am7rd0 (read-only)",
+      "value": { "autoSync": true, "branch": "main", "path": "render.yaml", "status": "in_sync", "lastSync": "2026-12-12T12:04:20Z", "resources": ["srv-dcc1si4ipgvc738m2dm0"] }
+    },
+    "github.environment": {
+      "observedAt": "2026-12-22T10:24:42Z",
+      "source": "INFERRED, not read: the environment API is not reachable from the session. The scheduled spatium-production job of run 51033427618 went from created (10:24:35Z) to in_progress (10:24:42Z) with no 'waiting' deployment status, which a required reviewer would have caused. The owner must confirm in Settings > Environments.",
+      "value": { "requiredReviewers": 0 }
+    },
+    "github.secrets": {
+      "observedAt": "2026-12-22T10:24:42Z",
+      "source": "Run 51033427618 (schedule, operation backup, environment spatium-production): its 'missing secrets' step requires SPATIUM_DATABASE_URL and SPATIUM_BACKUP_KEY_PRODUCTION for backup and passed; the job then connected and read the ledger. Values never seen.",
+      "value": { "SPATIUM_DATABASE_URL": true, "SPATIUM_BACKUP_KEY_PRODUCTION": true }
+    },
+    "supabase.ledger": {
+      "observedAt": "2026-12-22T22:35:00Z",
+      "source": "Supabase spatium-prod (xvlahjereqrwamjhnqhc), BEGIN READ ONLY … ROLLBACK: full 64-hex comparison against main's migration files and C1's expected values",
+      "value": { "count": 39, "latest": "039_volume_profile_baseline_ranges", "otherMatching": 32, "driftMatchingC1From": 7, "unknown": 0 }
+    },
+    "supabase.size": {
+      "observedAt": "2026-12-22T22:34:32Z",
+      "source": "Supabase spatium-prod, pg_database_size, read-only",
+      "value": { "bytes": 758789811 }
+    }
+  }
+}

@@ -152,13 +152,13 @@ provider approval.
 
 - 5-minute working set: 120 markets × 16 days × 288 bars ≈ 552,960 rows; at the prior measured 9-day footprint of 53 MB, the linear estimate is approximately **94 MB** including the primary key. Pruned hourly to `bar_retention_days` (16).
 - Daily candles: about 120 markets × 400 days ≈ 48,000 rows, growing slowly as markets enter the top 30. Kept as research records.
-- Backups: the 5-minute working set and in-flight requests are excluded from the daily backup's data (structure kept), so the
+- Backups: the 5-minute working set and in-flight requests are excluded from the encrypted backup's data (structure kept), so the
   30 retained encrypted backups do not carry the estimated 94 MB working set each. Verified locally: backup and restore test passed with every check, 105 tables reconciled.
 - Requests: at most `max_requests_per_tick` (30) per venue and product per 30-second tick; in steady state about one 5-minute kline
   request per market per 5 minutes plus a ticker list per venue every 6 hours. Responses are read by the database; they are not
   Supabase egress to clients.
 - Render: the web service is woken only when alerts, Telegram updates or messages are due, or the engine's daily run is due.
-- Supabase Free pausing after a week of inactivity is handled as before (FREE-TIER-DEPLOYMENT.md §3: bot traffic and the daily backup).
+- Supabase Free pausing after a week of inactivity is handled as before (FREE-TIER-DEPLOYMENT.md §3: bot traffic; no backup is scheduled).
   The scanner adds no keep-alive of its own. No paid add-on is used.
 
 ## 8. Verification plan (production)

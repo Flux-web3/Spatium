@@ -61,18 +61,20 @@ Actions → SPATIUM database → Run workflow, with one of these operations:
 - `roles` creates or re-keys `spatium_app` and `spatium_engine` (only a SCRAM verifier is sent) and applies
   `deploy/supabase/platform.sql` (enables `pg_net` and `pg_cron`, schedules the jobs below).
 - `status` checks schema status and isolation only.
-- `backup` runs the daily schedule step on demand. It takes an encrypted `pg_dump` of `vie`, `vie_app` and
-  `vie_pub` (AES-256-GCM) from a single snapshot, and verifies it. It then restores the dump into a new,
-  disposable database on the same instance and reconciles row counts and hashes. The encrypted artifact is
-  kept 30 days.
+- `backup` takes an encrypted `pg_dump` of `vie`, `vie_app` and
+  `vie_pub` (AES-256-GCM) from a single snapshot, and verifies it. It then restores the dump into a throwaway
+  PostgreSQL 17 on the runner and reconciles row counts and hashes. It records the job, manifest and restore
+  result in `vie`. The dump, manifest, restore report and diagnostics are uploaded encrypted and kept 30 days;
+  decrypt them offline with `scripts/ops/decrypt-backup-artifact.mjs`.
 
-The `backup` operation also runs daily at 03:17 UTC.
+Nothing runs on a schedule: there is **no automatic backup**. Run `backup` by hand, from `main` only. It fails closed while the
+applied migration checksums differ from the files.
 
 Why backups run here: Supabase Free has no managed backups or point-in-time recovery. Supabase recommends
-regular `pg_dump` exports kept off-site. On Pro, the daily backups are kept 7 days; point-in-time recovery
+regular `pg_dump` exports kept off-site. On Pro, Supabase's own backups are kept 7 days; point-in-time recovery
 is a paid add-on.
 
-Daily backups do not store passwords for custom roles. After any restore, run `roles` to re-key
+These backups do not store passwords for custom roles. After any restore, run `roles` to re-key
 `spatium_app`.
 
 ## Limits of the Free plan (production risks you accept until upgrading)
