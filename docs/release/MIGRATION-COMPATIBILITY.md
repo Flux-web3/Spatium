@@ -80,7 +80,7 @@ twelve; 046 with stale baselines.
 | 042 | creates the fundamentals tables, views, functions | none | drops them and any rows in them | none | none |
 | 043 | creates the surge context tables, views, functions | none | drops them | none | none |
 | 044 | creates the forecast tables | none | drops them | none | none |
-| **045** | replaces 2 append-only triggers and `scan_prune`; creates the retention policy tables | engine reads `market_candles`, writes observations; the cron job calls `scan_prune` | restores the triggers and the old `scan_prune`; rows deleted by an enabled policy come back only from a backup | none on apply; both policies are off | hourly `scan_prune` runs the new body; same deletions as before until the owner enables a policy |
+| **045** | replaces 2 append-only triggers and `scan_prune`; creates the retention policy log | engine reads `market_candles`, writes observations; the cron job calls `scan_prune` | restores the triggers and the old `scan_prune`; rows deleted by an enabled policy come back only from a backup | none on apply; both policies are off | hourly `scan_prune` runs the new body; same deletions as before until the owner enables a policy |
 | **046** | drops the `scan_bars` mirror trigger and one index; creates `market_candles_resolved`; adds a CHECK | engine reads `market_candles`: **no new bars** | restores trigger and index; missed bars need the backfill SQL, for as long as `scan_bars` holds them | none; new bars are readable only through the view | none |
 | 047 | creates `operational_health` | none | drops it | none | none |
 | 048 | replaces one view of 043 | none | restores the view | none | none |
