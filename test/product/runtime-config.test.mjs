@@ -100,15 +100,16 @@ test("[P-CFG-05] render.yaml: Render Free, production, one instance, edge intake
   assert.equal(vars.SPATIUM_FREE_ACTIVE_DELAY_SECONDS.value, "0", "production does not delay Free active signals");
   assert.equal(vars.DATABASE_URL, undefined, "the web service never holds the database owner's credentials");
   for (const k of ["SPATIUM_BOT_TOKEN", "SPATIUM_PRODUCT_DB_PASSWORD", "SPATIUM_PRODUCT_DB_USER", "SPATIUM_PRODUCT_DB_HOST"]) assert.equal(vars[k].kind, "sync", k + " is entered in the dashboard");
-  // Free plan only: no paid plan, disk, worker, cron or database service; deploys are manual only (owner-run after migrations).
+  // Free plan only: no paid plan, disk, worker, cron or database service; deploys only after CI passes.
   assert.match(text, /\n    plan: free\n/u);
   assert.equal((text.match(/plan:/gu) ?? []).length, 1, "exactly one service, on the free plan");
   for (const paid of [/plan: (starter|standard|pro)/u, /\bdisk:/u, /type: (worker|cron|pserv)/u, /databases:/u, /preDeployCommand/u]) assert.doesNotMatch(text, paid);
-  assert.match(text, /autoDeployTrigger: "off"\n/u);
-  assert.doesNotMatch(text, /autoDeployTrigger: (commit|checksPass)/u, "a merge to main must never deploy by itself");
-  assert.doesNotMatch(text, /\bautoDeploy: (true|yes)/u, "no legacy auto-deploy switch");
+  // Owner decision: auto-deploy stays on, and always behind CI, which is where an unsafe deploy is stopped.
+  assert.match(text, /autoDeployTrigger: checksPass\n/u);
+  assert.doesNotMatch(text, /autoDeployTrigger: "?(commit|off)/u, "never off, never before the checks");
+  assert.doesNotMatch(text, /\bautoDeploy:/u, "no legacy auto-deploy switch");
   assert.equal((text.match(/^ +autoDeployTrigger:/gmu) ?? []).length, 1, "exactly one deploy trigger, on the one service");
-  // Everything else Render reads is pinned, so the manual-deploy change cannot alter the build or the runtime.
+  // Everything else Render reads is pinned, so an edit cannot quietly alter the build or the runtime.
   for (const [k, v] of [["region", "frankfurt"], ["branch", "main"], ["runtime", "docker"], ["dockerfilePath", "./Dockerfile"],
     ["dockerCommand", "node apps/product/dist/main.js"], ["healthCheckPath", "/api/app/v1/health"], ["numInstances", "1"]]) {
     assert.match(text, new RegExp("\\n    " + k + ": " + v.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&") + "\\n", "u"), k);

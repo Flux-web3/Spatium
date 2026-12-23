@@ -1,61 +1,50 @@
-# Manual production deploy (owner-run)
+# Production deploys (Render auto-deploy ON)
 
-`render.yaml` sets `autoDeployTrigger: "off"`. A push or merge to `main` never deploys `spatium-mbym` by itself. The
-Blueprint (`exs-dcc1r6e8bjmc73am7rd0`, auto-sync on) re-applies this file on every change to `render.yaml`, so
-"off" is restored even if the dashboard setting is changed. `test/product/runtime-config.test.mjs` fails if the file
-ever says `commit` or `checksPass`.
+Owner decision, 22 Dec 2026: Render auto-deploy stays ON for `spatium-mbym`, with `autoDeployTrigger: checksPass`. Nobody
+switches it off for a release. `test/product/runtime-config.test.mjs` fails if `render.yaml` says anything else.
 
-The owner deploys one reviewed commit, and only after the migrations that commit needs are applied. Only the owner
-can take the dashboard actions marked **(owner, Render dashboard)**. No workflow or session holds the Render
-permissions to do them.
+**So a merge to `main` is a deploy.** The only exception: every changed file matches `buildFilter.ignoredPaths` (`docs/**`,
+`research/**`, `test/**`, `supabase/**`, `.github/**`, `**/*.md`). `scripts/**` and `db/**` are not ignored.
 
-## 1. Preconditions (all required)
+The order for the 040–051 release is in `docs/release/AUTO-DEPLOY-RELEASE.md` (added by the bridge release, PR #85).
 
-| Check | How | Pass |
-|---|---|---|
-| The commit is on `main` and its CI is green | GitHub → commit → checks | All checks are green |
-| The commit was reviewed for release | The approved release record | The SHA matches exactly |
-| A verified backup exists from before any migration in this release | The one-off backup report (`docs/runbooks/one-off-full-backup.md`) | Report passed, artifact offsite |
-| Production holds every migration the commit ships | Dispatch *SPATIUM database* → `status` | `schema-status` is `ok`, and the latest applied version equals the highest file in `db/migrations/` at that commit |
-| No migration is pending or failed | Same output | No `missing:` or `checksum_mismatch:` entries |
+## What Render does
 
-The application running today (`8801c02`) does **not** check the schema version at startup. The release candidate
-(PR #80) adds a product schema gate: it keeps `/api/app/v1/health` and every route at 503 until the ledger matches
-its migrations exactly. The gate turns a wrong deploy into a failed health check instead of an outage, but it is not
-a substitute for the order. **Never deploy a commit whose `db/migrations/` contains a version that production has
-not applied.**
+| Event | Result |
+|---|---|
+| Push to `main`, all checks pass (or are skipped/neutral) | Builds that commit, starts it, polls `/api/app/v1/health` |
+| Any check fails, or there are no checks | No deploy. Render does not document a later retry: push a new commit. |
+| The build fails, or health is not 200 within 15 minutes | The deploy is cancelled and the running instance keeps serving |
+| The service is suspended | Not documented, for pushes or for the commit used on resume. Check the live commit after a resume. |
 
-## 2. Deploy
+Sources: [deploys](https://render.com/docs/deploys), [health checks](https://render.com/docs/health-checks),
+[monorepo support](https://render.com/docs/monorepo-support).
 
-1. **(owner, Render dashboard)** If the service is suspended, resume it: *spatium-mbym → Resume*. A suspension
-   caused by the free monthly quota (`suspenders: billing`) lifts only when the quota resets or the plan changes.
-   Do not upgrade without a separate decision.
-2. **(owner, Render dashboard)** *spatium-mbym → Manual Deploy → Deploy a specific commit*, and paste the full
-   approved SHA. Do not use *Deploy latest commit* unless `main`'s tip is the approved SHA.
-3. Watch the deploy reach **Live**. Render switches traffic only after the health check
-   (`/api/app/v1/health`) passes.
+## Before merging anything that deploys
 
-## 3. Verify
+1. CI is green on the exact head commit, and the PR is up to date with `main`.
+2. Production already has every migration the merged application **needs**. The deploy guard job checks this (bridge
+   release and later). A release may ship migration files that are not applied yet only if it runs without them.
+3. Nothing in the deploy runs a migration: no `preDeployCommand`, and `dockerCommand` starts only the product.
 
+## After the merge
+
+- Render events: the deploy's commit is the merge commit.
 - `GET https://spatium-mbym.onrender.com/api/app/v1/health` returns 200.
-- In the Render events, the deploy's commit equals the approved SHA and its trigger is `manual`. A trigger of
-  `new_commit` or `checks_passed` means auto-deploy is not off: stop and report it.
-- The *SPATIUM database* → `status` output is unchanged (`ok`).
+- Auto-deploy still shows **On, after CI checks pass**.
 
-## 4. Roll back
+## Dashboard actions that switch auto-deploy OFF: do not use them
 
-- **(owner, Render dashboard)** *Deploys → previous live deploy → Rollback*. This redeploys the earlier image
-  without rebuilding it.
-- Rolling back application code does **not** roll back migrations. Roll back only to a commit that works on the
-  current schema. Check its migration list: the current schema must not have removed or renamed anything the older
-  code reads. If unsure, keep the service suspended and decide before restoring.
+- ***Rollback*** on an earlier deploy: it disables auto-deploy even if the rollback fails
+  ([rollbacks](https://render.com/docs/rollbacks)).
+- ***Deploy a specific commit***, from the dashboard or a deploy hook ([deploys](https://render.com/docs/deploys)).
 
-## 5. After the PR that sets `autoDeployTrigger: "off"` merges
+*Deploy latest commit* is fine: use it when the live commit is not `main`'s tip, for example after a suspension.
 
-1. **(owner, Render dashboard)** Before merging, set *spatium-mbym → Settings → Auto-Deploy* to **Off**. Without
-   this, Render could still evaluate the merge commit itself under the old `checksPass` trigger.
-2. Merge. The Blueprint syncs (because `render.yaml` changed) and applies `autoDeployTrigger: off`.
-3. Confirm that the Blueprint shows a new *last sync* and that the service shows *Auto-Deploy: Off*.
-4. Confirm that the service's events show no `deploy_started` for the merge commit. If one appears, auto-deploy
-   was still on: stop, and report it before any other merge. `scripts/release/preflight.mjs` (PR #82) checks steps 1–3
-   from recorded evidence (`live.render_auto_deploy_off`, `live.render_blueprint_durable`).
+## Roll back
+
+1. Open a pull request that reverts the merge commit. Its CI must pass, including the deploy guard.
+2. Merge it. It auto-deploys like any other merge.
+
+Reverting code never reverts migrations. The reverted application must run on the schema production has now. If the
+deploy guard refuses the revert, fix forward.

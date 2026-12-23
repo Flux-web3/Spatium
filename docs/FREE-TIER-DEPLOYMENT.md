@@ -42,7 +42,7 @@ Restarts, redeploys and sleep lose nothing.
 | One instance, no scaling | n/a | `numInstances: 1`; singleton lock | P-CFG-05 |
 | 750 free instance hours per workspace per month | Services suspended when exhausted | One service uses at most 744 h in a 31-day month; sleeping hours are not counted. No other free service may run in this workspace. | Render docs |
 | Hobby outbound bandwidth: 5 GB per month | With no payment method, services spin down until the next month; with one, $0.15 per GB is billed | Mini App bundle 172 KB (29.4 KB gzip JS), assets cached `immutable`; replies are small. Keep **no payment method** in the Render workspace, so a breach suspends rather than bills | Render docs |
-| Hobby build pipeline: 500 minutes per month | With no payment method, builds stop for the rest of the month (the running service keeps its last build); with one, $5 per 1,000 minutes | Deploys are manual only (`autoDeployTrigger: "off"`: the owner deploys a reviewed commit after its migrations) and builds skip changes that cannot affect the image (`buildFilter`) | `render.yaml` |
+| Hobby build pipeline: 500 minutes per month | With no payment method, builds stop for the rest of the month (the running service keeps its last build); with one, $5 per 1,000 minutes | Deploys only after CI passes (`autoDeployTrigger: checksPass`) and only when image inputs change (`buildFilter`) | `render.yaml` |
 
 Sources: Render free-instance documentation and Hobby workspace limits (render.com/docs/free,
 render.com/docs/outbound-bandwidth, render.com/docs/build-pipeline). These pages could not be fetched from
