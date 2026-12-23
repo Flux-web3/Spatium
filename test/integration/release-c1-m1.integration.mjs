@@ -390,3 +390,16 @@ test("[CM13] the whole path works for an owner that is not a superuser, as on Su
     await admin.query(`DROP ROLE ${owner}`);
   }
 });
+
+test("[CM14] a connection lost during COMMIT is reported as unknown, never as rolled back; the ledger decides", async () => {
+  await withDb(async db => {
+    // A deferred trigger runs inside COMMIT and ends the session there.
+    await db.query("CREATE FUNCTION public.cut() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NULL; END $$");
+    await db.query("CREATE CONSTRAINT TRIGGER cut AFTER INSERT ON vie.schema_migrations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.cut()");
+    await assert.rejects(applyMigrations(db, M1, { shipped: FILES }), /^Error: Migration 040_\w+: the connection was lost during COMMIT, so its outcome is unknown\. Read the ledger/u);
+    await db.query("DROP TRIGGER cut ON vie.schema_migrations");
+    assert.equal((await ledger(db)).at(-1).version, v("039"));
+    assert.deepEqual(await before(db), []);
+    assert.equal((await applyMigrations(db, M1, { shipped: FILES })).applied.length, 5, "the advisory lock went with the lost session");
+  }, { c1: true });
+});
