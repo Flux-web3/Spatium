@@ -25,7 +25,7 @@ CI uses no secret. Every run of the four goes through these steps, and any failu
    record that a person approved this run. No step before it receives a secret, and each later step receives only the secrets it uses.
    The approval must come from an account that the environment lists as reviewer (below).
 4. For a migration, the existing guards: checksums and ledger, approved stage in order, verified backup at most 7 days old,
-   exact schema, then one bounded migration and its check. **A stage without a schema reference is refused.** Today only 044 (M1) has one.
+   exact schema, then one bounded migration and its check. `confirm` must be `migrate <stage> <full commit SHA>` of this very run; `plan` prints it. **A stage without a schema reference is refused.** Today only 044 (M1) has one.
 
 For `roles`: a verified backup at most 7 days old, the exact schema, and the code of the plan that `roles-check` printed (section 3).
 

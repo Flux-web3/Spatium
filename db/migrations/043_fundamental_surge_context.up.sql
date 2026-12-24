@@ -8,6 +8,18 @@
 -- A surge investigation is retrospective context, never a causal claim or a trade signal:
 -- causality is fixed to NOT_ESTABLISHED and directional impact to NOT_INFERRED by CHECK constraints.
 
+-- The foreign keys below lock vie.scan_markets and then vie.volume_surge_events against writes. A scan writes them in the
+-- opposite order when it finds a surge, so the two could deadlock. Take the lock every scan starts with (vie.scan_tick)
+-- before any table: a scan in progress finishes first, and scans that start meanwhile return "already_running" and
+-- leave the work to the next one. Nothing else waits behind this lock, so it may be waited for longer than a table lock.
+SELECT set_config('vie.caller_lock_timeout', current_setting('lock_timeout'), true),
+       set_config('vie.caller_statement_timeout', current_setting('statement_timeout'), true);
+SET LOCAL lock_timeout = '30s';
+SET LOCAL statement_timeout = '35s';
+SELECT pg_advisory_xact_lock(hashtext('vie.scan_tick'));
+SELECT set_config('lock_timeout', current_setting('vie.caller_lock_timeout'), true),
+       set_config('statement_timeout', current_setting('vie.caller_statement_timeout'), true);
+
 -- ---------------------------------------------------------------------------------------------------
 -- Verified, revocable asset ↔ scan-market crosswalk.
 CREATE TABLE vie.fi_asset_market_crosswalk (

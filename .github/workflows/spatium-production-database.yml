@@ -23,7 +23,7 @@ on:
         type: string
         default: ""
       confirm:
-        description: "c1-apply: type  reconcile-c1 xvlahjereqrwamjhnqhc   roles: type the phrase that roles-check printed"
+        description: "migrate: the phrase that plan printed (migrate <stage> <commit>)   roles: the phrase that roles-check printed   c1-apply: reconcile-c1 xvlahjereqrwamjhnqhc"
         type: string
         default: ""
       operation:
@@ -158,6 +158,7 @@ jobs:
           DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
           THROUGH: ${{ inputs.through }}
           BACKUP_RUN: ${{ inputs.backup_run }}
+          CONFIRM: ${{ inputs.confirm }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           # Checksum drift or an unknown applied version stops here (pending migrations are expected).
@@ -170,6 +171,7 @@ jobs:
               phase=before
               if [ "$(jq '.plan | length' "$RUNNER_TEMP/plan.json")" = 0 ]; then phase=after; fi
               node scripts/release/stage-preflight.mjs "$phase" --through "$THROUGH"
+              if [ "$phase" = before ]; then echo "confirm for the migrate run, while main stays at this commit: migrate $THROUGH $GITHUB_SHA"; fi
             fi
             exit 0
           fi
@@ -177,7 +179,7 @@ jobs:
           [ "$THROUGH" != none ] || { echo "::error::Choose the stage to apply"; exit 1; }
           node apps/worker/dist/admin.js migrate --to "$THROUGH" --plan true > "$RUNNER_TEMP/plan.json"
           cat "$RUNNER_TEMP/plan.json"
-          node scripts/release/migrate-guard.mjs --through "$THROUGH" --backup-run "$BACKUP_RUN" --plan "$RUNNER_TEMP/plan.json"
+          node scripts/release/migrate-guard.mjs --through "$THROUGH" --confirm "$CONFIRM" --backup-run "$BACKUP_RUN" --plan "$RUNNER_TEMP/plan.json"
           # C1 complete, exact schema of the current level, nothing holding the tables this stage locks. It refuses a
           # stage it has no reference schema for: extend it before that stage (docs/release/M2-M3-DEPENDENCY-AUDIT.md).
           node scripts/release/stage-preflight.mjs before --through "$THROUGH"

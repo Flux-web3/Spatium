@@ -1,5 +1,7 @@
 -- Migration 043 rollback. LOSSY: drops crosswalks, surge investigations and event-study evidence.
 -- Scanner surge events (vie.volume_surge_events) and scan markets are untouched.
+-- Dropping the foreign keys locks the scanner's tables completely: wait for a running scan first, as the up file does.
+SELECT pg_advisory_xact_lock(hashtext('vie.scan_tick'));
 DROP VIEW IF EXISTS vie_app.v_fi_surge_explanations;
 DROP TABLE IF EXISTS vie.fi_event_study_results;
 DROP TABLE IF EXISTS vie.fi_event_study_runs;

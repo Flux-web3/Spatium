@@ -58,7 +58,7 @@ A commit whose guard failed is not deployed later by itself. Fix the cause and p
 | 4 | Merge the bridge release | owner | Yes: runs at 039 exactly as before |
 | 5 | A0′: dispatch *SPATIUM one-off full production backup*; keep the artifact offsite | owner | No |
 | 6 | C1: *SPATIUM production database* → `c1-apply` with the A0′ run id ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
-| 7 | *SPATIUM production database* → `migrate`, stage `044_…`, with the A0′ run id ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
+| 7 | *SPATIUM production database* → `migrate`, stage `044_…`, with the A0′ run id and the `confirm` text that `plan` prints ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
 | 8 | **Bridge seen running** (below), a new full backup if A0′ is over 7 days old, then `migrate`, stage `046_…` ([audit](M2-M3-DEPENDENCY-AUDIT.md)) | owner | No |
 | 9 | `migrate`, stage `051_…` | owner | No |
 | 9a | Only if `main` ships 052 ([alert lifecycle](../ALERT-LIFECYCLE.md#7-compatibility-and-release)): `migrate`, stage `052_…`, then `roles-check` and `roles` (both need a reference schema for 052 first). **Its first purge deletes alert records over 24 hours old.** Steps 10 and 11 then use 052 instead of 051 | owner | No |

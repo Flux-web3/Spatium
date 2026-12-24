@@ -2,6 +2,8 @@
 // Guard for the production migrate operation (.github/workflows/spatium-production-database.yml). Runs before any
 // migration is applied and refuses unless:
 //   - the target is one of the approved stages, and exactly the next one (no stage is skipped or combined);
+//   - the owner typed `migrate <stage> <commit>`: this stage, and the full SHA of the commit this run was started for.
+//     The plan run prints it. It cannot be reused for another stage, or once main has moved;
 //   - a complete, restore-verified one-off backup run on main succeeded within MAX_BACKUP_AGE_DAYS and its
 //     encrypted artifact still exists;
 //   - for the 046 stage: the live service answers, and reports a commit of main that has the 046-safe reader
@@ -12,7 +14,7 @@
 // C1 (the checksum reconciliation) and `roles` (login roles, scheduled jobs) change production too, so they need the same
 // backup and a typed confirmation. For `roles` that is the code of the plan roles.mjs printed; roles.mjs compares it.
 //
-//   node scripts/release/migrate-guard.mjs --through <version> --backup-run <id> --plan <plan.json>
+//   node scripts/release/migrate-guard.mjs --through <version> --confirm "migrate <version> <commit>" --backup-run <id> --plan <plan.json>
 //   node scripts/release/migrate-guard.mjs --c1 --confirm "<phrase>" --backup-run <id>
 //   node scripts/release/migrate-guard.mjs --roles --confirm "roles <code>" --backup-run <id>
 import { readFileSync, realpathSync } from "node:fs";
@@ -32,6 +34,16 @@ export const READER_FILE = "packages/persistence/src/candle-source.ts";
 
 export const C1_CONFIRM = "reconcile-c1 xvlahjereqrwamjhnqhc";
 export const confirmProblems = phrase => (phrase === C1_CONFIRM ? [] : [`confirm must be exactly: ${C1_CONFIRM}`]);
+
+/** `commit` is GITHUB_SHA, which production-gate.mjs has compared with the head of main. The message does not give the answer. */
+export function migrateConfirmProblems(phrase, through, commit) {
+  if (!/^[0-9a-f]{40}$/u.test(commit ?? "")) return ["the commit of this run is unknown, so the confirmation cannot be checked"];
+  if (phrase === `migrate ${through} ${commit}`) return [];
+  const [, stage, sha] = /^migrate (\S+) ([0-9a-f]{40})$/u.exec(phrase) ?? [];
+  if (stage === undefined) return ["confirm must be the phrase that the plan run printed: migrate <stage> <full commit SHA>"];
+  return [...(stage === through ? [] : [`confirm names the stage ${stage}, but this run is for ${through || "(empty)"}`]),
+    ...(sha === commit ? [] : ["confirm names another commit than this run's: start a new plan run and use its phrase"])];
+}
 
 export const rolesConfirmProblems = phrase => (/^roles [0-9a-f]{12}$/u.test(phrase) ? [] : ["confirm must be the phrase that roles-check printed: roles <12 characters>"]);
 
@@ -93,11 +105,12 @@ export async function readLive(url = HEALTH_URL, { tries = 8, waitMs = 10_000, t
 
 async function main(args) {
   const arg = n => { const i = args.indexOf(n); return i < 0 ? "" : args[i + 1] ?? ""; };
-  const c1 = args.includes("--c1"), roles = args.includes("--roles"), stage = !c1 && !roles;
-  if (c1 && roles) { console.log("::error::--c1 and --roles are two different operations"); return 1; }
+  // Only the first argument names the operation, which the workflow writes. The others hold typed text, which could be "--c1".
+  const c1 = args[0] === "--c1", roles = args[0] === "--roles", stage = args[0] === "--through";
+  if (!c1 && !roles && !stage) { console.log("::error::the first argument must be --through, --c1 or --roles"); return 1; }
   let pending = null;
   if (stage) try { pending = JSON.parse(readFileSync(arg("--plan"), "utf8")).plan; } catch { /* reported by stageProblems */ }
-  const problems = c1 ? confirmProblems(arg("--confirm")) : roles ? rolesConfirmProblems(arg("--confirm")) : stageProblems(arg("--through"), pending);
+  const problems = c1 ? confirmProblems(arg("--confirm")) : roles ? rolesConfirmProblems(arg("--confirm")) : [...migrateConfirmProblems(arg("--confirm"), arg("--through"), process.env.GITHUB_SHA), ...stageProblems(arg("--through"), pending)];
   const id = arg("--backup-run");
   if (!/^\d{1,20}$/u.test(id)) problems.push("backup_run must be the numeric id of the one-off full backup run");
   else {

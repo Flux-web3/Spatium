@@ -113,6 +113,12 @@ export interface ApplyMigrationsOptions {
    * TRIGGER, DROP INDEX) then fails and rolls back instead of queueing every reader and writer behind it.
    */
   readonly lockTimeoutMs?: number;
+  /**
+   * How long the server keeps this session while the runner sends nothing, inside or outside a transaction (default
+   * 10 s). A runner that froze or lost its network would otherwise keep its table locks, and the scanner waiting, until
+   * the connection died. The queries follow each other within milliseconds, so a working runner never reaches it.
+   */
+  readonly idleTimeoutMs?: number;
   /** Every migration this build ships, when `files` is only one stage of them. Defaults to `files`. */
   readonly shipped?: readonly MigrationFile[];
 }
@@ -166,6 +172,8 @@ async function provenAbsent(q: Q, version: string): Promise<boolean> {
 export async function applyMigrations(db: Database, files: readonly MigrationFile[], options: ApplyMigrationsOptions = {}): Promise<MigrationReport> {
   const lockMs = options.lockTimeoutMs;
   if (lockMs !== undefined && (!Number.isInteger(lockMs) || lockMs < 100 || lockMs > 600_000)) throw new Error("lockTimeoutMs must be an integer between 100 and 600000.");
+  const idleMs = options.idleTimeoutMs ?? 10_000;
+  if (!Number.isInteger(idleMs) || idleMs < 100 || idleMs > 600_000) throw new Error("idleTimeoutMs must be an integer between 100 and 600000.");
   const shipped = options.shipped ?? files;
   const client = await db.pool.connect();
   const q = client as unknown as Q;
@@ -176,6 +184,7 @@ export async function applyMigrations(db: Database, files: readonly MigrationFil
   const already: string[] = [];
   let unusable = false;
   try {
+    await client.query("SELECT set_config('idle_in_transaction_session_timeout', $1, false), set_config('idle_session_timeout', $1, false)", [String(idleMs) + "ms"]);
     if (lockMs !== undefined) await client.query("SELECT set_config('lock_timeout', $1, false)", [String(lockMs) + "ms"]);
     await client.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK_KEY]);
 
@@ -229,6 +238,7 @@ export async function applyMigrations(db: Database, files: readonly MigrationFil
   } finally {
     await client.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK_KEY]).catch(() => { unusable = true; });
     if (lockMs !== undefined) await client.query("RESET lock_timeout").catch(() => { unusable = true; });
+    await client.query("RESET idle_in_transaction_session_timeout; RESET idle_session_timeout").catch(() => { unusable = true; });
     client.off("error", onError);
     // A session that may still hold the advisory lock or an open transaction must not return to the pool.
     client.release(unusable);

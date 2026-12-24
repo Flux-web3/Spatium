@@ -60,7 +60,7 @@ Actions → SPATIUM production database → Run workflow, with one of these oper
 - `c1-check` reports the state of the 019–025 checksum reconciliation (read-only). `c1-apply` performs it once. Steps, failures and rollback:
   [docs/release/C1-M1-RUNBOOK.md](../../docs/release/C1-M1-RUNBOOK.md).
 - `migrate` applies one approved stage (`through`) and nothing else. It runs from `main` only and needs the run id
-  of a successful one-off full backup from the last 7 days (`backup_run`). A stage without a schema reference is refused (today: all but `044_…`). Then it checks schema status and
+  of a successful one-off full backup from the last 7 days (`backup_run`), and `confirm` = `migrate <stage> <commit SHA>`, which `plan` prints. A stage without a schema reference is refused (today: all but `044_…`). Then it checks schema status and
   isolation. Order and rollback: [docs/release/AUTO-DEPLOY-RELEASE.md](../../docs/release/AUTO-DEPLOY-RELEASE.md).
 - `roles-check` prints what `roles` would change, and a code. It changes nothing.
 - `roles` creates or re-keys `spatium_app` and `spatium_engine` (only a SCRAM verifier is sent) and applies
@@ -79,6 +79,8 @@ applied migration checksums differ from the files.
 Why backups run here: Supabase Free has no managed backups or point-in-time recovery. Supabase recommends
 regular `pg_dump` exports kept off-site. On Pro, Supabase's own backups are kept 7 days; point-in-time recovery
 is a paid add-on.
+
+How to restore: [docs/runbooks/supabase-restore.md](../../docs/runbooks/supabase-restore.md) (tested locally, never on Supabase).
 
 These backups do not store passwords for custom roles. After any restore, run `roles-check` and `roles` to re-key
 `spatium_app`.

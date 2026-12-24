@@ -277,7 +277,7 @@ Each step needs its own owner approval. A later step never authorises an earlier
 | 5 | — | `node scripts/release/preflight.mjs --ref origin/main --evidence <fresh file>` | No | **READY** (exit 0) |
 | 6 | **A0** | Dispatch "SPATIUM one-off full production backup" with the confirmation string | No | `result: passed (26/26 checks)`; artifacts downloaded; key stored apart |
 | 7 | **C1** | `c1-reconcile-019-025.sql` in the Supabase SQL editor, then the post-check | No | 7/7; `schema-status` ok |
-| 8 | **M1** | *SPATIUM production database* → `migrate`, `through` 044, `backup_run` = the A0′ run | No | Checks in the PR #80 package §8 |
+| 8 | **M1** | *SPATIUM production database* → `migrate`, `through` 044, `backup_run` = the A0′ run, `confirm` = the text that `plan` prints | No | Checks in the PR #80 package §8 |
 | 9 | **M2** | Same, `through` 046; outside :30/:37 | No | Mirror trigger gone; `mirrorRetention: false` |
 | 10 | **M3** | Same, `through` 051 | No | Storage-sample cron present; nothing pending |
 | 11 | — | On PR #80: record level 051 and the M3 run; set `release.approvedCommit`; mark ready | No | CI and deploy guard green |
