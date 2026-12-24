@@ -1,7 +1,7 @@
 # C1 and M1 (migrations 040–044): runbook
 
-Status, 23 Dec 2026: **prepared and rehearsed locally. Nothing here has run in production.** Each step needs the
-owner's approval at the time it runs. Order: **A0′ → C1 → M1**. Then stop: M2 and M3 have
+Status, 24 Dec 2026: **A0′ and C1 are done in production** (C1: run 51343781546, 23 Dec 13:48 UTC). **M1 has not run and is blocked** until the
+owner authorizes it. Each step needs the owner's approval at the time it runs. Order: **A0′ → C1 → M1**. Then stop: M2 and M3 have
 [their own conditions](M2-M3-DEPENDENCY-AUDIT.md).
 
 | Step | GitHub Actions run (from `main`) | Changes |
@@ -10,10 +10,15 @@ owner's approval at the time it runs. Order: **A0′ → C1 → M1**. Then stop:
 | C1 check | *SPATIUM production database* → `c1-check` | Nothing. Must say `C1 state: ready`. |
 | C1 | *SPATIUM production database* → `c1-apply`, `backup_run` = A0′ run id, `confirm` = `reconcile-c1 xvlahjereqrwamjhnqhc` | Seven checksum cells, seven audit rows |
 | M1 check | *SPATIUM production database* → `plan`, `through` = `044_fundamental_forecast_research` | Nothing. Must say `stage preflight (before): OK`. |
-| M1 | *SPATIUM production database* → `migrate`, `through` = `044_fundamental_forecast_research`, `backup_run` = A0′ run id | Migrations 040–044 |
+| M1 | *SPATIUM production database* → `migrate`, `through` = `044_fundamental_forecast_research`, `backup_run` = A0′ run id, `confirm` = `migrate 044_fundamental_forecast_research <full commit SHA of main>` | Migrations 040–044 |
 
 A0′ must be at most 7 days old when C1 starts and again when M1 starts. The age is checked after the approval, so time spent
-waiting for it counts. The two checks are optional: `c1-apply` and `migrate` run them again.
+waiting for it counts. `c1-apply` and `migrate` repeat the two checks.
+
+The M1 check prints the exact `confirm` text for the `migrate` run. The text names the stage and the commit, so it stops working as soon as `main` moves:
+run the check again and read what changed. Text for another stage or commit, a short SHA, other case or extra spaces are refused.
+
+Prefer a full backup taken **after** C1 for M1. The one of 23 Dec is from before it, and restoring it brings the 019–025 drift back ([restore procedure](../runbooks/supabase-restore.md)).
 
 Every one of these runs uses the `spatium-production` environment, so GitHub asks for the owner's approval each time, also for the
 read-only ones. Leave the inputs a step does not name at their defaults.
@@ -27,13 +32,16 @@ Neither step needs Render, and neither deploys anything.
 | A run from another branch or tag, a re-run, or without approval | `production-gate.mjs`, before any step receives a credential, and the settings of the environment ([production access](PRODUCTION-ACCESS.md)) |
 | C1 or M1 without a backup | `migrate-guard.mjs`: a successful A0′ run from `main`, at most 7 days old, whose encrypted artifact still exists and is itself at most 7 days old |
 | Run from a laptop with the production URL | `admin migrate` and `c1.mjs apply` refuse any Supabase database outside a workflow dispatched from `main`. This prevents accidents; the credentials are the access control. |
+| The wrong stage or a commit nobody checked | The typed `confirm` text of `migrate` must name both. `migrate-guard.mjs` compares it with the run's own stage and `GITHUB_SHA`. |
 | Wrong database, or a transaction pooler | Project reference and port 5432 are checked before connecting |
 | C1 run twice, or from a state nobody reviewed | `c1.mjs` classifies the ledger as `ready`, `reconciled`, `partial` or `unexpected`. Only `ready` may be changed. The SQL repeats its own checks inside the transaction. |
 | M1 before C1 | The runner refuses checksum drift, and the preflight also requires the seven C1 audit events |
 | Unknown, missing or edited ledger rows | The runner checks the whole ledger before the first migration and re-reads it before each one |
-| Schema changed by hand | The preflight compares all 230 objects with a clean build of level 039 (`release/schema-fingerprint.json`) |
+| Schema changed by hand | The preflight compares all 230 objects with a clean build of level 039 (`release/schema-fingerprint.json`). It ignores only the brackets of nested `AND`/`OR` in CHECK constraints, which PostgreSQL prints differently after a restore. |
 | Two runs at once | Workflow concurrency group, then the advisory lock. C1 and M1 share the lock. |
-| Blocking the scanner | `lock_timeout` 5 s. The migration that cannot get its lock is rolled back. |
+| Deadlock with the scanner | 043 first takes the scanner's own advisory lock. It waits up to 30 s for a running scan. New scans see the lock and skip their turn, as they already do when two overlap. |
+| Blocking other writers | `lock_timeout` 5 s for every table lock. The migration that cannot get its lock is rolled back. |
+| A frozen or lost runner that keeps locks | The server ends the session after 10 s of silence and rolls back (`idle_in_transaction_session_timeout`, `idle_session_timeout`) |
 
 ## If something fails
 
@@ -58,7 +66,9 @@ one that failed.
 
 | Result | Action |
 | --- | --- |
-| `failed and was rolled back: … lock timeout` | The scanner held a table. Run the same stage again; it resumes. The bridge and `8801c02` both work at every level in between. |
+| `failed and was rolled back: … lock timeout` | A scan ran for more than 30 s (043), or something held a table for more than 5 s. Run the same stage again; it resumes. The bridge and `8801c02` both work at every level in between. |
+| `the connection was lost`, or a runner that froze | The server rolled the open migration back within about 10 s. Run the M1 check, then the same stage again. |
+| `failed and was rolled back: deadlock detected` | Not expected any more. Stop and investigate. Nothing of that migration is left. |
 | `failed and was rolled back`, other reason | Stop. Fix the cause in a pull request, then run the same stage again |
 | `canceling statement due to lock timeout`, no migration named | Another session holds the migration lock; nothing was applied. See `a migration is running` above. |
 | `the connection was lost during COMMIT`, or the run was cancelled or timed out | Run the M1 check. It says `(before): OK` if migrations are left: run the stage again. It says `(after): OK` if all of them are in: M1 is complete. |
@@ -68,7 +78,8 @@ Undoing M1: fix forward if possible. The down files 044 → 040 return the schem
 delete everything written to the new tables and to 040's two columns. Right after M1 those hold only the seeded source list.
 Run them one at a time, newest first, with `psql -1 -v ON_ERROR_STOP=1`. There is no workflow for this on purpose.
 
-Restoring A0′ is the last resort. It also restores the 019–025 drift, so C1 must be done again.
+Restoring a backup is the last resort: [restore procedure](../runbooks/supabase-restore.md). It is tested locally, **not on Supabase**. A0′ also brings back the
+019–025 drift, and in a new project the proof that C1 needs is lost.
 
 **Afterwards.** Nothing has to be merged between C1 and M1. After M1, update `release/production-ledger.json` in a pull request: `latest`
 044, `checksumDrift` `[]`, `evidenceRun` = the URL of the successful M1 run. If M1 completed without a successful run (connection lost
@@ -82,7 +93,7 @@ redeploys the same application.
 | 040 | 004 | `vie.strategy_evaluations`: two `NOT NULL` columns with constant defaults (no table rewrite), two CHECKs | – |
 | 041 | functions from 001–016 | `search_path` pinned on 50 functions; bodies unchanged | – |
 | 042 | 001 | none | 28 objects: event sources, rights, observations, events, asset links, 3 product views |
-| 043 | 001, 006, 016, 042 | none; foreign keys lock `scan_markets`, `volume_surge_events` and `provider_entitlements` briefly | 14 objects: surge context, event studies, 1 product view |
+| 043 | 001, 006, 016, 042 | none; scans pause while it runs; foreign keys lock `scan_markets`, `volume_surge_events` and `provider_entitlements` briefly | 14 objects: surge context, event studies, 1 product view |
 | 044 | 001 | none | 3 objects: forecast research |
 
 Level 044 has 275 objects. All seeded sources stay disabled. Measured on an empty local database: 0.2 s and 1.3 MB.
@@ -115,8 +126,9 @@ Production, read-only, 23 Dec 2026 08:55–09:15 UTC:
 - PostgreSQL 17, database writable, 771 MB. The migration role owns every object and can see other sessions.
 
 Tests: `test/integration/release-c1-m1.integration.mjs` (PostgreSQL 17), `test/product/release-c1-m1.test.mjs`, and
-[RECOVERY-REHEARSAL.md](RECOVERY-REHEARSAL.md) steps E–N.
+[RECOVERY-REHEARSAL.md](RECOVERY-REHEARSAL.md) steps E–N. `test/integration/m1-corrections.integration.mjs` covers the scan lock, timeouts, killed and frozen
+runners, and a dump-and-restore cycle.
 
 **Not covered.** Production's data volume and live lock contention, the real GitHub environment approval, and the production
-connection string. Scanner runs took 0.7 s on average and 13 s at most in the last 24 hours, so a lock timeout is possible
-but unlikely.
+connection string. A restore to Supabase. Whether Supabase's pooler passes the idle timeouts on is an assumption: it holds for session mode on port 5432, where each client has its own
+server session. Scanner runs took 0.7 s on average and 13 s at most in the 24 hours before 23 Dec, well under the 30 s wait.

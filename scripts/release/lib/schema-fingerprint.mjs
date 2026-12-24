@@ -3,6 +3,8 @@
 //   view    its definition
 //   function  its full definition: body, arguments, volatility, SECURITY DEFINER and settings such as search_path
 //   sequence  type, bounds and increment
+// A CHECK constraint is compared without the redundant brackets of a chain (canonicalCheck). Everything else is compared
+// letter by letter.
 // Owners, grants and comments are left out: owners differ between environments, and grants have their own check.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -45,8 +47,51 @@ part AS (
   SELECT 'sequence ' || n.nspname || '.' || c.relname, pg_catalog.format_type(s.seqtypid, NULL) || ' ' || s.seqstart || ' ' || s.seqincrement || ' ' || s.seqmin || ' ' || s.seqmax || ' ' || s.seqcycle
     FROM n JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relkind = 'S' JOIN pg_catalog.pg_sequence s ON s.seqrelid = c.oid
 )
-SELECT object, substr(pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(string_agg(line, E'\\n' ORDER BY line COLLATE "C"), 'UTF8')), 'hex'), 1, 16) AS hash
+SELECT object, array_agg(line ORDER BY line COLLATE "C") AS lines
   FROM part GROUP BY object ORDER BY object COLLATE "C"`;
+
+/**
+ * PostgreSQL prints `x BETWEEN 1 AND 2 AND y` as `((x >= 1) AND (x <= 2)) AND y`. Restored from a dump, the same constraint
+ * prints as `(x >= 1) AND (x <= 2) AND y`. This removes brackets around an AND chain that is itself a member of an AND chain,
+ * and the same for OR: the only brackets that never change the meaning. Brackets between AND and OR, around NOT, in
+ * arithmetic, casts, calls and CASE stay, and so does the order. Quoted text is never read. Text it cannot read in full
+ * is returned unchanged, so it still has to match exactly.
+ */
+export function canonicalCheck(line) {
+  const head = /^constraint \S+ CHECK (?=\()/u.exec(line)?.[0];
+  if (head === undefined) return line;
+  const root = { items: [] }, stack = [root];
+  const token = /'(?:[^']|'')*'|"(?:[^"]|"")*"|[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*|[\s\S]/gu;
+  for (const [t] of line.slice(head.length).matchAll(token)) {
+    if (t === "'" || t === '"') return line; // an unfinished quote
+    if (t === "(") { const group = { items: [] }; stack.at(-1).items.push(group); stack.push(group); }
+    else if (t === ")") { if (stack.length === 1) return line; stack.pop(); }
+    else stack.at(-1).items.push(t);
+  }
+  return stack.length === 1 ? head + root.items.map(i => (typeof i === "string" ? i : print(i))).join("") : line;
+}
+
+/** `(a AND b)` as { operator: "AND", members: [items of a, items of b] }; null unless one operator joins the whole group. */
+function chain(group) {
+  const words = new Set(group.items.filter(i => /^(?:AND|OR|CASE|BETWEEN)$/u.test(i)));
+  if (words.size !== 1 || words.has("CASE") || words.has("BETWEEN")) return null;
+  const operator = [...words][0], members = [[]];
+  for (const i of group.items) if (i === operator) members.push([]); else members.at(-1).push(i);
+  return { operator, members };
+}
+
+function print(group) {
+  const own = chain(group);
+  if (own === null) return "(" + group.items.map(i => (typeof i === "string" ? i : print(i))).join("") + ")";
+  const flat = members => members.flatMap(member => {
+    const rest = member.filter(i => typeof i !== "string" || i.trim() !== "");
+    const inner = rest.length === 1 && typeof rest[0] !== "string" ? chain(rest[0]) : null;
+    return inner?.operator === own.operator ? flat(inner.members) : [member.map(i => (typeof i === "string" ? i : print(i))).join("").trim()];
+  });
+  return "(" + flat(own.members).join(" " + own.operator + " ") + ")";
+}
+
+const hash = lines => createHash("sha256").update(lines.map(canonicalCheck).join("\n")).digest("hex").slice(0, 16);
 
 /**
  * `c` is one session inside a transaction. Definitions are printed relative to search_path, so it is pinned for the
@@ -54,7 +99,7 @@ SELECT object, substr(pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
  */
 export async function readFingerprint(c) {
   await c.query("SET LOCAL search_path = pg_catalog");
-  return Object.fromEntries((await c.query(FINGERPRINT_SQL)).rows.map(r => [r.object, r.hash]));
+  return Object.fromEntries((await c.query(FINGERPRINT_SQL)).rows.map(r => [r.object, hash(r.lines)]));
 }
 
 /** What turns `before` into `after`: { object: hash } for added or changed objects, null for dropped ones. */

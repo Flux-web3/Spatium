@@ -82,7 +82,7 @@ const RELEASE_WRITE = /admin\.js migrate|(?:run|--) migrate\b|db\/migrations|\bs
  */
 const GUARDED_WRITES = [
   { operation: "c1-apply", run: "node scripts/release/c1.mjs apply", guard: "C1 state and guard (read-only)", digest: "99befd7616c0c4c3" },
-  { operation: "migrate", run: 'node apps/worker/dist/admin.js migrate --to "$THROUGH" --lock-timeout-ms 5000', guard: "Migration plan and guard (read-only)", digest: "967368ccb8f57828" },
+  { operation: "migrate", run: 'node apps/worker/dist/admin.js migrate --to "$THROUGH" --lock-timeout-ms 5000', guard: "Migration plan and guard (read-only)", digest: "5920dd0295cfb916" },
   { operation: "roles", run: 'node scripts/release/roles.mjs apply --confirm "$CONFIRM"', guard: "Roles plan and guard (read-only)", digest: "d0e0914c118e891d" }
 ];
 

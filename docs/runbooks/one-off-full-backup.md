@@ -67,6 +67,8 @@ Until PR #84, the database workflow (then `spatium-database.yml`) uploaded its m
    Start with the `.report.` artifact. It holds every check, every table's row count and fingerprint, the write evidence and the checksum drift.
 5. Copy the four artifacts to your offsite store, and keep the key separately.
 
+To restore Supabase from it, follow [supabase-restore.md](supabase-restore.md). The restore in the workflow proves the file, not that procedure.
+
 ## Local evidence (not CI or production evidence)
 
 Two disposable PostgreSQL 17 containers were used, with the source migrated through 039. The source was seeded with 20,000 `scan_bars` rows, 1 `scan_requests` row, a `cron.job` table holding 2 jobs, and a deliberate checksum change on migration 019.

@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { PRODUCTION_PROJECT_REF, describeReleaseTarget, releaseWriteProblems, unexpectedLedgerState } from "../../packages/persistence/dist/index.js";
 import { C1_LEVEL, c1Rows, classifyC1 } from "../../scripts/release/c1.mjs";
 import { connectionProblems } from "../../scripts/release/lib/database.mjs";
-import { expectedAt, fingerprintProblems, loadReference } from "../../scripts/release/lib/schema-fingerprint.mjs";
+import { canonicalCheck, expectedAt, fingerprintProblems, loadReference } from "../../scripts/release/lib/schema-fingerprint.mjs";
 import { C1_CONFIRM, STAGES, confirmProblems } from "../../scripts/release/migrate-guard.mjs";
 import { STAGE, levelProblems } from "../../scripts/release/stage-preflight.mjs";
 
@@ -152,10 +152,10 @@ test("[CR6] the workflow's own C1 step stops at the guard unless a qualifying A0
     writeFileSync(stub, `globalThis.fetch = async url => { const x = JSON.parse(process.env.FAKE_GITHUB); if (!url.startsWith("https://api.github.com/repos/o/r/actions/runs/")) throw new Error("unexpected " + url);
       return x.status ? new Response("{}", { status: x.status }) : Response.json(url.endsWith("/artifacts") ? { artifacts: x.artifacts } : x.run); };`);
     writeFileSync(plan, JSON.stringify({ plan: ["040_strategy_neutral_evaluations", STAGE] }));
-    const base = { PATH: process.env.PATH, NODE_OPTIONS: "--import=" + stub, GITHUB_REPOSITORY: "o/r", GITHUB_REF: "refs/heads/main", OPERATION: "c1-apply", CONFIRM: C1_CONFIRM, BACKUP_RUN: "77", DATABASE_URL: "" };
+    const base = { PATH: process.env.PATH, NODE_OPTIONS: "--import=" + stub, GITHUB_REPOSITORY: "o/r", GITHUB_REF: "refs/heads/main", GITHUB_SHA: "a".repeat(40), OPERATION: "c1-apply", CONFIRM: C1_CONFIRM, BACKUP_RUN: "77", DATABASE_URL: "" };
     const github = x => ({ FAKE_GITHUB: JSON.stringify({ run: goodRun, artifacts: [goodArtifact], ...x }) });
     const c1 = extra => spawnSync("bash", ["-e", "-c", script], { encoding: "utf8", timeout: 30_000, env: { ...base, ...extra } });
-    const m1 = extra => spawnSync(process.execPath, ["scripts/release/migrate-guard.mjs", "--through", STAGE, "--backup-run", extra.BACKUP_RUN ?? "77", "--plan", plan], { encoding: "utf8", timeout: 30_000, env: { ...base, ...extra } });
+    const m1 = extra => spawnSync(process.execPath, ["scripts/release/migrate-guard.mjs", "--through", STAGE, "--confirm", `migrate ${STAGE} ${base.GITHUB_SHA}`, "--backup-run", extra.BACKUP_RUN ?? "77", "--plan", plan], { encoding: "utf8", timeout: 30_000, env: { ...base, ...extra } });
 
     const ok = c1(github({}));
     assert.match(ok.stdout, /migrate guard: C1, backup run 77 verified[\s\S]*DATABASE_URL is not set/u, "past the guard, the state check runs next");
@@ -213,4 +213,68 @@ test("[CR8] plan for M1 checks before the stage while anything is pending, and a
       assert.ok(calls.filter(c => c.includes("migrate")).every(c => c.includes("--plan true")), "plan applies nothing");
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("[CR9] the schema check ignores the brackets of a nested AND or OR chain, and nothing else", () => {
+  const c = x => canonicalCheck("constraint t_ck CHECK (" + x + ")");
+  const equal = [
+    ["(((a >= 1) AND (a <= 2)) AND (b = 0))", "((a >= 1) AND (a <= 2) AND (b = 0))"],
+    ["((a = 1) AND ((b = 2) AND ((c = 3) AND (d = 4))))", "((a = 1) AND (b = 2) AND (c = 3) AND (d = 4))"],
+    ["(((a = 1) OR (b = 2)) OR ((c = 3) AND ((d = 4) AND (e = 5))))", "((a = 1) OR (b = 2) OR ((c = 3) AND (d = 4) AND (e = 5)))"],
+    ["((n = 'it''s ) AND ('::text) AND ((a = 1) AND (b = 2)))", "((n = 'it''s ) AND ('::text) AND (a = 1) AND (b = 2))"]
+  ];
+  for (const [a, b] of equal) { assert.equal(c(a), "constraint t_ck CHECK (" + b + ")"); assert.equal(c(b), "constraint t_ck CHECK (" + b + ")"); }
+  const different = [
+    ["(((a = 1) OR (b = 2)) AND (c = 3))", "((a = 1) OR ((b = 2) AND (c = 3)))"],
+    ["((NOT (a AND b)) AND c)", "((NOT a) AND b AND c)"],
+    ["((a AND b) IS NULL)", "(a AND (b IS NULL))"],
+    ["(((x - y) - z) > 0)", "((x - (y - z)) > 0)"],
+    ["(((x)::integer / 2) = 1)", "((x / 2)::integer = 1)"],
+    ["(n = '((a AND b) AND c)'::text)", "(n = '(a AND b AND c)'::text)"],
+    ["(\"A AND B\" AND c)", "(\"A\" AND \"B\" AND c)"],
+    ["(a AND b)", "(b AND a)"],
+    ["CASE WHEN (a AND b) THEN c ELSE d END", "CASE WHEN a THEN (b AND c) ELSE d END"],
+    ["f((a AND b), c)", "f(a, (b AND c))"]
+  ];
+  for (const [a, b] of different) assert.notEqual(c(a), c(b), a);
+  for (const x of ["((a AND b) AND c", "(a AND b)) AND ((c)", "((a = 'x) AND b) AND c)"]) assert.equal(c(x), "constraint t_ck CHECK (" + x + ")", "unreadable text is left as it is");
+  for (const line of ["constraint k EXCLUDE USING gist (a WITH =) WHERE (((a AND b) AND c))", "index CREATE INDEX i ON t (a) WHERE ((a AND b) AND c)", "definition SELECT 1 WHERE ((a AND b) AND c)", "policy p r ((a AND b) AND c)", "column c text ((a AND b) AND c)"]) assert.equal(canonicalCheck(line), line);
+
+  // Whenever two random expressions compare as equal, they have the same members in the same order and the same truth table.
+  let seed = 7, equalPairs = 0;
+  const rnd = n => (seed = (seed * 48271) % 2147483647) % n;
+  const tree = d => { const k = d === 0 ? 0 : rnd(4); return k === 0 ? "abc"[rnd(3)] : k === 1 ? ["NOT", tree(d - 1)] : [k === 2 ? "AND" : "OR", tree(d - 1), tree(d - 1)]; };
+  const text = t => (typeof t === "string" ? t : t[0] === "NOT" ? `(NOT ${text(t[1])})` : `(${text(t[1])} ${t[0]} ${text(t[2])})`);
+  const value = (t, e) => (typeof t === "string" ? e[t] : t[0] === "NOT" ? !value(t[1], e) : t[0] === "AND" ? value(t[1], e) && value(t[2], e) : value(t[1], e) || value(t[2], e));
+  const table = t => [...Array(8).keys()].map(i => value(t, { a: !!(i & 1), b: !!(i & 2), c: !!(i & 4) })).join();
+  const seen = new Map();
+  for (let i = 0; i < 20_000; i++) {
+    const t = tree(3), key = c(text(t)), other = seen.get(key);
+    if (other === undefined) { seen.set(key, t); continue; }
+    if (text(other) !== text(t)) equalPairs++;
+    assert.equal(table(t), table(other), text(t) + " / " + text(other));
+    assert.equal(text(t).replace(/[()]/gu, ""), text(other).replace(/[()]/gu, ""));
+  }
+  assert.ok(equalPairs > 100, "the comparison was exercised: " + equalPairs);
+});
+
+test("[CR10] the restore runbook names every place that pins the project, and its extracts give the complete function and the sixth job", () => {
+  const book = readFileSync("docs/runbooks/supabase-restore.md", "utf8");
+  const files = spawnSync("git", ["grep", "-l", REF, "--", ":!test", ":!docs"], { encoding: "utf8" }).stdout.trim().split("\n");
+  assert.ok(files.length >= 7, files.join());
+  for (const f of files) assert.ok(book.includes(path.basename(f).replace("spatium-production-database.yml", "production-database").replace("spatium-full-backup.yml", "full-backup")), f + " is not in the runbook");
+  assert.match(book, /has never been run against Supabase/u);
+  // Order: the workflow needs the new URL before its first run, and the full backup that `roles` needs refuses a database without jobs.
+  const inOrder = ["into the secret\n`SPATIUM_DATABASE_URL`", "Then dispatch *SPATIUM production database*", "Schedule `spatium-liquidity-qualification`", "Take a new full backup of the restored database", "Dispatch `roles-check`"].map(x => book.indexOf(x));
+  assert.ok(inOrder.every((x, i) => x > (inOrder[i - 1] ?? 0)), inOrder.join());
+  assert.match(readFileSync("scripts/ops/full-backup-oneoff.mjs", "utf8"), /"cron_definitions_captured", \(cronJobs \?\? \[\]\)\.length > 0/u);
+
+  // The two sed ranges in the runbook, applied to the migration files they name.
+  const extract = script => { const r = spawnSync("sed", ["-n", script[0], script[1]], { encoding: "utf8" }); assert.equal(r.status, 0); return r.stdout; };
+  const commands = [...book.matchAll(/sed -n '([^']+)' (db\/migrations\/\S+\.sql)/gu)].map(m => [m[1], m[2]]);
+  assert.equal(commands.length, 2);
+  const [fn, job] = commands.map(extract);
+  assert.match(fn, /^CREATE OR REPLACE FUNCTION public\.spatium_telegram_intake[\s\S]*SECURITY DEFINER[\s\S]*FROM PUBLIC;[\s\S]*FROM anon;[\s\S]*FROM authenticated;[\s\S]*TO service_role;[\s\S]*NOTIFY pgrst, 'reload schema';\s*$/u);
+  assert.match(job, /^DO \$schedule\$[\s\S]*cron\.schedule\('spatium-liquidity-qualification'[\s\S]*\$schedule\$;\s*$/u);
+  assert.doesNotMatch(readFileSync("deploy/supabase/platform.sql", "utf8"), /spatium-liquidity-qualification/u, "platform.sql schedules it now: drop the extra step");
 });
