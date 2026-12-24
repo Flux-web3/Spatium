@@ -18,7 +18,7 @@ The bridge release breaks the cycle. It is the deployed application plus:
 | `db/migrations/040`–`051`, their tests | The database workflow on `main` can apply them. Nothing in a deploy applies them. |
 | `packages/persistence/src/candle-source.ts` and its use in `candle-repository.ts` | 5m readers use `vie.market_candles_resolved` when it exists, `vie.market_candles` before 046. |
 | `packages/persistence/src/migrations.ts`, `admin migrate --to/--plan/--lock-timeout-ms` | Staged, bounded migration runs. |
-| `.github/workflows/spatium-database.yml` | `migrate` applies one approved stage, from `main`, only with a recent restore-verified backup run. Role keys and platform jobs moved to their own `roles` operation. |
+| `.github/workflows/spatium-production-database.yml` | `migrate` applies one approved stage, from `main`, only with a recent restore-verified backup run. Role keys and platform jobs moved to their own `roles` operation, with its own plan, code and backup check. |
 | `x-spatium-commit` header on the health endpoint | Names the running commit, so the migrate guard can see that the bridge is live before 046. |
 | `scripts/release/deploy-guard.mjs` and its CI job | A check on `main` that fails while production lacks the schema the tree needs. |
 
@@ -57,11 +57,11 @@ A commit whose guard failed is not deployed later by itself. Fix the cause and p
 | 3 | Merge PR #83 (auto-deploy runbook and tests) | owner | No: docs and tests only |
 | 4 | Merge the bridge release | owner | Yes: runs at 039 exactly as before |
 | 5 | A0′: dispatch *SPATIUM one-off full production backup*; keep the artifact offsite | owner | No |
-| 6 | C1: *SPATIUM database* → `c1-apply` with the A0′ run id ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
-| 7 | *SPATIUM database* → `migrate`, stage `044_…`, with the A0′ run id ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
+| 6 | C1: *SPATIUM production database* → `c1-apply` with the A0′ run id ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
+| 7 | *SPATIUM production database* → `migrate`, stage `044_…`, with the A0′ run id ([runbook](C1-M1-RUNBOOK.md)) | owner | No |
 | 8 | **Bridge seen running** (below), a new full backup if A0′ is over 7 days old, then `migrate`, stage `046_…` ([audit](M2-M3-DEPENDENCY-AUDIT.md)) | owner | No |
 | 9 | `migrate`, stage `051_…` | owner | No |
-| 9a | Only if `main` ships 052 ([alert lifecycle](../ALERT-LIFECYCLE.md#7-compatibility-and-release)): `migrate`, stage `052_…`, then `roles`. **Its first purge deletes alert records over 24 hours old.** Steps 10 and 11 then use 052 instead of 051 | owner | No |
+| 9a | Only if `main` ships 052 ([alert lifecycle](../ALERT-LIFECYCLE.md#7-compatibility-and-release)): `migrate`, stage `052_…`, then `roles-check` and `roles` (both need a reference schema for 052 first). **Its first purge deletes alert records over 24 hours old.** Steps 10 and 11 then use 052 instead of 051 | owner | No |
 | 10 | On PR #80: record level 051 and the step 9 run in `release/production-ledger.json`, and the same level in `release/approvals.json` (`productionApplied`); mark ready; CI green | session + owner | No |
 | 11 | Merge PR #80 | owner | Yes: the release; its gate finds 051 |
 | 12 | Verify health and the deployed commit | owner | No |

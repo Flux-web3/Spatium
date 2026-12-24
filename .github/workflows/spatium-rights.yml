@@ -4,8 +4,8 @@ name: SPATIUM market-data rights (production)
 # approves anything on its own: `decide --status approved` is the owner's decision, and the database
 # refuses it without a reviewer, the terms document read, its retrieval time and SHA-256, a review date,
 # storage and the purpose-specific permission (migration 006). Every run:
-# - runs only by manual dispatch, in the "spatium-production" environment (add yourself as a required
-#   reviewer there to approve each run);
+# - runs only by manual dispatch from main, in the "spatium-production" environment, after the owner approved it there
+#   (scripts/release/production-gate.mjs refuses anything else);
 # - connects as the database owner (the rights register is not writable by the web service's role);
 # - passes every input through environment variables and validates it before use;
 # - records the change in the rights history under operator "gh-<GitHub user>" with a link to this run.
@@ -60,14 +60,35 @@ on:
 
 permissions:
   contents: read
+  actions: read # the gate reads the environment and the approval
 
 concurrency:
   group: spatium-rights
   cancel-in-progress: false
 
 jobs:
+  # Outside the environment, so it sees repository-level secrets only, and only tests whether one exists.
+  gate:
+    name: Production gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Main only, environment protected, no repository-level production secret
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY_LEVEL_SECRETS: >-
+            ${{ secrets.SPATIUM_DATABASE_URL != '' && 'SPATIUM_DATABASE_URL' || '' }}
+        run: node scripts/release/production-gate.mjs entry
+
   rights:
     name: ${{ inputs.command }}
+    needs: gate
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: spatium-production
@@ -82,15 +103,24 @@ jobs:
       PERMS: ${{ inputs.permissions }}
       REVIEW_DUE_DAYS: ${{ inputs.review_due_days }}
       EVIDENCE_URI: ${{ inputs.evidence_uri }}
-      DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
       VIE_DATABASE_SSL_MODE: verify-full
       VIE_DATABASE_SSL_ROOT_CERT_PATH: ${{ github.workspace }}/deploy/supabase/prod-ca-2021.crt
       VIE_OPERATOR: gh-${{ github.actor }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: This run was approved, and still is the head of main
+        id: approved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/production-gate.mjs approved
 
       - name: Validate inputs and configuration
+        env:
+          DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 2; }
@@ -143,6 +173,8 @@ jobs:
         run: npm ci --include=dev && npm run build
 
       - name: Run
+        env:
+          DATABASE_URL: ${{ secrets.SPATIUM_DATABASE_URL }}
         run: |
           set -euo pipefail
           run_ref="run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

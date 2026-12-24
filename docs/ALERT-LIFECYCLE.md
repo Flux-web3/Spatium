@@ -44,7 +44,7 @@ record and count as it was.
 | Runs from | How often | Needs |
 | --- | --- | --- |
 | `vie_app.retention_prune()` (existing pg_cron job `spatium-retention`) | hourly at :23 | 052 only |
-| pg_cron job `spatium-alert-expiry` in `deploy/supabase/platform.sql` | every 5 minutes | the `roles` operation, run once after 052 |
+| pg_cron job `spatium-alert-expiry` in `deploy/supabase/platform.sql` | every 5 minutes | the `roles` operation, run once after 052. It refuses that level until 052 has a reference schema ([production access](release/PRODUCTION-ACCESS.md#3-the-roles-operation)) |
 
 Until `roles` has run, a record can live up to about 25 hours. A run that reaches the limit leaves the rest to the next run.
 

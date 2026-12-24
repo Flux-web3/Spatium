@@ -61,7 +61,7 @@ export const REPO_CHECKS = [
       const ci = repo.read(".github/workflows/ci.yml") ?? "";
       if (!/run: node scripts\/release\/deploy-guard\.mjs --verify-evidence \$MODE/u.test(ci)) return fail("CI does not run the deploy guard");
       if (/continue-on-error/u.test(ci)) return fail("CI has continue-on-error: a failed guard could pass");
-      if (!/migrate-guard\.mjs/u.test(repo.read(".github/workflows/spatium-database.yml") ?? "")) return fail("the migrate operation does not run the migrate guard");
+      if (!/migrate-guard\.mjs/u.test(repo.read(".github/workflows/spatium-production-database.yml") ?? "")) return fail("the migrate operation does not run the migrate guard");
       if (/new SchemaGate\(/u.test(repo.read("apps/product/src/runtime.ts") ?? "")) return fail("the product schema gate is on main before the migrations: PR #80 merged too early");
       return pass("deploy guard in CI, migrate guard in the workflow, migrations shipped, no schema gate yet");
     }
@@ -69,19 +69,19 @@ export const REPO_CHECKS = [
   {
     id: "repo.daily_backup_unscheduled", title: "Database backup has no automatic schedule (PR #84)",
     run(repo) {
-      const t = repo.read(".github/workflows/spatium-database.yml");
-      if (t === null) return fail("spatium-database.yml missing");
+      const t = repo.read(".github/workflows/spatium-production-database.yml");
+      if (t === null) return fail("spatium-production-database.yml missing");
       const on = workflowTriggers(t);
       if (on === null) return fail("cannot read the workflow triggers");
-      if (on.includes("schedule")) return fail("spatium-database.yml still has a schedule (it fails daily on the 019-025 drift and logs raw output)");
+      if (on.includes("schedule")) return fail("spatium-production-database.yml still has a schedule (it fails daily on the 019-025 drift and logs raw output)");
       return pass("triggers: " + on.join(", "));
     }
   },
   {
     id: "repo.daily_backup_sidecars_encrypted", title: "Database backup uploads ciphertext only (PR #84)",
     run(repo) {
-      const t = repo.read(".github/workflows/spatium-database.yml");
-      if (t === null) return fail("spatium-database.yml missing");
+      const t = repo.read(".github/workflows/spatium-production-database.yml");
+      if (t === null) return fail("spatium-production-database.yml missing");
       if (repo.read("scripts/ops/encrypt-backup-sidecars.mjs") === null) return fail("scripts/ops/encrypt-backup-sidecars.mjs missing");
       if (!t.includes("node scripts/ops/encrypt-backup-sidecars.mjs")) return fail("workflow does not encrypt the manifest and restore report");
       if (!t.includes("backup-run-summary.mjs")) return fail("workflow does not use the allow-listed log summary");
@@ -105,7 +105,7 @@ export const REPO_CHECKS = [
         ["ciphertext-only check", "SPATIUM-BACKUP-1"],
         ["hash list check", "sha256sum -c SHA256SUMS"],
         ["upload fails when empty", "if-no-files-found: error"],
-        ["serialised with the daily database job", "group: spatium-database"],
+        ["serialised with the database workflow", "group: spatium-database"],
         ["key format check", "base64 32-byte key"]
       ];
       const missing = need.filter(([, s]) => !t.includes(s)).map(([n]) => n);
@@ -194,13 +194,14 @@ export const LIVE_CHECKS = [
     }
   },
   {
-    id: "live.github_environment_reviewer", title: "spatium-production needs a human reviewer, or the owner accepted none",
+    id: "live.github_environment_reviewer", title: "spatium-production needs a reviewer, admits no administrator bypass and accepts main only",
     keys: ["github.environment"],
     run([e]) {
-      if (Number.isInteger(e.requiredReviewers) && e.requiredReviewers >= 1) return pass(e.requiredReviewers + " required reviewer(s)");
-      const a = e.ownerAcceptedNoReviewer;
-      if (a && a.by && a.at && typeof a.statement === "string" && a.statement.length >= 20) return pass("no reviewer; owner accepted on " + a.at + ": " + a.statement);
-      return fail("no required reviewer and no recorded owner acceptance (dispatch is then gated only by the confirmation phrase)");
+      // The same settings production-gate.mjs reads in every run: without them the workflows refuse to start.
+      if (!Number.isInteger(e.requiredReviewers) || e.requiredReviewers < 1) return fail("no required reviewer");
+      if (e.adminsCanBypass !== false) return fail("administrators can bypass the environment's rules, or it was not recorded");
+      if (JSON.stringify(e.deploymentBranches) !== '["main"]') return fail("the environment must accept the branch main only");
+      return pass(e.requiredReviewers + " required reviewer(s); no administrator bypass; main only");
     }
   },
   {

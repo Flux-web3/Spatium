@@ -42,7 +42,7 @@ against `docs/release/evidence/preflight-evidence-20261222.json`.
 1. Merge #82, #84, #83, then #85 (see *Current plan*).
 2. Re-record the evidence file.
 3. Confirm that Render auto-deploy is still **on** with `checksPass`.
-4. Add a required reviewer to `spatium-production`, or record a written acceptance of none. Inferred today: **none**.
+4. Protect `spatium-production` as in [PRODUCTION-ACCESS.md](PRODUCTION-ACCESS.md) (a written acceptance of no reviewer no longer suffices). Inferred today: **none**.
    Scheduled environment jobs start about 7 s after creation, with no `waiting` state.
 5. Attest that `SPATIUM_DATABASE_URL` is the session pooler on port 5432. The direct host has no IPv4 address, and
    A0′ now refuses it before connecting.
@@ -273,11 +273,11 @@ Each step needs its own owner approval. A later step never authorises an earlier
 | 1 | — | Merge **#82**, then **#84** | Yes, the same application | CI green |
 | 2 | — | Merge **#83** | No (docs and tests) | CI green |
 | 3 | — | Merge **#85** (bridge) | Yes, runs at 039 | CI green, deploy guard included |
-| 4 | — | Reviewer on `spatium-production`, or accept none in writing; the two attestations | No | Recorded in the evidence file |
+| 4 | — | Reviewer, bypass and branch rule on `spatium-production` ([production access](PRODUCTION-ACCESS.md)); the two attestations | No | Recorded in the evidence file |
 | 5 | — | `node scripts/release/preflight.mjs --ref origin/main --evidence <fresh file>` | No | **READY** (exit 0) |
 | 6 | **A0** | Dispatch "SPATIUM one-off full production backup" with the confirmation string | No | `result: passed (26/26 checks)`; artifacts downloaded; key stored apart |
 | 7 | **C1** | `c1-reconcile-019-025.sql` in the Supabase SQL editor, then the post-check | No | 7/7; `schema-status` ok |
-| 8 | **M1** | *SPATIUM database* → `migrate`, `through` 044, `backup_run` = the A0′ run | No | Checks in the PR #80 package §8 |
+| 8 | **M1** | *SPATIUM production database* → `migrate`, `through` 044, `backup_run` = the A0′ run | No | Checks in the PR #80 package §8 |
 | 9 | **M2** | Same, `through` 046; outside :30/:37 | No | Mirror trigger gone; `mirrorRetention: false` |
 | 10 | **M3** | Same, `through` 051 | No | Storage-sample cron present; nothing pending |
 | 11 | — | On PR #80: record level 051 and the M3 run; set `release.approvedCommit`; mark ready | No | CI and deploy guard green |

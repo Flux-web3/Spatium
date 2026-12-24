@@ -125,8 +125,8 @@ event is matched to exact provider/product/dataset/channel/purpose/NG scope. Rol
 removes the operational override but preserves the immutable decision log and pending entitlement records. It does **not**
 set `rights_status='approved'`, add a terms document/hash/reviewer, or set a provider permission to `permitted`.
 
-1. **Deploy** (engineering): merge the migration 017 branch after CI passes, then run GitHub Actions → **SPATIUM database
-   (Supabase production)** → `migrate`. Migration 017 records the NG operating profile and the eight kline plus four ticker-purpose risk decisions. The existing
+1. **Deploy** (done: production has migrations 001–039; later ones go one approved stage at a time,
+   [AUTO-DEPLOY-RELEASE](release/AUTO-DEPLOY-RELEASE.md)). Migration 017 records the NG operating profile and the eight kline plus four ticker-purpose risk decisions. The existing
    `spatium-market-scan` cron runs every 30 seconds; no paid service or uptime ping is used.
 2. **Verify ingestion** on the admin website → Market scanner: Binance/Bybit spot and linear-perpetual venues should show
    collection active under the owner-risk decision, market counts increasing, recent closed candles, and no persistent
@@ -136,7 +136,8 @@ set `rights_status='approved'`, add a terms document/hash/reviewer, or set a pro
    account. No synthetic or manually fabricated event is to be presented as a real market alert.
 4. **S05 engine secret**: the engine is isolated from bot/user credentials and uses a separate login. Confirm
    `SPATIUM_ENGINE_DB_USER=spatium_engine` and `SPATIUM_ENGINE_DB_PASSWORD` are set in the Render service and the
-   `spatium-production` GitHub environment secret. Then run the database workflow with `roles` to create/re-key that login.
+   `spatium-production` GitHub environment secret. Then run the database workflow with `roles-check`, and `roles` with the code it prints
+   ([production access](release/PRODUCTION-ACCESS.md#3-the-roles-operation)), to create/re-key that login.
    Never paste the password into chat or source control.
 5. **Start forward-shadow tracking** after the daily history has loaded for active markets. The admin Market scanner page starts
    it once at the next 00:00 UTC; it cannot be backdated or moved. Verify a completed row in `vie.scan_engine_runs` and signals

@@ -6,6 +6,8 @@
  * apply. This is a safety catch against accidents, not an access control: the credentials are the access control.
  */
 export const PRODUCTION_PROJECT_REF = "xvlahjereqrwamjhnqhc";
+/** The only workflow that may write releases to production (scripts/release/lib/workflow-policy.mjs). */
+export const PRODUCTION_DATABASE_WORKFLOW = ".github/workflows/spatium-production-database.yml";
 
 export type ReleaseTarget =
   | { readonly kind: "local" }
@@ -40,7 +42,8 @@ export function releaseWriteProblems(connectionString: string, env: Readonly<Rec
   if (target.projectRef !== PRODUCTION_PROJECT_REF) out.push("the target is not Supabase project " + PRODUCTION_PROJECT_REF);
   if (target.port !== "5432") out.push("port " + target.port + " is a transaction pooler; the advisory lock needs a session (port 5432)");
   if (env.SPATIUM_ENVIRONMENT !== "production") out.push("the target is hosted by Supabase but SPATIUM_ENVIRONMENT is not production");
-  if (env.GITHUB_ACTIONS !== "true" || env.GITHUB_EVENT_NAME !== "workflow_dispatch" || env.GITHUB_REF !== "refs/heads/main") {
+  if (env.GITHUB_ACTIONS !== "true" || env.GITHUB_EVENT_NAME !== "workflow_dispatch" || env.GITHUB_REF !== "refs/heads/main"
+    || !(env.GITHUB_WORKFLOW_REF ?? "").endsWith("/" + PRODUCTION_DATABASE_WORKFLOW + "@refs/heads/main")) {
     out.push("production changes run only from the database workflow, dispatched from main");
   }
   return out;

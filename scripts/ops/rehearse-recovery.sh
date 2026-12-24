@@ -15,6 +15,7 @@
 #   K  nothing deployed, cleaned up, retained or vacuumed (cron jobs and the table set are unchanged)
 #   L  M1 through the release tools: preflight, a stage stopped by a busy table, resume, postcheck
 #   N  a second full backup at level 044, restored and verified: M2 needs one when A0′ is over 7 days old by then
+#   O  roles: read-only check, wrong code refused, login roles and scheduled jobs applied in one transaction
 #   M  M1 rolled back with the down files: the schema is 039 again and C1 still stands
 #
 #   scripts/ops/rehearse-recovery.sh <evidence-dir> [<release-tree>]
@@ -220,6 +221,25 @@ BK2="$OUT/backup-044"; rm -rf "${BK2:?}"; mkdir -p "$BK2"
 grep -q "^result: passed" "$OUT/backup-044.log" || die N "second backup did not pass"
 (cd "$BK2" && sha256sum -c --quiet SHA256SUMS) || die N "SHA256SUMS verification failed"
 pass N "$(grep -E '^tables:' "$OUT/backup-044.log"); $(grep -o 'result: passed ([0-9]*/[0-9]* checks)' "$OUT/backup-044.log")"
+
+# ------------------------------------------------------------------ O. login roles and scheduled jobs (real pg_cron)
+# pg_net is not packaged for the test image. An empty extension of that name lets the whole of platform.sql run.
+docker exec -u root "$SRC_C" sh -c 'cd "$(pg_config --sharedir)/extension" && printf "default_version = %s\n" "'"'"'0'"'"'" > pg_net.control && : > pg_net--0.sql'
+migration_jobs="$(psrc -c "SELECT md5(string_agg(jobid || jobname || schedule || command || active, ',' ORDER BY jobid)) FROM cron.job WHERE jobname IN ('spatium-liquidity-qualification', 'spatium-storage-sample')")"
+roles() { (cd "$REPO" && DATABASE_URL="$SRC_URL" SPATIUM_PRODUCT_DB_USER=spatium_app SPATIUM_PRODUCT_DB_PASSWORD=rehearsal-product-pw SPATIUM_ENGINE_DB_USER=spatium_engine SPATIUM_ENGINE_DB_PASSWORD=rehearsal-engine-pw node scripts/release/roles.mjs "$@"); }
+roles check > "$WORK/roles.log" || die O "check: $(cat "$WORK/roles.log")"
+[[ "$(psrc -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('spatium_app', 'spatium_engine')")" == 0 ]] || die O "the check created a role"
+phrase="$(grep -oE 'roles [0-9a-f]{12}$' "$WORK/roles.log")"
+roles apply --confirm "roles 000000000000" > /dev/null && die O "a wrong code was accepted"
+[[ "$(psrc -c "SELECT count(*) FROM cron.job WHERE jobname = 'spatium-retention'")" == 0 ]] || die O "a refused run left a job"
+roles apply --confirm "$phrase" > "$WORK/roles.log" || die O "apply: $(cat "$WORK/roles.log")"
+roles apply --confirm "$phrase" > /dev/null && die O "the old code was accepted on the new state"
+[[ "$(PGPASSWORD=rehearsal-product-pw "$PGBIN/psql" "postgres://spatium_app@127.0.0.1:${SRC_PORT}/postgres" -X -tA -c "SELECT has_schema_privilege('vie', 'USAGE')")" == f ]] || die O "spatium_app cannot sign in, or reaches schema vie"
+[[ "$(psrc -c "SELECT md5(string_agg(jobid || jobname || schedule || command || active, ',' ORDER BY jobid)) FROM cron.job WHERE jobname IN ('spatium-liquidity-qualification', 'spatium-storage-sample')")" == "$migration_jobs" ]] || die O "a job of a migration changed"
+jobs_now="$(psrc -c "SELECT count(*) FROM cron.job WHERE jobname LIKE 'spatium-%'")"
+release stage-preflight.mjs after --through "$M1" > /dev/null || die O "the schema changed"
+psrc -c "SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname IN ('spatium-wake-backstop', 'spatium-retention', 'spatium-market-scan', 'spatium-market-prune', 'spatium-cron-history')" > /dev/null
+pass O "roles: the check wrote nothing; a wrong and a used code were refused; both login roles and $jobs_now jobs as planned; schema unchanged"
 
 # ------------------------------------------------------------------ M. M1 rollback
 for v in 044_fundamental_forecast_research 043_fundamental_surge_context 042_fundamental_intelligence_foundation 041_harden_function_search_path 040_strategy_neutral_evaluations; do

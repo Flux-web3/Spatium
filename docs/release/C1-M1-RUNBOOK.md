@@ -7,22 +7,24 @@ owner's approval at the time it runs. Order: **A0′ → C1 → M1**. Then stop:
 | Step | GitHub Actions run (from `main`) | Changes |
 | --- | --- | --- |
 | A0′ | *SPATIUM one-off full production backup*, `confirm` = `full-backup xvlahjereqrwamjhnqhc` | Nothing. Write down the run id (the number in the run's URL). |
-| C1 check | *SPATIUM database* → `c1-check` | Nothing. Must say `C1 state: ready`. |
-| C1 | *SPATIUM database* → `c1-apply`, `backup_run` = A0′ run id, `confirm` = `reconcile-c1 xvlahjereqrwamjhnqhc` | Seven checksum cells, seven audit rows |
-| M1 check | *SPATIUM database* → `plan`, `through` = `044_fundamental_forecast_research` | Nothing. Must say `stage preflight (before): OK`. |
-| M1 | *SPATIUM database* → `migrate`, `through` = `044_fundamental_forecast_research`, `backup_run` = A0′ run id | Migrations 040–044 |
+| C1 check | *SPATIUM production database* → `c1-check` | Nothing. Must say `C1 state: ready`. |
+| C1 | *SPATIUM production database* → `c1-apply`, `backup_run` = A0′ run id, `confirm` = `reconcile-c1 xvlahjereqrwamjhnqhc` | Seven checksum cells, seven audit rows |
+| M1 check | *SPATIUM production database* → `plan`, `through` = `044_fundamental_forecast_research` | Nothing. Must say `stage preflight (before): OK`. |
+| M1 | *SPATIUM production database* → `migrate`, `through` = `044_fundamental_forecast_research`, `backup_run` = A0′ run id | Migrations 040–044 |
 
 A0′ must be at most 7 days old when C1 starts and again when M1 starts. The age is checked after the approval, so time spent
 waiting for it counts. The two checks are optional: `c1-apply` and `migrate` run them again.
 
 Every one of these runs uses the `spatium-production` environment, so GitHub asks for the owner's approval each time, also for the
 read-only ones. Leave the inputs a step does not name at their defaults.
+A re-run is refused, and so is a run that is no longer for the head of `main`: dispatch a new one ([production access](PRODUCTION-ACCESS.md)).
 Neither step needs Render, and neither deploys anything.
 
 ## What stops an unsafe run
 
 | Risk | Control |
 | --- | --- |
+| A run from another branch or tag, a re-run, or without approval | `production-gate.mjs`, before any step receives a credential, and the settings of the environment ([production access](PRODUCTION-ACCESS.md)) |
 | C1 or M1 without a backup | `migrate-guard.mjs`: a successful A0′ run from `main`, at most 7 days old, whose encrypted artifact still exists and is itself at most 7 days old |
 | Run from a laptop with the production URL | `admin migrate` and `c1.mjs apply` refuse any Supabase database outside a workflow dispatched from `main`. This prevents accidents; the credentials are the access control. |
 | Wrong database, or a transaction pooler | Project reference and port 5432 are checked before connecting |

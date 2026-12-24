@@ -52,7 +52,7 @@ M2 and M3 fit in the same day on one backup, and so does the merge of PR #80.
 
 ## Before M2: open work
 
-- `stage-preflight.mjs` covers M1 only. Extend the schema reference to 046 and 051 when M2 is approved, against the files as they are then.
+- `stage-preflight.mjs` covers M1 only, and `migrate` now refuses every other stage until it is extended. Extend the schema reference to 046, 051 and (if shipped) 052 when M2 is approved, against the files as they are then.
 - 046 needs an exclusive lock on `vie.scan_bars`, which the scanner writes every 30 seconds. A lock timeout is more likely than in M1.
   It is safe: run the stage again.
 - Storage: 771 MB, growing about 1.1 MB an hour, against a Free quota of 500 MB. Supabase can switch such a project to read-only.

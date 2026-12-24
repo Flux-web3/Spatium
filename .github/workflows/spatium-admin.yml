@@ -1,8 +1,8 @@
 name: SPATIUM admin (production)
 
 # Operator commands for production without a server shell (Render Free has none). Every run:
-# - runs only by manual dispatch, in the "spatium-production" environment (add yourself as a required
-#   reviewer there to approve each run);
+# - runs only by manual dispatch from main, in the "spatium-production" environment, after the owner approved it there
+#   (scripts/release/production-gate.mjs refuses anything else);
 # - connects as the least-privilege runtime role (spatium_app), never the database owner;
 # - passes every input through environment variables and validates it before use (no expression is
 #   expanded inside a script);
@@ -48,14 +48,36 @@ on:
 
 permissions:
   contents: read
+  actions: read # the gate reads the environment and the approval
 
 concurrency:
   group: spatium-admin
   cancel-in-progress: false
 
 jobs:
+  # Outside the environment, so it sees repository-level secrets only, and only tests whether one exists.
+  gate:
+    name: Production gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Main only, environment protected, no repository-level production secret
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY_LEVEL_SECRETS: >-
+            ${{ secrets.SPATIUM_PRODUCT_DB_PASSWORD != '' && 'SPATIUM_PRODUCT_DB_PASSWORD' || '' }}
+            ${{ secrets.SPATIUM_BOT_TOKEN != '' && 'SPATIUM_BOT_TOKEN' || '' }}
+        run: node scripts/release/production-gate.mjs entry
+
   admin:
     name: ${{ inputs.command }}
+    needs: gate
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: spatium-production
@@ -78,10 +100,8 @@ jobs:
       SPATIUM_PRODUCT_DB_PORT: "5432"
       SPATIUM_PRODUCT_DB_NAME: postgres
       SPATIUM_PRODUCT_DB_USER: ${{ vars.SPATIUM_PRODUCT_DB_ROLE || 'spatium_app' }}.${{ vars.SUPABASE_PROJECT_REF || 'xvlahjereqrwamjhnqhc' }}
-      SPATIUM_PRODUCT_DB_PASSWORD: ${{ secrets.SPATIUM_PRODUCT_DB_PASSWORD }}
       VIE_DATABASE_SSL_MODE: verify-full
       VIE_DATABASE_SSL_ROOT_CERT_PATH: ${{ github.workspace }}/deploy/supabase/prod-ca-2021.crt
-      SPATIUM_BOT_TOKEN: ${{ secrets.SPATIUM_BOT_TOKEN }}
       SPATIUM_BOT_USERNAME: ${{ vars.SPATIUM_BOT_USERNAME }}
       SPATIUM_MINIAPP_URL: ${{ vars.SPATIUM_MINIAPP_URL }}
       SPATIUM_WEBHOOK_INTAKE: edge
@@ -91,8 +111,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: This run was approved, and still is the head of main
+        id: approved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/production-gate.mjs approved
 
       - name: Validate inputs and configuration
+        env:
+          SPATIUM_BOT_TOKEN: ${{ secrets.SPATIUM_BOT_TOKEN }}
+          SPATIUM_PRODUCT_DB_PASSWORD: ${{ secrets.SPATIUM_PRODUCT_DB_PASSWORD }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 2; }
@@ -130,6 +161,9 @@ jobs:
         run: npm ci --include=dev && npm run build
 
       - name: Run
+        env:
+          SPATIUM_BOT_TOKEN: ${{ secrets.SPATIUM_BOT_TOKEN }}
+          SPATIUM_PRODUCT_DB_PASSWORD: ${{ secrets.SPATIUM_PRODUCT_DB_PASSWORD }}
         run: |
           set -euo pipefail
           run_ref="run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

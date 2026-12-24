@@ -30,7 +30,9 @@ GitHub Actions, because Render Free has no Shell.
 ## 1. GitHub environment (browser)
 
 Repository → Settings → Environments → **New environment** `spatium-production`. Add yourself as a
-**required reviewer**, so that every production run waits for your approval.
+**required reviewer**, so that every production run waits for your approval. Turn off *Allow administrators to bypass
+configured protection rules* and allow only the branch `main` to deploy. The workflows refuse to run otherwise
+([production access](release/PRODUCTION-ACCESS.md)).
 
 | Kind | Name | Value |
 | --- | --- | --- |
@@ -44,11 +46,12 @@ Repository → Settings → Environments → **New environment** `spatium-produc
 
 ## 2. Database (GitHub Actions)
 
-Actions → **SPATIUM database** → Run workflow → `roles` (login roles and platform jobs; migrations are applied separately in stages, see release/AUTO-DEPLOY-RELEASE.md). A green run means:
+Actions → **SPATIUM production database** → Run workflow → `roles-check`, then `roles` with the code it prints and the id of a recent full backup run
+([production access](release/PRODUCTION-ACCESS.md#3-the-roles-operation)). Migrations are applied separately, in stages ([release order](release/AUTO-DEPLOY-RELEASE.md)). A green `roles` run means:
 
-- migrations 001–014 are applied with recorded checksums;
+- the applied migrations have the recorded checksums and the schema is exactly as expected;
 - `spatium_app` exists;
-- `pg_net` and `pg_cron` are enabled, and the three `spatium-*` jobs are scheduled;
+- `pg_net` and `pg_cron` are enabled, and the `spatium-*` jobs of `deploy/supabase/platform.sql` are scheduled;
 - Supabase's API roles cannot reach any SPATIUM schema, and only `service_role` can call the single intake
   function.
 
@@ -149,7 +152,7 @@ The bot counts as live only after steps 1–3 work from your own Telegram accoun
 | Rotate the webhook secret | `webhook-set` again. The previous secret is accepted for 15 more minutes |
 | Pause the bot | `webhook-remove` with `confirm_bot` and `release_authorization` |
 | Retention | Automatic, in the database (pg_cron, hourly): processed updates 14 d, idle or revoked sessions 7 d, finished outbox messages 30 d |
-| Backups | **SPATIUM database** → `backup`: encrypted backup with a restore test, run by hand (no schedule) |
+| Backups | **SPATIUM production database** → `backup`: encrypted backup with a restore test, run by hand (no schedule) |
 | Sleep, restart, redeploy | Nothing to do. Updates wait in the database. The service is woken when work arrives and the backstop repeats the wake every minute while work is due. Claimed work whose lease expired is processed again exactly once |
 
 Exit codes: 0 done, 1 error, 2 usage, 3 refused or a failed check.

@@ -21,14 +21,35 @@ on:
 
 permissions:
   contents: read
+  actions: read # the gate reads the environment and the approval
 
 concurrency:
   group: spatium-database
   cancel-in-progress: false
 
 jobs:
+  # Outside the environment, so it sees repository-level secrets only, and only tests whether one exists.
+  gate:
+    name: Production gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Main only, environment protected, no repository-level production secret
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY_LEVEL_SECRETS: >-
+            ${{ secrets.SPATIUM_DATABASE_URL != '' && 'SPATIUM_DATABASE_URL' || '' }}
+            ${{ secrets.SPATIUM_BACKUP_KEY_PRODUCTION != '' && 'SPATIUM_BACKUP_KEY_PRODUCTION' || '' }}
+        run: node scripts/release/production-gate.mjs entry
+
   full-backup:
-    if: ${{ inputs.confirm == 'full-backup xvlahjereqrwamjhnqhc' && github.ref == 'refs/heads/main' }}
+    needs: gate
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.confirm == 'full-backup xvlahjereqrwamjhnqhc' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: spatium-production
@@ -47,13 +68,19 @@ jobs:
       SPATIUM_RESTORE_ADMIN_URL: postgres://postgres:restore-only-local@127.0.0.1:55432/postgres
       SPATIUM_PG_BIN_DIR: /usr/lib/postgresql/17/bin
     steps:
-      - name: Upload directory (runner temp; only encrypted files are written here)
-        run: echo "SPATIUM_OUT_DIR=$RUNNER_TEMP/spatium-full-backup" >> "$GITHUB_ENV"
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: This run was approved, and still is the head of main
+        id: approved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/production-gate.mjs approved
+
+      - name: Upload directory (runner temp; only encrypted files are written here)
+        run: echo "SPATIUM_OUT_DIR=$RUNNER_TEMP/spatium-full-backup" >> "$GITHUB_ENV"
 
       - name: Required secrets are present (values are never printed)
         env:

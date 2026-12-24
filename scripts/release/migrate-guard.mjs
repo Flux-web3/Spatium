@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Guard for the production migrate operation (.github/workflows/spatium-database.yml). Runs before any
+// Guard for the production migrate operation (.github/workflows/spatium-production-database.yml). Runs before any
 // migration is applied and refuses unless:
 //   - the target is one of the approved stages, and exactly the next one (no stage is skipped or combined);
 //   - a complete, restore-verified one-off backup run on main succeeded within MAX_BACKUP_AGE_DAYS and its
@@ -9,10 +9,12 @@
 //     nothing: Render does not document which image it resumes, so 046 stays blocked until this check passes.
 // It does not replace the owner's approval: the job also waits for the spatium-production reviewer.
 //
-// C1 (the checksum reconciliation) changes production too, so it needs the same backup and a typed confirmation.
+// C1 (the checksum reconciliation) and `roles` (login roles, scheduled jobs) change production too, so they need the same
+// backup and a typed confirmation. For `roles` that is the code of the plan roles.mjs printed; roles.mjs compares it.
 //
 //   node scripts/release/migrate-guard.mjs --through <version> --backup-run <id> --plan <plan.json>
 //   node scripts/release/migrate-guard.mjs --c1 --confirm "<phrase>" --backup-run <id>
+//   node scripts/release/migrate-guard.mjs --roles --confirm "roles <code>" --backup-run <id>
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +32,8 @@ export const READER_FILE = "packages/persistence/src/candle-source.ts";
 
 export const C1_CONFIRM = "reconcile-c1 xvlahjereqrwamjhnqhc";
 export const confirmProblems = phrase => (phrase === C1_CONFIRM ? [] : [`confirm must be exactly: ${C1_CONFIRM}`]);
+
+export const rolesConfirmProblems = phrase => (/^roles [0-9a-f]{12}$/u.test(phrase) ? [] : ["confirm must be the phrase that roles-check printed: roles <12 characters>"]);
 
 /** `pending`: the output of `admin migrate --to <through> --plan true`. */
 export function stageProblems(through, pending) {
@@ -89,10 +93,11 @@ export async function readLive(url = HEALTH_URL, { tries = 8, waitMs = 10_000, t
 
 async function main(args) {
   const arg = n => { const i = args.indexOf(n); return i < 0 ? "" : args[i + 1] ?? ""; };
-  const c1 = args.includes("--c1");
+  const c1 = args.includes("--c1"), roles = args.includes("--roles"), stage = !c1 && !roles;
+  if (c1 && roles) { console.log("::error::--c1 and --roles are two different operations"); return 1; }
   let pending = null;
-  if (!c1) try { pending = JSON.parse(readFileSync(arg("--plan"), "utf8")).plan; } catch { /* reported by stageProblems */ }
-  const problems = c1 ? confirmProblems(arg("--confirm")) : stageProblems(arg("--through"), pending);
+  if (stage) try { pending = JSON.parse(readFileSync(arg("--plan"), "utf8")).plan; } catch { /* reported by stageProblems */ }
+  const problems = c1 ? confirmProblems(arg("--confirm")) : roles ? rolesConfirmProblems(arg("--confirm")) : stageProblems(arg("--through"), pending);
   const id = arg("--backup-run");
   if (!/^\d{1,20}$/u.test(id)) problems.push("backup_run must be the numeric id of the one-off full backup run");
   else {
@@ -100,7 +105,7 @@ async function main(args) {
     const get = async p => { const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${id}${p}`, { headers, signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error("GitHub answered " + r.status); return r.json(); };
     try { problems.push(...backupProblems(await get(""), (await get("/artifacts")).artifacts)); } catch (e) { problems.push("backup run could not be checked: " + (e instanceof Error ? e.message : "error")); }
   }
-  if (!c1 && arg("--through") === LIVE_READER_STAGE) {
+  if (stage && arg("--through") === LIVE_READER_STAGE) {
     const live = await readLive();
     let relation = null, hasReader = false;
     if (live?.status === 200 && /^[0-9a-f]{40}$/u.test(live.commit ?? "")) {
@@ -117,7 +122,7 @@ async function main(args) {
     if (found.length === 0) console.log(`live service runs ${live.commit}, which has the 046-safe reader`);
   }
   for (const p of problems) console.log("::error::" + p);
-  if (problems.length === 0) console.log(`migrate guard: ${c1 ? "C1" : `${pending.length} migration(s) through ${arg("--through")}`}, backup run ${id} verified`);
+  if (problems.length === 0) console.log(`migrate guard: ${c1 ? "C1" : roles ? "roles" : `${pending.length} migration(s) through ${arg("--through")}`}, backup run ${id} verified`);
   return problems.length === 0 ? 0 : 1;
 }
 

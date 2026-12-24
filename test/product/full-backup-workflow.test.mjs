@@ -18,7 +18,7 @@ const step = name => {
 test("manual dispatch only, from main only, with the exact confirmation string", () => {
   const on = /\non:\n([\s\S]*?)\n\S/u.exec(body)[1];
   assert.deepEqual([...on.matchAll(/^  ([a-z_]+):/gmu)].map(m => m[1]), ["workflow_dispatch"], "no push, schedule, pull_request or workflow_call trigger");
-  assert.match(body, /if: \$\{\{ inputs\.confirm == 'full-backup xvlahjereqrwamjhnqhc' && github\.ref == 'refs\/heads\/main' \}\}/u);
+  assert.match(body, /if: \$\{\{ github\.ref == 'refs\/heads\/main' && github\.run_attempt == 1 && inputs\.confirm == 'full-backup xvlahjereqrwamjhnqhc' \}\}/u);
 });
 
 test("production environment gate, read-only token, serialised with the database workflow", () => {
@@ -44,7 +44,8 @@ test("production mode with project-ref and CA pinning; the restore target is the
 });
 
 test("secrets reach only the steps that need them, and a malformed key fails before anything runs", () => {
-  const secretSteps = [...body.matchAll(/- name: ([^\n]+)[\s\S]*?(?=\n      - name:|$)/gu)].filter(m => m[0].includes("secrets.")).map(m => m[1].trim());
+  // The gate job only asks whether a repository-level copy exists (production-gate.test.mjs [PG1]).
+  const secretSteps = [...body.slice(body.indexOf("\n  full-backup:\n")).matchAll(/- name: ([^\n]+)[\s\S]*?(?=\n      - name:|$)/gu)].filter(m => m[0].includes("secrets.")).map(m => m[1].trim());
   assert.deepEqual(secretSteps, ["Required secrets are present (values are never printed)", "Full backup, encryption and isolated PostgreSQL 17 restore verification"]);
   assert.match(step("Required secrets are present"), /base64 -d .* wc -c\)" = 32 \]/u);
   assert.doesNotMatch(body, /echo[^\n]*\$\{\{ secrets\./u, "no secret is echoed");

@@ -11,16 +11,13 @@
 //         the new tables; the product role reads only the approved views; no fundamental source is enabled.
 //
 // The workflow also runs migrate-guard.mjs (approved stage, recent verified backup). M2 and M3 are not covered here
-// yet: docs/release/M2-M3-DEPENDENCY-AUDIT.md.
+// yet, so the workflow cannot run them: docs/release/M2-M3-DEPENDENCY-AUDIT.md.
 import { realpathSync } from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadMigrationFiles, unexpectedLedgerState } from "../../packages/persistence/dist/index.js";
-import { classifyC1, readC1 } from "./c1.mjs";
 import { connectionProblems, message, openDatabase, readOnly } from "./lib/database.mjs";
-import { digest, expectedAt, fingerprintProblems, loadReference, readFingerprint } from "./lib/schema-fingerprint.mjs";
+import { digest, loadReference } from "./lib/schema-fingerprint.mjs";
+import { exactSchema } from "./lib/schema-state.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const STAGE = "044_fundamental_forecast_research";
 const FROM = "039_volume_profile_baseline_ranges";
 /** Existing tables the stage locks: ALTER TABLE (040), foreign keys (043). */
@@ -37,25 +34,8 @@ export function levelProblems(phase, applied) {
 }
 
 export async function stageState(c, phase, { reference = loadReference(), maxHoldSeconds = MAX_HOLD_SECONDS } = {}) {
-  const problems = [];
-  const files = await loadMigrationFiles(path.join(ROOT, "db/migrations"));
-  const server = (await c.query("SELECT current_setting('server_version_num')::int / 10000 AS major, pg_is_in_recovery() AS replica, pg_database_size(current_database())::text AS bytes, (SELECT setting FROM pg_settings WHERE name = 'default_transaction_read_only') AS ro, (SELECT reset_val FROM pg_settings WHERE name = 'default_transaction_read_only') AS ro_default")).rows[0];
-  if (server.major !== 17) problems.push(`PostgreSQL ${server.major}: this stage is verified on 17`);
-  if (server.replica) problems.push("the server is a read-only replica");
-  if (server.ro === "on" || server.ro_default === "on") problems.push("the database is in read-only mode (Supabase sets this when the disk is nearly full)");
-
-  const c1 = await readC1(c);
-  const applied = c1.ledger.map(r => r.version);
-  problems.push(...levelProblems(phase, applied));
-  problems.push(...unexpectedLedgerState(c1.ledger, files));
-  const state = classifyC1(c1);
-  if (state.state !== "reconciled") problems.push(`C1 is not complete (state ${state.state})`, ...state.reasons);
-
-  const level = applied.at(-1) ?? "";
-  const expected = expectedAt(reference, level);
-  const actual = await readFingerprint(c);
-  if (expected === null) problems.push(`no reference schema for level ${level || "(none)"}`);
-  else problems.push(...fingerprintProblems(expected, actual).map(p => "schema " + p));
+  const { problems, applied, level, actual, bytes } = await exactSchema(c, reference);
+  problems.unshift(...levelProblems(phase, applied));
 
   if (phase === "before") {
     const foreign = (await c.query(`SELECT 'table ' || t AS object FROM unnest($1::text[]) t WHERE to_regclass(t) IS NOT NULL AND NOT pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = to_regclass(t)), 'USAGE')
@@ -84,12 +64,12 @@ export async function stageState(c, phase, { reference = loadReference(), maxHol
       if (enabled > 0) problems.push(`${enabled} fundamental source(s) are enabled`);
     }
   }
-  return { problems, level, objects: Object.keys(actual).length, digest: digest(actual), bytes: Number(server.bytes) };
+  return { problems, level, objects: Object.keys(actual).length, digest: digest(actual), bytes };
 }
 
 async function main(args) {
   const phase = args[0], through = args[args.indexOf("--through") + 1];
-  if (!["before", "after"].includes(phase) || through !== STAGE) { console.error("usage: stage-preflight.mjs before|after --through " + STAGE); return 2; }
+  if (!["before", "after"].includes(phase) || through !== STAGE) { console.log(`::error::no schema check exists for ${through || "(no stage)"}: this stage cannot run`); console.error("usage: stage-preflight.mjs before|after --through " + STAGE); return 2; }
   const refused = connectionProblems(process.env.DATABASE_URL, process.env);
   if (refused.length > 0) { for (const p of refused) console.log("::error::" + p); return 1; }
   const db = openDatabase();
