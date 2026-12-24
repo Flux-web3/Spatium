@@ -52,7 +52,19 @@ async function database(source) {
   await admin.query(`CREATE DATABASE ${name}` + (source ? ` TEMPLATE ${source}` : ""));
   return name;
 }
-async function withDb(source, fn) { const name = await database(source), db = open(name); try { return await fn(db, name); } finally { await db.close(); } }
+/** A failed assertion can leave a connection checked out, and closing the pool would wait for it forever. End the sessions instead. */
+async function withDb(source, fn) {
+  const name = await database(source), db = open(name);
+  db.pool.on("connect", c => c.on("error", () => undefined));
+  let result;
+  try { result = await fn(db, name); } catch (error) {
+    db.close().catch(() => undefined);
+    await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", [name]);
+    throw error;
+  }
+  await db.close();
+  return result;
+}
 const level = async db => (await db.query("SELECT max(version) AS v FROM vie.schema_migrations")).rows[0].v.slice(0, 3);
 const outcome = p => p.then(() => "ok", e => (e.cause?.code ?? e.code ?? "") + " " + e.message);
 const M1 = through("044");
