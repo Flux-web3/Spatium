@@ -264,6 +264,10 @@ test("[CR10] the restore runbook names every place that pins the project, and it
   assert.ok(files.length >= 7, files.join());
   for (const f of files) assert.ok(book.includes(path.basename(f).replace("spatium-production-database.yml", "production-database").replace("spatium-full-backup.yml", "full-backup")), f + " is not in the runbook");
   assert.match(book, /has never been run against Supabase/u);
+  // Order: the workflow needs the new URL before its first run, and the full backup that `roles` needs refuses a database without jobs.
+  const inOrder = ["into the secret\n`SPATIUM_DATABASE_URL`", "Then dispatch *SPATIUM production database*", "Schedule `spatium-liquidity-qualification`", "Take a new full backup of the restored database", "Dispatch `roles-check`"].map(x => book.indexOf(x));
+  assert.ok(inOrder.every((x, i) => x > (inOrder[i - 1] ?? 0)), inOrder.join());
+  assert.match(readFileSync("scripts/ops/full-backup-oneoff.mjs", "utf8"), /"cron_definitions_captured", \(cronJobs \?\? \[\]\)\.length > 0/u);
 
   // The two sed ranges in the runbook, applied to the migration files they name.
   const extract = script => { const r = spawnSync("sed", ["-n", script[0], script[1]], { encoding: "utf8" }); assert.equal(r.status, 0); return r.stdout; };

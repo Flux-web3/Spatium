@@ -70,6 +70,11 @@ jq '{result, createdAt, drift: (.checksumDrift | length), migrations: (.source.m
 and no output. Without the key there is no way to read a backup.
 
 Try the restore on your own computer before touching Supabase: steps 3 to 7 with `RESTORE_URL` pointing to an empty local PostgreSQL 17.
+Supabase's API roles do not exist there, so create them first, only on the local server:
+
+```sh
+psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN" -c "CREATE ROLE authenticated NOLOGIN" -c "CREATE ROLE service_role NOLOGIN"
+```
 
 ## 3. Prepare the target
 
@@ -133,13 +138,15 @@ Expected: `0`, then `f`, `f`, `t`.
 
 ## 7. Check the schema, the ledger and C1
 
-For the production project, or a new one after its pull request, dispatch *SPATIUM production database* → `c1-check`, then `plan` with `through` = the next
-stage. For the local try, run `scripts/release/c1.mjs check` and `scripts/release/stage-preflight.mjs before --through 044_fundamental_forecast_research` with `DATABASE_URL` set.
+**New project, first:** merge the pull request with its reference, then put its URL for `postgres` (session pooler, port 5432, no `sslmode`) into the secret
+`SPATIUM_DATABASE_URL` of the GitHub environment `spatium-production`. Write down that you changed it. The tools refuse if only one of the two has changed.
+
+Then dispatch *SPATIUM production database* → `c1-check`, then `plan` with `through` = the next stage. For the local try, run `scripts/release/c1.mjs check` and `scripts/release/stage-preflight.mjs before --through 044_fundamental_forecast_research` with `DATABASE_URL` set.
 
 | Backup from | C1 state | What to do |
 | --- | --- | --- |
 | After C1 | `reconciled` | Nothing. The evidence is in the ledger and `vie.audit_events`. `supabase_migrations` is not needed. |
-| Before C1, restored into the **same** project | `ready`, if Supabase's log still holds 019–025 | Run C1 again with its normal approval. |
+| Before C1, restored into the **same** project | `ready`, if Supabase's log still holds 019–025 | Run C1 again with its normal approval, after step 8.3 has made the backup it needs. |
 | Before C1, restored into a **new** project | `unexpected` | The log that proves which SQL ran is gone. **Stop and ask the owner.** |
 
 In the last case the tools refuse C1 and M1, as they should. The log could be rebuilt from the migration files, after which C1 and M1 work (tested locally).
@@ -156,17 +163,21 @@ Leave the schema at the level of the backup until the application runs again. La
 
 Only after steps 6 and 7 are clean: the scanner starts as soon as its job exists.
 
-1. **New project:** create new passwords for `spatium_app` and `spatium_engine` and a new URL for `postgres`. Put them in the GitHub environment `spatium-production`
-   (`SPATIUM_PRODUCT_DB_PASSWORD`, `SPATIUM_ENGINE_DB_PASSWORD`, `SPATIUM_DATABASE_URL`). Keep the backup key, or the old backups become unreadable.
-2. Dispatch `roles-check`, read the plan, then `roles` ([production access](../release/PRODUCTION-ACCESS.md#3-the-roles-operation)). It needs a full backup of the last 7 days.
-   It creates the login roles, enables `pg_net` and `pg_cron`, and schedules five jobs. After a same-project restore the login roles still exist and keep working.
-3. The sixth job, `spatium-liquidity-qualification`, comes from migration 028 and **not** from `roles` (*local*):
+The order matters. `roles` needs a full backup of the last 7 days, and the full backup refuses a database without any scheduled job. So one job comes first.
+
+1. In the Supabase dashboard, enable the extensions `pg_net` and `pg_cron`. (Same project: they are still enabled.)
+2. Schedule `spatium-liquidity-qualification`. It comes from migration 028 and **not** from `roles` (*local*). Without the scanner it finds nothing to do.
 
    ```sh
    sed -n '/^DO \$schedule\$/,/^\$schedule\$;/p' db/migrations/028_orderbook_response_time_and_retry.up.sql | psql "$RESTORE_URL" -v ON_ERROR_STOP=1
    ```
 
-4. Compare with `cronJobs` in `config.plain`, and look at the first runs:
+3. Take a new full backup of the restored database (*SPATIUM one-off full production backup*). Its run id is the `backup_run` for `roles`, and for C1 if that has to be repeated.
+4. **New project:** create new passwords for `spatium_app` and `spatium_engine` and put them into the same GitHub environment
+   (`SPATIUM_PRODUCT_DB_PASSWORD`, `SPATIUM_ENGINE_DB_PASSWORD`). Keep the backup key, or the old backups become unreadable.
+5. Dispatch `roles-check`, read the plan, then `roles` ([production access](../release/PRODUCTION-ACCESS.md#3-the-roles-operation)).
+   It creates the login roles and schedules the other five jobs. After a same-project restore the login roles still exist and keep working.
+6. Compare with `cronJobs` in `config.plain`, and look at the first runs:
 
    ```sh
    psql "$RESTORE_URL" -c "SELECT jobname, schedule, active FROM cron.job ORDER BY 1"
@@ -186,7 +197,8 @@ Only after steps 6 and 7 are clean: the scanner starts as soon as its job exists
 Accept when steps 6 and 7 are clean, all six jobs have a successful run, health is good, and a test message reaches the bot. Then take a new full backup, and update
 `release/production-ledger.json` if the level or the checksum drift changed.
 
-Going back: until step 9.5 a new project changes nothing for users. Leave it unused and resume the old one. After a same-project restore there is no way back
+Going back: until step 9.5 a new project changes nothing for users. Leave it unused. To return to the old one, revert the
+pull request, put the old values back into the GitHub environment, the GitHub variables and Render, and only then resume Render. After a same-project restore there is no way back
 except the backup from step 1.
 
 Delete the decrypted files when you are done. They hold user data.
