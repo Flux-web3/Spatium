@@ -149,6 +149,100 @@ test("[PG12] every rule of the policy is needed: with that one rule removed, its
   assert.deepEqual(wrong, []);
 });
 
+// --- [PG16] the condition of a production job -------------------------------------------------------------------
+
+const ON_MAIN = "github.ref == 'refs/heads/main'", FIRST_ATTEMPT = `${ON_MAIN} && github.run_attempt == 1`;
+/** Conditions in the place of the reviewed one. The first job condition of a file is that of its production job. */
+const conditioned = (condition, file = DATABASE_WORKFLOW) => {
+  const files = { ...FILES, [file]: FILES[file].replace(/^    if: .*$/mu, () => `    if: ${condition}`) };
+  assert.notDeepEqual(files, FILES, condition + ": the change was made");
+  return files;
+};
+const expression = e => "${{ " + e + " }}";
+const refusesCondition = (check, files) => check(files).some(p => /is not limited to the first attempt of a run on main/u.test(p));
+/**
+ * Would GitHub start the job? Operators, their order and the comparison of numbers and booleans are the same in
+ * JavaScript. That is not so for null and for texts compared with numbers, so the conditions below do without them.
+ */
+const starts = (e, attempt, { ref = "refs/heads/main", confirm = "" } = {}) => Boolean(new Function("github", "inputs", `return (${e});`)({ ref, run_attempt: attempt }, { confirm }));
+
+/** Each of them starts a re-run on main. The audit of a0d85d5 found the first one; the policy accepted it. */
+const RERUN_CONDITIONS = [
+  ...["!= 2", "!= 3", "!= -1", "!= true", "!= 1", "== false", "== 0", "< 2 != 5", ">= 0 != 5", "!= 0 != 5", "== 1 != 2", "== true != 2", "== false != 2", "!= 2 == true", "!= 2 != 0", "!= 2 >= 0",
+    "!= 2 && true", "!= 2 && inputs.confirm == ''", "!= 2 && inputs.confirm != 'x'", "!= github.run_attempt", "|| true", "|| github.run_attempt > 1", "&& inputs.confirm == 'x' || true", "&& false || true", "&& inputs.confirm == '' || 'x' == 'x'"
+  ].map(tail => `${FIRST_ATTEMPT} ${tail}`),
+  ...["(github.run_attempt == 1) != 2", "(github.run_attempt == 1 != 2)", "!(github.run_attempt == 1)", "!(github.run_attempt == 1 && false)", "github.run_attempt == 1!=2", "github.run_attempt != 1", "github.run_attempt != 0", "github.run_attempt >= 1", "github.run_attempt > 0",
+    "github.run_attempt <= 50", "github.run_attempt == 2", "github.run_attempt == github.run_attempt", "github.run_attempt", "1 == 1", "2 != github.run_attempt == 1 != 2", "1 == github.run_attempt != 2", "true"
+  ].map(attempt => `${ON_MAIN} && ${attempt}`),
+  ON_MAIN, `github.run_attempt == 1 != 2 && ${ON_MAIN}`, `${ON_MAIN} != 2`, "true"
+];
+/** Refused because their meaning is not worked out: a function, two expressions, another kind of YAML value, a broken text. */
+const UNREADABLE_CONDITIONS = [
+  ...["== inputs.x", "!= fromJSON('2')", "&& always()", "&& !cancelled()", "&& contains('ab', 'a')", "}} ${{ true", "}} || ${{ true", "&& inputs.confirm == 'it''s' || 'x' == 'x'", "&& inputs.confirm == '}}'", "&& inputs['confirm'] == 'x'", "&& inputs.confirm == \"x\"", "&& github.actor == 'x'", "\u00a0"].map(tail => expression(`${FIRST_ATTEMPT} ${tail}`)),
+  FIRST_ATTEMPT, `"${expression(FIRST_ATTEMPT + " != 2")}"`, `'${expression("true")}'`, `|\n      ${expression(FIRST_ATTEMPT)}`, `>-\n      ${expression(FIRST_ATTEMPT)}\n      != 2`, `${expression(FIRST_ATTEMPT)}\n      != 2`, `${expression(FIRST_ATTEMPT)} != 2`, `x ${expression(FIRST_ATTEMPT)}`, "${{" + FIRST_ATTEMPT + "}}", "", "true", "always()"
+];
+/** Reviewed forms: the two checks, and conditions that can only narrow them. */
+const SAFE_CONDITIONS = [FIRST_ATTEMPT, `${FIRST_ATTEMPT} && inputs.confirm == 'full-backup xvlahjereqrwamjhnqhc'`, `${FIRST_ATTEMPT} && inputs.confirm == 'a' && inputs.confirm == 'a'`];
+
+test("[PG16] a condition that lets a re-run start is refused in every production workflow", () => {
+  assert.ok(starts(FIRST_ATTEMPT + " != 2", 2), "the finding: the second attempt starts");
+  for (const e of RERUN_CONDITIONS) {
+    assert.ok([2, 3, 50].some(n => ["", "x"].some(confirm => starts(e, n, { confirm }))), e + ": is really unsafe");
+    for (const f of PRODUCTION_WORKFLOWS) assert.ok(refusesCondition(workflowProblems, conditioned(expression(e), f)), `${f}: ${e}`);
+  }
+  for (const c of UNREADABLE_CONDITIONS) for (const f of PRODUCTION_WORKFLOWS) assert.ok(refusesCondition(workflowProblems, conditioned(c, f)), `${f}: ${c}`);
+  // A comparison after the phrase of the full backup would switch the phrase off, not the attempt.
+  const phrase = `${FIRST_ATTEMPT} && inputs.confirm == 'full-backup xvlahjereqrwamjhnqhc' != 2`;
+  assert.ok(starts(phrase, 1, { confirm: "wrong" }) && refusesCondition(workflowProblems, conditioned(expression(phrase), FULL)), "the phrase is switched off");
+
+  for (const e of SAFE_CONDITIONS) {
+    assert.deepEqual(workflowProblems(conditioned(expression(e) + " # reviewed")), [], e);
+    for (const confirm of ["", "a", "full-backup xvlahjereqrwamjhnqhc"]) {
+      for (const n of [0, 2, 3, 50]) assert.equal(starts(e, n, { confirm }), false, `${e}: attempt ${n}`);
+      for (const [ref] of OTHER_REFS) assert.equal(starts(e, 1, { ref, confirm }), false, `${e}: ${ref}`);
+    }
+  }
+});
+
+test("[PG17] no comparison put behind the attempt check is accepted, whether or not it is dangerous", () => {
+  const tails = ["==", "!=", "<", "<=", ">", ">="].flatMap(op => ["0", "1", "2", "-1", "true", "false"].map(v => `${op} ${v}`));
+  const all = [...tails, ...tails.flatMap(a => ["== true", "== false", "!= 2", ">= 0"].map(b => `${a} ${b}`))].map(t => `${FIRST_ATTEMPT} ${t}`);
+  assert.equal(all.length, 180);
+  assert.ok(all.filter(e => starts(e, 2)).length > 60, "many of them start a re-run");
+  assert.deepEqual(all.filter(e => !refusesCondition(workflowProblems, conditioned(expression(e)))), []);
+});
+
+test("[PG18] each part of the condition rule is needed: every weaker version accepts an unsafe condition", async () => {
+  const source = readFileSync("scripts/release/lib/workflow-policy.mjs", "utf8");
+  const TEST = 'if (!JOB_CONDITION.test(value("if"))) say(', ANCHORED = `(?: && inputs\\\\.[a-z_]+ == '[\\\\w -]*')* \\\\}\\\\}$"`;
+  const weaker = {
+    "the rule of a0d85d5": [TEST, 'const cond = value("if");\n  if (!oneExpression(cond) || !cond.startsWith("${{ " + PRODUCTION_IF + " ") || /\\|\\||\\w\\s*\\(/u.test(cond)) say('],
+    "only the beginning is compared": [TEST, 'if (!value("if").startsWith("${{ " + PRODUCTION_IF)) say('],
+    "only contained": [TEST, 'if (!value("if").includes(PRODUCTION_IF)) say('],
+    "!= alone is forbidden": [TEST, 'if (!value("if").startsWith("${{ " + PRODUCTION_IF + " ") || value("if").includes("!=")) say('],
+    "a condition is not required to be on one line": [TEST, 'if (!JOB_CONDITION.test(keys.get("if")?.value ?? "")) say('],
+    "no end": [ANCHORED, ANCHORED.replace(' \\\\}\\\\}$"', '"')],
+    "anything before the end": [ANCHORED, ANCHORED.replace(" \\\\}\\\\}$", ".* \\\\}\\\\}$")],
+    "another comparison may follow": [ANCHORED, ANCHORED.replace(")*", "| [!=]= \\\\d+)*")],
+    "any operator between conditions": [ANCHORED, ANCHORED.replace(" && inputs", " (?:&&|\\\\|\\\\|) inputs")],
+    "any text in the literal": [ANCHORED, ANCHORED.replace("[\\\\w -]*", ".*")],
+    "no beginning": ['new RegExp("^\\\\$\\\\{\\\\{ "', 'new RegExp("\\\\$\\\\{\\\\{ "'],
+    "no rule": [TEST, "if (false) say("]
+  };
+  const unsafe = [...RERUN_CONDITIONS.map(expression), ...UNREADABLE_CONDITIONS, expression(`${FIRST_ATTEMPT} || inputs.confirm == ''`)];
+  assert.deepEqual(unsafe.filter(c => !refusesCondition(workflowProblems, conditioned(c))), [], "the real rule refuses them all");
+  const survived = [];
+  for (const [i, [name, [from, to]]] of Object.entries(weaker).entries()) {
+    assert.equal(source.split(from).length, 2, name + ": the text to weaken stands in the policy once");
+    const file = path.join(dir, `condition-${i}.mjs`);
+    writeFileSync(file, source.replace(from, () => to));
+    const { workflowProblems: check } = await import(pathToFileURL(file).href);
+    assert.deepEqual(check(FILES), [], name + ": the weaker version still works");
+    if (unsafe.every(c => refusesCondition(check, conditioned(c)))) survived.push(name);
+  }
+  assert.deepEqual(survived, []);
+});
+
 test("[PG2] the run: first attempt, manual dispatch, the current head of main, a reviewed workflow", () => {
   assert.deepEqual(runProblems(RUN, HEAD), []);
   for (const f of PRODUCTION_WORKFLOWS) assert.deepEqual(runProblems({ ...RUN, GITHUB_WORKFLOW_REF: `o/r/${f}@refs/heads/main` }, HEAD), []);

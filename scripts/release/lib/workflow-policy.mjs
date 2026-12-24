@@ -20,6 +20,12 @@ export const BACKUP_WORKFLOW = ".github/workflows/spatium-full-backup.yml";
 export const PRODUCTION_WORKFLOWS = [DATABASE_WORKFLOW, BACKUP_WORKFLOW, ".github/workflows/spatium-rights.yml", ".github/workflows/spatium-admin.yml"];
 
 export const PRODUCTION_IF = "github.ref == 'refs/heads/main' && github.run_attempt == 1";
+/**
+ * The whole condition of a production job. Only `&& inputs.x == 'text'` may follow, because that can only narrow it.
+ * How a condition begins proves nothing: `… && github.run_attempt == 1 != 2` compares the answer of `== 1` with 2,
+ * which is always true, so every re-run would start.
+ */
+const JOB_CONDITION = new RegExp("^\\$\\{\\{ " + PRODUCTION_IF.replaceAll(".", "\\.") + "(?: && inputs\\.[a-z_]+ == '[\\w -]*')* \\}\\}$", "u");
 
 const CHECKOUT = `      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -133,8 +139,7 @@ function jobProblems(path, id, job, report) {
   if (value("runs-on") !== "ubuntu-latest") say("job-runner", "does not run on GitHub's own ubuntu-latest");
   if (value("environment") !== ENVIRONMENT) say("job-environment", `does not run in ${ENVIRONMENT}`);
   if (value("needs") !== "gate") say("job-needs", "does not wait for the gate job");
-  const cond = value("if");
-  if (!oneExpression(cond) || !cond.startsWith("${{ " + PRODUCTION_IF + " ") || /\|\||\w\s*\(/u.test(cond)) say("job-condition", "is not limited to the first attempt of a run on main");
+  if (!JOB_CONDITION.test(value("if"))) say("job-condition", "is not limited to the first attempt of a run on main");
   if (weakTls(job)) say("tls", "connects to the database without verified TLS");
   if (keys.has("services") && (path !== BACKUP_WORKFLOW || plain(keys.get("services").body.join("\n")) !== SERVICES)) say("job-service", "starts a service container that was not reviewed");
   const env = environment(keys.get("env"), 6);
